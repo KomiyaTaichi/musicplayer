@@ -59,4 +59,11 @@
     <string name="about_package_label">Package Name</string>
     <string name="lyricon_tip">Tip: Enable \"Fox\'s Music Player\" in the Lyricon app and check System UI in LSPosed scope.</string>
     <string name="library_album_play_all">Play All</string>
+    <string name="settings_decoder_title">Audio Decoder</string>
+    <string name="decoder_hardware_title">Hardware Decoding</string>
+    <string name="decoder_hardware_desc">Use device hardware decoding first, falling back to FFmpeg software decoding if unsupported</string>
+    <string name="decoder_software_title">Software Decoding</string>
+    <string name="decoder_software_desc">Prefer FFmpeg software decoding for better compatibility with tricky audio formats</string>
+    <string name="settings_replay_gain_title">ReplayGain</string>
+    <string name="settings_replay_gain_desc">Automatically balances track volume using embedded gain and peak tags to prevent loudness jumps and clipping</string>
 </resources>

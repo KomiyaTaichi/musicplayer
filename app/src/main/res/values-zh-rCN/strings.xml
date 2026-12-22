@@ -59,4 +59,11 @@
     <string name="about_package_label">包名</string>
     <string name="lyricon_tip">实机使用提示：请在词幕 App 中启用“Fox\'s Music Player”提供端，并确认 LSPosed 作用域已勾选 System UI。</string>
     <string name="library_album_play_all">全部播放</string>
+    <string name="settings_decoder_title">音频解码方式</string>
+    <string name="decoder_hardware_title">硬件解码</string>
+    <string name="decoder_hardware_desc">优先使用设备硬件解码，不支持或失败时自动回退至 FFmpeg 软件解码</string>
+    <string name="decoder_software_title">软件解码</string>
+    <string name="decoder_software_desc">优先使用 FFmpeg 软件解码，提升特殊格式与兼容性问题音频的播放稳定度</string>
+    <string name="settings_replay_gain_title">回放增益 (ReplayGain)</string>
+    <string name="settings_replay_gain_desc">依音频内嵌增益与峰值标签自动平衡音量，避免不同歌曲响度落差过大与爆音</string>
 </resources>

@@ -2,11 +2,16 @@ package com.example.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.media.audiofx.LoudnessEnhancer
 import android.os.Bundle
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -20,7 +25,9 @@ import androidx.media3.session.SessionResult
 import com.example.MainActivity
 import com.example.R
 import com.example.data.StylePreferencesRepository
+import com.example.model.AudioDecoderMode
 import com.example.model.PlaybackMode
+import com.example.model.ReplayGainCalculator
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -46,6 +53,88 @@ class YunmuMediaSessionService : MediaSessionService() {
 
     @Volatile
     private var currentPlaybackMode: PlaybackMode = PlaybackMode.LIST_LOOP
+
+    @Volatile
+    private var currentDecoderMode: AudioDecoderMode = AudioDecoderMode.HARDWARE
+
+    @Volatile
+    private var activeRendererMode: AudioDecoderMode = AudioDecoderMode.HARDWARE
+
+    @Volatile
+    private var tempSoftwareFallbackMediaId: String? = null
+
+    @Volatile
+    private var lastFailedFallbackMediaId: String? = null
+
+    @Volatile
+    private var replayGainEnabled: Boolean = false
+
+    private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var loudnessEnhancerSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+
+    private val fallbackPlayerListener = object : Player.Listener {
+        override fun onPlayerError(error: PlaybackException) {
+            val player = rawPlayer ?: return
+            if (currentDecoderMode != AudioDecoderMode.HARDWARE ||
+                activeRendererMode != AudioDecoderMode.HARDWARE
+            ) {
+                return
+            }
+            val mediaItem = player.currentMediaItem ?: return
+            val mediaKey = mediaKeyOf(mediaItem)
+            if (mediaKey.isEmpty() || mediaKey == lastFailedFallbackMediaId) return
+            if (!isRecoverableBySoftwareDecoder(error)) return
+
+            lastFailedFallbackMediaId = mediaKey
+            tempSoftwareFallbackMediaId = mediaKey
+            val savedPos = player.currentPosition.coerceAtLeast(0L)
+            val resumePlaying = player.playWhenReady
+
+            Log.w(
+                "YunmuMediaSession",
+                "Hardware decoder failed (${error.errorCodeName}) for $mediaKey; switching to FFmpeg software decoder",
+                error,
+            )
+            PlaybackNotificationBridge.notifyDecoderFallbackToSoftware()
+            serviceScope.launch {
+                rebuildPlayer(
+                    targetMode = AudioDecoderMode.SOFTWARE,
+                    overrideMediaItem = mediaItem,
+                    overridePosMs = savedPos,
+                    overridePlayWhenReady = resumePlaying,
+                )
+            }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            rawPlayer?.let { applyReplayGain(it) }
+            if (mediaItem == null) return
+            val fallbackId = tempSoftwareFallbackMediaId ?: return
+            val newKey = mediaKeyOf(mediaItem)
+            if (newKey.isNotEmpty() && newKey != fallbackId &&
+                currentDecoderMode == AudioDecoderMode.HARDWARE &&
+                activeRendererMode == AudioDecoderMode.SOFTWARE
+            ) {
+                tempSoftwareFallbackMediaId = null
+                lastFailedFallbackMediaId = null
+                serviceScope.launch {
+                    if (currentDecoderMode == AudioDecoderMode.HARDWARE &&
+                        activeRendererMode == AudioDecoderMode.SOFTWARE
+                    ) {
+                        rebuildPlayer(targetMode = AudioDecoderMode.HARDWARE)
+                    }
+                }
+            }
+        }
+
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+            rawPlayer?.let { applyReplayGain(it) }
+        }
+
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            rawPlayer?.let { applyReplayGain(it) }
+        }
+    }
 
     private val cycleModeCommand = SessionCommand(
         PlaybackNotificationBridge.ACTION_CYCLE_PLAYBACK_MODE,
@@ -81,80 +170,9 @@ class YunmuMediaSessionService : MediaSessionService() {
         }
         setMediaNotificationProvider(notificationProvider)
 
-        val renderersFactory = DefaultRenderersFactory(this)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-            .setEnableDecoderFallback(true)
-
-        val exoPlayer = ExoPlayer.Builder(this, renderersFactory)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                /* handleAudioFocus = */ true,
-            )
-            .setHandleAudioBecomingNoisy(true)
-            .build()
+        val exoPlayer = buildExoPlayer(currentDecoderMode)
         rawPlayer = exoPlayer
-
-        val sessionPlayer = object : ForwardingPlayer(exoPlayer) {
-            override fun getAvailableCommands(): Player.Commands {
-                val base = super.getAvailableCommands()
-                return if (mediaItemCount > 0) {
-                    base.buildUpon()
-                        .add(Player.COMMAND_SEEK_TO_PREVIOUS)
-                        .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
-                        .add(Player.COMMAND_SEEK_TO_NEXT)
-                        .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
-                        .build()
-                } else {
-                    base
-                }
-            }
-
-            override fun isCommandAvailable(command: Int): Boolean {
-                return when (command) {
-                    Player.COMMAND_SEEK_TO_PREVIOUS,
-                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
-                    Player.COMMAND_SEEK_TO_NEXT,
-                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
-                    -> mediaItemCount > 0
-                    else -> super.isCommandAvailable(command)
-                }
-            }
-
-            override fun hasPreviousMediaItem(): Boolean {
-                return mediaItemCount > 0 || super.hasPreviousMediaItem()
-            }
-
-            override fun hasNextMediaItem(): Boolean {
-                return mediaItemCount > 0 || super.hasNextMediaItem()
-            }
-
-            override fun seekToPrevious() {
-                if (!PlaybackNotificationBridge.dispatchSkipPrevious()) {
-                    seekTo(0L)
-                }
-            }
-
-            override fun seekToPreviousMediaItem() {
-                if (!PlaybackNotificationBridge.dispatchSkipPrevious()) {
-                    seekTo(0L)
-                }
-            }
-
-            override fun seekToNext() {
-                if (!PlaybackNotificationBridge.dispatchSkipNext()) {
-                    super.seekToNext()
-                }
-            }
-
-            override fun seekToNextMediaItem() {
-                if (!PlaybackNotificationBridge.dispatchSkipNext()) {
-                    super.seekToNextMediaItem()
-                }
-            }
-        }
+        val sessionPlayer = createSessionPlayer(exoPlayer)
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -227,6 +245,217 @@ class YunmuMediaSessionService : MediaSessionService() {
                 mediaSession?.setCustomLayout(buildCustomLayout(mode))
             }
         }
+
+        serviceScope.launch {
+            styleRepository.audioDecoderModeFlow.collectLatest { mode ->
+                currentDecoderMode = mode
+                tempSoftwareFallbackMediaId = null
+                lastFailedFallbackMediaId = null
+                if (mode != activeRendererMode) {
+                    rebuildPlayer(targetMode = mode)
+                }
+            }
+        }
+
+        serviceScope.launch {
+            styleRepository.replayGainEnabledFlow.collectLatest { enabled ->
+                replayGainEnabled = enabled
+                rawPlayer?.let { applyReplayGain(it) }
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun buildExoPlayer(mode: AudioDecoderMode): ExoPlayer {
+        val extensionMode = when (mode) {
+            AudioDecoderMode.HARDWARE -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+            AudioDecoderMode.SOFTWARE -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+        }
+        val renderersFactory = DefaultRenderersFactory(this)
+            .setExtensionRendererMode(extensionMode)
+            .setEnableDecoderFallback(true)
+
+        return ExoPlayer.Builder(this, renderersFactory)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                /* handleAudioFocus = */ true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+            .also { it.addListener(fallbackPlayerListener) }
+    }
+
+    private fun createSessionPlayer(exoPlayer: ExoPlayer): Player {
+        return object : ForwardingPlayer(exoPlayer) {
+            override fun getAvailableCommands(): Player.Commands {
+                val base = super.getAvailableCommands()
+                return if (mediaItemCount > 0) {
+                    base.buildUpon()
+                        .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                        .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                        .add(Player.COMMAND_SEEK_TO_NEXT)
+                        .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                        .build()
+                } else {
+                    base
+                }
+            }
+
+            override fun isCommandAvailable(command: Int): Boolean {
+                return when (command) {
+                    Player.COMMAND_SEEK_TO_PREVIOUS,
+                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_NEXT,
+                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                    -> mediaItemCount > 0
+                    else -> super.isCommandAvailable(command)
+                }
+            }
+
+            override fun hasPreviousMediaItem(): Boolean {
+                return mediaItemCount > 0 || super.hasPreviousMediaItem()
+            }
+
+            override fun hasNextMediaItem(): Boolean {
+                return mediaItemCount > 0 || super.hasNextMediaItem()
+            }
+
+            override fun seekToPrevious() {
+                if (!PlaybackNotificationBridge.dispatchSkipPrevious()) {
+                    seekTo(0L)
+                }
+            }
+
+            override fun seekToPreviousMediaItem() {
+                if (!PlaybackNotificationBridge.dispatchSkipPrevious()) {
+                    seekTo(0L)
+                }
+            }
+
+            override fun seekToNext() {
+                if (!PlaybackNotificationBridge.dispatchSkipNext()) {
+                    super.seekToNext()
+                }
+            }
+
+            override fun seekToNextMediaItem() {
+                if (!PlaybackNotificationBridge.dispatchSkipNext()) {
+                    super.seekToNextMediaItem()
+                }
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun rebuildPlayer(
+        targetMode: AudioDecoderMode,
+        overrideMediaItem: MediaItem? = null,
+        overridePosMs: Long? = null,
+        overridePlayWhenReady: Boolean? = null,
+    ) {
+        val oldPlayer = rawPlayer ?: return
+        val session = mediaSession ?: return
+        activeRendererMode = targetMode
+
+        val currentItem = overrideMediaItem ?: oldPlayer.currentMediaItem
+        val currentPos = overridePosMs ?: oldPlayer.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = overridePlayWhenReady
+            ?: (oldPlayer.playWhenReady && oldPlayer.playbackState != Player.STATE_ENDED)
+
+        oldPlayer.removeListener(fallbackPlayerListener)
+        releaseLoudnessEnhancer()
+        val newExoPlayer = buildExoPlayer(targetMode)
+        if (currentItem != null) {
+            newExoPlayer.setMediaItem(currentItem, currentPos)
+            newExoPlayer.prepare()
+            newExoPlayer.playWhenReady = wasPlaying
+        }
+
+        rawPlayer = newExoPlayer
+        session.player = createSessionPlayer(newExoPlayer)
+        applyReplayGain(newExoPlayer)
+        oldPlayer.release()
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun applyReplayGain(player: ExoPlayer) {
+        if (!replayGainEnabled) {
+            player.volume = 1f
+            runCatching {
+                loudnessEnhancer?.setTargetGain(0)
+                loudnessEnhancer?.enabled = false
+            }
+            return
+        }
+        val extras = player.currentMediaItem?.mediaMetadata?.extras
+        val rawGainDb = if (extras != null && extras.containsKey(AudioPlaybackController.EXTRA_REPLAY_GAIN_DB)) {
+            extras.getFloat(AudioPlaybackController.EXTRA_REPLAY_GAIN_DB)
+        } else null
+        val rawPeak = if (extras != null && extras.containsKey(AudioPlaybackController.EXTRA_REPLAY_GAIN_PEAK)) {
+            extras.getFloat(AudioPlaybackController.EXTRA_REPLAY_GAIN_PEAK)
+        } else null
+
+        val effectiveGainDb = ReplayGainCalculator.computeEffectiveGainDb(rawGainDb, rawPeak)
+        val (linearVolume, boostMb) = ReplayGainCalculator.splitGainForPlayback(effectiveGainDb)
+        player.volume = linearVolume
+
+        if (boostMb > 0) {
+            val sessionId = player.audioSessionId
+            if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
+                runCatching {
+                    val enhancer = if (loudnessEnhancer != null && loudnessEnhancerSessionId == sessionId) {
+                        loudnessEnhancer!!
+                    } else {
+                        releaseLoudnessEnhancer()
+                        LoudnessEnhancer(sessionId).also {
+                            loudnessEnhancer = it
+                            loudnessEnhancerSessionId = sessionId
+                        }
+                    }
+                    enhancer.setTargetGain(boostMb)
+                    enhancer.enabled = true
+                }.onFailure { err ->
+                    Log.w("YunmuMediaSession", "LoudnessEnhancer unavailable for ReplayGain boost", err)
+                }
+            }
+        } else {
+            runCatching {
+                loudnessEnhancer?.setTargetGain(0)
+                loudnessEnhancer?.enabled = false
+            }
+        }
+    }
+
+    private fun releaseLoudnessEnhancer() {
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = null
+        loudnessEnhancerSessionId = C.AUDIO_SESSION_ID_UNSET
+    }
+
+    private fun mediaKeyOf(item: MediaItem): String =
+        item.mediaId.ifBlank { item.localConfiguration?.uri?.toString().orEmpty() }
+
+    @OptIn(UnstableApi::class)
+    private fun isRecoverableBySoftwareDecoder(error: PlaybackException): Boolean {
+        return when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+            PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED,
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+            PlaybackException.ERROR_CODE_DRM_CONTENT_ERROR,
+            PlaybackException.ERROR_CODE_DRM_LICENSE_ACQUISITION_FAILED,
+            PlaybackException.ERROR_CODE_DRM_PROVISIONING_FAILED,
+            PlaybackException.ERROR_CODE_DRM_DEVICE_REVOKED,
+            PlaybackException.ERROR_CODE_DRM_DISALLOWED_OPERATION,
+            PlaybackException.ERROR_CODE_DRM_SCHEME_UNSUPPORTED,
+            -> false
+            else -> true
+        }
     }
 
     private fun buildCustomLayout(mode: PlaybackMode): ImmutableList<CommandButton> {
@@ -292,6 +521,8 @@ class YunmuMediaSessionService : MediaSessionService() {
             release()
             mediaSession = null
         }
+        releaseLoudnessEnhancer()
+        rawPlayer?.removeListener(fallbackPlayerListener)
         rawPlayer?.release()
         rawPlayer = null
         super.onDestroy()

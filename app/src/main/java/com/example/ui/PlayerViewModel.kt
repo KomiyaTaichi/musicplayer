@@ -15,6 +15,7 @@ import com.example.data.StylePreferencesRepository
 import com.example.data.TrackRepository
 import com.example.lyricon.LyriconBridge
 import com.example.model.AlbumGroup
+import com.example.model.AudioDecoderMode
 import com.example.model.LibraryCatalog
 import com.example.model.LibrarySortOption
 import com.example.model.LyricStyleConfig
@@ -93,6 +94,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         onPlayerClosed = {
             lyriconBridge.onStopped()
             saveCheckpointSync(positionOverrideMs = 0L)
+        },
+        onDecoderFallbackToSoftware = {
+            _toastMessage.tryEmit("硬體解碼無法播放此音檔，已自動切換為 FFmpeg 軟體解碼")
         },
     )
 
@@ -187,6 +191,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = ThemeMode.SYSTEM,
     )
 
+    val audioDecoderMode: StateFlow<AudioDecoderMode> = styleRepository.audioDecoderModeFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = AudioDecoderMode.HARDWARE,
+    )
+
+    val replayGainEnabled: StateFlow<Boolean> = styleRepository.replayGainEnabledFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = false,
+    )
+
     private val _styleConfig = MutableStateFlow(LyricStyleConfig())
     val styleConfig: StateFlow<LyricStyleConfig> = _styleConfig.asStateFlow()
     private var styleSaveJob: Job? = null
@@ -233,9 +249,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var loadedTrackCanonicalPath: String? = null
     private var sameFolderLookupJob: Job? = null
     private var lazyEnrichJob: Job? = null
+    private var lazyReplayGainJob: Job? = null
     private var folderScanJob: Job? = null
     private var folderBackfillJob: Job? = null
     private val attemptedBackfillIds = mutableSetOf<String>()
+    private val attemptedReplayGainIds = mutableSetOf<String>()
     private var hasAttemptedAutoMediaStoreScan = false
     private var pendingRestoreTrackId: String? = initialCheckpoint.trackId
     private var pendingRestorePositionMs: Long = initialCheckpoint.positionMs
@@ -336,6 +354,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         initialPositionMs = restorePos,
                     )
                     lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
+                    tryLazyExtractReplayGain(track)
                     tryAutoLoadSameFolderTtml(track, force = false)
                 } else if (loadedTrackKey != trackKey) {
                     loadedTrackKey = trackKey
@@ -453,6 +472,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
             saveCheckpointSync(trackIdOverride = track.id, positionOverrideMs = 0L)
             tryLazyEnrichTrackMetadata(track)
+            tryLazyExtractReplayGain(track)
             tryAutoLoadSameFolderTtml(track, force = false)
         }
     }
@@ -461,6 +481,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val track = currentTrack.value ?: return
         if (!isPlaying.value) {
             tryLazyEnrichTrackMetadata(track)
+            tryLazyExtractReplayGain(track)
             tryAutoLoadSameFolderTtml(track, force = false)
             if (!playbackController.hasLoadedMediaItem()) {
                 playbackController.loadTrack(
@@ -700,6 +721,32 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
             styleRepository.saveThemeMode(mode)
+        }
+    }
+
+    fun updateAudioDecoderMode(mode: AudioDecoderMode) {
+        if (audioDecoderMode.value == mode) return
+        viewModelScope.launch {
+            styleRepository.saveAudioDecoderMode(mode)
+            val label = when (mode) {
+                AudioDecoderMode.HARDWARE -> "已切換為硬體解碼（失敗時自動回退）"
+                AudioDecoderMode.SOFTWARE -> "已切換為軟體解碼（FFmpeg 優先）"
+            }
+            _toastMessage.tryEmit(label)
+        }
+    }
+
+    fun updateReplayGainEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            styleRepository.saveReplayGainEnabled(enabled)
+            _toastMessage.tryEmit(
+                if (enabled) "已開啟回放增益 (ReplayGain)" else "已關閉回放增益 (ReplayGain)"
+            )
+            if (enabled) {
+                currentTrack.value?.let { track ->
+                    tryLazyExtractReplayGain(track, force = true)
+                }
+            }
         }
     }
 
@@ -1466,6 +1513,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val newBitDepth = if (track.bitDepth > 0) track.bitDepth else extracted.bitDepth
         val newTrackNumber = if (track.trackNumber > 0) track.trackNumber else extracted.trackNumber
         val newDiscNumber = if (track.discNumber > 0) track.discNumber else extracted.discNumber
+        val newReplayGainDb = track.replayGainDb ?: extracted.replayGainDb
+        val newReplayGainPeak = track.replayGainPeak ?: extracted.replayGainPeak
 
         return track.copy(
             title = newTitle,
@@ -1482,6 +1531,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             bitDepth = newBitDepth,
             trackNumber = newTrackNumber,
             discNumber = newDiscNumber,
+            replayGainDb = newReplayGainDb,
+            replayGainPeak = newReplayGainPeak,
         )
     }
 
@@ -1508,6 +1559,31 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     _currentDocument.value = parsed.document
                     lyriconBridge.syncSong(enriched, parsed.document, styleConfig.value)
                 }
+            }
+        }
+    }
+
+    private fun tryLazyExtractReplayGain(track: TrackItem, force: Boolean = false) {
+        if (track.replayGainDb != null) return
+        val uriStr = track.audioUri?.takeIf { it.isNotBlank() } ?: return
+        if (!force && track.id in attemptedReplayGainIds) return
+        val app = getApplication<Application>()
+        lazyReplayGainJob?.cancel()
+        lazyReplayGainJob = viewModelScope.launch {
+            if (!force && !styleRepository.replayGainEnabledFlow.first()) return@launch
+            attemptedReplayGainIds.add(track.id)
+            val info = withContext(Dispatchers.IO) {
+                EmbeddedMediaMetadataExtractor.extractReplayGain(app, Uri.parse(uriStr))
+            }
+            if (info.gainDb == null && info.peak == null) return@launch
+            val updated = track.copy(
+                replayGainDb = info.gainDb ?: track.replayGainDb,
+                replayGainPeak = info.peak ?: track.replayGainPeak,
+            )
+            if (updated == track) return@launch
+            trackRepository.addTrack(updated)
+            if (_currentTrackId.value == track.id) {
+                playbackController.updateCurrentCover(updated)
             }
         }
     }
@@ -1554,6 +1630,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             bitDepth = extracted.bitDepth,
             trackNumber = extracted.trackNumber,
             discNumber = extracted.discNumber,
+            replayGainDb = extracted.replayGainDb,
+            replayGainPeak = extracted.replayGainPeak,
         )
     }
 

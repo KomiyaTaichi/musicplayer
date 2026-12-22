@@ -50,6 +50,7 @@ data class LyricLine(
     val songPart: String? = null,
     val agentId: String? = null,
     val isRightAligned: Boolean = false,
+    val isCentered: Boolean = false,
     val isBackground: Boolean = false,
     val backgroundSegments: List<LyricSegment> = emptyList(),
 ) {
@@ -247,6 +248,11 @@ enum class ThemeMode {
     LIGHT,
 }
 
+enum class AudioDecoderMode {
+    HARDWARE,
+    SOFTWARE,
+}
+
 @Immutable
 data class LyricVisualStyle(
     val fontSizeSp: Float = 26f,
@@ -404,6 +410,8 @@ data class TrackItem(
     val bitDepth: Int = 0,
     val trackNumber: Int = 0,
     val discNumber: Int = 0,
+    val replayGainDb: Float? = null,
+    val replayGainPeak: Float? = null,
 )
 
 enum class LyriconConnectionState {

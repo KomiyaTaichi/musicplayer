@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -49,9 +50,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.PlaybackMode
+import com.example.model.ReplayGainCalculator
 import com.example.parser.TtmlTimeParser
 
 @Composable
@@ -73,6 +76,9 @@ fun PlaybackControlsBar(
     onToggleView: () -> Unit,
     onOpenStyleSheet: () -> Unit,
     modifier: Modifier = Modifier,
+    replayGainEnabled: Boolean = false,
+    replayGainDb: Float? = null,
+    replayGainPeak: Float? = null,
 ) {
     val safeDuration = durationMs.coerceAtLeast(1000L)
     var isDragging by remember { mutableStateOf(false) }
@@ -89,6 +95,12 @@ fun PlaybackControlsBar(
         targetValue = if (isPlaying) 1.0f else 0.94f,
         animationSpec = spring(dampingRatio = 0.6f),
         label = "play_btn_scale",
+    )
+
+    val controlsTopGap by animateDpAsState(
+        targetValue = if (replayGainEnabled) 14.dp else 6.dp,
+        animationSpec = spring(dampingRatio = 0.85f),
+        label = "progress_bar_rg_lift",
     )
 
     val modeIcon = when (playbackMode) {
@@ -133,7 +145,7 @@ fun PlaybackControlsBar(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val currentMs = if (isDragging) (dragFraction * safeDuration).toLong() else positionMs
@@ -143,6 +155,24 @@ fun PlaybackControlsBar(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (replayGainEnabled) {
+                    val hasGain = replayGainDb != null && replayGainDb.isFinite()
+                    Text(
+                        text = ReplayGainCalculator.formatCompactStatus(replayGainDb, replayGainPeak),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (hasGain) accentColor.copy(alpha = 0.9f)
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("playback_replay_gain_info"),
+                    )
+                }
+            }
+
             Text(
                 text = TtmlTimeParser.formatTimestamp(safeDuration),
                 style = MaterialTheme.typography.labelMedium,
@@ -150,7 +180,7 @@ fun PlaybackControlsBar(
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(controlsTopGap))
 
         Row(
             modifier = Modifier.fillMaxWidth(),

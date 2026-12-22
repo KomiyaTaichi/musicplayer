@@ -103,6 +103,8 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     val folderScanProgress by viewModel.folderScanProgress.collectAsStateWithLifecycle()
     val lyriconStatus by viewModel.lyriconStatus.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val audioDecoderMode by viewModel.audioDecoderMode.collectAsStateWithLifecycle()
+    val replayGainEnabled by viewModel.replayGainEnabled.collectAsStateWithLifecycle()
     val recoveryNotice by viewModel.recoveryNotice.collectAsStateWithLifecycle()
     val isDarkTheme = LocalIsDarkTheme.current
 
@@ -416,6 +418,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     onOpenAlbum = openAlbumInLibrary,
                                     onOpenQueue = { showQueueSheet = true },
                                     onShowMessage = showFeedback,
+                                    replayGainEnabled = replayGainEnabled,
                                 )
                             }
                             AppDestination.LIBRARY -> {
@@ -479,6 +482,10 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     resolvedPalette = palette,
                                     themeMode = themeMode,
                                     onSelectThemeMode = viewModel::updateThemeMode,
+                                    audioDecoderMode = audioDecoderMode,
+                                    onSelectAudioDecoderMode = viewModel::updateAudioDecoderMode,
+                                    replayGainEnabled = replayGainEnabled,
+                                    onToggleReplayGain = viewModel::updateReplayGainEnabled,
                                 )
                             }
                         }
@@ -686,6 +693,10 @@ private fun LyriconHubPreviewHost(
     resolvedPalette: com.example.model.LyricThemePalette,
     themeMode: com.example.model.ThemeMode,
     onSelectThemeMode: (com.example.model.ThemeMode) -> Unit,
+    audioDecoderMode: com.example.model.AudioDecoderMode,
+    onSelectAudioDecoderMode: (com.example.model.AudioDecoderMode) -> Unit,
+    replayGainEnabled: Boolean,
+    onToggleReplayGain: (Boolean) -> Unit,
 ) {
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
     val adjustedPreviewPos = (positionMs + styleConfig.lyricOffsetMs).coerceAtLeast(0L)
@@ -715,6 +726,10 @@ private fun LyriconHubPreviewHost(
         resolvedPalette = resolvedPalette,
         themeMode = themeMode,
         onSelectThemeMode = onSelectThemeMode,
+        audioDecoderMode = audioDecoderMode,
+        onSelectAudioDecoderMode = onSelectAudioDecoderMode,
+        replayGainEnabled = replayGainEnabled,
+        onToggleReplayGain = onToggleReplayGain,
     )
 }
 

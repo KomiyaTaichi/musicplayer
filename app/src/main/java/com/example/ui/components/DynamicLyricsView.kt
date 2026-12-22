@@ -328,6 +328,7 @@ fun DynamicLyricsView(
             )
 
             val pivotX = when {
+                line.isCentered -> 0.5f
                 line.isRightAligned -> 1f
                 effectiveConfig.alignment == LyricAlignment.CENTER -> 0.5f
                 else -> 0f
@@ -358,8 +359,8 @@ fun DynamicLyricsView(
                             gap = gap,
                             positionMs = adjustedPositionMs,
                             accentColor = palette.activeStart,
-                            alignment = effectiveConfig.alignment,
-                            alignEnd = line.isRightAligned,
+                            alignment = if (line.isCentered) LyricAlignment.CENTER else effectiveConfig.alignment,
+                            alignEnd = !line.isCentered && line.isRightAligned,
                             onSkipToNextLine = {
                                 isUserScrolling = false
                                 onSeekToLine(gap.endMs)

@@ -198,6 +198,8 @@ object TrackDeduplicator {
         val bestBitDepth = maxOf(primary.bitDepth, secondary.bitDepth)
         val bestTrackNumber = if (primary.trackNumber > 0) primary.trackNumber else secondary.trackNumber
         val bestDiscNumber = if (primary.discNumber > 0) primary.discNumber else secondary.discNumber
+        val bestReplayGainDb = primary.replayGainDb ?: secondary.replayGainDb
+        val bestReplayGainPeak = primary.replayGainPeak ?: secondary.replayGainPeak
 
         return primary.copy(
             title = bestTitle,
@@ -219,6 +221,8 @@ object TrackDeduplicator {
             bitDepth = bestBitDepth,
             trackNumber = bestTrackNumber,
             discNumber = bestDiscNumber,
+            replayGainDb = bestReplayGainDb,
+            replayGainPeak = bestReplayGainPeak,
         )
     }
 

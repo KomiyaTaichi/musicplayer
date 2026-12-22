@@ -20,6 +20,7 @@ object PlaybackNotificationBridge {
         fun onNotificationSkipPrevious()
         fun onNotificationSkipNext()
         fun onNotificationPlayerClosed()
+        fun onDecoderFallbackToSoftware() {}
     }
 
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
@@ -46,6 +47,11 @@ object PlaybackNotificationBridge {
     fun notifyPlayerClosed() {
         val target = listener ?: return
         runOnMain { target.onNotificationPlayerClosed() }
+    }
+
+    fun notifyDecoderFallbackToSoftware() {
+        val target = listener ?: return
+        runOnMain { target.onDecoderFallbackToSoftware() }
     }
 
     private fun runOnMain(block: () -> Unit) {

@@ -315,16 +315,19 @@ fun RubyLyricLineContent(
         styleConfig.showRuby && line.segments.any { it.hasRuby }
     }
     val horizontalArrangement = when {
+        line.isCentered -> Arrangement.Center
         line.isRightAligned -> Arrangement.End
         styleConfig.alignment == LyricAlignment.CENTER -> Arrangement.Center
         else -> Arrangement.Start
     }
     val textAlign = when {
+        line.isCentered -> TextAlign.Center
         line.isRightAligned -> TextAlign.End
         styleConfig.alignment == LyricAlignment.CENTER -> TextAlign.Center
         else -> TextAlign.Start
     }
     val columnAlign = when {
+        line.isCentered -> Alignment.CenterHorizontally
         line.isRightAligned -> Alignment.End
         styleConfig.alignment == LyricAlignment.CENTER -> Alignment.CenterHorizontally
         else -> Alignment.Start

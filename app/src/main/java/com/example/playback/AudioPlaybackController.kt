@@ -3,6 +3,7 @@ package com.example.playback
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
@@ -34,6 +35,7 @@ class AudioPlaybackController(
     private val onSkipPrevious: () -> Unit = {},
     private val onSkipNext: () -> Unit = {},
     private val onPlayerClosed: () -> Unit = {},
+    private val onDecoderFallbackToSoftware: () -> Unit = {},
 ) {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
@@ -68,6 +70,10 @@ class AudioPlaybackController(
             _isPlaying.value = false
             _positionMs.value = 0L
             onPlayerClosed()
+        }
+
+        override fun onDecoderFallbackToSoftware() {
+            this@AudioPlaybackController.onDecoderFallbackToSoftware()
         }
     }
 
@@ -216,10 +222,15 @@ class AudioPlaybackController(
     }
 
     private fun buildMetadata(track: TrackItem): MediaMetadata {
+        val extras = Bundle().apply {
+            track.replayGainDb?.let { putFloat(EXTRA_REPLAY_GAIN_DB, it) }
+            track.replayGainPeak?.let { putFloat(EXTRA_REPLAY_GAIN_PEAK, it) }
+        }
         return MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.artist)
             .setAlbumTitle(track.album)
+            .setExtras(extras)
             .apply {
                 if (!track.coverUri.isNullOrBlank()) {
                     setArtworkUri(Uri.parse(track.coverUri))
@@ -229,7 +240,12 @@ class AudioPlaybackController(
     }
 
     private fun metadataKey(track: TrackItem): String {
-        return "${track.id}|${track.title}|${track.artist}|${track.album}|${track.coverUri.orEmpty()}"
+        return "${track.id}|${track.title}|${track.artist}|${track.album}|${track.coverUri.orEmpty()}|${track.replayGainDb}|${track.replayGainPeak}"
+    }
+
+    companion object {
+        const val EXTRA_REPLAY_GAIN_DB = "com.komiya.music.extra.REPLAY_GAIN_DB"
+        const val EXTRA_REPLAY_GAIN_PEAK = "com.komiya.music.extra.REPLAY_GAIN_PEAK"
     }
 
     fun pause() {

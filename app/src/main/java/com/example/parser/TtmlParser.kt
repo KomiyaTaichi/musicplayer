@@ -77,9 +77,10 @@ object TtmlParser {
             val tickRate = attrAny(root, "tickRate")?.toDoubleOrNull() ?: 1.0
             val frameRate = attrAny(root, "frameRate")?.toDoubleOrNull() ?: 30.0
             val language = attrAny(root, "lang")
-            val (metadata, itunesBundle) = extractMetadata(root, language, tickRate, frameRate)
+            val (metadata, itunesBundle, groupAgentIds) = extractMetadata(root, language, tickRate, frameRate)
 
-            val primaryAgentId = metadata.agents.keys.firstOrNull()
+            val primaryAgentId = metadata.agents.keys.firstOrNull { it !in groupAgentIds }
+                ?: metadata.agents.keys.firstOrNull()
 
             val body = firstChildElementByLocalName(root, "body")
                 ?: return TtmlParseResult.Error("TTML 缺少 <body> 標籤")
@@ -97,6 +98,7 @@ object TtmlParser {
                 tickRate = tickRate,
                 frameRate = frameRate,
                 primaryAgentId = primaryAgentId,
+                groupAgentIds = groupAgentIds,
                 itunesBundle = itunesBundle,
                 outLines = parsedLines,
             )
@@ -126,10 +128,11 @@ object TtmlParser {
         rootLang: String?,
         tickRate: Double,
         frameRate: Double,
-    ): Pair<TtmlMetadata, ITunesMetadataBundle> {
+    ): Triple<TtmlMetadata, ITunesMetadataBundle, Set<String>> {
         val head = firstChildElementByLocalName(root, "head")
         val metadataElem = head?.let { firstChildElementByLocalName(it, "metadata") }
         val agents = linkedMapOf<String, String>()
+        val groupAgentIds = linkedSetOf<String>()
         var title: String? = null
         var artist: String? = null
         var copyright: String? = null
@@ -144,11 +147,15 @@ object TtmlParser {
                     "copyright" -> copyright = child.textContent?.trim()?.takeIf { it.isNotEmpty() }
                     "agent" -> {
                         val id = attrAny(child, "id") ?: continue
+                        val type = attrAny(child, "type")?.trim().orEmpty()
                         val name = firstChildElementByLocalName(child, "name")?.textContent?.trim()
                             ?: child.textContent?.trim()
                             ?: id
                         agents[id] = name
-                        if (artist == null && attrAny(child, "type").equals("person", ignoreCase = true)) {
+                        if (isGroupOrChorusAgentDefinition(id = id, type = type, name = name)) {
+                            groupAgentIds.add(id)
+                        }
+                        if (artist == null && type.equals("person", ignoreCase = true) && id !in groupAgentIds) {
                             artist = name
                         }
                     }
@@ -166,15 +173,40 @@ object TtmlParser {
         val body = firstChildElementByLocalName(root, "body")
         val dur = body?.let { TtmlTimeParser.parseToMillis(attrAny(it, "dur"), tickRate, frameRate) }
 
-        return TtmlMetadata(
-            title = title,
-            artist = artist,
-            language = rootLang,
-            copyright = copyright,
-            durationMs = dur,
-            agents = agents,
-        ) to itunesBundle
+        return Triple(
+            TtmlMetadata(
+                title = title,
+                artist = artist,
+                language = rootLang,
+                copyright = copyright,
+                durationMs = dur,
+                agents = agents,
+            ),
+            itunesBundle,
+            groupAgentIds,
+        )
     }
+
+    private fun isGroupOrChorusAgentDefinition(id: String, type: String, name: String): Boolean {
+        if (type.equals("group", ignoreCase = true)) return true
+        if (id.equals("v1000", ignoreCase = true)) return true
+        val normalizedName = name.trim()
+        if (normalizedName.isEmpty()) return false
+        return CHORUS_AGENT_NAME_REGEX.containsMatchIn(normalizedName)
+    }
+
+    private fun isChorusAgentRef(agentId: String?, groupAgentIds: Set<String>): Boolean {
+        val raw = agentId?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        if (raw in groupAgentIds) return true
+        if (raw.equals("v1000", ignoreCase = true)) return true
+        val tokens = raw.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (tokens.size > 1) return true
+        return tokens.any { it in groupAgentIds || it.equals("v1000", ignoreCase = true) }
+    }
+
+    private val CHORUS_AGENT_NAME_REGEX = Regex(
+        """(?i)(\b(chorus|unison|ensemble|all|both|together|group)\b|合唱|全員|全員合唱|齐唱|合聲)""",
+    )
 
     /**
      * Parses Apple Music / AMLL `<iTunesMetadata>` block:
@@ -327,6 +359,7 @@ object TtmlParser {
         tickRate: Double,
         frameRate: Double,
         primaryAgentId: String?,
+        groupAgentIds: Set<String>,
         itunesBundle: ITunesMetadataBundle,
         outLines: MutableList<LyricLine>,
     ) {
@@ -352,6 +385,7 @@ object TtmlParser {
                         tickRate = tickRate,
                         frameRate = frameRate,
                         primaryAgentId = primaryAgentId,
+                        groupAgentIds = groupAgentIds,
                         itunesBundle = itunesBundle,
                         outLines = outLines,
                     )
@@ -367,6 +401,7 @@ object TtmlParser {
                         tickRate = tickRate,
                         frameRate = frameRate,
                         primaryAgentId = primaryAgentId,
+                        groupAgentIds = groupAgentIds,
                         itunesBundle = itunesBundle,
                     )
                     if (line != null && (line.segments.isNotEmpty() || line.plainText.isNotBlank())) {
@@ -406,6 +441,7 @@ object TtmlParser {
         tickRate: Double,
         frameRate: Double,
         primaryAgentId: String?,
+        groupAgentIds: Set<String>,
         itunesBundle: ITunesMetadataBundle,
     ): LyricLine? {
         val beginMs = TtmlTimeParser.parseToMillis(attrAny(p, "begin"), tickRate, frameRate) ?: inheritedBeginMs
@@ -416,7 +452,8 @@ object TtmlParser {
         val itunesKey = attrAny(p, "key")?.trim()
         val agentId = attrAny(p, "agent")
         val songPart = attrAny(p, "songPart") ?: inheritedSongPart
-        val isRightAligned = primaryAgentId != null && agentId != null && agentId != primaryAgentId
+        val isCentered = isChorusAgentRef(agentId, groupAgentIds)
+        val isRightAligned = !isCentered && primaryAgentId != null && agentId != null && agentId != primaryAgentId
         val role = attrAny(p, "role")?.lowercase()
         val isBackgroundLine = role == "x-bg"
 
@@ -485,6 +522,7 @@ object TtmlParser {
             songPart = songPart?.trim()?.takeIf { it.isNotEmpty() },
             agentId = agentId,
             isRightAligned = isRightAligned,
+            isCentered = isCentered,
             isBackground = isBackgroundLine,
             backgroundSegments = rubyAlignedBg,
         )

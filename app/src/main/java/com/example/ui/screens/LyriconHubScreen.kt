@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Subtitles
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.model.AudioDecoderMode
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
@@ -73,6 +75,10 @@ fun LyriconHubScreen(
     resolvedPalette: LyricThemePalette? = null,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onSelectThemeMode: (ThemeMode) -> Unit = {},
+    audioDecoderMode: AudioDecoderMode = AudioDecoderMode.HARDWARE,
+    onSelectAudioDecoderMode: (AudioDecoderMode) -> Unit = {},
+    replayGainEnabled: Boolean = false,
+    onToggleReplayGain: (Boolean) -> Unit = {},
 ) {
     val isDark = LocalIsDarkTheme.current
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -221,6 +227,84 @@ fun LyriconHubScreen(
                     checked = styleConfig.loadOriginalCover,
                     onCheckedChange = { onUpdateConfig(styleConfig.copy(loadOriginalCover = it)) },
                     testTag = "settings_switch_load_original_cover",
+                )
+            }
+        }
+
+        // Audio Decoder Selection Card
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(cardBg)
+                    .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.Memory, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = stringResource(R.string.settings_decoder_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = onSurface,
+                    )
+                }
+                val decoderOptions = listOf(
+                    Triple(
+                        AudioDecoderMode.HARDWARE,
+                        R.string.decoder_hardware_title,
+                        R.string.decoder_hardware_desc,
+                    ),
+                    Triple(
+                        AudioDecoderMode.SOFTWARE,
+                        R.string.decoder_software_title,
+                        R.string.decoder_software_desc,
+                    ),
+                )
+                decoderOptions.forEach { (mode, titleRes, descRes) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onSelectAudioDecoderMode(mode) }
+                            .padding(horizontal = 4.dp, vertical = 6.dp)
+                            .testTag("decoder_option_${mode.name.lowercase()}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RadioButton(
+                            selected = audioDecoderMode == mode,
+                            onClick = { onSelectAudioDecoderMode(mode) },
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(titleRes),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = onSurface,
+                            )
+                            Text(
+                                text = stringResource(descRes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = dividerColor)
+                LyriconToggleRow(
+                    title = stringResource(R.string.settings_replay_gain_title),
+                    subtitle = stringResource(R.string.settings_replay_gain_desc),
+                    checked = replayGainEnabled,
+                    onCheckedChange = onToggleReplayGain,
+                    testTag = "settings_switch_replay_gain",
                 )
             }
         }

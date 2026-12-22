@@ -118,6 +118,7 @@ fun NowPlayingScreen(
     onOpenQueue: () -> Unit = {},
     onShowMessage: (String) -> Unit = {},
     positionMsFlow: StateFlow<Long>? = null,
+    replayGainEnabled: Boolean = false,
 ) {
     if (track == null) {
         EmptyPlayerState(
@@ -204,6 +205,9 @@ fun NowPlayingScreen(
                         onNext = onNext,
                         onToggleView = onToggleView,
                         onOpenStyleSheet = onOpenStyleSheet,
+                        replayGainEnabled = replayGainEnabled,
+                        replayGainDb = track.replayGainDb,
+                        replayGainPeak = track.replayGainPeak,
                     )
                 }
 
@@ -401,6 +405,9 @@ fun NowPlayingScreen(
                     onNext = onNext,
                     onToggleView = onToggleView,
                     onOpenStyleSheet = onOpenStyleSheet,
+                    replayGainEnabled = replayGainEnabled,
+                    replayGainDb = track.replayGainDb,
+                    replayGainPeak = track.replayGainPeak,
                 )
             }
         }
@@ -805,6 +812,9 @@ private fun LivePlaybackControlsBar(
     onNext: () -> Unit,
     onToggleView: () -> Unit,
     onOpenStyleSheet: () -> Unit,
+    replayGainEnabled: Boolean = false,
+    replayGainDb: Float? = null,
+    replayGainPeak: Float? = null,
 ) {
     val livePos = if (positionMsFlow != null) {
         val collected by positionMsFlow.collectAsStateWithLifecycle()
@@ -829,6 +839,9 @@ private fun LivePlaybackControlsBar(
         onNext = onNext,
         onToggleView = onToggleView,
         onOpenStyleSheet = onOpenStyleSheet,
+        replayGainEnabled = replayGainEnabled,
+        replayGainDb = replayGainDb,
+        replayGainPeak = replayGainPeak,
     )
 }
 

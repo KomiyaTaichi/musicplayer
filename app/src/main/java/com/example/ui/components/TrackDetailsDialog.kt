@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AudioQualityInfo
 import com.example.model.LibraryCatalog
+import com.example.model.ReplayGainCalculator
+import com.example.model.ReplayGainInfo
 import com.example.model.TrackItem
 import com.example.parser.AudioQualityInspector
 import com.example.parser.EmbeddedMediaMetadataExtractor
@@ -91,6 +93,9 @@ fun TrackDetailsDialog(
         )
     }
     var isLoadingQuality by remember(track.id, track.audioUri) { mutableStateOf(true) }
+    var replayGain by remember(track.id, track.audioUri, track.replayGainDb, track.replayGainPeak) {
+        mutableStateOf(ReplayGainInfo(track.replayGainDb, track.replayGainPeak))
+    }
     var embeddedLyrics by remember(track.id, track.audioUri) { mutableStateOf<String?>(null) }
     var isLoadingEmbeddedLyrics by remember(track.id, track.audioUri) {
         mutableStateOf(!track.audioUri.isNullOrBlank())
@@ -103,6 +108,14 @@ fun TrackDetailsDialog(
             AudioQualityInspector.inspectDetailed(context, track, audioQuality)
         }
         qualityDetails = resolvedDetails
+        if (track.replayGainDb == null && track.replayGainPeak == null && !track.audioUri.isNullOrBlank()) {
+            val extractedGain = withContext(Dispatchers.IO) {
+                EmbeddedMediaMetadataExtractor.extractReplayGain(context, Uri.parse(track.audioUri))
+            }
+            if (extractedGain.gainDb != null || extractedGain.peak != null) {
+                replayGain = extractedGain
+            }
+        }
         isLoadingQuality = false
     }
 
@@ -238,6 +251,13 @@ fun TrackDetailsDialog(
                     DetailInfoRow("比特率", bitrateLabel)
                     DetailInfoRow("位元深度", bitDepthLabel)
                     DetailInfoRow("通道數", channelLabel)
+                    DetailInfoRow(
+                        "回放增益",
+                        ReplayGainCalculator.formatDetailValue(replayGain.gainDb, replayGain.peak),
+                    )
+                    replayGain.peak?.takeIf { it.isFinite() && it > 0f }?.let { peak ->
+                        DetailInfoRow("回放增益峰值", ReplayGainCalculator.formatPeak(peak))
+                    }
                 }
 
                 DetailSection("內嵌歌詞") {

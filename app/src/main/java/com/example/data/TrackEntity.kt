@@ -31,6 +31,8 @@ data class TrackEntity(
     val albumArtist: String = "",
     val trackNumber: Int = 0,
     val discNumber: Int = 0,
+    val replayGainDb: Float? = null,
+    val replayGainPeak: Float? = null,
 ) {
     fun toTrackItem(): TrackItem = TrackItem(
         id = id,
@@ -57,6 +59,8 @@ data class TrackEntity(
         bitDepth = bitDepth,
         trackNumber = trackNumber,
         discNumber = discNumber,
+        replayGainDb = replayGainDb,
+        replayGainPeak = replayGainPeak,
     )
 
     companion object {
@@ -85,6 +89,8 @@ data class TrackEntity(
             albumArtist = item.albumArtist,
             trackNumber = item.trackNumber,
             discNumber = item.discNumber,
+            replayGainDb = item.replayGainDb,
+            replayGainPeak = item.replayGainPeak,
         )
     }
 }

@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import com.example.model.LibraryCatalog
+import com.example.model.ReplayGainCalculator
+import com.example.model.ReplayGainInfo
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -28,6 +30,8 @@ data class ExtractedAudioMetadata(
     val bitDepth: Int = 0,
     val trackNumber: Int = 0,
     val discNumber: Int = 0,
+    val replayGainDb: Float? = null,
+    val replayGainPeak: Float? = null,
 )
 
 /**
@@ -75,6 +79,7 @@ object EmbeddedMediaMetadataExtractor {
 
         var embeddedLyrics: String? = null
         var fallbackCoverBytes: ByteArray? = null
+        var replayGain = ReplayGainInfo()
 
         // Parse container tags directly from stream to recover embedded lyrics (and fallback cover)
         runCatching {
@@ -85,14 +90,18 @@ object EmbeddedMediaMetadataExtractor {
                         val parsed = parseId3v2(header)
                         embeddedLyrics = parsed.lyrics
                         fallbackCoverBytes = parsed.coverBytes
+                        replayGain = parsed.replayGain
                     }
                     header.startsWithAscii("fLaC") -> {
                         val parsed = parseFlac(header)
                         embeddedLyrics = parsed.lyrics
                         fallbackCoverBytes = parsed.coverBytes
+                        replayGain = parsed.replayGain
                     }
                     header.startsWithAscii("OggS") -> {
-                        embeddedLyrics = parseOggComments(header)
+                        val parsed = parseOggComments(header)
+                        embeddedLyrics = parsed.lyrics
+                        replayGain = parsed.replayGain
                     }
                     header.size >= 12 &&
                         header[4] == 'f'.code.toByte() &&
@@ -100,13 +109,14 @@ object EmbeddedMediaMetadataExtractor {
                         header[6] == 'y'.code.toByte() &&
                         header[7] == 'p'.code.toByte() -> {
                         val parsed = parseMp4Atoms(header)
-                        val resolved = if (parsed.lyrics == null && parsed.coverBytes == null) {
+                        val resolved = if (parsed.lyrics == null && parsed.coverBytes == null && parsed.replayGain.gainDb == null) {
                             parseMp4FromFileDescriptor(context, uri) ?: parsed
                         } else {
                             parsed
                         }
                         embeddedLyrics = resolved.lyrics
                         fallbackCoverBytes = resolved.coverBytes
+                        replayGain = resolved.replayGain
                     }
                 }
             }
@@ -131,7 +141,35 @@ object EmbeddedMediaMetadataExtractor {
             bitDepth = specs.bitDepth,
             trackNumber = trackNumber,
             discNumber = discNumber,
+            replayGainDb = replayGain.gainDb,
+            replayGainPeak = replayGain.peak,
         )
+    }
+
+    /**
+     * Reads embedded ReplayGain / Opus R128 tags without decoding artwork or writing cache files.
+     */
+    fun extractReplayGain(context: Context, uri: Uri): ReplayGainInfo {
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val header = readUpTo(stream, MAX_SCAN_BYTES)
+                when {
+                    header.startsWithAscii("ID3") -> parseId3v2(header).replayGain
+                    header.startsWithAscii("fLaC") -> parseFlac(header).replayGain
+                    header.startsWithAscii("OggS") -> parseOggComments(header).replayGain
+                    header.size >= 12 &&
+                        header[4] == 'f'.code.toByte() &&
+                        header[5] == 't'.code.toByte() &&
+                        header[6] == 'y'.code.toByte() &&
+                        header[7] == 'p'.code.toByte() -> {
+                        val parsed = parseMp4Atoms(header)
+                        if (parsed.replayGain.gainDb != null) parsed.replayGain
+                        else parseMp4FromFileDescriptor(context, uri)?.replayGain ?: parsed.replayGain
+                    }
+                    else -> ReplayGainInfo()
+                }
+            } ?: ReplayGainInfo()
+        }.getOrDefault(ReplayGainInfo())
     }
 
     /**
@@ -145,7 +183,7 @@ object EmbeddedMediaMetadataExtractor {
                 val lyrics = when {
                     header.startsWithAscii("ID3") -> parseId3v2(header).lyrics
                     header.startsWithAscii("fLaC") -> parseFlac(header).lyrics
-                    header.startsWithAscii("OggS") -> parseOggComments(header)
+                    header.startsWithAscii("OggS") -> parseOggComments(header).lyrics
                     header.size >= 12 &&
                         header[4] == 'f'.code.toByte() &&
                         header[5] == 't'.code.toByte() &&
@@ -209,7 +247,32 @@ object EmbeddedMediaMetadataExtractor {
     private data class TagParseResult(
         val lyrics: String? = null,
         val coverBytes: ByteArray? = null,
+        val replayGain: ReplayGainInfo = ReplayGainInfo(),
     )
+
+    private class ReplayGainCollector {
+        var trackGainDb: Float? = null
+        var trackPeak: Float? = null
+        var albumGainDb: Float? = null
+        var albumPeak: Float? = null
+        var r128TrackGainDb: Float? = null
+
+        fun record(keyUpper: String, value: String) {
+            when (keyUpper) {
+                "REPLAYGAIN_TRACK_GAIN" -> if (trackGainDb == null) trackGainDb = ReplayGainCalculator.parseGainDb(value)
+                "REPLAYGAIN_TRACK_PEAK" -> if (trackPeak == null) trackPeak = ReplayGainCalculator.parsePeak(value)
+                "REPLAYGAIN_ALBUM_GAIN" -> if (albumGainDb == null) albumGainDb = ReplayGainCalculator.parseGainDb(value)
+                "REPLAYGAIN_ALBUM_PEAK" -> if (albumPeak == null) albumPeak = ReplayGainCalculator.parsePeak(value)
+                "R128_TRACK_GAIN" -> if (r128TrackGainDb == null) r128TrackGainDb = ReplayGainCalculator.parseR128GainDb(value)
+            }
+        }
+
+        fun build(): ReplayGainInfo {
+            val gain = trackGainDb ?: r128TrackGainDb ?: albumGainDb
+            val peak = trackPeak ?: albumPeak
+            return ReplayGainInfo(gainDb = gain, peak = peak)
+        }
+    }
 
     // --- ID3v2.3 / ID3v2.4 (MP3) ---
     private fun parseId3v2(data: ByteArray): TagParseResult {
@@ -230,6 +293,7 @@ object EmbeddedMediaMetadataExtractor {
             }
         }
         val lyricsCandidates = mutableListOf<String>()
+        val rgCollector = ReplayGainCollector()
         var syltFallback: String? = null
         var coverBytes: ByteArray? = null
 
@@ -255,6 +319,8 @@ object EmbeddedMediaMetadataExtractor {
                             descUpper.contains("ELRC") || descUpper.contains("LRC")
                         ) {
                             lyricsCandidates.add(pair.second)
+                        } else if (descUpper.startsWith("REPLAYGAIN_") || descUpper == "R128_TRACK_GAIN") {
+                            rgCollector.record(descUpper, pair.second)
                         }
                     }
                 }
@@ -273,7 +339,7 @@ object EmbeddedMediaMetadataExtractor {
         }
 
         val bestLyrics = pickBestLyrics(lyricsCandidates, syltFallback)
-        return TagParseResult(lyrics = bestLyrics, coverBytes = coverBytes)
+        return TagParseResult(lyrics = bestLyrics, coverBytes = coverBytes, replayGain = rgCollector.build())
     }
 
     private fun parseUsltFrame(data: ByteArray, start: Int, end: Int): String? {
@@ -343,6 +409,7 @@ object EmbeddedMediaMetadataExtractor {
     private fun parseFlac(data: ByteArray): TagParseResult {
         var pos = 4
         val lyricsCandidates = mutableListOf<String>()
+        val rgCollector = ReplayGainCollector()
         var coverBytes: ByteArray? = null
 
         while (pos + 4 <= data.size) {
@@ -357,17 +424,27 @@ object EmbeddedMediaMetadataExtractor {
             if (blockEnd > data.size) break
 
             when (blockType) {
-                4 -> parseVorbisComments(data, blockStart, blockEnd, lyricsCandidates)
+                4 -> parseVorbisComments(data, blockStart, blockEnd, lyricsCandidates, rgCollector)
                 6 -> if (coverBytes == null) coverBytes = parseFlacPicture(data, blockStart, blockEnd)
             }
             if (isLast) break
             pos = blockEnd
         }
 
-        return TagParseResult(lyrics = pickBestLyrics(lyricsCandidates, null), coverBytes = coverBytes)
+        return TagParseResult(
+            lyrics = pickBestLyrics(lyricsCandidates, null),
+            coverBytes = coverBytes,
+            replayGain = rgCollector.build(),
+        )
     }
 
-    private fun parseVorbisComments(data: ByteArray, start: Int, end: Int, outLyrics: MutableList<String>) {
+    private fun parseVorbisComments(
+        data: ByteArray,
+        start: Int,
+        end: Int,
+        outLyrics: MutableList<String>,
+        rgCollector: ReplayGainCollector,
+    ) {
         var pos = start
         if (pos + 4 > end) return
         val vendorLen = littleEndianInt(data, pos)
@@ -387,11 +464,14 @@ object EmbeddedMediaMetadataExtractor {
             if (eq > 0) {
                 val key = entry.substring(0, eq).uppercase()
                 val value = entry.substring(eq + 1).trim()
-                if (value.isNotEmpty() &&
-                    (key == "LYRICS" || key == "UNSYNCEDLYRICS" || key == "SYNCEDLYRICS" ||
-                        key == "TTML" || key == "ELRC" || key.contains("LYRIC"))
-                ) {
-                    outLyrics.add(value)
+                if (value.isNotEmpty()) {
+                    if (key == "LYRICS" || key == "UNSYNCEDLYRICS" || key == "SYNCEDLYRICS" ||
+                        key == "TTML" || key == "ELRC" || key.contains("LYRIC")
+                    ) {
+                        outLyrics.add(value)
+                    } else if (key.startsWith("REPLAYGAIN_") || key == "R128_TRACK_GAIN") {
+                        rgCollector.record(key, value)
+                    }
                 }
             }
         }
@@ -416,26 +496,31 @@ object EmbeddedMediaMetadataExtractor {
     }
 
     // --- OGG Vorbis / Opus ---
-    private fun parseOggComments(data: ByteArray): String? {
+    private fun parseOggComments(data: ByteArray): TagParseResult {
         val candidates = mutableListOf<String>()
+        val rgCollector = ReplayGainCollector()
         val vorbisMarker = "\u0003vorbis".toByteArray(Charsets.ISO_8859_1)
         val opusMarker = "OpusTags".toByteArray(Charsets.ISO_8859_1)
 
         val vIdx = indexOfBytes(data, vorbisMarker)
         if (vIdx >= 0) {
-            parseVorbisComments(data, vIdx + vorbisMarker.size, data.size, candidates)
+            parseVorbisComments(data, vIdx + vorbisMarker.size, data.size, candidates, rgCollector)
         } else {
             val oIdx = indexOfBytes(data, opusMarker)
             if (oIdx >= 0) {
-                parseVorbisComments(data, oIdx + opusMarker.size, data.size, candidates)
+                parseVorbisComments(data, oIdx + opusMarker.size, data.size, candidates, rgCollector)
             }
         }
-        return pickBestLyrics(candidates, null)
+        return TagParseResult(
+            lyrics = pickBestLyrics(candidates, null),
+            replayGain = rgCollector.build(),
+        )
     }
 
     // --- MP4 / M4A (`moov` -> `udta` -> `meta` -> `ilst`) ---
     private fun parseMp4Atoms(data: ByteArray): TagParseResult {
         val lyricsCandidates = mutableListOf<String>()
+        val rgCollector = ReplayGainCollector()
         var coverBytes: ByteArray? = null
 
         fun walk(start: Int, end: Int, parentName: String = "") {
@@ -468,7 +553,13 @@ object EmbeddedMediaMetadataExtractor {
                     }
                     "----" -> {
                         if (parentName == "ilst") {
-                            extractMp4FreeformLyric(data, contentStart, boxEnd)?.let { lyricsCandidates.add(it) }
+                            extractMp4FreeformTag(data, contentStart, boxEnd)?.let { (nameUpper, text) ->
+                                if (nameUpper.contains("LYRIC") || nameUpper.contains("TTML")) {
+                                    lyricsCandidates.add(text)
+                                } else if (nameUpper.startsWith("REPLAYGAIN_") || nameUpper == "R128_TRACK_GAIN") {
+                                    rgCollector.record(nameUpper, text)
+                                }
+                            }
                         }
                     }
                 }
@@ -477,7 +568,11 @@ object EmbeddedMediaMetadataExtractor {
         }
 
         walk(0, data.size)
-        return TagParseResult(lyrics = pickBestLyrics(lyricsCandidates, null), coverBytes = coverBytes)
+        return TagParseResult(
+            lyrics = pickBestLyrics(lyricsCandidates, null),
+            coverBytes = coverBytes,
+            replayGain = rgCollector.build(),
+        )
     }
 
     /**
@@ -553,7 +648,7 @@ object EmbeddedMediaMetadataExtractor {
         return null
     }
 
-    private fun extractMp4FreeformLyric(data: ByteArray, start: Int, end: Int): String? {
+    private fun extractMp4FreeformTag(data: ByteArray, start: Int, end: Int): Pair<String, String>? {
         var pos = start
         var name = ""
         var text: String? = null
@@ -571,7 +666,7 @@ object EmbeddedMediaMetadataExtractor {
             }
             pos += size
         }
-        return if (!text.isNullOrBlank() && (name.contains("LYRIC") || name.contains("TTML"))) text else null
+        return if (!text.isNullOrBlank() && name.isNotBlank()) name to text else null
     }
 
     /**

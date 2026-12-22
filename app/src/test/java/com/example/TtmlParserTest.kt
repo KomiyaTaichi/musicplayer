@@ -188,6 +188,50 @@ class TtmlParserTest {
     }
 
     @Test
+    fun parseChorusAndDuetAgents_centersChorusAndRightAlignsSecondSolo() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name>Sora</ttm:name></ttm:agent>
+                  <ttm:agent type="person" xml:id="v2"><ttm:name>Kael</ttm:name></ttm:agent>
+                  <ttm:agent type="group" xml:id="g1"><ttm:name>Ensemble</ttm:name></ttm:agent>
+                  <ttm:agent type="person" xml:id="v3"><ttm:name>Chorus</ttm:name></ttm:agent>
+                </metadata>
+              </head>
+              <body>
+                <div>
+                  <p begin="00:00.000" end="00:03.000" ttm:agent="v1">Solo A</p>
+                  <p begin="00:03.000" end="00:06.000" ttm:agent="v2">Solo B</p>
+                  <p begin="00:06.000" end="00:09.000" ttm:agent="g1">Group line</p>
+                  <p begin="00:09.000" end="00:12.000" ttm:agent="v3">Chorus line</p>
+                  <p begin="00:12.000" end="00:15.000" ttm:agent="v1000">All together</p>
+                  <p begin="00:15.000" end="00:18.000" ttm:agent="v1 v2">Duet line</p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue(result is TtmlParseResult.Success)
+        val lines = (result as TtmlParseResult.Success).document.lines
+        assertEquals(6, lines.size)
+
+        // Solo A (primary) -> left (default)
+        assertTrue(!lines[0].isCentered && !lines[0].isRightAligned)
+        // Solo B (secondary person) -> right
+        assertTrue(!lines[1].isCentered && lines[1].isRightAligned)
+        // type="group" -> centered
+        assertTrue(lines[2].isCentered && !lines[2].isRightAligned)
+        // name="Chorus" -> centered
+        assertTrue(lines[3].isCentered && !lines[3].isRightAligned)
+        // standard Apple Music/AMLL v1000 -> centered
+        assertTrue(lines[4].isCentered && !lines[4].isRightAligned)
+        // space-separated multi-agent "v1 v2" -> centered
+        assertTrue(lines[5].isCentered && !lines[5].isRightAligned)
+    }
+
+    @Test
     fun parseMalformedXml_returnsErrorGracefully() {
         assertTrue(TtmlParser.parse("<tt><body><p>unclosed") is TtmlParseResult.Error)
         assertTrue(TtmlParser.parse("   ") is TtmlParseResult.Error)

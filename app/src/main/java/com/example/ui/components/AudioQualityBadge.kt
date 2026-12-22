@@ -40,10 +40,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.net.Uri
 import com.example.model.AudioQualityInfo
 import com.example.model.AudioQualityTier
+import com.example.model.ReplayGainCalculator
+import com.example.model.ReplayGainInfo
 import com.example.model.TrackItem
 import com.example.parser.AudioQualityInspector
+import com.example.parser.EmbeddedMediaMetadataExtractor
 import com.example.parser.TtmlTimeParser
 import com.example.ui.theme.LocalIsDarkTheme
 import java.util.Locale
@@ -205,6 +209,9 @@ fun AudioQualityDetailDialog(
         )
     }
     var isLoading by remember(track.id, track.audioUri) { mutableStateOf(true) }
+    var replayGain by remember(track.id, track.audioUri, track.replayGainDb, track.replayGainPeak) {
+        mutableStateOf(ReplayGainInfo(track.replayGainDb, track.replayGainPeak))
+    }
 
     LaunchedEffect(track.id, track.audioUri) {
         isLoading = true
@@ -212,6 +219,14 @@ fun AudioQualityDetailDialog(
             AudioQualityInspector.inspectDetailed(context, track, initialQuality)
         }
         details = resolved
+        if (track.replayGainDb == null && track.replayGainPeak == null && !track.audioUri.isNullOrBlank()) {
+            val extractedGain = withContext(Dispatchers.IO) {
+                EmbeddedMediaMetadataExtractor.extractReplayGain(context, Uri.parse(track.audioUri))
+            }
+            if (extractedGain.gainDb != null || extractedGain.peak != null) {
+                replayGain = extractedGain
+            }
+        }
         isLoading = false
     }
 
@@ -327,6 +342,15 @@ fun AudioQualityDetailDialog(
                     QualitySpecRow("位元深度", bitDepthLabel)
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                     QualitySpecRow("通道數", channelLabel)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    QualitySpecRow(
+                        "回放增益",
+                        ReplayGainCalculator.formatDetailValue(replayGain.gainDb, replayGain.peak),
+                    )
+                    replayGain.peak?.takeIf { it.isFinite() && it > 0f }?.let { peak ->
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                        QualitySpecRow("回放增益峰值", ReplayGainCalculator.formatPeak(peak))
+                    }
                     if (details.durationMs > 0L || details.fileSizeBytes > 0L) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                         val extraMeta = buildList {

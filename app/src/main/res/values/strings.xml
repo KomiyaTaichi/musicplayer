@@ -65,6 +65,13 @@
     <string name="theme_system">跟隨系統</string>
     <string name="theme_dark">深色模式</string>
     <string name="theme_light">淺色模式</string>
+    <string name="settings_decoder_title">音訊解碼方式</string>
+    <string name="decoder_hardware_title">硬體解碼</string>
+    <string name="decoder_hardware_desc">優先使用裝置硬體解碼，不支援或失敗時自動回退至 FFmpeg 軟體解碼</string>
+    <string name="decoder_software_title">軟體解碼</string>
+    <string name="decoder_software_desc">優先使用 FFmpeg 軟體解碼，提升特殊格式與相容性問題音檔的播放穩定度</string>
+    <string name="settings_replay_gain_title">回放增益 (ReplayGain)</string>
+    <string name="settings_replay_gain_desc">依音訊內嵌增益與峰值標籤自動平衡音量，避免不同歌曲響度落差過大與破音</string>
     <string name="cd_locate_current_track">定位目前播放的歌曲</string>
     <string name="library_tab_songs">歌曲</string>
     <string name="library_tab_artists">藝術家</string>

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AudioDecoderMode
 import com.example.model.LibrarySortField
 import com.example.model.LibrarySortOption
 import com.example.model.LyricAlignment
@@ -78,6 +79,8 @@ class StylePreferencesRepository(private val context: Context) {
         val SORT_DIRECTION = stringPreferencesKey("library_sort_direction")
         val PLAYBACK_MODE = stringPreferencesKey("playback_mode")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val AUDIO_DECODER_MODE = stringPreferencesKey("audio_decoder_mode")
+        val REPLAY_GAIN_ENABLED = booleanPreferencesKey("replay_gain_enabled")
         val HAS_UNSEEN_TRASH = booleanPreferencesKey("has_unseen_trash")
         val SHOW_EXTERNAL_LYRICO = booleanPreferencesKey("show_external_lyrico")
         val SHOW_EXTERNAL_MUSIC_TAG = booleanPreferencesKey("show_external_music_tag")
@@ -253,6 +256,28 @@ class StylePreferencesRepository(private val context: Context) {
     suspend fun saveThemeMode(mode: ThemeMode) {
         context.styleDataStore.edit { prefs ->
             prefs[Keys.THEME_MODE] = mode.name
+        }
+    }
+
+    val audioDecoderModeFlow: Flow<AudioDecoderMode> = context.styleDataStore.data.map { prefs ->
+        runCatching {
+            AudioDecoderMode.valueOf(prefs[Keys.AUDIO_DECODER_MODE] ?: AudioDecoderMode.HARDWARE.name)
+        }.getOrDefault(AudioDecoderMode.HARDWARE)
+    }
+
+    suspend fun saveAudioDecoderMode(mode: AudioDecoderMode) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.AUDIO_DECODER_MODE] = mode.name
+        }
+    }
+
+    val replayGainEnabledFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.REPLAY_GAIN_ENABLED] ?: false
+    }
+
+    suspend fun saveReplayGainEnabled(enabled: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.REPLAY_GAIN_ENABLED] = enabled
         }
     }
 
