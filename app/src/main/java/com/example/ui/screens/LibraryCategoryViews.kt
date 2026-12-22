@@ -43,6 +43,9 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -371,6 +375,7 @@ internal fun ArtistDetailScreen(
     onSelectTrack: (TrackItem) -> Unit,
     onOpenAlbum: (String, String?) -> Unit,
     styleConfig: LyricStyleConfig = LyricStyleConfig(),
+    onPlayNext: (TrackItem) -> Unit = {},
     onDeleteTrack: (String) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -507,6 +512,7 @@ internal fun ArtistDetailScreen(
                             onClick = { onSelectTrack(track) },
                             styleConfig = styleConfig,
                             onViewDetails = { detailTrackForDialog = track },
+                            onPlayNext = { onPlayNext(track) },
                             onDeleteTrack = { onDeleteTrack(track.id) },
                             onShowMessage = onShowMessage,
                         )
@@ -553,8 +559,10 @@ internal fun AlbumDetailScreen(
     scrollToTopToken: Int,
     onBack: () -> Unit,
     onSelectTrack: (TrackItem) -> Unit,
+    onPlayAlbum: (AlbumGroup) -> Unit = {},
     onOpenArtist: (String) -> Unit,
     styleConfig: LyricStyleConfig = LyricStyleConfig(),
+    onPlayNext: (TrackItem) -> Unit = {},
     onDeleteTrack: (String) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -592,6 +600,10 @@ internal fun AlbumDetailScreen(
         }
 
         val accent = album.coverTrack?.let { Color(it.accentHex) } ?: MaterialTheme.colorScheme.primary
+        val playAllContentColor = if (accent.luminance() > 0.45f) Color(0xFF0B1215) else Color.White
+        val isMultiDisc = remember(album.tracks) {
+            album.tracks.map { it.discNumber }.filter { it > 0 }.distinct().size > 1
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -602,10 +614,14 @@ internal fun AlbumDetailScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
@@ -704,6 +720,33 @@ internal fun AlbumDetailScreen(
                         )
                     }
                 }
+
+                Button(
+                    onClick = { onPlayAlbum(album) },
+                    enabled = album.tracks.isNotEmpty(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accent,
+                        contentColor = playAllContentColor,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("album_play_all_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.library_album_play_all),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                    )
+                }
+                }
             }
 
             itemsIndexed(items = album.tracks, key = { _, track -> track.id }) { index, track ->
@@ -712,9 +755,10 @@ internal fun AlbumDetailScreen(
                     albumArtist = album.albumArtist,
                 )
                 val normalizedTrackArtist = LibraryCatalog.normalizeArtistName(track.artist)
+                val displayTrackNumber = if (!isMultiDisc && track.trackNumber > 0) track.trackNumber else index + 1
                 DetailTrackRow(
                     track = track,
-                    indexNumber = index + 1,
+                    indexNumber = displayTrackNumber,
                     isSelected = track.id == currentTrackId,
                     isPlaying = isPlaying,
                     subtitleText = if (showArtist) normalizedTrackArtist else null,
@@ -723,6 +767,7 @@ internal fun AlbumDetailScreen(
                     onClick = { onSelectTrack(track) },
                     styleConfig = styleConfig,
                     onViewDetails = { detailTrackForDialog = track },
+                    onPlayNext = { onPlayNext(track) },
                     onDeleteTrack = { onDeleteTrack(track.id) },
                     onShowMessage = onShowMessage,
                 )
@@ -787,6 +832,7 @@ private fun DetailTrackRow(
     onClick: () -> Unit,
     styleConfig: LyricStyleConfig = LyricStyleConfig(),
     onViewDetails: () -> Unit = {},
+    onPlayNext: () -> Unit = {},
     onDeleteTrack: () -> Unit = {},
     onShowMessage: (String) -> Unit = {},
 ) {
@@ -957,6 +1003,7 @@ private fun DetailTrackRow(
         styleConfig = styleConfig,
         onDismiss = { showTrackMenu = false },
         onViewDetails = onViewDetails,
+        onPlayNext = onPlayNext,
         onShare = { TrackActionHelper.shareTrack(context, track)?.let(onShowMessage) },
         onOpenExternal = { app -> TrackActionHelper.openInExternalApp(context, track, app)?.let(onShowMessage) },
         onRemove = onDeleteTrack,

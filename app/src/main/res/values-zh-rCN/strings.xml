@@ -58,4 +58,5 @@
     <string name="about_title">关于应用</string>
     <string name="about_package_label">包名</string>
     <string name="lyricon_tip">实机使用提示：请在词幕 App 中启用“Fox\'s Music Player”提供端，并确认 LSPosed 作用域已勾选 System UI。</string>
+    <string name="library_album_play_all">全部播放</string>
 </resources>

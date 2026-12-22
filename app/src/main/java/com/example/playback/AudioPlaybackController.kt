@@ -3,10 +3,12 @@ package com.example.playback
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -92,6 +94,12 @@ class AudioPlaybackController(
                 _isPlaying.value = false
                 onTrackEnded()
             }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            stopTicker()
+            _isPlaying.value = false
+            Log.w("AudioPlaybackController", "Playback error (${error.errorCodeName}): ${error.message}", error)
         }
     }
 
@@ -222,6 +230,14 @@ class AudioPlaybackController(
 
     private fun metadataKey(track: TrackItem): String {
         return "${track.id}|${track.title}|${track.artist}|${track.album}|${track.coverUri.orEmpty()}"
+    }
+
+    fun pause() {
+        stopTicker()
+        val ctrl = controller ?: return
+        ctrl.playWhenReady = false
+        ctrl.pause()
+        _isPlaying.value = false
     }
 
     fun togglePlayPause() {

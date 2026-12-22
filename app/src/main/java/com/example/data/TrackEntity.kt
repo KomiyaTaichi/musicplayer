@@ -29,6 +29,8 @@ data class TrackEntity(
     val sampleRateHz: Int = 0,
     val bitDepth: Int = 0,
     val albumArtist: String = "",
+    val trackNumber: Int = 0,
+    val discNumber: Int = 0,
 ) {
     fun toTrackItem(): TrackItem = TrackItem(
         id = id,
@@ -53,6 +55,8 @@ data class TrackEntity(
         bitrateKbps = bitrateKbps,
         sampleRateHz = sampleRateHz,
         bitDepth = bitDepth,
+        trackNumber = trackNumber,
+        discNumber = discNumber,
     )
 
     companion object {
@@ -79,6 +83,8 @@ data class TrackEntity(
             sampleRateHz = item.sampleRateHz,
             bitDepth = item.bitDepth,
             albumArtist = item.albumArtist,
+            trackNumber = item.trackNumber,
+            discNumber = item.discNumber,
         )
     }
 }

@@ -78,6 +78,7 @@
     <string name="library_not_found_artist">找不到此藝術家</string>
     <string name="library_not_found_album">找不到此專輯</string>
     <string name="library_various_artists">多位藝術家</string>
+    <string name="library_album_play_all">全部播放</string>
     <string name="queue_title">播放佇列</string>
     <string name="queue_subtitle">%1$d 首 · 按住左側拖動排序</string>
     <string name="queue_empty">播放佇列目前是空的</string>

@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import com.example.model.AudioQualityClassifier
+import com.example.model.LibraryCatalog
 import com.example.model.TrackItem
 import java.io.File
 
@@ -39,6 +40,7 @@ object MediaStoreAudioScanner {
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.DATA,
             MediaStore.Audio.Media.MIME_TYPE,
+            MediaStore.Audio.Media.TRACK,
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             projectionList.add(MediaStore.Audio.Media.RELATIVE_PATH)
@@ -74,6 +76,7 @@ object MediaStoreAudioScanner {
                 val displayNameCol = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
                 val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
                 val mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
+                val trackCol = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
                 val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
                 } else -1
@@ -137,6 +140,10 @@ object MediaStoreAudioScanner {
                         (cursor.getInt(bitrateCol) / 1000).coerceAtLeast(0)
                     } else 0
                     val audioFormat = AudioQualityClassifier.normalizeCodecLabel(mimeType, displayName).orEmpty()
+                    val rawTrackNum = if (trackCol >= 0 && !cursor.isNull(trackCol)) {
+                        cursor.getInt(trackCol)
+                    } else 0
+                    val (discNumber, trackNumber) = LibraryCatalog.parseMediaStoreTrack(rawTrackNum)
 
                     results.add(
                         TrackItem(
@@ -159,6 +166,8 @@ object MediaStoreAudioScanner {
                             filePath = resolvedFilePath,
                             audioFormat = audioFormat,
                             bitrateKbps = bitrateKbps,
+                            trackNumber = trackNumber,
+                            discNumber = discNumber,
                         )
                     )
 

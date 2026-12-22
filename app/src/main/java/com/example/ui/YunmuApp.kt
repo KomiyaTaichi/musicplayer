@@ -450,6 +450,11 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     },
                                     onRescanSameFolderTtml = viewModel::rescanAllAuthorizedFolders,
                                     onClearAuthorizedFolders = viewModel::clearAuthorizedFolders,
+                                    onPlayNext = viewModel::playNext,
+                                    onPlayAlbum = { album ->
+                                        viewModel.playAlbum(album)
+                                        destination = AppDestination.PLAYER
+                                    },
                                     onDeleteTrack = viewModel::deleteTrack,
                                     removedTracks = removedTracks,
                                     hasUnseenTrash = hasUnseenTrash,

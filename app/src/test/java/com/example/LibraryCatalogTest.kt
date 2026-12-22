@@ -17,6 +17,8 @@ class LibraryCatalogTest {
         album: String,
         durationMs: Long = 180_000L,
         albumArtist: String = "",
+        trackNumber: Int = 0,
+        discNumber: Int = 0,
     ) = TrackItem(
         id = id,
         title = title,
@@ -24,6 +26,8 @@ class LibraryCatalogTest {
         album = album,
         durationMs = durationMs,
         albumArtist = albumArtist,
+        trackNumber = trackNumber,
+        discNumber = discNumber,
     )
 
     @Test
@@ -159,5 +163,38 @@ class LibraryCatalogTest {
         assertEquals(1, artists.getValue("Vaundy").tracks.size)
         assertEquals(1, artists.getValue("Milet").tracks.size)
         assertEquals(listOf("Single A"), artists.getValue("Milet").albums.map { it.name })
+    }
+
+    @Test
+    fun parseTrackAndDiscNumbers_handlesMediaStoreAndTags() {
+        assertEquals(0 to 0, LibraryCatalog.parseMediaStoreTrack(0))
+        assertEquals(0 to 5, LibraryCatalog.parseMediaStoreTrack(5))
+        assertEquals(1 to 3, LibraryCatalog.parseMediaStoreTrack(1003))
+        assertEquals(2 to 12, LibraryCatalog.parseMediaStoreTrack(2012))
+
+        assertEquals(0, LibraryCatalog.parseTagNumber(null))
+        assertEquals(0, LibraryCatalog.parseTagNumber(""))
+        assertEquals(3, LibraryCatalog.parseTagNumber("03/12"))
+        assertEquals(2, LibraryCatalog.parseTagNumber("2"))
+        assertEquals(0, LibraryCatalog.parseTagNumber("abc"))
+    }
+
+    @Test
+    fun groupByAlbum_sortsTracksByDiscAndTrackNumberThenNaturalTitle() {
+        val tracks = listOf(
+            track("d2t1", "Alpha", "Artist", "Double Album", trackNumber = 1, discNumber = 2),
+            track("u2", "Track 10", "Artist", "Double Album"),
+            track("d1t10", "Finale", "Artist", "Double Album", trackNumber = 10, discNumber = 1),
+            track("d1t2", "Second", "Artist", "Double Album", trackNumber = 2, discNumber = 1),
+            track("u1", "Track 2", "Artist", "Double Album"),
+            track("d1t1", "Zebra Intro", "Artist", "Double Album", trackNumber = 1, discNumber = 1),
+        )
+
+        val album = LibraryCatalog.findAlbum(tracks, "Double Album", "Artist")
+        assertNotNull(album)
+        assertEquals(
+            listOf("d1t1", "d1t2", "d1t10", "d2t1", "u1", "u2"),
+            album!!.tracks.map { it.id },
+        )
     }
 }

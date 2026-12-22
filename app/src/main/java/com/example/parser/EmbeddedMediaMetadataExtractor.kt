@@ -3,6 +3,7 @@ package com.example.parser
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import com.example.model.LibraryCatalog
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -25,6 +26,8 @@ data class ExtractedAudioMetadata(
     val bitrateKbps: Int = 0,
     val sampleRateHz: Int = 0,
     val bitDepth: Int = 0,
+    val trackNumber: Int = 0,
+    val discNumber: Int = 0,
 )
 
 /**
@@ -47,6 +50,8 @@ object EmbeddedMediaMetadataExtractor {
         var albumArtist: String? = null
         var album: String? = null
         var duration = 180_000L
+        var trackNumber = 0
+        var discNumber = 0
         var coverBytes: ByteArray? = null
 
         runCatching {
@@ -58,6 +63,12 @@ object EmbeddedMediaMetadataExtractor {
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let {
                 duration = it.coerceAtLeast(0L)
             }
+            trackNumber = LibraryCatalog.parseTagNumber(
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)
+            )
+            discNumber = LibraryCatalog.parseTagNumber(
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER)
+            )
             coverBytes = retriever.embeddedPicture
         }
         runCatching { retriever.release() }
@@ -118,6 +129,8 @@ object EmbeddedMediaMetadataExtractor {
             bitrateKbps = specs.bitrateKbps,
             sampleRateHz = specs.sampleRateHz,
             bitDepth = specs.bitDepth,
+            trackNumber = trackNumber,
+            discNumber = discNumber,
         )
     }
 

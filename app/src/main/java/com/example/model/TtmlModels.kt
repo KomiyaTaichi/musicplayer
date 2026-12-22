@@ -402,6 +402,8 @@ data class TrackItem(
     val bitrateKbps: Int = 0,
     val sampleRateHz: Int = 0,
     val bitDepth: Int = 0,
+    val trackNumber: Int = 0,
+    val discNumber: Int = 0,
 )
 
 enum class LyriconConnectionState {

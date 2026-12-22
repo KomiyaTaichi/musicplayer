@@ -14,6 +14,8 @@ import com.example.data.RecoveryMode
 import com.example.data.StylePreferencesRepository
 import com.example.data.TrackRepository
 import com.example.lyricon.LyriconBridge
+import com.example.model.AlbumGroup
+import com.example.model.LibraryCatalog
 import com.example.model.LibrarySortOption
 import com.example.model.LyricStyleConfig
 import com.example.model.LyriconStatus
@@ -129,20 +131,27 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _queueOrderIds = MutableStateFlow<List<String>>(emptyList())
     private val _removedFromQueueIds = MutableStateFlow<Set<String>>(emptySet())
+    private val _restrictQueueToCustomOrder = MutableStateFlow(false)
+    private val _albumSequentialOverride = MutableStateFlow(false)
 
     val playbackQueue: StateFlow<List<TrackItem>> = combine(
         tracks,
         _queueOrderIds,
         _removedFromQueueIds,
-    ) { libraryTracks, customOrder, removedIds ->
+        _restrictQueueToCustomOrder,
+    ) { libraryTracks, customOrder, removedIds, restrictToOrder ->
         val filtered = if (removedIds.isEmpty()) libraryTracks else libraryTracks.filter { it.id !in removedIds }
         if (customOrder.isEmpty()) {
             filtered
         } else {
             val byId = filtered.associateBy { it.id }
             val ordered = customOrder.mapNotNull { byId[it] }
-            val orderedSet = ordered.mapTo(HashSet()) { it.id }
-            ordered + filtered.filter { it.id !in orderedSet }
+            if (restrictToOrder) {
+                ordered
+            } else {
+                val orderedSet = ordered.mapTo(HashSet()) { it.id }
+                ordered + filtered.filter { it.id !in orderedSet }
+            }
         }
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -150,13 +159,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = emptyList(),
     )
 
-    val hasRemovedQueueItems: StateFlow<Boolean> = _removedFromQueueIds.map { it.isNotEmpty() }.stateIn(
+    val hasRemovedQueueItems: StateFlow<Boolean> = combine(
+        _removedFromQueueIds,
+        _restrictQueueToCustomOrder,
+    ) { removed, restricted ->
+        removed.isNotEmpty() || restricted
+    }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = false,
     )
 
-    val playbackMode: StateFlow<PlaybackMode> = styleRepository.playbackModeFlow.stateIn(
+    val playbackMode: StateFlow<PlaybackMode> = combine(
+        styleRepository.playbackModeFlow,
+        _albumSequentialOverride,
+    ) { saved, overrideSequential ->
+        if (overrideSequential) PlaybackMode.SEQUENTIAL else saved
+    }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = PlaybackMode.LIST_LOOP,
@@ -415,6 +434,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectTrack(track: TrackItem, autoPlay: Boolean = true) {
         viewModelScope.launch {
+            if (_restrictQueueToCustomOrder.value && track.id !in _queueOrderIds.value) {
+                _restrictQueueToCustomOrder.value = false
+                _albumSequentialOverride.value = false
+                _queueOrderIds.value = emptyList()
+                queueController.clearUpNext()
+            }
             if (track.id in _removedFromQueueIds.value) {
                 _removedFromQueueIds.value = _removedFromQueueIds.value - track.id
             }
@@ -517,22 +542,29 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    private fun currentEffectivePlaybackMode(): PlaybackMode =
+        if (_albumSequentialOverride.value) PlaybackMode.SEQUENTIAL else playbackMode.value
+
     private fun handleTrackEnded() {
         val list = playbackQueue.value
         if (list.isEmpty()) return
+        val mode = currentEffectivePlaybackMode()
         val next = queueController.nextTrack(
             tracks = list,
             currentTrackId = currentTrack.value?.id,
-            mode = playbackMode.value,
+            mode = mode,
             fromTrackEnded = true,
         )
         if (next != null) {
-            if (playbackMode.value == PlaybackMode.SINGLE_LOOP && next.id == currentTrack.value?.id) {
+            if (mode == PlaybackMode.SINGLE_LOOP && next.id == currentTrack.value?.id) {
                 seekTo(0L)
                 playbackController.togglePlayPause()
             } else {
                 selectTrack(next, autoPlay = true)
             }
+        } else {
+            playbackController.pause()
+            saveCheckpointSync()
         }
     }
 
@@ -542,10 +574,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val next = queueController.nextTrack(
             tracks = list,
             currentTrackId = currentTrack.value?.id,
-            mode = playbackMode.value,
+            mode = currentEffectivePlaybackMode(),
             fromTrackEnded = false,
         ) ?: return
         selectTrack(next, autoPlay = true)
+    }
+
+    fun playAlbum(album: AlbumGroup) {
+        val sorted = LibraryCatalog.sortAlbumTracks(album.tracks)
+        if (sorted.isEmpty()) return
+        queueController.clearUpNext()
+        queueController.resetShuffleState()
+        _removedFromQueueIds.value = emptySet()
+        _queueOrderIds.value = sorted.map { it.id }
+        _restrictQueueToCustomOrder.value = true
+        _albumSequentialOverride.value = true
+        selectTrack(sorted.first(), autoPlay = true)
+        _toastMessage.tryEmit("已開始播放「${album.name}」（共 ${sorted.size} 首，順序播放）")
     }
 
     fun skipPrevious() {
@@ -558,7 +603,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val prev = queueController.previousTrack(
             tracks = list,
             currentTrackId = currentTrack.value?.id,
-            mode = playbackMode.value,
+            mode = currentEffectivePlaybackMode(),
         ) ?: return
         selectTrack(prev, autoPlay = true)
     }
@@ -571,6 +616,32 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _queueOrderIds.value = currentIds
     }
 
+    fun playNext(track: TrackItem) {
+        val currentId = currentTrack.value?.id
+        if (currentId == track.id) {
+            _toastMessage.tryEmit("「${track.title}」正在播放中")
+            return
+        }
+        if (currentId == null) {
+            selectTrack(track, autoPlay = true)
+            return
+        }
+        if (track.id in _removedFromQueueIds.value) {
+            _removedFromQueueIds.value = _removedFromQueueIds.value - track.id
+        }
+        val orderedIds = playbackQueue.value.map { it.id }.toMutableList()
+        orderedIds.remove(track.id)
+        val currentIdx = orderedIds.indexOf(currentId)
+        if (currentIdx >= 0) {
+            orderedIds.add(currentIdx + 1, track.id)
+        } else {
+            orderedIds.add(0, track.id)
+        }
+        _queueOrderIds.value = orderedIds
+        queueController.enqueueNext(track.id)
+        _toastMessage.tryEmit("已將「${track.title}」添加至下一首播放")
+    }
+
     fun removeFromQueue(trackId: String) {
         val currentQueue = playbackQueue.value
         val wasCurrent = currentTrack.value?.id == trackId
@@ -580,6 +651,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             currentQueue.getOrNull(idx + 1) ?: currentQueue.getOrNull(idx - 1)
         } else null
 
+        queueController.removeUpNext(trackId)
         _queueOrderIds.value = currentQueue.map { it.id }.filterNot { it == trackId }
         _removedFromQueueIds.value = _removedFromQueueIds.value + trackId
 
@@ -599,8 +671,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun restoreFullQueue() {
+        queueController.clearUpNext()
         _removedFromQueueIds.value = emptySet()
         _queueOrderIds.value = emptyList()
+        _restrictQueueToCustomOrder.value = false
+        _albumSequentialOverride.value = false
     }
 
     fun updateSortOption(option: LibrarySortOption) {
@@ -610,6 +685,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updatePlaybackMode(mode: PlaybackMode) {
+        _albumSequentialOverride.value = false
         viewModelScope.launch {
             styleRepository.savePlaybackMode(mode)
         }
@@ -1388,6 +1464,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val newBitrate = if (track.bitrateKbps > 0) track.bitrateKbps else extracted.bitrateKbps
         val newSampleRate = if (track.sampleRateHz > 0) track.sampleRateHz else extracted.sampleRateHz
         val newBitDepth = if (track.bitDepth > 0) track.bitDepth else extracted.bitDepth
+        val newTrackNumber = if (track.trackNumber > 0) track.trackNumber else extracted.trackNumber
+        val newDiscNumber = if (track.discNumber > 0) track.discNumber else extracted.discNumber
 
         return track.copy(
             title = newTitle,
@@ -1402,6 +1480,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             bitrateKbps = newBitrate,
             sampleRateHz = newSampleRate,
             bitDepth = newBitDepth,
+            trackNumber = newTrackNumber,
+            discNumber = newDiscNumber,
         )
     }
 
@@ -1472,6 +1552,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             bitrateKbps = extracted.bitrateKbps,
             sampleRateHz = extracted.sampleRateHz,
             bitDepth = extracted.bitDepth,
+            trackNumber = extracted.trackNumber,
+            discNumber = extracted.discNumber,
         )
     }
 

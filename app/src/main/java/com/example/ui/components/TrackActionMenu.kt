@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Label
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
@@ -30,6 +31,7 @@ fun TrackActionDropdownMenu(
     styleConfig: LyricStyleConfig,
     onDismiss: () -> Unit,
     onViewDetails: () -> Unit,
+    onPlayNext: () -> Unit = {},
     onShare: () -> Unit,
     onOpenExternal: (ExternalAudioApp) -> Unit,
     onRemove: () -> Unit,
@@ -52,6 +54,22 @@ fun TrackActionDropdownMenu(
                 onViewDetails()
             },
             modifier = Modifier.testTag("menu_track_details_${track.id}"),
+        )
+
+        DropdownMenuItem(
+            text = { Text("添加至下一首播放") },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            },
+            onClick = {
+                onDismiss()
+                onPlayNext()
+            },
+            modifier = Modifier.testTag("menu_track_play_next_${track.id}"),
         )
 
         DropdownMenuItem(

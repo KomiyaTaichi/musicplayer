@@ -19,3 +19,6 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Media3 DefaultRenderersFactory loads FfmpegAudioRenderer via reflection
+-keep class androidx.media3.decoder.ffmpeg.** { *; }

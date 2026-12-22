@@ -58,4 +58,5 @@
     <string name="about_title">About</string>
     <string name="about_package_label">Package Name</string>
     <string name="lyricon_tip">Tip: Enable \"Fox\'s Music Player\" in the Lyricon app and check System UI in LSPosed scope.</string>
+    <string name="library_album_play_all">Play All</string>
 </resources>

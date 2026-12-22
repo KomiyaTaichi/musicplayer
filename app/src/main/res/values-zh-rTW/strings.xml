@@ -58,6 +58,7 @@
     <string name="about_title">關於應用</string>
     <string name="about_package_label">套件名稱</string>
     <string name="lyricon_tip">實機使用提示：請於詞幕 App 中啟用「Fox\'s Music Player」提供端，並確認 LSPosed 作用域已勾選 System UI。</string>
+    <string name="library_album_play_all">全部播放</string>
     <string name="queue_title">播放佇列</string>
     <string name="queue_subtitle">%1$d 首 · 按住左側拖動排序</string>
     <string name="queue_empty">播放佇列目前是空的</string>

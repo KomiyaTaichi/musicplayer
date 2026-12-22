@@ -169,12 +169,79 @@ object LibraryCatalog {
         }
     }
 
+    fun parseMediaStoreTrack(rawTrack: Int): Pair<Int, Int> {
+        if (rawTrack <= 0) return 0 to 0
+        return if (rawTrack >= 1000) {
+            (rawTrack / 1000) to (rawTrack % 1000)
+        } else {
+            0 to rawTrack
+        }
+    }
+
+    fun parseTagNumber(raw: String?): Int {
+        if (raw.isNullOrBlank()) return 0
+        val head = raw.trim().substringBefore('/').trim()
+        val match = Regex("""^\d+""").find(head) ?: return 0
+        return match.value.toIntOrNull()?.coerceAtLeast(0) ?: 0
+    }
+
+    fun sortAlbumTracks(tracks: List<TrackItem>): List<TrackItem> {
+        if (tracks.size <= 1) return tracks
+        return tracks.sortedWith { a, b ->
+            val aHasTrack = a.trackNumber > 0
+            val bHasTrack = b.trackNumber > 0
+            if (aHasTrack != bHasTrack) {
+                return@sortedWith if (aHasTrack) -1 else 1
+            }
+            if (aHasTrack) {
+                val aDisc = if (a.discNumber > 0) a.discNumber else 1
+                val bDisc = if (b.discNumber > 0) b.discNumber else 1
+                val discCmp = aDisc.compareTo(bDisc)
+                if (discCmp != 0) return@sortedWith discCmp
+                val trackCmp = a.trackNumber.compareTo(b.trackNumber)
+                if (trackCmp != 0) return@sortedWith trackCmp
+            }
+            val titleCmp = compareNaturalIgnoreCase(a.title, b.title)
+            if (titleCmp != 0) return@sortedWith titleCmp
+            compareNaturalIgnoreCase(a.filePath, b.filePath)
+        }
+    }
+
+    private fun compareNaturalIgnoreCase(a: String, b: String): Int {
+        var i = 0
+        var j = 0
+        while (i < a.length && j < b.length) {
+            val ca = a[i]
+            val cb = b[j]
+            if (ca.isDigit() && cb.isDigit()) {
+                val startA = i
+                while (i < a.length && a[i].isDigit()) i++
+                val startB = j
+                while (j < b.length && b[j].isDigit()) j++
+                val numA = a.substring(startA, i).trimStart('0').ifEmpty { "0" }
+                val numB = b.substring(startB, j).trimStart('0').ifEmpty { "0" }
+                if (numA.length != numB.length) return numA.length.compareTo(numB.length)
+                val digitCmp = numA.compareTo(numB)
+                if (digitCmp != 0) return digitCmp
+                val lenCmp = (i - startA).compareTo(j - startB)
+                if (lenCmp != 0) return lenCmp
+            } else {
+                val lowerCmp = ca.lowercaseChar().compareTo(cb.lowercaseChar())
+                if (lowerCmp != 0) return lowerCmp
+                i++
+                j++
+            }
+        }
+        return (a.length - i).compareTo(b.length - j)
+    }
+
     fun groupByAlbum(tracks: List<TrackItem>): List<AlbumGroup> {
         if (tracks.isEmpty()) return emptyList()
         val grouped = tracks.groupBy { track ->
             albumKey(normalizeAlbumName(track.album), resolveTrackAlbumArtist(track))
         }
-        return grouped.values.map { albumTracks ->
+        return grouped.values.map { rawAlbumTracks ->
+            val albumTracks = sortAlbumTracks(rawAlbumTracks)
             val first = albumTracks.first()
             val albumName = normalizeAlbumName(first.album)
             val albumArtist = resolveTrackAlbumArtist(first)

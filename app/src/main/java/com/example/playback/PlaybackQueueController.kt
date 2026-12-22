@@ -18,7 +18,21 @@ class PlaybackQueueController(
 ) {
     private val smartShuffleBag = mutableListOf<String>()
     private val recentHistory = ArrayDeque<String>()
+    private val upNextIds = ArrayDeque<String>()
     private var lastTrackSignature: Int = 0
+
+    fun enqueueNext(trackId: String) {
+        upNextIds.remove(trackId)
+        upNextIds.addFirst(trackId)
+    }
+
+    fun removeUpNext(trackId: String) {
+        upNextIds.remove(trackId)
+    }
+
+    fun clearUpNext() {
+        upNextIds.clear()
+    }
 
     fun nextTrack(
         tracks: List<TrackItem>,
@@ -27,6 +41,23 @@ class PlaybackQueueController(
         fromTrackEnded: Boolean,
     ): TrackItem? {
         if (tracks.isEmpty()) return null
+
+        while (upNextIds.isNotEmpty()) {
+            val queuedId = upNextIds.removeFirst()
+            if (queuedId == currentTrackId) continue
+            val match = tracks.firstOrNull { it.id == queuedId }
+            if (match != null) {
+                if (currentTrackId != null) {
+                    recentHistory.addLast(currentTrackId)
+                    while (recentHistory.size > MAX_HISTORY) {
+                        recentHistory.removeFirstOrNull()
+                    }
+                }
+                smartShuffleBag.remove(queuedId)
+                return match
+            }
+        }
+
         val currentIdx = tracks.indexOfFirst { it.id == currentTrackId }
 
         return when (mode) {

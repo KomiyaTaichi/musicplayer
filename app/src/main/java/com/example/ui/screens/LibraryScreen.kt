@@ -94,6 +94,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.AlbumGroup
 import com.example.model.LibraryCatalog
 import com.example.model.LibraryDetailTarget
 import com.example.model.LibraryNavRequest
@@ -154,6 +155,8 @@ fun LibraryScreen(
     onAuthorizeLyricsFolder: () -> Unit,
     onRescanSameFolderTtml: () -> Unit,
     onClearAuthorizedFolders: () -> Unit,
+    onPlayNext: (TrackItem) -> Unit = {},
+    onPlayAlbum: (AlbumGroup) -> Unit = {},
     onDeleteTrack: (String) -> Unit,
     removedTracks: List<TrackItem> = emptyList(),
     hasUnseenTrash: Boolean = false,
@@ -342,6 +345,7 @@ fun LibraryScreen(
                             onSelectTrack = onSelectTrack,
                             onOpenAlbum = openAlbumDetail,
                             styleConfig = styleConfig,
+                            onPlayNext = onPlayNext,
                             onDeleteTrack = onDeleteTrack,
                             onShowMessage = onShowMessage,
                             modifier = Modifier.fillMaxSize(),
@@ -359,8 +363,10 @@ fun LibraryScreen(
                             scrollToTopToken = scrollToTopToken,
                             onBack = { detailStack = detailStack.dropLast(1) },
                             onSelectTrack = onSelectTrack,
+                            onPlayAlbum = onPlayAlbum,
                             onOpenArtist = openArtistDetail,
                             styleConfig = styleConfig,
+                            onPlayNext = onPlayNext,
                             onDeleteTrack = onDeleteTrack,
                             onShowMessage = onShowMessage,
                             modifier = Modifier.fillMaxSize(),
@@ -963,6 +969,7 @@ fun LibraryScreen(
                     styleConfig = styleConfig,
                     onDismiss = { showTrackMenu = false },
                     onViewDetails = { detailTrackForDialog = track },
+                    onPlayNext = { onPlayNext(track) },
                     onShare = {
                         TrackActionHelper.shareTrack(context, track)?.let(onShowMessage)
                     },
