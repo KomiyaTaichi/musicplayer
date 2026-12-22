@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.LyricAlignment
 import com.example.model.LyricPresetId
@@ -36,6 +37,7 @@ class StylePreferencesRepository(private val context: Context) {
         val LYRICON_PUSH_TRANSLATION = booleanPreferencesKey("lyricon_push_translation")
         val LYRICON_WORD_BY_WORD = booleanPreferencesKey("lyricon_word_by_word")
         val LYRIC_OFFSET_MS = longPreferencesKey("lyric_offset_ms")
+        val AUTHORIZED_FOLDER_URIS = stringSetPreferencesKey("authorized_folder_uris")
     }
 
     val styleConfigFlow: Flow<LyricStyleConfig> = context.styleDataStore.data.map { prefs ->
@@ -81,6 +83,23 @@ class StylePreferencesRepository(private val context: Context) {
             prefs[Keys.LYRICON_PUSH_TRANSLATION] = config.lyriconPushTranslation
             prefs[Keys.LYRICON_WORD_BY_WORD] = config.lyriconWordByWord
             prefs[Keys.LYRIC_OFFSET_MS] = config.lyricOffsetMs
+        }
+    }
+
+    val authorizedFolderUrisFlow: Flow<Set<String>> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.AUTHORIZED_FOLDER_URIS] ?: emptySet()
+    }
+
+    suspend fun addAuthorizedFolder(uriString: String) {
+        context.styleDataStore.edit { prefs ->
+            val current = prefs[Keys.AUTHORIZED_FOLDER_URIS] ?: emptySet()
+            prefs[Keys.AUTHORIZED_FOLDER_URIS] = current + uriString
+        }
+    }
+
+    suspend fun clearAuthorizedFolders() {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.AUTHORIZED_FOLDER_URIS] = emptySet()
         }
     }
 }

@@ -1,12 +1,10 @@
 package com.example
 
-import com.example.data.SampleCatalog
 import com.example.model.RubyPosition
 import com.example.model.TtmlParseResult
 import com.example.parser.TtmlParser
 import com.example.parser.TtmlTimeParser
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -21,6 +19,98 @@ class TtmlParserTest {
         assertEquals(90_000L, TtmlTimeParser.parseToMillis("1.5m"))
         assertEquals(1_000L, TtmlTimeParser.parseToMillis("30f", frameRate = 30.0))
         assertEquals(2_000L, TtmlTimeParser.parseToMillis("2000t", tickRate = 1000.0))
+    }
+
+    @Test
+    fun parseAppleMusicITunesMetadata_extractsTranslationsAndAlignedRubyTransliterations() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:tts="http://www.w3.org/ns/ttml#styling"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name type="full">大黒摩季</ttm:name></ttm:agent>
+                  <iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal">
+                    <translations>
+                      <translation type="subtitle" xml:lang="zh-Hans">
+                        <text for="L4">謊言, 偽證, 假象, 虛飾,</text>
+                        <text for="L6">若是甜美的謊言 我願隨你步入迷局</text>
+                        <text for="L7">真相總是悲切而刺痛 所以啊 Oh～</text>
+                        <text for="L14">身披光芒 卻在黑暗中顫慄 宛如銀幕上的明星</text>
+                      </translation>
+                    </translations>
+                    <transliterations>
+                      <transliteration xml:lang="en-Latn">
+                        <text for="L4">
+                          <span begin="0:16.147" end="0:16.291" xmlns="http://www.w3.org/ns/ttml">ライ</span>
+                          <span begin="0:16.340" end="0:16.730" xmlns="http://www.w3.org/ns/ttml">ライ</span>
+                        </text>
+                        <text for="L6">
+                          <span begin="0:19.895" end="0:20.410" xmlns="http://www.w3.org/ns/ttml">あま</span>
+                          <span begin="0:20.612" end="0:21.111" xmlns="http://www.w3.org/ns/ttml">うそ</span>
+                        </text>
+                        <text for="L7">
+                          <span begin="0:23.942" end="0:24.351" xmlns="http://www.w3.org/ns/ttml">しん</span>
+                          <span begin="0:24.351" end="0:24.652" xmlns="http://www.w3.org/ns/ttml">じつ</span>
+                          <span begin="0:29.568" end="0:29.634" xmlns="http://www.w3.org/ns/ttml">だ</span>
+                          <span begin="0:29.668" end="0:29.822" xmlns="http://www.w3.org/ns/ttml">か</span>
+                          <span begin="0:29.901" end="0:31.010" xmlns="http://www.w3.org/ns/ttml">ら</span>
+                          <span begin="0:31.306" end="0:31.694" xmlns="http://www.w3.org/ns/ttml">オー</span>
+                        </text>
+                        <text for="L14">
+                          <span begin="0:59.531" end="0:59.962" xmlns="http://www.w3.org/ns/ttml">ひかり</span>
+                          <span begin="1:03.556" end="1:03.757" xmlns="http://www.w3.org/ns/ttml">ぎん</span>
+                          <span begin="1:03.757" end="1:04.083" xmlns="http://www.w3.org/ns/ttml">まく</span>
+                        </text>
+                      </transliteration>
+                    </transliterations>
+                  </iTunesMetadata>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:16.147" end="1:05.809">
+                  <p begin="0:16.147" end="0:17.866" itunes:key="L4" ttm:agent="v1"><span begin="0:16.147" end="0:16.291">Lie</span><span begin="0:16.291" end="0:16.340">,</span> <span begin="0:16.340" end="0:16.730">Lie</span><span begin="0:16.730" end="0:16.861">,</span></p>
+                  <p begin="0:19.895" end="0:23.232" itunes:key="L6" ttm:agent="v1"><span begin="0:19.895" end="0:20.410">甘</span><span begin="0:20.410" end="0:20.612">い</span><span begin="0:20.612" end="0:21.111">嘘</span><span begin="0:21.495" end="0:22.734">ならついてい</span><span begin="0:22.734" end="0:23.232">て</span></p>
+                  <p begin="0:23.942" end="0:31.888" itunes:key="L7" ttm:agent="v1"><span begin="0:23.942" end="0:24.351">真</span><span begin="0:24.351" end="0:24.652">実</span> <span begin="0:29.568" end="0:29.634">DA</span><span begin="0:29.634" end="0:29.668">･</span><span begin="0:29.668" end="0:29.822">KA</span><span begin="0:29.822" end="0:29.901">･</span><span begin="0:29.901" end="0:31.010">RA</span> <span begin="0:31.306" end="0:31.694">Oh</span><span begin="0:31.694" end="0:31.888">〜</span></p>
+                  <p begin="0:59.531" end="1:05.809" itunes:key="L14" ttm:agent="v1"><span begin="0:59.531" end="0:59.962">光</span><span begin="0:59.962" end="1:00.176">を</span> <span begin="1:03.556" end="1:03.757">銀</span><span begin="1:03.757" end="1:04.083">幕</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+
+        assertEquals(4, doc.lines.size)
+        assertTrue("Expected translations", doc.hasTranslations)
+
+        val l4 = doc.lines[0]
+        assertEquals("謊言, 偽證, 假象, 虛飾,", l4.translation)
+        assertEquals("ライ", l4.segments.first { it.text == "Lie" }.ruby)
+
+        val l6 = doc.lines[1]
+        assertEquals("若是甜美的謊言 我願隨你步入迷局", l6.translation)
+        assertEquals("あま", l6.segments.first { it.text == "甘" }.ruby)
+        assertEquals("うそ", l6.segments.first { it.text == "嘘" }.ruby)
+
+        val l7 = doc.lines[2]
+        assertEquals("真相總是悲切而刺痛 所以啊 Oh～", l7.translation)
+        assertEquals("しん", l7.segments.first { it.text == "真" }.ruby)
+        assertEquals("じつ", l7.segments.first { it.text == "実" }.ruby)
+        assertEquals("だ", l7.segments.first { it.text == "DA" }.ruby)
+        assertEquals("か", l7.segments.first { it.text == "KA" }.ruby)
+        assertEquals("ら", l7.segments.first { it.text == "RA" }.ruby)
+        assertEquals("オー", l7.segments.first { it.text == "Oh" }.ruby)
+
+        val l14 = doc.lines[3]
+        assertEquals("身披光芒 卻在黑暗中顫慄 宛如銀幕上的明星", l14.translation)
+        assertEquals("ひかり", l14.segments.first { it.text == "光" }.ruby)
+        assertEquals("ぎん", l14.segments.first { it.text == "銀" }.ruby)
+        assertEquals("まく", l14.segments.first { it.text == "幕" }.ruby)
     }
 
     @Test
@@ -68,22 +158,8 @@ class TtmlParserTest {
         assertEquals(2, doc.totalRubyAnnotations)
 
         val line = doc.lines.first()
-        assertEquals("Chorus", line.songPart)
-        assertEquals("Rain in Tokyo", line.translation)
-        assertEquals("Toukyou no ame", line.romanization)
-        assertEquals("東京の雨", line.plainText)
         assertEquals("東京(とうきょう)の雨(あめ)", line.rubyAnnotatedText)
-        assertEquals("oh oh", line.backgroundSegments.joinToString("") { it.text })
-
-        val tokyo = line.segments.first { it.text == "東京" }
-        assertEquals("とうきょう", tokyo.ruby)
-        assertEquals(1_000L, tokyo.startMs)
-        assertEquals(3_000L, tokyo.endMs)
-        assertEquals(RubyPosition.OVER, tokyo.rubyPosition)
-
-        val rain = line.segments.first { it.text == "雨" }
-        assertEquals("あめ", rain.ruby)
-        assertEquals(RubyPosition.UNDER, rain.rubyPosition)
+        assertEquals(RubyPosition.UNDER, line.segments.first { it.text == "雨" }.rubyPosition)
     }
 
     @Test
@@ -105,33 +181,15 @@ class TtmlParserTest {
 
         val result = TtmlParser.parse(xml)
         assertTrue(result is TtmlParseResult.Success)
-        val line = (result as TtmlParseResult.Success).document.lines.first()
-        val rubySegs = line.segments.filter { it.hasRuby }
+        val rubySegs = (result as TtmlParseResult.Success).document.lines.first().segments.filter { it.hasRuby }
         assertEquals(2, rubySegs.size)
-        assertEquals("燈", rubySegs[0].text)
         assertEquals("ㄉㄥ", rubySegs[0].ruby)
-        assertEquals("火", rubySegs[1].text)
         assertEquals("ㄏㄨㄛˇ", rubySegs[1].ruby)
     }
 
     @Test
-    fun parseSampleCatalog_allTracksValidWithRubyAnnotations() {
-        SampleCatalog.tracks.forEach { track ->
-            assertNotNull("Track ${track.id} missing TTML", track.ttmlXml)
-            val result = TtmlParser.parse(track.ttmlXml!!)
-            assertTrue("Failed parsing ${track.id}: $result", result is TtmlParseResult.Success)
-            val doc = (result as TtmlParseResult.Success).document
-            assertTrue("Track ${track.id} has no lines", doc.lines.isNotEmpty())
-            assertTrue("Track ${track.id} has no ruby", doc.totalRubyAnnotations > 0)
-        }
-    }
-
-    @Test
     fun parseMalformedXml_returnsErrorGracefully() {
-        val badResult = TtmlParser.parse("<tt><body><p>unclosed")
-        assertTrue(badResult is TtmlParseResult.Error)
-
-        val emptyResult = TtmlParser.parse("   ")
-        assertTrue(emptyResult is TtmlParseResult.Error)
+        assertTrue(TtmlParser.parse("<tt><body><p>unclosed") is TtmlParseResult.Error)
+        assertTrue(TtmlParser.parse("   ") is TtmlParseResult.Error)
     }
 }

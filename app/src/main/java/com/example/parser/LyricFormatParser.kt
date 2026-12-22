@@ -1,0 +1,47 @@
+package com.example.parser
+
+import com.example.model.TtmlParseResult
+
+/**
+ * Unified auto-detecting lyric parser supporting:
+ * - TTML / TTML2 / Apple Music / AMLL XML
+ * - Enhanced word-by-word LRC (`[mm:ss.xx]<mm:ss.xx>word`)
+ * - Word-by-word LRC (`[mm:ss.xx]word[mm:ss.xx]word`)
+ * - Standard line-by-line LRC (`[mm:ss.xx]line`, with bilingual duplicate-timestamp translation merge)
+ * - Plain unsynced lyrics fallback
+ */
+object LyricFormatParser {
+
+    fun parse(rawContent: String, fallbackDurationMs: Long = 0L): TtmlParseResult {
+        val trimmed = rawContent.removePrefix("\uFEFF").trim()
+        if (trimmed.isEmpty()) {
+            return TtmlParseResult.Error("歌詞內容為空白")
+        }
+
+        val isXmlTtml = trimmed.startsWith("<?xml", ignoreCase = true) ||
+            trimmed.startsWith("<tt", ignoreCase = true) ||
+            trimmed.contains("<tt ", ignoreCase = true) ||
+            trimmed.contains("<tt>", ignoreCase = true)
+
+        return if (isXmlTtml) {
+            TtmlParser.parse(trimmed)
+        } else {
+            LrcParser.parse(trimmed, fallbackDurationMs)
+        }
+    }
+
+    fun detectFormatLabel(rawContent: String): String {
+        val trimmed = rawContent.removePrefix("\uFEFF").trim()
+        return when {
+            trimmed.startsWith("<?xml", ignoreCase = true) ||
+                trimmed.startsWith("<tt", ignoreCase = true) ||
+                trimmed.contains("<tt ", ignoreCase = true) ||
+                trimmed.contains("<tt>", ignoreCase = true) -> "TTML"
+            Regex("""<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>""").containsMatchIn(trimmed) -> "增強型逐字 LRC"
+            Regex("""\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?][^\]\r\n]+\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?]""").containsMatchIn(trimmed) -> "逐字 LRC"
+            LrcParser.looksLikeLrc(trimmed) -> "逐行 LRC"
+            trimmed.isNotEmpty() -> "純文字歌詞"
+            else -> "無歌詞"
+        }
+    }
+}

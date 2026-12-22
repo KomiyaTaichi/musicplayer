@@ -188,5 +188,6 @@ data class LyriconStatus(
     val lastPushTimestampMs: Long = 0L,
     val pushCount: Int = 0,
     val isLyriconPackageDetected: Boolean = false,
+    val isPushPaused: Boolean = false,
     val statusDetail: String = "",
 )

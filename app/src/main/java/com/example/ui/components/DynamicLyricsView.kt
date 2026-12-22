@@ -218,13 +218,13 @@ private fun EmptyLyricsState(
         )
         Spacer(modifier = Modifier.height(16.dp))
         Text(
-            text = "尚未載入 TTML 歌詞",
+            text = "尚未載入歌詞",
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "匯入 .ttml 檔案或貼上含注音（Ruby）的 XML 歌詞，即可體驗逐字動態渲染。",
+            text = "匯入音訊時會自動讀取內嵌歌詞，或手動匯入 .ttml / .elrc / .lrc 檔案即可體驗逐字動態渲染。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -233,7 +233,7 @@ private fun EmptyLyricsState(
             onClick = onOpenImporter,
             modifier = Modifier.testTag("empty_import_ttml_button"),
         ) {
-            Text("匯入 TTML 歌詞")
+            Text("匯入歌詞")
         }
     }
 }

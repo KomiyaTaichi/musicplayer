@@ -22,15 +22,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * Integrates the official Lyricon (詞幕) Provider SDK (`io.github.proify.lyricon:provider`).
- * Gracefully degrades when running on devices without Lyricon/LSPosed installed while
- * still exposing formatted live preview output for the in-app status bar simulator.
+ * Integrates the official Lyricon (詞幕) Provider SDK (`io.github.proify.lyricon:provider:0.1.70`).
+ * Always pushes normalized word-by-word [LyricWord] timing (with explicit begin/end/duration)
+ * AND translation lines (`setDisplayTranslation(true)`), and immediately re-syncs upon reconnection.
  */
 class LyriconBridge(private val context: Context) {
 
     private var provider: LyriconProvider? = null
     private var lastSyncedSongKey: String? = null
+    private var lastSong: Song? = null
+    private var needsSongPush: Boolean = false
+    private var lastPlaying: Boolean = false
+    private var hasSentPausedState: Boolean = false
     private var lastPositionSentMs: Long = -1L
+    private var lastConfig: LyricStyleConfig = LyricStyleConfig()
 
     private val _status = MutableStateFlow(
         LyriconStatus(
@@ -48,6 +53,7 @@ class LyriconBridge(private val context: Context) {
                 it.copy(
                     connectionState = LyriconConnectionState.DISABLED,
                     isLyriconPackageDetected = detected,
+                    isPushPaused = true,
                     statusDetail = "詞幕狀態列同步已關閉",
                 )
             }
@@ -59,7 +65,7 @@ class LyriconBridge(private val context: Context) {
         runCatching {
             val created = LyriconFactory.createProvider(
                 context = context,
-                logo = ProviderLogo.fromDrawable(context, R.drawable.ic_launcher_foreground),
+                logo = ProviderLogo.fromDrawable(context, R.drawable.ic_notification_music),
             )
             created.service.addConnectionListener(object : ConnectionListener {
                 override fun onConnected(provider: LyriconProvider) {
@@ -70,7 +76,7 @@ class LyriconBridge(private val context: Context) {
                             statusDetail = "已連線至詞幕中心服務 (System UI)",
                         )
                     }
-                    lastSyncedSongKey = null
+                    pushSnapshotToRemote(provider)
                 }
 
                 override fun onReconnected(provider: LyriconProvider) {
@@ -81,7 +87,7 @@ class LyriconBridge(private val context: Context) {
                             statusDetail = "已重新連線至詞幕中心服務",
                         )
                     }
-                    lastSyncedSongKey = null
+                    pushSnapshotToRemote(provider)
                 }
 
                 override fun onDisconnected(provider: LyriconProvider) {
@@ -105,7 +111,7 @@ class LyriconBridge(private val context: Context) {
                             } else {
                                 LyriconConnectionState.NOT_INSTALLED
                             },
-                            statusDetail = "連線詞幕中心逾時，仍可使用內建狀態列預覽",
+                            statusDetail = "連線詞幕中心逾時",
                         )
                     }
                 }
@@ -123,7 +129,7 @@ class LyriconBridge(private val context: Context) {
                     statusDetail = if (detected) {
                         "已註冊 Provider，等待 System UI 掛鉤連線"
                     } else {
-                        "裝置未安裝詞幕主程式（仍可使用內建預覽列）"
+                        "裝置未安裝詞幕主程式"
                     },
                 )
             }
@@ -132,45 +138,111 @@ class LyriconBridge(private val context: Context) {
                 it.copy(
                     connectionState = LyriconConnectionState.NOT_INSTALLED,
                     isLyriconPackageDetected = detected,
-                    statusDetail = "詞幕 SDK 就緒（本地環境：${err.javaClass.simpleName}）",
+                    statusDetail = "詞幕 SDK 就緒（${err.javaClass.simpleName}）",
                 )
             }
         }
     }
 
+    private fun pushSnapshotToRemote(target: LyriconProvider) {
+        val cfg = lastConfig
+        runCatching {
+            target.player.apply {
+                setPositionUpdateInterval(60)
+                setDisplayTranslation(cfg.lyriconPushTranslation)
+                setDisplayRoma(cfg.showRomanization || cfg.lyriconPushRuby)
+                if (lastPlaying) {
+                    lastSong?.let {
+                        setSong(it)
+                        needsSongPush = false
+                    }
+                    setPlaybackState(true)
+                    if (lastPositionSentMs >= 0L) {
+                        setPosition(lastPositionSentMs)
+                    }
+                    hasSentPausedState = false
+                } else {
+                    setPlaybackState(false)
+                    hasSentPausedState = true
+                    needsSongPush = lastSong != null
+                }
+            }
+        }
+    }
+
+    private fun pushSongToRemote(target: LyriconProvider, song: Song, config: LyricStyleConfig) {
+        runCatching {
+            target.player.apply {
+                setPositionUpdateInterval(60)
+                setDisplayTranslation(config.lyriconPushTranslation)
+                setDisplayRoma(config.showRomanization || config.lyriconPushRuby)
+                setSong(song)
+            }
+            needsSongPush = false
+        }
+    }
+
     fun syncSong(
-        track: TrackItem,
+        track: TrackItem?,
         document: TtmlDocument?,
         config: LyricStyleConfig,
     ) {
-        if (!config.lyriconEnabled) return
-        val syncKey = "${track.id}|${config.lyriconPushRuby}|${config.lyriconPushTranslation}|${config.lyriconWordByWord}|${document?.lines?.size ?: 0}"
+        lastConfig = config
+        if (!config.lyriconEnabled || track == null) return
+
+        val syncKey = buildString {
+            append(track.id)
+            append('|').append(config.lyriconPushRuby)
+            append('|').append(config.lyriconPushTranslation)
+            append('|').append(config.lyriconWordByWord)
+            append('|').append(config.showRomanization)
+            append('|').append(document?.lines?.size ?: 0)
+            append('|').append(document?.rawXml?.hashCode() ?: 0)
+        }
         if (lastSyncedSongKey == syncKey) return
         lastSyncedSongKey = syncKey
 
         val richLines = document?.lines?.map { line ->
-            val lineText = if (config.lyriconPushRuby) line.rubyAnnotatedText else line.plainText
-            val words = if (config.lyriconWordByWord && !config.lyriconPushRuby) {
+            // Build exact word-by-word LyricWord timings WITH explicit duration so Lyricon renders karaoke sweep!
+            val wordList = if (config.lyriconWordByWord) {
                 line.segments
                     .filter { it.text.isNotEmpty() }
                     .map { seg ->
+                        val start = seg.startMs.coerceAtLeast(line.startMs)
+                        val end = seg.endMs.coerceAtLeast(start + 1L)
                         LyricWord(
+                            begin = start,
+                            end = end,
+                            duration = (end - start).coerceAtLeast(1L),
                             text = seg.text,
-                            begin = seg.startMs,
-                            end = seg.endMs,
+                            metadata = null,
                         )
                     }
             } else {
                 emptyList()
             }
 
+            // Keep main line `text` clean so word indices align 1:1 with `words`;
+            // send ruby readings in `roma` when enabled so syllable timing AND ruby coexist!
+            val romaText = when {
+                config.lyriconPushRuby && line.rubyCount > 0 -> line.rubyAnnotatedText
+                config.showRomanization -> line.romanization
+                else -> null
+            }
+
             RichLyricLine(
                 begin = line.startMs,
                 end = line.endMs,
-                text = lineText,
-                secondary = if (config.showRomanization) line.romanization else null,
+                duration = (line.endMs - line.startMs).coerceAtLeast(1L),
+                isAlignedRight = line.isRightAligned,
+                metadata = null,
+                text = line.plainText,
+                words = wordList,
+                secondary = null,
+                secondaryWords = emptyList(),
                 translation = if (config.lyriconPushTranslation) line.translation else null,
-                words = words,
+                translationWords = emptyList(),
+                roma = romaText,
             )
         }.orEmpty()
 
@@ -178,15 +250,16 @@ class LyriconBridge(private val context: Context) {
             id = track.id,
             name = track.title,
             artist = track.artist,
-            duration = track.durationMs,
+            duration = track.durationMs.coerceAtLeast(1L),
             lyrics = richLines,
-        )
+        ).normalize()
 
-        runCatching {
-            provider?.player?.apply {
-                setDisplayTranslation(config.lyriconPushTranslation)
-                setSong(song)
-            }
+        lastSong = song
+        needsSongPush = true
+
+        // Only push immediately when actively playing; when paused/stopped, defer until playback resumes.
+        if (lastPlaying) {
+            provider?.let { pushSongToRemote(it, song, config) }
         }
     }
 
@@ -196,11 +269,33 @@ class LyriconBridge(private val context: Context) {
         activeLine: LyricLine?,
         config: LyricStyleConfig,
     ) {
+        val wasPlaying = lastPlaying
+        lastConfig = config
+        lastPlaying = isPlaying
         if (!config.lyriconEnabled) return
 
-        val previewText = activeLine?.let {
-            if (config.lyriconPushRuby) it.rubyAnnotatedText else it.plainText
-        }.orEmpty()
+        // Pause / Stop: inform Lyricon once to halt status-bar lyric advancement, then stop pushing.
+        if (!isPlaying) {
+            lastPositionSentMs = positionMs
+            if (wasPlaying || !hasSentPausedState) {
+                hasSentPausedState = true
+                runCatching {
+                    provider?.player?.apply {
+                        setPlaybackState(false)
+                        setPosition(positionMs)
+                    }
+                }
+                _status.update {
+                    it.copy(isPushPaused = true)
+                }
+            }
+            return
+        }
+
+        val resumed = !wasPlaying || hasSentPausedState
+        hasSentPausedState = false
+
+        val previewText = activeLine?.plainText.orEmpty()
         val previewTranslation = if (config.lyriconPushTranslation) {
             activeLine?.translation.orEmpty()
         } else {
@@ -208,32 +303,73 @@ class LyriconBridge(private val context: Context) {
         }
 
         val textChanged = previewText != _status.value.lastPushedText
-        val shouldThrottlePush = kotlin.math.abs(positionMs - lastPositionSentMs) >= 180L || textChanged
+        val shouldPush = resumed || kotlin.math.abs(positionMs - lastPositionSentMs) >= 120L || textChanged
 
-        if (shouldThrottlePush) {
+        if (shouldPush) {
             lastPositionSentMs = positionMs
-            runCatching {
-                provider?.player?.apply {
-                    setPlaybackState(isPlaying)
-                    setPosition(positionMs)
+            val currentProvider = provider
+            if (currentProvider != null) {
+                if (needsSongPush || resumed) {
+                    lastSong?.let { pushSongToRemote(currentProvider, it, config) }
+                }
+                runCatching {
+                    currentProvider.player.apply {
+                        setPlaybackState(true)
+                        setPosition(positionMs)
+                    }
                 }
             }
-            if (previewText.isNotEmpty() && textChanged) {
-                _status.update {
-                    it.copy(
+            _status.update { current ->
+                if (previewText.isNotEmpty() && (textChanged || resumed)) {
+                    current.copy(
                         lastPushedText = previewText,
                         lastPushedTranslation = previewTranslation,
                         lastPushTimestampMs = System.currentTimeMillis(),
-                        pushCount = it.pushCount + 1,
+                        pushCount = current.pushCount + 1,
+                        isPushPaused = false,
                     )
+                } else {
+                    current.copy(isPushPaused = false)
                 }
             }
         }
     }
 
-    fun sendTestPing(message: String = "♪ 韻幕 × 詞幕 狀態列歌詞已連線") {
+    fun onStopped() {
+        lastPlaying = false
+        hasSentPausedState = true
+        lastPositionSentMs = 0L
+        lastSong = null
+        lastSyncedSongKey = null
+        needsSongPush = false
         runCatching {
             provider?.player?.apply {
+                setPlaybackState(false)
+                setPosition(0L)
+            }
+        }
+        _status.update {
+            it.copy(
+                lastPushedText = "",
+                lastPushedTranslation = "",
+                isPushPaused = true,
+            )
+        }
+    }
+
+    fun onSeek(positionMs: Long) {
+        lastPositionSentMs = positionMs
+        if (!lastPlaying) return
+        runCatching {
+            provider?.player?.seekTo(positionMs)
+            provider?.player?.setPosition(positionMs)
+        }
+    }
+
+    fun sendTestPing(message: String = "♪ 韻幕 × 詞幕 狀態列逐字歌詞已連線") {
+        runCatching {
+            provider?.player?.apply {
+                setDisplayTranslation(true)
                 setPlaybackState(true)
                 sendText(message)
             }
@@ -244,17 +380,21 @@ class LyriconBridge(private val context: Context) {
                 lastPushedTranslation = "測試推播封包已發送",
                 lastPushTimestampMs = System.currentTimeMillis(),
                 pushCount = it.pushCount + 1,
+                isPushPaused = false,
             )
         }
     }
 
     fun release() {
         runCatching {
+            provider?.player?.setPlaybackState(false)
             provider?.unregister()
             provider?.destroy()
         }
         provider = null
         lastSyncedSongKey = null
+        needsSongPush = false
+        hasSentPausedState = true
     }
 
     private fun isLyriconInstalled(): Boolean {

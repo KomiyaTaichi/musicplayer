@@ -178,24 +178,28 @@ private fun RubyAtom(
     val isCurrentlySinging = isActiveLine && karaokeSweep && progress in 0.01f..0.99f
     val liftPx = if (isCurrentlySinging) -3f * (1f - kotlin.math.abs(progress - 0.5f) * 2f) else 0f
 
-    val activeBrush = Brush.linearGradient(
-        colors = listOf(palette.activeStart, palette.activeEnd),
-    )
+    val sweepAccent = palette.activeStart
+    val undimmedActiveText = Color.White
 
     val sweepBrush = when {
         !isActiveLine -> null
-        !karaokeSweep -> activeBrush
-        progress >= 1f -> activeBrush
-        progress <= 0f -> null
+        !karaokeSweep -> null
+        progress >= 1f || progress <= 0f -> null
         else -> {
             val edge = progress.coerceIn(0.02f, 0.98f)
             Brush.horizontalGradient(
-                0f to palette.activeStart,
-                edge to palette.activeEnd,
-                (edge + 0.08f).coerceAtMost(1f) to palette.inactiveColor,
-                1f to palette.inactiveColor,
+                0f to sweepAccent,
+                edge to sweepAccent,
+                (edge + 0.04f).coerceAtMost(1f) to undimmedActiveText,
+                1f to undimmedActiveText,
             )
         }
+    }
+
+    val solidActiveColor = when {
+        !karaokeSweep -> sweepAccent
+        progress >= 1f -> sweepAccent
+        else -> undimmedActiveText
     }
 
     val baseShadow = if (isActiveLine && (progress > 0f || !karaokeSweep) && glowIntensity > 0.2f) {
@@ -209,8 +213,8 @@ private fun RubyAtom(
     }
 
     val rubyColor = when {
-        isActiveLine && (progress > 0.05f || !karaokeSweep) -> palette.rubyColor
-        isActiveLine -> palette.inactiveColor.copy(alpha = 0.58f)
+        isActiveLine && (progress > 0.05f || !karaokeSweep) -> sweepAccent
+        isActiveLine -> undimmedActiveText.copy(alpha = 0.92f)
         isPastLine -> palette.inactiveColor.copy(alpha = 0.45f)
         else -> palette.inactiveColor.copy(alpha = 0.48f)
     }
@@ -235,16 +239,22 @@ private fun RubyAtom(
     }
 
     val baseComposable: @Composable () -> Unit = {
-        val style = if (sweepBrush != null) {
-            TextStyle(
+        val style = when {
+            isActiveLine && sweepBrush != null -> TextStyle(
                 brush = sweepBrush,
                 fontSize = baseFontSize,
                 lineHeight = (baseFontSize.value * 1.24f).sp,
                 fontWeight = fontWeight,
                 shadow = baseShadow,
             )
-        } else {
-            TextStyle(
+            isActiveLine -> TextStyle(
+                color = solidActiveColor,
+                fontSize = baseFontSize,
+                lineHeight = (baseFontSize.value * 1.24f).sp,
+                fontWeight = fontWeight,
+                shadow = if (progress > 0f || !karaokeSweep) baseShadow else null,
+            )
+            else -> TextStyle(
                 color = if (isPastLine) palette.inactiveColor.copy(alpha = 0.72f) else palette.inactiveColor,
                 fontSize = baseFontSize,
                 lineHeight = (baseFontSize.value * 1.24f).sp,

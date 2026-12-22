@@ -1,14 +1,17 @@
 package com.example.playback
 
+import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
-import androidx.media3.common.AudioAttributes
+import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import com.example.model.TrackItem
+import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -19,23 +22,16 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Wraps ExoPlayer with a high-frequency position ticker (~30fps while playing)
- * to drive smooth word-by-word karaoke lyric sweeps and Lyricon position updates.
+ * Connects to [YunmuMediaSessionService] via Media3 [MediaController] so playback always runs
+ * inside the foreground MediaSessionService and displays the rich system playback notification.
  */
 class AudioPlaybackController(
     private val context: Context,
     private val scope: CoroutineScope,
     private val onTrackEnded: () -> Unit,
 ) {
-    private val player: ExoPlayer = ExoPlayer.Builder(context)
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                .build(),
-            /* handleAudioFocus = */ true,
-        )
-        .build()
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var controller: MediaController? = null
 
     private val _isPlaying = MutableStateFlow(false)
     val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
@@ -43,11 +39,12 @@ class AudioPlaybackController(
     private val _positionMs = MutableStateFlow(0L)
     val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
 
-    private val _durationMs = MutableStateFlow(36_000L)
+    private val _durationMs = MutableStateFlow(0L)
     val durationMs: StateFlow<Long> = _durationMs.asStateFlow()
 
     private var tickerJob: Job? = null
-    private var activeTrackId: String? = null
+    private var pendingTrackLoad: Pair<TrackItem, Boolean>? = null
+    private var loadedMediaId: String? = null
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -56,13 +53,14 @@ class AudioPlaybackController(
                 startTicker()
             } else {
                 stopTicker()
-                _positionMs.value = player.currentPosition.coerceAtLeast(0L)
+                _positionMs.value = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
             }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            val ctrl = controller ?: return
             if (playbackState == Player.STATE_READY) {
-                val dur = player.duration
+                val dur = ctrl.duration
                 if (dur > 0 && dur != C.TIME_UNSET) {
                     _durationMs.value = dur
                 }
@@ -75,79 +73,124 @@ class AudioPlaybackController(
     }
 
     init {
-        player.addListener(listener)
+        val token = SessionToken(context, ComponentName(context, YunmuMediaSessionService::class.java))
+        val future = MediaController.Builder(context, token).buildAsync()
+        controllerFuture = future
+        future.addListener(
+            {
+                runCatching { future.get() }.onSuccess { ctrl ->
+                    controller = ctrl
+                    ctrl.addListener(listener)
+                    _isPlaying.value = ctrl.isPlaying
+                    _positionMs.value = ctrl.currentPosition.coerceAtLeast(0L)
+                    val dur = ctrl.duration
+                    if (dur > 0 && dur != C.TIME_UNSET) {
+                        _durationMs.value = dur
+                    }
+                    if (ctrl.isPlaying) startTicker()
+
+                    // Flush any track load requested while connecting to the service
+                    pendingTrackLoad?.let { (track, autoPlay) ->
+                        pendingTrackLoad = null
+                        loadTrackInternal(ctrl, track, autoPlay)
+                    }
+                }
+            },
+            ContextCompat.getMainExecutor(context),
+        )
     }
 
-    suspend fun loadTrack(track: TrackItem, autoPlay: Boolean) {
-        val uri: Uri = if (!track.audioUri.isNullOrBlank()) {
-            Uri.parse(track.audioUri)
-        } else {
-            val wavFile = DemoAudioSynthesizer.getOrCreateDemoWav(
-                context = context,
-                trackId = track.id,
-                durationMs = track.durationMs.coerceIn(12_000L, 120_000L),
-            )
-            Uri.fromFile(wavFile)
+    fun loadTrack(track: TrackItem, autoPlay: Boolean) {
+        if (track.audioUri.isNullOrBlank()) return
+        val ctrl = controller
+        if (ctrl == null) {
+            pendingTrackLoad = track to autoPlay
+            return
         }
+        loadTrackInternal(ctrl, track, autoPlay)
+    }
 
-        activeTrackId = track.id
+    fun updateCurrentCover(track: TrackItem) {
+        val ctrl = controller ?: return
+        if (loadedMediaId != track.id) return
+        val currentItem = ctrl.currentMediaItem ?: return
+        val updated = currentItem.buildUpon()
+            .setMediaMetadata(buildMetadata(track))
+            .build()
+        ctrl.replaceMediaItem(ctrl.currentMediaItemIndex, updated)
+    }
+
+    private fun loadTrackInternal(ctrl: MediaController, track: TrackItem, autoPlay: Boolean) {
+        val audioUri = track.audioUri ?: return
+        loadedMediaId = track.id
         _durationMs.value = track.durationMs.coerceAtLeast(1000L)
         _positionMs.value = 0L
 
-        val metadata = MediaMetadata.Builder()
-            .setTitle(track.title)
-            .setArtist(track.artist)
-            .setAlbumTitle(track.album)
-            .build()
-
         val mediaItem = MediaItem.Builder()
             .setMediaId(track.id)
-            .setUri(uri)
-            .setMediaMetadata(metadata)
+            .setUri(Uri.parse(audioUri))
+            .setMediaMetadata(buildMetadata(track))
             .build()
 
-        player.setMediaItem(mediaItem)
-        player.prepare()
-        player.playWhenReady = autoPlay
+        ctrl.setMediaItem(mediaItem)
+        ctrl.prepare()
+        ctrl.playWhenReady = autoPlay
         if (autoPlay) startTicker()
     }
 
-    fun togglePlayPause() {
-        if (player.isPlaying) {
-            player.pause()
-        } else {
-            if (player.playbackState == Player.STATE_ENDED) {
-                player.seekTo(0L)
+    private fun buildMetadata(track: TrackItem): MediaMetadata {
+        return MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setAlbumTitle(track.album)
+            .apply {
+                if (!track.coverUri.isNullOrBlank()) {
+                    setArtworkUri(Uri.parse(track.coverUri))
+                }
             }
-            player.play()
-        }
+            .build()
     }
 
-    fun play() {
-        if (player.playbackState == Player.STATE_ENDED) {
-            player.seekTo(0L)
+    fun togglePlayPause() {
+        val ctrl = controller ?: return
+        if (ctrl.isPlaying) {
+            ctrl.pause()
+        } else {
+            if (ctrl.playbackState == Player.STATE_ENDED) {
+                ctrl.seekTo(0L)
+            }
+            ctrl.play()
         }
-        player.play()
-    }
-
-    fun pause() {
-        player.pause()
     }
 
     fun seekTo(targetMs: Long) {
+        val ctrl = controller ?: return
         val clamped = targetMs.coerceIn(0L, _durationMs.value.coerceAtLeast(1L))
-        player.seekTo(clamped)
+        ctrl.seekTo(clamped)
         _positionMs.value = clamped
+    }
+
+    fun clear() {
+        stopTicker()
+        loadedMediaId = null
+        controller?.stop()
+        controller?.clearMediaItems()
+        _isPlaying.value = false
+        _positionMs.value = 0L
+        _durationMs.value = 0L
     }
 
     private fun startTicker() {
         if (tickerJob?.isActive == true) return
         tickerJob = scope.launch {
             while (isActive) {
-                _positionMs.value = player.currentPosition.coerceAtLeast(0L)
-                val dur = player.duration
-                if (dur > 0 && dur != C.TIME_UNSET && dur != _durationMs.value) {
-                    _durationMs.value = dur
+                val ctrl = controller
+                if (ctrl != null) {
+                    _positionMs.value = ctrl.currentPosition.coerceAtLeast(0L)
+                    val dur = ctrl.duration
+                    if (dur > 0 && dur != C.TIME_UNSET && dur != _durationMs.value) {
+                        _durationMs.value = dur
+                    }
                 }
                 delay(32L)
             }
@@ -161,7 +204,9 @@ class AudioPlaybackController(
 
     fun release() {
         stopTicker()
-        player.removeListener(listener)
-        player.release()
+        controller?.removeListener(listener)
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        controller = null
     }
 }

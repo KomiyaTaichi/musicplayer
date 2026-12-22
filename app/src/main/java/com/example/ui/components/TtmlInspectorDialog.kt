@@ -33,16 +33,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.TtmlParseResult
-import com.example.parser.TtmlParser
+import com.example.parser.LyricFormatParser
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.MintEmerald
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.SoftCoral
 
 /**
- * Interactive TTML XML Inspector & Live Editor.
- * Parses edits in real time via [TtmlParser] and displays extracted line count,
- * Ruby annotation count, word-timing status, and errors before applying.
+ * Interactive Lyrics Inspector & Live Editor.
+ * Auto-detects and parses TTML/TTML2, Enhanced word-by-word LRC, word-by-word LRC,
+ * line-by-line LRC, and plain text in real time via [LyricFormatParser].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -54,8 +54,11 @@ fun TtmlInspectorDialog(
     onDismiss: () -> Unit,
 ) {
     var xmlText by remember(initialXml) { mutableStateOf(initialXml) }
+    val detectedFormat = remember(xmlText) {
+        if (xmlText.isBlank()) "" else LyricFormatParser.detectFormatLabel(xmlText)
+    }
     val liveResult = remember(xmlText) {
-        if (xmlText.isBlank()) null else TtmlParser.parse(xmlText)
+        if (xmlText.isBlank()) null else LyricFormatParser.parse(xmlText)
     }
 
     Dialog(
@@ -81,7 +84,7 @@ fun TtmlInspectorDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("TTML 解析檢視器", style = MaterialTheme.typography.titleLarge)
+                        Text("歌詞解析檢視器", style = MaterialTheme.typography.titleLarge)
                         Text(
                             text = trackTitle,
                             style = MaterialTheme.typography.bodyMedium,
@@ -105,8 +108,13 @@ fun TtmlInspectorDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            if (detectedFormat.isNotEmpty()) {
+                                DiagnosticChip(detectedFormat, MaterialTheme.colorScheme.primary)
+                            }
                             DiagnosticChip("${doc.lines.size} 行歌詞", MintEmerald)
-                            DiagnosticChip("${doc.totalRubyAnnotations} 個注音", MaterialTheme.colorScheme.primary)
+                            if (doc.totalRubyAnnotations > 0) {
+                                DiagnosticChip("${doc.totalRubyAnnotations} 個注音", MaterialTheme.colorScheme.primary)
+                            }
                             if (doc.hasWordTiming) {
                                 DiagnosticChip("逐字時間軸", MaterialTheme.colorScheme.secondary)
                             }
@@ -133,7 +141,7 @@ fun TtmlInspectorDialog(
                 OutlinedTextField(
                     value = xmlText,
                     onValueChange = { xmlText = it },
-                    label = { Text("TTML XML 原始碼（支援 tts:ruby / <ruby><rt>）") },
+                    label = { Text("貼上 TTML / 增強型逐字 LRC / 逐字 LRC / 逐行 LRC") },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
                     modifier = Modifier
                         .fillMaxWidth()

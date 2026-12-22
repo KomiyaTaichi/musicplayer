@@ -21,16 +21,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +44,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.TrackItem
+import com.example.parser.LyricFormatParser
+import com.example.parser.SameFolderTtmlFinder
 import com.example.parser.TtmlTimeParser
 import com.example.ui.components.TrackCoverImage
 
@@ -47,11 +54,15 @@ fun LibraryScreen(
     tracks: List<TrackItem>,
     currentTrackId: String?,
     isPlaying: Boolean,
+    authorizedFolderUris: Set<String>,
     onSelectTrack: (TrackItem) -> Unit,
     onImportAudio: () -> Unit,
     onImportTtmlForCurrent: () -> Unit,
     onPickCoverForCurrent: () -> Unit,
     onOpenTtmlEditor: () -> Unit,
+    onAuthorizeLyricsFolder: () -> Unit,
+    onRescanSameFolderTtml: () -> Unit,
+    onClearAuthorizedFolders: () -> Unit,
     onDeleteTrack: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -70,7 +81,7 @@ fun LibraryScreen(
                     color = Color.White,
                 )
                 Text(
-                    text = "支援本機音訊、W3C TTML2 注音歌詞與自訂封面（免儲存權限）",
+                    text = "自動讀取音訊內嵌封面與歌詞（TTML / 增強型逐字 LRC / 逐字 LRC / 逐行 LRC），免儲存權限",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -102,7 +113,7 @@ fun LibraryScreen(
                     ) {
                         Icon(Icons.Rounded.Lyrics, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.size(6.dp))
-                        Text("匯入 TTML", maxLines = 1)
+                        Text("匯入歌詞", maxLines = 1)
                     }
                 }
                 Row(
@@ -117,7 +128,7 @@ fun LibraryScreen(
                     ) {
                         Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.size(6.dp))
-                        Text("貼上 / 檢視 XML", maxLines = 1)
+                        Text("貼上 / 檢視歌詞", maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = onPickCoverForCurrent,
@@ -133,6 +144,88 @@ fun LibraryScreen(
             }
         }
 
+        // Zero-permission SAF folder authorization card for automatic same-folder `.ttml` pairing
+        item {
+            val folderLabels = remember(authorizedFolderUris) {
+                authorizedFolderUris.map { SameFolderTtmlFinder.extractFolderDisplayLabel(it) }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White.copy(alpha = 0.05f))
+                    .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FolderOpen,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "同名 TTML 自動配對",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = if (folderLabels.isEmpty()) {
+                                "授權音樂資料夾後，播放時會自動讀取同資料夾下的同名 .ttml 歌詞檔"
+                            } else {
+                                "已授權 ${folderLabels.size} 個資料夾：${folderLabels.joinToString("、")}"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (folderLabels.isNotEmpty()) {
+                        TextButton(
+                            onClick = onClearAuthorizedFolders,
+                            modifier = Modifier.testTag("clear_lyrics_folders_button"),
+                        ) {
+                            Text("清除")
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onAuthorizeLyricsFolder,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("authorize_lyrics_folder_button"),
+                    ) {
+                        Icon(Icons.Rounded.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(if (folderLabels.isEmpty()) "授權資料夾" else "新增資料夾", maxLines = 1)
+                    }
+                    if (folderLabels.isNotEmpty() && tracks.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = onRescanSameFolderTtml,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("rescan_same_folder_ttml_button"),
+                        ) {
+                            Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.size(6.dp))
+                            Text("掃描配對", maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
@@ -140,6 +233,38 @@ fun LibraryScreen(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+
+        if (tracks.isEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color.White.copy(alpha = 0.04f))
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+                        .padding(vertical = 32.dp, horizontal = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AudioFile,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                        modifier = Modifier.size(36.dp),
+                    )
+                    Text(
+                        text = "曲庫目前是空的",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                    )
+                    Text(
+                        text = "點擊上方「匯入音訊」選取 MP3 / FLAC / OGG / M4A，會自動讀取內嵌封面與歌詞，也可手動匯入 .ttml / .lrc / .elrc。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
 
         items(items = tracks, key = { it.id }) { track ->
@@ -204,11 +329,12 @@ fun LibraryScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (track.isDemo) {
-                            TagPill("示範音訊", MaterialTheme.colorScheme.tertiary)
+                        val lyricBadge = remember(track.ttmlXml) {
+                            if (track.ttmlXml.isNullOrBlank()) null
+                            else LyricFormatParser.detectFormatLabel(track.ttmlXml)
                         }
-                        if (!track.ttmlXml.isNullOrBlank()) {
-                            TagPill("TTML + Ruby", accent)
+                        if (lyricBadge != null) {
+                            TagPill(lyricBadge, accent)
                         } else {
                             TagPill("無歌詞", MaterialTheme.colorScheme.onSurfaceVariant)
                         }

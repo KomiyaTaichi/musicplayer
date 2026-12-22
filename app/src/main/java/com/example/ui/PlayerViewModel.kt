@@ -2,7 +2,6 @@ package com.example.ui
 
 import android.app.Application
 import android.content.Intent
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
@@ -16,9 +15,13 @@ import com.example.model.LyriconStatus
 import com.example.model.TrackItem
 import com.example.model.TtmlDocument
 import com.example.model.TtmlParseResult
-import com.example.parser.TtmlParser
+import com.example.parser.EmbeddedMediaMetadataExtractor
+import com.example.parser.LyricFormatParser
+import com.example.parser.SameFolderTtmlFinder
 import com.example.playback.AudioPlaybackController
+import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -63,6 +66,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = LyricStyleConfig(),
     )
 
+    val authorizedFolderUris: StateFlow<Set<String>> = styleRepository.authorizedFolderUrisFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptySet(),
+    )
+
     val isPlaying: StateFlow<Boolean> = playbackController.isPlaying
     val positionMs: StateFlow<Long> = playbackController.positionMs
     val durationMs: StateFlow<Long> = playbackController.durationMs
@@ -84,27 +93,47 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val toastMessage: SharedFlow<String> = _toastMessage.asSharedFlow()
 
     private var loadedTrackKey: String? = null
+    private var sameFolderLookupJob: Job? = null
 
     init {
         viewModelScope.launch {
-            trackRepository.seedIfEmpty()
+            trackRepository.clearLegacyDemoTracks()
         }
 
         // Observe track changes to load audio + parse TTML lyrics
         viewModelScope.launch {
             currentTrack.collect { track ->
-                if (track == null) return@collect
+                if (track == null) {
+                    loadedTrackKey = null
+                    _currentDocument.value = null
+                    return@collect
+                }
                 val trackKey = "${track.id}|${track.ttmlXml.hashCode()}"
                 if (loadedTrackKey == null || !loadedTrackKey!!.startsWith("${track.id}|")) {
                     loadedTrackKey = trackKey
                     _currentTrackId.value = track.id
-                    parseAndPublishTtml(track.ttmlXml)
+                    parseAndPublishTtml(track.ttmlXml, track.durationMs)
                     playbackController.loadTrack(track, autoPlay = false)
                     lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
+                    tryAutoLoadSameFolderTtml(track, force = false)
                 } else if (loadedTrackKey != trackKey) {
                     loadedTrackKey = trackKey
-                    parseAndPublishTtml(track.ttmlXml)
+                    parseAndPublishTtml(track.ttmlXml, track.durationMs)
                     lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
+                } else {
+                    // Ensure updated cover artwork propagates to the media notification
+                    playbackController.updateCurrentCover(track)
+                }
+            }
+        }
+
+        // Auto-attempt same-folder TTML pairing once authorized folders finish loading from DataStore
+        viewModelScope.launch {
+            authorizedFolderUris.collect { uris ->
+                if (uris.isNotEmpty()) {
+                    currentTrack.value?.let { track ->
+                        tryAutoLoadSameFolderTtml(track, force = false)
+                    }
                 }
             }
         }
@@ -133,12 +162,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun parseAndPublishTtml(rawXml: String?) {
+    private fun parseAndPublishTtml(rawXml: String?, fallbackDurationMs: Long = currentTrack.value?.durationMs ?: 0L) {
         if (rawXml.isNullOrBlank()) {
             _currentDocument.value = null
             return
         }
-        when (val result = TtmlParser.parse(rawXml)) {
+        when (val result = LyricFormatParser.parse(rawXml, fallbackDurationMs)) {
             is TtmlParseResult.Success -> _currentDocument.value = result.document
             is TtmlParseResult.Error -> {
                 _currentDocument.value = null
@@ -151,18 +180,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _currentTrackId.value = track.id
             loadedTrackKey = "${track.id}|${track.ttmlXml.hashCode()}"
-            parseAndPublishTtml(track.ttmlXml)
+            parseAndPublishTtml(track.ttmlXml, track.durationMs)
             playbackController.loadTrack(track, autoPlay = autoPlay)
             lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
+            tryAutoLoadSameFolderTtml(track, force = false)
         }
     }
 
     fun togglePlayPause() {
+        val track = currentTrack.value ?: return
+        if (!isPlaying.value) {
+            tryAutoLoadSameFolderTtml(track, force = false)
+        }
         playbackController.togglePlayPause()
     }
 
     fun seekTo(targetMs: Long) {
         playbackController.seekTo(targetMs)
+        lyriconBridge.onSeek(targetMs)
     }
 
     fun skipNext() {
@@ -177,7 +212,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val list = tracks.value
         if (list.isEmpty()) return
         if (positionMs.value > 3500L) {
-            playbackController.seekTo(0L)
+            seekTo(0L)
             return
         }
         val idx = list.indexOfFirst { it.id == currentTrack.value?.id }
@@ -197,17 +232,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun applyTtmlXml(rawXml: String) {
-        val track = currentTrack.value ?: return
-        when (val result = TtmlParser.parse(rawXml)) {
+        val track = currentTrack.value
+        if (track == null) {
+            _toastMessage.tryEmit("請先匯入一首本機音訊")
+            return
+        }
+        when (val result = LyricFormatParser.parse(rawXml, track.durationMs)) {
             is TtmlParseResult.Success -> {
                 viewModelScope.launch {
                     trackRepository.updateTtml(track.id, rawXml)
                     _currentDocument.value = result.document
                     loadedTrackKey = "${track.id}|${rawXml.hashCode()}"
                     lyriconBridge.syncSong(track.copy(ttmlXml = rawXml), result.document, styleConfig.value)
-                    _toastMessage.tryEmit(
-                        "已解析 ${result.document.lines.size} 行歌詞（含 ${result.document.totalRubyAnnotations} 個注音）"
-                    )
+                    val formatLabel = LyricFormatParser.detectFormatLabel(rawXml)
+                    val transCount = result.document.lines.count { !it.translation.isNullOrBlank() }
+                    val extras = buildList {
+                        if (result.document.totalRubyAnnotations > 0) add("注音 ${result.document.totalRubyAnnotations}")
+                        if (transCount > 0) add("翻譯 $transCount")
+                    }
+                    val suffix = if (extras.isNotEmpty()) "（${extras.joinToString("・")}）" else ""
+                    _toastMessage.tryEmit("[$formatLabel] 已解析 ${result.document.lines.size} 行$suffix")
                 }
             }
             is TtmlParseResult.Error -> {
@@ -226,19 +270,154 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
             val newTrack = withContext(Dispatchers.IO) {
-                extractAudioMetadata(uri)
+                val baseTrack = extractAudioMetadata(uri)
+                val shouldCheckSibling = !SameFolderTtmlFinder.isTtmlContent(baseTrack.ttmlXml)
+                if (shouldCheckSibling) {
+                    val matched = SameFolderTtmlFinder.findMatchingTtml(
+                        context = app,
+                        audioUriString = baseTrack.audioUri,
+                        fallbackTitle = baseTrack.title,
+                        authorizedFolderUris = authorizedFolderUris.value,
+                    )
+                    if (matched != null && LyricFormatParser.parse(matched.content, baseTrack.durationMs) is TtmlParseResult.Success) {
+                        baseTrack.copy(ttmlXml = matched.content)
+                    } else {
+                        baseTrack
+                    }
+                } else {
+                    baseTrack
+                }
             }
             trackRepository.addTrack(newTrack)
             selectTrack(newTrack, autoPlay = true)
-            _toastMessage.tryEmit("已匯入音訊：${newTrack.title}")
+
+            val loadedExtras = buildList {
+                if (!newTrack.coverUri.isNullOrBlank()) add("封面")
+                if (!newTrack.ttmlXml.isNullOrBlank()) {
+                    add("${LyricFormatParser.detectFormatLabel(newTrack.ttmlXml)} 歌詞")
+                }
+            }
+            val extraText = if (loadedExtras.isNotEmpty()) "（已自動讀取${loadedExtras.joinToString("與")}）" else ""
+            _toastMessage.tryEmit("已匯入音訊：${newTrack.title}$extraText")
         }
+    }
+
+    fun authorizeLyricsFolder(uri: Uri) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            runCatching {
+                app.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            styleRepository.addAuthorizedFolder(uri.toString())
+            val label = SameFolderTtmlFinder.extractFolderDisplayLabel(uri.toString())
+            val matchedCount = scanTracksForSameFolderTtml(
+                uris = authorizedFolderUris.value + uri.toString(),
+                force = false,
+            )
+            if (matchedCount > 0) {
+                _toastMessage.tryEmit("已授權「$label」，自動配對 $matchedCount 首同名 TTML")
+            } else {
+                _toastMessage.tryEmit("已授權「$label」，播放時將自動讀取同名 TTML")
+            }
+        }
+    }
+
+    fun rescanSameFolderTtml() {
+        val uris = authorizedFolderUris.value
+        if (uris.isEmpty() && tracks.value.isEmpty()) return
+        viewModelScope.launch {
+            val matchedCount = scanTracksForSameFolderTtml(uris = uris, force = true)
+            if (matchedCount > 0) {
+                _toastMessage.tryEmit("已更新 $matchedCount 首曲目的同名 TTML 歌詞")
+            } else {
+                _toastMessage.tryEmit("未在已授權資料夾中找到新的同名 .ttml 檔案")
+            }
+        }
+    }
+
+    fun clearAuthorizedFolders() {
+        viewModelScope.launch {
+            styleRepository.clearAuthorizedFolders()
+            _toastMessage.tryEmit("已清除授權的歌詞資料夾")
+        }
+    }
+
+    private fun tryAutoLoadSameFolderTtml(track: TrackItem, force: Boolean) {
+        if (!force && SameFolderTtmlFinder.isTtmlContent(track.ttmlXml)) return
+        val app = getApplication<Application>()
+        val folderUris = authorizedFolderUris.value
+        sameFolderLookupJob?.cancel()
+        sameFolderLookupJob = viewModelScope.launch {
+            val matched = withContext(Dispatchers.IO) {
+                SameFolderTtmlFinder.findMatchingTtml(
+                    context = app,
+                    audioUriString = track.audioUri,
+                    fallbackTitle = track.title,
+                    authorizedFolderUris = folderUris,
+                )
+            } ?: return@launch
+
+            if (matched.content == track.ttmlXml) return@launch
+            val parsed = LyricFormatParser.parse(matched.content, track.durationMs)
+            if (parsed !is TtmlParseResult.Success) return@launch
+
+            trackRepository.updateTtml(track.id, matched.content)
+            if (_currentTrackId.value == track.id) {
+                loadedTrackKey = "${track.id}|${matched.content.hashCode()}"
+                _currentDocument.value = parsed.document
+                lyriconBridge.syncSong(
+                    track.copy(ttmlXml = matched.content),
+                    parsed.document,
+                    styleConfig.value,
+                )
+                _toastMessage.tryEmit("已自動讀取同名歌詞：${matched.fileName}")
+            }
+        }
+    }
+
+    private suspend fun scanTracksForSameFolderTtml(uris: Set<String>, force: Boolean): Int {
+        val app = getApplication<Application>()
+        val currentList = tracks.value
+        if (currentList.isEmpty()) return 0
+
+        var matchedCount = 0
+        for (track in currentList) {
+            if (!force && SameFolderTtmlFinder.isTtmlContent(track.ttmlXml)) continue
+            val matched = withContext(Dispatchers.IO) {
+                SameFolderTtmlFinder.findMatchingTtml(
+                    context = app,
+                    audioUriString = track.audioUri,
+                    fallbackTitle = track.title,
+                    authorizedFolderUris = uris,
+                )
+            } ?: continue
+            if (matched.content == track.ttmlXml) continue
+            val parsed = LyricFormatParser.parse(matched.content, track.durationMs)
+            if (parsed !is TtmlParseResult.Success) continue
+
+            trackRepository.updateTtml(track.id, matched.content)
+            matchedCount++
+            if (currentTrack.value?.id == track.id) {
+                loadedTrackKey = "${track.id}|${matched.content.hashCode()}"
+                _currentDocument.value = parsed.document
+                lyriconBridge.syncSong(
+                    track.copy(ttmlXml = matched.content),
+                    parsed.document,
+                    styleConfig.value,
+                )
+            }
+        }
+        return matchedCount
     }
 
     fun importTtmlFromUri(uri: Uri) {
         val app = getApplication<Application>()
         val track = currentTrack.value
         if (track == null) {
-            _toastMessage.tryEmit("請先選擇或匯入一首音訊")
+            _toastMessage.tryEmit("請先匯入一首本機音訊")
             return
         }
         viewModelScope.launch {
@@ -250,7 +429,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }.getOrNull()
             }
             if (resultText.isNullOrBlank()) {
-                _toastMessage.tryEmit("無法讀取所選 TTML 檔案")
+                _toastMessage.tryEmit("無法讀取所選歌詞檔案（支援 .ttml / .elrc / .lrc / .txt）")
                 return@launch
             }
             applyTtmlXml(resultText)
@@ -267,18 +446,31 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
             }
+            val updated = track.copy(coverUri = uri.toString())
             trackRepository.updateCover(track.id, uri.toString())
+            playbackController.updateCurrentCover(updated)
             _toastMessage.tryEmit("已更新專輯封面")
         }
     }
 
     fun deleteTrack(trackId: String) {
+        val app = getApplication<Application>()
         viewModelScope.launch {
             val wasCurrent = currentTrack.value?.id == trackId
             trackRepository.deleteTrack(trackId)
+            withContext(Dispatchers.IO) {
+                val coversDir = File(app.filesDir, "covers")
+                listOf("jpg", "png").forEach { ext ->
+                    runCatching { File(coversDir, "$trackId.$ext").delete() }
+                }
+            }
             if (wasCurrent) {
+                sameFolderLookupJob?.cancel()
                 _currentTrackId.value = null
                 loadedTrackKey = null
+                _currentDocument.value = null
+                playbackController.clear()
+                lyriconBridge.onStopped()
             }
             _toastMessage.tryEmit("已從曲庫移除")
         }
@@ -291,35 +483,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun extractAudioMetadata(uri: Uri): TrackItem {
         val app = getApplication<Application>()
-        val retriever = MediaMetadataRetriever()
-        var title: String? = null
-        var artist: String? = null
-        var album: String? = null
-        var duration = 180_000L
-
-        runCatching {
-            retriever.setDataSource(app, uri)
-            title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-            artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-            album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
-            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let {
-                duration = it.coerceAtLeast(1000L)
-            }
-        }
-        runCatching { retriever.release() }
-
+        val trackId = "local_${UUID.randomUUID()}"
+        val extracted = EmbeddedMediaMetadataExtractor.extract(app, uri, trackId)
         val fallbackName = queryDisplayName(uri)?.substringBeforeLast('.') ?: "本機音訊"
         return TrackItem(
-            id = "local_${UUID.randomUUID()}",
-            title = title?.takeIf { it.isNotBlank() } ?: fallbackName,
-            artist = artist?.takeIf { it.isNotBlank() } ?: "未知演出者",
-            album = album?.takeIf { it.isNotBlank() } ?: "本機匯入",
-            durationMs = duration,
+            id = trackId,
+            title = extracted.title?.takeIf { it.isNotBlank() } ?: fallbackName,
+            artist = extracted.artist?.takeIf { it.isNotBlank() } ?: "未知演出者",
+            album = extracted.album?.takeIf { it.isNotBlank() } ?: "本機匯入",
+            durationMs = extracted.durationMs,
             audioUri = uri.toString(),
-            ttmlXml = null,
+            coverUri = extracted.coverUri,
+            ttmlXml = extracted.embeddedLyrics,
             isDemo = false,
-            accentHex = 0xFF9F7AEA,
-            secondaryAccentHex = 0xFF5CE1E6,
+            accentHex = 0xFF5CE1E6,
+            secondaryAccentHex = 0xFF9F7AEA,
         )
     }
 

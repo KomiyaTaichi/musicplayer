@@ -10,18 +10,12 @@ class TrackRepository(private val trackDao: TrackDao) {
         entities.map { it.toTrackItem() }
     }
 
-    suspend fun seedIfEmpty() {
-        if (trackDao.count() == 0) {
-            val now = System.currentTimeMillis()
-            val entities = SampleCatalog.tracks.mapIndexed { idx, item ->
-                TrackEntity.fromTrackItem(item).copy(addedAtMs = now + idx)
-            }
-            trackDao.upsertAll(entities)
-        }
+    suspend fun clearLegacyDemoTracks() {
+        trackDao.deleteDemoTracks()
     }
 
     suspend fun addTrack(item: TrackItem) {
-        trackDao.upsert(TrackEntity.fromTrackItem(item))
+        trackDao.upsert(TrackEntity.fromTrackItem(item.copy(isDemo = false)))
     }
 
     suspend fun updateTtml(trackId: String, ttmlXml: String) {

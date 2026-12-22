@@ -3,7 +3,6 @@ package com.example.ui.components
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -31,11 +29,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.example.R
 import com.example.model.TrackItem
 
 @Composable
@@ -44,60 +40,33 @@ fun TrackCoverImage(
     contentDescription: String,
     modifier: Modifier = Modifier,
 ) {
-    when {
-        !track.coverUri.isNullOrBlank() -> {
-            AsyncImage(
-                model = track.coverUri,
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
-                modifier = modifier.fillMaxSize(),
-            )
-        }
-        track.coverDrawableKey == "img_cover_midnight_tokyo" -> {
-            Image(
-                painter = painterResource(id = R.drawable.img_cover_midnight_tokyo),
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
-                modifier = modifier.fillMaxSize(),
-            )
-        }
-        track.coverDrawableKey == "img_cover_paper_lanterns" -> {
-            Image(
-                painter = painterResource(id = R.drawable.img_cover_paper_lanterns),
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
-                modifier = modifier.fillMaxSize(),
-            )
-        }
-        track.coverDrawableKey == "img_cover_aurora_prism" -> {
-            Image(
-                painter = painterResource(id = R.drawable.img_cover_aurora_prism),
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
-                modifier = modifier.fillMaxSize(),
-            )
-        }
-        else -> {
-            Box(
-                modifier = modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                Color(track.accentHex).copy(alpha = 0.55f),
-                                Color(track.secondaryAccentHex).copy(alpha = 0.45f),
-                            )
+    if (!track.coverUri.isNullOrBlank()) {
+        AsyncImage(
+            model = track.coverUri,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.fillMaxSize(),
+        )
+    } else {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color(track.accentHex).copy(alpha = 0.55f),
+                            Color(track.secondaryAccentHex).copy(alpha = 0.45f),
                         )
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MusicNote,
-                    contentDescription = contentDescription,
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(44.dp),
-                )
-            }
+                    )
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MusicNote,
+                contentDescription = contentDescription,
+                tint = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.size(44.dp),
+            )
         }
     }
 }
@@ -146,7 +115,6 @@ fun HeroCoverStage(
             contentDescription = "專輯封面：${track.title}",
         )
 
-        // Subtle glass sheen across top edge
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -160,7 +128,6 @@ fun HeroCoverStage(
                 ),
         )
 
-        // Zero-permission cover photo picker pill (48dp touch target)
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)

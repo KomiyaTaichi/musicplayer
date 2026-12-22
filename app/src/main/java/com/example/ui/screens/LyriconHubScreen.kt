@@ -114,9 +114,9 @@ fun LyriconHubScreen(
                         color = palette.activeStart,
                     )
                     Text(
-                        text = "推播 #${lyriconStatus.pushCount}",
+                        text = if (lyriconStatus.isPushPaused) "已暫停推送 · #${lyriconStatus.pushCount}" else "推播 #${lyriconStatus.pushCount}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (lyriconStatus.isPushPaused) WarmAmber else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 
@@ -139,13 +139,17 @@ fun LyriconHubScreen(
                     Icon(
                         imageVector = Icons.Rounded.Subtitles,
                         contentDescription = null,
-                        tint = palette.activeStart,
+                        tint = if (lyriconStatus.isPushPaused) MaterialTheme.colorScheme.onSurfaceVariant else palette.activeStart,
                         modifier = Modifier.size(15.dp),
                     )
                     Text(
-                        text = currentLineText.ifBlank { lyriconStatus.lastPushedText.ifBlank { "等待播放歌詞中…" } },
+                        text = if (lyriconStatus.isPushPaused) {
+                            "播放已暫停，已停止推送詞幕歌詞"
+                        } else {
+                            currentLineText.ifBlank { lyriconStatus.lastPushedText.ifBlank { "等待播放歌詞中…" } }
+                        },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = palette.activeStart,
+                        color = if (lyriconStatus.isPushPaused) MaterialTheme.colorScheme.onSurfaceVariant else palette.activeStart,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -154,7 +158,7 @@ fun LyriconHubScreen(
                     Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null, tint = Color.White.copy(0.8f), modifier = Modifier.size(14.dp))
                 }
 
-                if (styleConfig.lyriconPushTranslation && currentTranslation.isNotBlank()) {
+                if (!lyriconStatus.isPushPaused && styleConfig.lyriconPushTranslation && currentTranslation.isNotBlank()) {
                     Text(
                         text = "翻譯軌：$currentTranslation",
                         style = MaterialTheme.typography.bodyMedium,
@@ -231,8 +235,8 @@ fun LyriconHubScreen(
                 )
                 HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
                 LyriconToggleRow(
-                    title = "狀態列附帶注音格式",
-                    subtitle = "以 漢字(かな) / 字(注音) 形式推送注音",
+                    title = "附帶注音於副音軌 (Roma)",
+                    subtitle = "保留逐字時間軸與翻譯，同時以 roma 軌道推送注音",
                     checked = styleConfig.lyriconPushRuby,
                     onCheckedChange = { onUpdateConfig(styleConfig.copy(lyriconPushRuby = it)) },
                     testTag = "switch_lyricon_ruby",

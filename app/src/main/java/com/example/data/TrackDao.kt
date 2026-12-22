@@ -8,14 +8,11 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TrackDao {
-    @Query("SELECT * FROM tracks ORDER BY isDemo DESC, addedAtMs ASC")
+    @Query("SELECT * FROM tracks WHERE isDemo = 0 ORDER BY addedAtMs ASC")
     fun observeAll(): Flow<List<TrackEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(track: TrackEntity)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertAll(tracks: List<TrackEntity>)
 
     @Query("UPDATE tracks SET ttmlXml = :ttmlXml WHERE id = :id")
     suspend fun updateTtml(id: String, ttmlXml: String)
@@ -26,6 +23,6 @@ interface TrackDao {
     @Query("DELETE FROM tracks WHERE id = :id")
     suspend fun deleteById(id: String)
 
-    @Query("SELECT COUNT(*) FROM tracks")
-    suspend fun count(): Int
+    @Query("DELETE FROM tracks WHERE isDemo = 1")
+    suspend fun deleteDemoTracks()
 }

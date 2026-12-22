@@ -23,7 +23,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,18 +37,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
-import com.example.model.LyriconStatus
 import com.example.model.TrackItem
 import com.example.model.TtmlDocument
 import com.example.ui.components.DynamicLyricsView
 import com.example.ui.components.HeroCoverStage
 import com.example.ui.components.PlaybackControlsBar
 import com.example.ui.components.RubyLyricLineContent
-import com.example.ui.components.StatusBarLyricPreview
 import com.example.ui.components.TrackCoverImage
 
 @Composable
@@ -56,7 +58,6 @@ fun NowPlayingScreen(
     positionMs: Long,
     durationMs: Long,
     styleConfig: LyricStyleConfig,
-    lyriconStatus: LyriconStatus,
     showingLyrics: Boolean,
     onToggleView: () -> Unit,
     onPlayPause: () -> Unit,
@@ -66,25 +67,27 @@ fun NowPlayingScreen(
     onOpenStyleSheet: () -> Unit,
     onOpenTtmlInspector: () -> Unit,
     onPickCover: () -> Unit,
-    onOpenLyriconHub: () -> Unit,
+    onImportAudio: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (track == null) return
+    if (track == null) {
+        EmptyPlayerState(
+            onImportAudio = onImportAudio,
+            modifier = modifier,
+        )
+        return
+    }
 
     val palette = LyricStylePresets.byId(styleConfig.preset)
     val accentColor = palette.activeStart
     val secondaryColor = palette.activeEnd
     val activeIdx = document?.findActiveLineIndex((positionMs + styleConfig.lyricOffsetMs).coerceAtLeast(0L)) ?: -1
     val activeLine = if (activeIdx >= 0) document?.lines?.getOrNull(activeIdx) else null
-    val previewLineText = activeLine?.let {
-        if (styleConfig.lyriconPushRuby) it.rubyAnnotatedText else it.plainText
-    }.orEmpty()
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isExpanded = maxWidth >= 700.dp
 
         if (isExpanded) {
-            // Canonical Tablet / Foldable side-by-side Cover + Dynamic Lyrics stage
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -99,15 +102,7 @@ fun NowPlayingScreen(
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    StatusBarLyricPreview(
-                        lyriconStatus = lyriconStatus,
-                        currentLinePreview = previewLineText,
-                        accentColor = accentColor,
-                        enabled = styleConfig.lyriconEnabled,
-                        onClick = onOpenLyriconHub,
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     HeroCoverStage(
                         track = track,
@@ -155,26 +150,11 @@ fun NowPlayingScreen(
                 )
             }
         } else {
-            // Compact Handheld Stage with seamless animated switch between Lyrics <-> Hero Cover
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = 8.dp, bottom = 12.dp),
+                    .padding(top = 12.dp, bottom = 12.dp),
             ) {
-                // Top simulated Lyricon status bar preview
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    StatusBarLyricPreview(
-                        lyriconStatus = lyriconStatus,
-                        currentLinePreview = previewLineText,
-                        accentColor = accentColor,
-                        enabled = styleConfig.lyriconEnabled,
-                        onClick = onOpenLyriconHub,
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Header bar in Lyrics mode showing compact album cover thumbnail + title
                 if (showingLyrics) {
                     CompactTrackHeader(
                         track = track,
@@ -186,7 +166,6 @@ fun NowPlayingScreen(
                     )
                 }
 
-                // Main stage content
                 AnimatedContent(
                     targetState = showingLyrics,
                     transitionSpec = {
@@ -274,6 +253,59 @@ fun NowPlayingScreen(
                     onOpenStyleSheet = onOpenStyleSheet,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun EmptyPlayerState(
+    onImportAudio: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(84.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(Color.White.copy(alpha = 0.06f))
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(26.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.LibraryMusic,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(40.dp),
+            )
+        }
+        Spacer(modifier = Modifier.height(20.dp))
+        Text(
+            text = "匯入你的音樂開始播放",
+            style = MaterialTheme.typography.headlineMedium,
+            color = Color.White,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "選取本機音訊後，可再搭配 .ttml 歌詞檔案顯示逐字動態掃光、注音（Ruby）與翻譯。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+        Button(
+            onClick = onImportAudio,
+            modifier = Modifier.testTag("empty_player_import_audio_button"),
+        ) {
+            Icon(Icons.Rounded.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.size(8.dp))
+            Text("匯入本機音訊")
         }
     }
 }

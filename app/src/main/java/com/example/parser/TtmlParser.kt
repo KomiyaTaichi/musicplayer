@@ -12,20 +12,38 @@ import org.xml.sax.InputSource
 import java.io.InputStream
 import java.io.StringReader
 import javax.xml.parsers.DocumentBuilderFactory
+import kotlin.math.abs
 
 /**
- * Full-featured TTML / TTML2 lyrics parser supporting:
+ * Full-featured TTML / TTML2 / Apple Music / AMLL lyrics parser supporting:
  * - Standard `<tt><body><div><p>` timeline extraction (`begin`, `end`, `dur`)
- * - Word-by-word timed `<span>` segments (Apple Music / AMLL compatible)
+ * - Word-by-word timed `<span>` segments
+ * - Apple Music / AMLL `<head><metadata><iTunesMetadata>`:
+ *   - `<translations>/<translation>/<text for="L4">` mapped to `<p itunes:key="L4">`
+ *   - `<transliterations>/<transliteration>/<text for="L4">` timed ruby spans aligned to body spans
+ *   - Background vocal translations/transliterations (`ttm:role="x-bg"`)
  * - W3C TTML2 Ruby annotations:
  *   - `<span tts:ruby="container"><span tts:ruby="base">...</span><span tts:ruby="text">...</span></span>`
  *   - Paired `tts:ruby="baseContainer"` and `tts:ruby="textContainer"`
  *   - Sibling `<span tts:ruby="base">` + `<span tts:ruby="text">`
  *   - Inline `<span ruby="...">...</span>` and HTML-style `<ruby><rb/><rt/></ruby>`
- * - Ruby position (`tts:rubyPosition="before|after|over|under"`)
- * - Apple Music / AMLL metadata (`ttm:role="x-translation"`, `x-roman`, `x-bg`, `itunes:songPart`, `ttm:agent`)
+ * - Inline `ttm:role="x-translation"`, `x-roman`, `x-bg`, `itunes:songPart`, `ttm:agent`
  */
 object TtmlParser {
+
+    private data class RubyToken(
+        val text: String,
+        val startMs: Long,
+        val endMs: Long,
+    )
+
+    private data class ITunesMetadataBundle(
+        val translationsByKey: Map<String, String> = emptyMap(),
+        val bgTranslationsByKey: Map<String, String> = emptyMap(),
+        val transliterationTokensByKey: Map<String, List<RubyToken>> = emptyMap(),
+        val bgTransliterationTokensByKey: Map<String, List<RubyToken>> = emptyMap(),
+        val plainTransliterationByKey: Map<String, String> = emptyMap(),
+    )
 
     fun parse(inputStream: InputStream): TtmlParseResult = runCatching {
         val text = inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -44,7 +62,6 @@ object TtmlParser {
             val factory = DocumentBuilderFactory.newInstance().apply {
                 isNamespaceAware = true
                 isExpandEntityReferences = false
-                // Harden XML parser against XXE where supported by the runtime
                 runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
                 runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
                 runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
@@ -60,10 +77,9 @@ object TtmlParser {
             val tickRate = attrAny(root, "tickRate")?.toDoubleOrNull() ?: 1.0
             val frameRate = attrAny(root, "frameRate")?.toDoubleOrNull() ?: 30.0
             val language = attrAny(root, "lang")
-            val metadata = extractMetadata(root, language)
+            val (metadata, itunesBundle) = extractMetadata(root, language, tickRate, frameRate)
 
-            val agents = metadata.agents
-            val primaryAgentId = agents.keys.firstOrNull()
+            val primaryAgentId = metadata.agents.keys.firstOrNull()
 
             val body = firstChildElementByLocalName(root, "body")
                 ?: return TtmlParseResult.Error("TTML 缺少 <body> 標籤")
@@ -71,7 +87,6 @@ object TtmlParser {
             val bodyDur = TtmlTimeParser.parseToMillis(attrAny(body, "dur"), tickRate, frameRate)
             val parsedLines = mutableListOf<LyricLine>()
 
-            // Traverse <div> containers (supports nested <div>s) and collect <p> lines
             collectParagraphs(
                 container = body,
                 inheritedBeginMs = 0L,
@@ -80,12 +95,11 @@ object TtmlParser {
                 tickRate = tickRate,
                 frameRate = frameRate,
                 primaryAgentId = primaryAgentId,
+                itunesBundle = itunesBundle,
                 outLines = parsedLines,
             )
 
-            // Normalize end times if omitted and infer document duration
             val normalized = normalizeTimelines(parsedLines, metadata.durationMs ?: bodyDur)
-
             val finalMetadata = metadata.copy(
                 durationMs = metadata.durationMs ?: normalized.maxOfOrNull { it.endMs } ?: bodyDur,
             )
@@ -105,19 +119,25 @@ object TtmlParser {
         }
     }
 
-    private fun extractMetadata(root: Element, rootLang: String?): TtmlMetadata {
+    private fun extractMetadata(
+        root: Element,
+        rootLang: String?,
+        tickRate: Double,
+        frameRate: Double,
+    ): Pair<TtmlMetadata, ITunesMetadataBundle> {
         val head = firstChildElementByLocalName(root, "head")
         val metadataElem = head?.let { firstChildElementByLocalName(it, "metadata") }
         val agents = linkedMapOf<String, String>()
         var title: String? = null
         var artist: String? = null
         var copyright: String? = null
+        var itunesBundle = ITunesMetadataBundle()
 
         if (metadataElem != null) {
             val children = metadataElem.childNodes
             for (i in 0 until children.length) {
                 val child = children.item(i) as? Element ?: continue
-                when (child.localName ?: child.tagName.substringAfter(':')) {
+                when (localName(child)) {
                     "title" -> title = child.textContent?.trim()?.takeIf { it.isNotEmpty() }
                     "copyright" -> copyright = child.textContent?.trim()?.takeIf { it.isNotEmpty() }
                     "agent" -> {
@@ -130,8 +150,8 @@ object TtmlParser {
                             artist = name
                         }
                     }
-                    "iTunesMetadata" -> {
-                        // Optional iTunes metadata fallback
+                    "itunesmetadata" -> {
+                        itunesBundle = parseITunesMetadata(child, tickRate, frameRate)
                         val songWriters = firstChildElementByLocalName(child, "songwriters")
                         if (artist == null && songWriters != null) {
                             artist = firstChildElementByLocalName(songWriters, "songwriter")?.textContent?.trim()
@@ -142,7 +162,7 @@ object TtmlParser {
         }
 
         val body = firstChildElementByLocalName(root, "body")
-        val dur = body?.let { TtmlTimeParser.parseToMillis(attrAny(it, "dur")) }
+        val dur = body?.let { TtmlTimeParser.parseToMillis(attrAny(it, "dur"), tickRate, frameRate) }
 
         return TtmlMetadata(
             title = title,
@@ -151,7 +171,149 @@ object TtmlParser {
             copyright = copyright,
             durationMs = dur,
             agents = agents,
+        ) to itunesBundle
+    }
+
+    /**
+     * Parses Apple Music / AMLL `<iTunesMetadata>` block:
+     * - `<translations>/<translation>/<text for="L4">`
+     * - `<transliterations>/<transliteration>/<text for="L4"><span begin="..." end="...">...</span></text>`
+     */
+    private fun parseITunesMetadata(
+        itunesElem: Element,
+        tickRate: Double,
+        frameRate: Double,
+    ): ITunesMetadataBundle {
+        val translationsByKey = linkedMapOf<String, String>()
+        val bgTranslationsByKey = linkedMapOf<String, String>()
+        val transliterationTokensByKey = linkedMapOf<String, List<RubyToken>>()
+        val bgTransliterationTokensByKey = linkedMapOf<String, List<RubyToken>>()
+        val plainTransliterationByKey = linkedMapOf<String, String>()
+
+        // 1. Parse <translations> (prefer Traditional Chinese -> Simplified Chinese -> any zh -> first available)
+        val translationsNode = firstChildElementByLocalName(itunesElem, "translations")
+        if (translationsNode != null) {
+            val transElements = childElementsByLocalName(translationsNode, "translation")
+            val chosen = transElements.sortedBy { el ->
+                val lang = attrAny(el, "lang")?.lowercase().orEmpty()
+                when {
+                    lang.startsWith("zh-hant") || lang.startsWith("zh-tw") || lang.startsWith("zh-hk") -> 0
+                    lang.startsWith("zh-hans") || lang.startsWith("zh-cn") -> 1
+                    lang.startsWith("zh") -> 2
+                    else -> 3
+                }
+            }
+            for (transEl in chosen) {
+                for (textEl in childElementsByLocalName(transEl, "text")) {
+                    val key = attrAny(textEl, "for")?.trim().orEmpty()
+                    if (key.isEmpty()) continue
+                    val (mainText, bgText) = extractTranslationText(textEl)
+                    if (mainText.isNotEmpty() && !translationsByKey.containsKey(key)) {
+                        translationsByKey[key] = mainText
+                    }
+                    if (bgText.isNotEmpty() && !bgTranslationsByKey.containsKey(key)) {
+                        bgTranslationsByKey[key] = bgText
+                    }
+                }
+            }
+        }
+
+        // 2. Parse <transliterations> (Ruby / Furigana / Romaji timed spans keyed by for="Lx")
+        val translitsNode = firstChildElementByLocalName(itunesElem, "transliterations")
+        if (translitsNode != null) {
+            val translitElements = childElementsByLocalName(translitsNode, "transliteration")
+            // Prefer first transliteration block, falling back to subsequent blocks per missing key
+            for (translitEl in translitElements) {
+                for (textEl in childElementsByLocalName(translitEl, "text")) {
+                    val key = attrAny(textEl, "for")?.trim().orEmpty()
+                    if (key.isEmpty()) continue
+
+                    val mainTokens = mutableListOf<RubyToken>()
+                    val bgTokens = mutableListOf<RubyToken>()
+                    collectTransliterationTokens(
+                        parent = textEl,
+                        tickRate = tickRate,
+                        frameRate = frameRate,
+                        outMain = mainTokens,
+                        outBg = bgTokens,
+                    )
+
+                    if (mainTokens.isNotEmpty() && !transliterationTokensByKey.containsKey(key)) {
+                        transliterationTokensByKey[key] = mainTokens
+                    } else if (mainTokens.isEmpty() && !plainTransliterationByKey.containsKey(key)) {
+                        val plain = extractPlainText(textEl)
+                        if (plain.isNotEmpty()) {
+                            plainTransliterationByKey[key] = plain
+                        }
+                    }
+
+                    if (bgTokens.isNotEmpty() && !bgTransliterationTokensByKey.containsKey(key)) {
+                        bgTransliterationTokensByKey[key] = bgTokens
+                    }
+                }
+            }
+        }
+
+        return ITunesMetadataBundle(
+            translationsByKey = translationsByKey,
+            bgTranslationsByKey = bgTranslationsByKey,
+            transliterationTokensByKey = transliterationTokensByKey,
+            bgTransliterationTokensByKey = bgTransliterationTokensByKey,
+            plainTransliterationByKey = plainTransliterationByKey,
         )
+    }
+
+    private fun extractTranslationText(textEl: Element): Pair<String, String> {
+        val mainBuf = StringBuilder()
+        val bgBuf = StringBuilder()
+        val children = textEl.childNodes
+        for (i in 0 until children.length) {
+            val node = children.item(i)
+            when (node.nodeType) {
+                Node.TEXT_NODE, Node.CDATA_SECTION_NODE -> mainBuf.append(node.nodeValue.orEmpty())
+                Node.ELEMENT_NODE -> {
+                    val el = node as Element
+                    val role = attrAny(el, "role")?.lowercase()
+                    if (role == "x-bg") {
+                        bgBuf.append(extractPlainText(el))
+                    } else {
+                        mainBuf.append(extractPlainText(el))
+                    }
+                }
+            }
+        }
+        return mainBuf.toString().replace(Regex("[\\r\\n\\t]+"), "").trim() to
+            bgBuf.toString().replace(Regex("[\\r\\n\\t]+"), "").trim()
+    }
+
+    private fun collectTransliterationTokens(
+        parent: Element,
+        tickRate: Double,
+        frameRate: Double,
+        outMain: MutableList<RubyToken>,
+        outBg: MutableList<RubyToken>,
+        inBg: Boolean = false,
+    ) {
+        val children = parent.childNodes
+        for (i in 0 until children.length) {
+            val el = children.item(i) as? Element ?: continue
+            if (localName(el) != "span") continue
+            val role = attrAny(el, "role")?.lowercase()
+            val isBg = inBg || role == "x-bg"
+            if (hasElementChildren(el)) {
+                collectTransliterationTokens(el, tickRate, frameRate, outMain, outBg, isBg)
+            } else {
+                val startMs = TtmlTimeParser.parseToMillis(attrAny(el, "begin"), tickRate, frameRate)
+                val durMs = TtmlTimeParser.parseToMillis(attrAny(el, "dur"), tickRate, frameRate)
+                val endMs = TtmlTimeParser.parseToMillis(attrAny(el, "end"), tickRate, frameRate)
+                    ?: if (startMs != null && durMs != null) startMs + durMs else null
+                val text = extractPlainText(el)
+                if (startMs != null && endMs != null && text.isNotEmpty()) {
+                    val token = RubyToken(text = text, startMs = startMs, endMs = endMs.coerceAtLeast(startMs + 1L))
+                    if (isBg) outBg.add(token) else outMain.add(token)
+                }
+            }
+        }
     }
 
     private fun collectParagraphs(
@@ -162,13 +324,13 @@ object TtmlParser {
         tickRate: Double,
         frameRate: Double,
         primaryAgentId: String?,
+        itunesBundle: ITunesMetadataBundle,
         outLines: MutableList<LyricLine>,
     ) {
         val children = container.childNodes
         for (i in 0 until children.length) {
             val child = children.item(i) as? Element ?: continue
-            val local = localName(child)
-            when (local) {
+            when (localName(child)) {
                 "div" -> {
                     val divBegin = TtmlTimeParser.parseToMillis(attrAny(child, "begin"), tickRate, frameRate)
                         ?: inheritedBeginMs
@@ -185,6 +347,7 @@ object TtmlParser {
                         tickRate = tickRate,
                         frameRate = frameRate,
                         primaryAgentId = primaryAgentId,
+                        itunesBundle = itunesBundle,
                         outLines = outLines,
                     )
                 }
@@ -198,6 +361,7 @@ object TtmlParser {
                         tickRate = tickRate,
                         frameRate = frameRate,
                         primaryAgentId = primaryAgentId,
+                        itunesBundle = itunesBundle,
                     )
                     if (line != null && (line.segments.isNotEmpty() || line.plainText.isNotBlank())) {
                         outLines.add(line)
@@ -216,12 +380,14 @@ object TtmlParser {
         tickRate: Double,
         frameRate: Double,
         primaryAgentId: String?,
+        itunesBundle: ITunesMetadataBundle,
     ): LyricLine? {
         val beginMs = TtmlTimeParser.parseToMillis(attrAny(p, "begin"), tickRate, frameRate) ?: inheritedBeginMs
         val durMs = TtmlTimeParser.parseToMillis(attrAny(p, "dur"), tickRate, frameRate)
         val explicitEndMs = TtmlTimeParser.parseToMillis(attrAny(p, "end"), tickRate, frameRate)
         val endMs = explicitEndMs ?: durMs?.let { beginMs + it } ?: inheritedEndMs ?: (beginMs + 4000L)
 
+        val itunesKey = attrAny(p, "key")?.trim()
         val agentId = attrAny(p, "agent")
         val songPart = attrAny(p, "songPart") ?: inheritedSongPart
         val isRightAligned = primaryAgentId != null && agentId != null && agentId != primaryAgentId
@@ -249,23 +415,103 @@ object TtmlParser {
         val cleanedBg = trimEdgeWhitespace(bgSegments)
         if (cleanedMain.isEmpty() && cleanedBg.isEmpty()) return null
 
-        // If line-level spans lack individual timing, interpolate smoothly across the line duration.
+        // Fill word timings before attaching iTunesMetadata transliteration tokens
         val timedMain = fillMissingWordTimings(cleanedMain, beginMs, endMs)
         val timedBg = fillMissingWordTimings(cleanedBg, beginMs, endMs)
+
+        // Merge iTunesMetadata translations & timed transliteration ruby tokens by itunes:key (e.g. "L4")
+        val finalTranslation = translation?.trim()?.takeIf { it.isNotEmpty() }
+            ?: itunesKey?.let { itunesBundle.translationsByKey[it] }
+
+        val mainRubyTokens = itunesKey?.let { itunesBundle.transliterationTokensByKey[it] }.orEmpty()
+        val bgRubyTokens = itunesKey?.let { itunesBundle.bgTransliterationTokensByKey[it] }.orEmpty()
+
+        val rubyAlignedMain = if (mainRubyTokens.isNotEmpty()) {
+            attachTransliterationRuby(timedMain, mainRubyTokens)
+        } else {
+            timedMain
+        }
+        val rubyAlignedBg = if (bgRubyTokens.isNotEmpty()) {
+            attachTransliterationRuby(timedBg, bgRubyTokens)
+        } else {
+            timedBg
+        }
+
+        val finalRomanization = romanization?.trim()?.takeIf { it.isNotEmpty() }
+            ?: itunesKey?.let { itunesBundle.plainTransliterationByKey[it] }
 
         return LyricLine(
             index = index,
             startMs = beginMs,
             endMs = endMs.coerceAtLeast(beginMs + 100L),
-            segments = timedMain,
-            translation = translation?.trim()?.takeIf { it.isNotEmpty() },
-            romanization = romanization?.trim()?.takeIf { it.isNotEmpty() },
+            segments = rubyAlignedMain,
+            translation = finalTranslation,
+            romanization = finalRomanization,
             songPart = songPart?.trim()?.takeIf { it.isNotEmpty() },
             agentId = agentId,
             isRightAligned = isRightAligned,
             isBackground = isBackgroundLine,
-            backgroundSegments = timedBg,
+            backgroundSegments = rubyAlignedBg,
         )
+    }
+
+    /**
+     * Aligns Apple Music / AMLL `<transliteration>` timed `<span>` tokens onto body `<p>` `<span>` segments:
+     * 1. Exact timestamp match (±25ms tolerance) — handles 1:1 kanji/word ruby tokens precisely.
+     * 2. Multi-segment span match — if one ruby token spans multiple consecutive body segments, attach it to the merged base or primary segment.
+     * 3. Best overlap fallback — matches shifted tokens to the non-whitespace segment with the greatest overlap.
+     */
+    private fun attachTransliterationRuby(
+        segments: List<LyricSegment>,
+        tokens: List<RubyToken>,
+    ): List<LyricSegment> {
+        if (segments.isEmpty() || tokens.isEmpty()) return segments
+        val result = segments.toMutableList()
+        val usedSegmentIndices = mutableSetOf<Int>()
+
+        for (token in tokens) {
+            // Pass 1: exact begin & end match (±25ms)
+            var matchedIdx = result.indices.firstOrNull { idx ->
+                val seg = result[idx]
+                !seg.isWhitespace &&
+                    idx !in usedSegmentIndices &&
+                    !seg.hasRuby &&
+                    abs(seg.startMs - token.startMs) <= 25L &&
+                    abs(seg.endMs - token.endMs) <= 25L
+            }
+
+            // Pass 2: match by startMs (±25ms) when endMs differs slightly
+            if (matchedIdx == null) {
+                matchedIdx = result.indices.firstOrNull { idx ->
+                    val seg = result[idx]
+                    !seg.isWhitespace &&
+                        idx !in usedSegmentIndices &&
+                        !seg.hasRuby &&
+                        abs(seg.startMs - token.startMs) <= 25L
+                }
+            }
+
+            // Pass 3: maximum temporal overlap fallback
+            if (matchedIdx == null) {
+                var bestOverlap = 0L
+                for (idx in result.indices) {
+                    val seg = result[idx]
+                    if (seg.isWhitespace || idx in usedSegmentIndices || seg.hasRuby) continue
+                    val overlap = minOf(seg.endMs, token.endMs) - maxOf(seg.startMs, token.startMs)
+                    if (overlap > bestOverlap) {
+                        bestOverlap = overlap
+                        matchedIdx = idx
+                    }
+                }
+            }
+
+            if (matchedIdx != null) {
+                val seg = result[matchedIdx]
+                result[matchedIdx] = seg.copy(ruby = token.text, rubyPosition = RubyPosition.OVER)
+                usedSegmentIndices.add(matchedIdx)
+            }
+        }
+        return result
     }
 
     private fun parseInlineChildren(
@@ -304,8 +550,7 @@ object TtmlParser {
                 }
                 Node.ELEMENT_NODE -> {
                     val elem = node as Element
-                    val local = localName(elem)
-                    when (local) {
+                    when (localName(elem)) {
                         "br" -> {
                             outMain.add(
                                 LyricSegment(
@@ -358,7 +603,6 @@ object TtmlParser {
                                         }
                                         rubyAttr == "base" && nextSpan != null &&
                                             attrAny(nextSpan, "ruby")?.lowercase() == "text" -> {
-                                            // Sibling base + text pair without explicit container wrapper
                                             val segBegin = TtmlTimeParser.parseToMillis(attrAny(elem, "begin"), tickRate, frameRate)
                                                 ?: TtmlTimeParser.parseToMillis(attrAny(nextSpan, "begin"), tickRate, frameRate)
                                                 ?: parentBeginMs
@@ -377,45 +621,40 @@ object TtmlParser {
                                                     rubyPosition = pos,
                                                 )
                                             )
-                                            // Advance past the paired ruby text sibling
                                             while (i + 1 < children.length && children.item(i + 1) !== nextSpan) {
                                                 i++
                                             }
                                             i++
                                         }
                                         rubyAttr == "text" -> {
-                                            // Stray ruby text without base: ignore so it doesn't pollute main lyrics
+                                            // Ignore standalone ruby text without base
                                         }
                                         !rubyAttr.isNullOrBlank() && rubyAttr != "none" && rubyAttr != "base" &&
                                             rubyAttr != "basecontainer" && rubyAttr != "textcontainer" -> {
-                                            // Shorthand attribute value treated directly as ruby reading (e.g. ruby="ㄓㄨˋ")
                                             val segBegin = TtmlTimeParser.parseToMillis(attrAny(elem, "begin"), tickRate, frameRate)
                                                 ?: parentBeginMs
                                             val segDur = TtmlTimeParser.parseToMillis(attrAny(elem, "dur"), tickRate, frameRate)
                                             val segEnd = TtmlTimeParser.parseToMillis(attrAny(elem, "end"), tickRate, frameRate)
                                                 ?: segDur?.let { segBegin + it }
                                                 ?: parentEndMs
-                                            val pos = parseRubyPosition(attrAny(elem, "rubyPosition"))
                                             outMain.add(
                                                 LyricSegment(
                                                     text = extractPlainText(elem),
                                                     startMs = segBegin,
                                                     endMs = segEnd,
                                                     ruby = rubyAttr,
-                                                    rubyPosition = pos,
+                                                    rubyPosition = parseRubyPosition(attrAny(elem, "rubyPosition")),
                                                 )
                                             )
                                         }
                                         else -> {
-                                            // Generic span: may contain timing, nested ruby containers, or word text
                                             val segBegin = TtmlTimeParser.parseToMillis(attrAny(elem, "begin"), tickRate, frameRate)
                                                 ?: parentBeginMs
                                             val segDur = TtmlTimeParser.parseToMillis(attrAny(elem, "dur"), tickRate, frameRate)
                                             val segEnd = TtmlTimeParser.parseToMillis(attrAny(elem, "end"), tickRate, frameRate)
                                                 ?: segDur?.let { segBegin + it }
                                                 ?: parentEndMs
-                                            val hasChildElements = hasElementChildren(elem)
-                                            if (hasChildElements) {
+                                            if (hasElementChildren(elem)) {
                                                 parseInlineChildren(
                                                     parent = elem,
                                                     parentBeginMs = segBegin,
@@ -456,13 +695,6 @@ object TtmlParser {
         }
     }
 
-    /**
-     * Handles W3C TTML2 `<span tts:ruby="container">` including:
-     * - Simple single pair: base + text
-     * - Multiple interleaved base/text pairs inside one container
-     * - Grouped `baseContainer` + `textContainer`
-     * - Word-timed spans wrapping or nested inside base/text
-     */
     private fun parseRubyContainer(
         container: Element,
         parentBeginMs: Long,
@@ -546,9 +778,6 @@ object TtmlParser {
         }
     }
 
-    /**
-     * Fallback support for HTML-style `<ruby>漢字<rt>かんじ</rt></ruby>` or `<ruby><rb>漢字</rb><rt>かんじ</rt></ruby>`.
-     */
     private fun parseHtmlRubyElement(
         rubyEl: Element,
         parentBeginMs: Long,
@@ -580,7 +809,7 @@ object TtmlParser {
                             }
                         }
                         "rb" -> baseBuffer.append(extractPlainText(el))
-                        "rp" -> { /* ignore ruby parentheses fallback */ }
+                        "rp" -> Unit
                     }
                 }
             }
@@ -647,8 +876,7 @@ object TtmlParser {
 
     private fun normalizeInlineWhitespace(raw: String): String {
         if (raw.isEmpty()) return ""
-        val collapsed = raw.replace(Regex("[\\r\\n\\t]+"), " ").replace(Regex(" {2,}"), " ")
-        return collapsed
+        return raw.replace(Regex("[\\r\\n\\t]+"), " ").replace(Regex(" {2,}"), " ")
     }
 
     private fun parseRubyPosition(raw: String?): RubyPosition {
@@ -681,6 +909,16 @@ object TtmlParser {
             if (localName(child).equals(target, ignoreCase = true)) return child
         }
         return null
+    }
+
+    private fun childElementsByLocalName(parent: Element, target: String): List<Element> {
+        val result = mutableListOf<Element>()
+        val children = parent.childNodes
+        for (i in 0 until children.length) {
+            val child = children.item(i) as? Element ?: continue
+            if (localName(child).equals(target, ignoreCase = true)) result.add(child)
+        }
+        return result
     }
 
     private fun nextElementSibling(element: Element): Element? {

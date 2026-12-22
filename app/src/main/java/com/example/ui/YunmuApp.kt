@@ -1,5 +1,8 @@
 package com.example.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -44,9 +47,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.LyricStylePresets
@@ -60,6 +65,7 @@ import com.example.ui.theme.ObsidianSurface
 
 @Composable
 fun YunmuApp(viewModel: PlayerViewModel) {
+    val context = LocalContext.current
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
     val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()
     val document by viewModel.currentDocument.collectAsStateWithLifecycle()
@@ -67,6 +73,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     val positionMs by viewModel.positionMs.collectAsStateWithLifecycle()
     val durationMs by viewModel.durationMs.collectAsStateWithLifecycle()
     val styleConfig by viewModel.styleConfig.collectAsStateWithLifecycle()
+    val authorizedFolderUris by viewModel.authorizedFolderUris.collectAsStateWithLifecycle()
     val lyriconStatus by viewModel.lyriconStatus.collectAsStateWithLifecycle()
 
     var destination by rememberSaveable { mutableStateOf(AppDestination.PLAYER) }
@@ -76,18 +83,33 @@ fun YunmuApp(viewModel: PlayerViewModel) {
 
     val snackbarHostState = remember { SnackbarHostState() }
 
+    // Request POST_NOTIFICATIONS on Android 13+ so Media3 playback notifications are visible
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { /* Media3 handles denied gracefully */ }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.toastMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
     }
 
-    // Return to Now Playing when pressing Back from Library or Lyricon tab
     BackHandler(enabled = destination != AppDestination.PLAYER) {
         destination = AppDestination.PLAYER
     }
 
-    // Zero-permission SAF launchers
     val audioPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -114,6 +136,14 @@ fun YunmuApp(viewModel: PlayerViewModel) {
         }
     }
 
+    val lyricsFolderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.authorizeLyricsFolder(uri)
+        }
+    }
+
     val palette = LyricStylePresets.byId(styleConfig.preset)
     val trackPrimaryAccent = currentTrack?.let { Color(it.accentHex) } ?: palette.activeStart
     val trackSecondaryAccent = currentTrack?.let { Color(it.secondaryAccentHex) } ?: palette.activeEnd
@@ -123,9 +153,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
         val idx = doc.findActiveLineIndex((positionMs + styleConfig.lyricOffsetMs).coerceAtLeast(0L))
         if (idx >= 0) doc.lines.getOrNull(idx) else null
     }
-    val previewLineText = activeLine?.let {
-        if (styleConfig.lyriconPushRuby) it.rubyAnnotatedText else it.plainText
-    }.orEmpty()
+    val previewLineText = activeLine?.plainText.orEmpty()
     val previewTranslation = activeLine?.translation.orEmpty()
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -186,7 +214,6 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     positionMs = positionMs,
                                     durationMs = durationMs,
                                     styleConfig = styleConfig,
-                                    lyriconStatus = lyriconStatus,
                                     showingLyrics = showingLyrics,
                                     onToggleView = { showingLyrics = !showingLyrics },
                                     onPlayPause = viewModel::togglePlayPause,
@@ -200,7 +227,9 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                         )
                                     },
-                                    onOpenLyriconHub = { destination = AppDestination.LYRICON },
+                                    onImportAudio = {
+                                        audioPicker.launch(arrayOf("audio/*"))
+                                    },
                                 )
                             }
                             AppDestination.LIBRARY -> {
@@ -208,6 +237,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     tracks = tracks,
                                     currentTrackId = currentTrack?.id,
                                     isPlaying = isPlaying,
+                                    authorizedFolderUris = authorizedFolderUris,
                                     onSelectTrack = { track ->
                                         viewModel.selectTrack(track, autoPlay = true)
                                         destination = AppDestination.PLAYER
@@ -216,7 +246,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                         audioPicker.launch(arrayOf("audio/*"))
                                     },
                                     onImportTtmlForCurrent = {
-                                        ttmlPicker.launch(arrayOf("application/xml", "text/xml", "*/*"))
+                                        ttmlPicker.launch(arrayOf("application/xml", "text/xml", "text/plain", "*/*"))
                                     },
                                     onPickCoverForCurrent = {
                                         coverPicker.launch(
@@ -224,6 +254,11 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                         )
                                     },
                                     onOpenTtmlEditor = { showTtmlInspector = true },
+                                    onAuthorizeLyricsFolder = {
+                                        lyricsFolderPicker.launch(null)
+                                    },
+                                    onRescanSameFolderTtml = viewModel::rescanSameFolderTtml,
+                                    onClearAuthorizedFolders = viewModel::clearAuthorizedFolders,
                                     onDeleteTrack = viewModel::deleteTrack,
                                 )
                             }
@@ -257,7 +292,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                 trackTitle = currentTrack?.title ?: "未選取曲目",
                 initialXml = currentTrack?.ttmlXml.orEmpty(),
                 onPickTtmlFile = {
-                    ttmlPicker.launch(arrayOf("application/xml", "text/xml", "*/*"))
+                    ttmlPicker.launch(arrayOf("application/xml", "text/xml", "text/plain", "*/*"))
                 },
                 onApply = { xml ->
                     viewModel.applyTtmlXml(xml)
