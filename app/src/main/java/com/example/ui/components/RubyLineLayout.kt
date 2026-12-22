@@ -4,12 +4,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -18,9 +20,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.ParentDataModifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.LyricAlignment
@@ -30,10 +38,265 @@ import com.example.model.LyricStyleConfig
 import com.example.model.LyricThemePalette
 import com.example.model.RubyPosition
 
+internal data class FloatTextUnit(
+    val text: String,
+    val startFrac: Float,
+    val endFrac: Float,
+    val isWhitespace: Boolean = false,
+)
+
+/**
+ * Splits a lyric segment into floating animation units:
+ * - Contiguous English/Latin/digit words (including internal apostrophes/hyphens like "don't")
+ *   stay together as ONE unit.
+ * - All other characters (CJK, Kana, Hangul, punctuation, symbols, surrogate pairs) become
+ *   individual single-character units.
+ * - Whitespace runs stay grouped and never float.
+ */
+internal fun splitIntoFloatUnits(text: String): List<FloatTextUnit> {
+    if (text.isEmpty()) return emptyList()
+
+    val rawTokens = mutableListOf<Pair<String, Boolean>>()
+    var i = 0
+    val len = text.length
+
+    while (i < len) {
+        val ch = text[i]
+        when {
+            ch.isWhitespace() -> {
+                val start = i
+                while (i < len && text[i].isWhitespace()) i++
+                rawTokens.add(text.substring(start, i) to true)
+            }
+            isLatinWordChar(ch) -> {
+                val start = i
+                while (i < len) {
+                    val cur = text[i]
+                    if (isLatinWordChar(cur)) {
+                        i++
+                    } else if (
+                        isWordConnector(cur) &&
+                        i + 1 < len &&
+                        isLatinWordChar(text[i + 1])
+                    ) {
+                        i++
+                    } else {
+                        break
+                    }
+                }
+                rawTokens.add(text.substring(start, i) to false)
+            }
+            else -> {
+                val cp = text.codePointAt(i)
+                val step = Character.charCount(cp)
+                rawTokens.add(text.substring(i, i + step) to false)
+                i += step
+            }
+        }
+    }
+
+    val totalLen = rawTokens.sumOf { it.first.length }.coerceAtLeast(1).toFloat()
+    var cursor = 0
+    return rawTokens.map { (tokenText, isWs) ->
+        val startFrac = cursor / totalLen
+        cursor += tokenText.length
+        val endFrac = (cursor / totalLen).coerceAtLeast(startFrac)
+        FloatTextUnit(
+            text = tokenText,
+            startFrac = startFrac,
+            endFrac = endFrac,
+            isWhitespace = isWs,
+        )
+    }
+}
+
+private fun isLatinWordChar(ch: Char): Boolean {
+    return ch in 'a'..'z' ||
+        ch in 'A'..'Z' ||
+        ch in '0'..'9' ||
+        ch in '\u00C0'..'\u024F'
+}
+
+private fun isWordConnector(ch: Char): Boolean {
+    return ch == '\'' || ch == '\u2019' || ch == '-'
+}
+
+private fun unitProgress(segmentProgress: Float, unit: FloatTextUnit): Float {
+    val span = (unit.endFrac - unit.startFrac)
+    if (span <= 0f) return if (segmentProgress >= unit.startFrac) 1f else 0f
+    return ((segmentProgress - unit.startFrac) / span).coerceIn(0f, 1f)
+}
+
+internal fun isBreakSpaceText(text: String): Boolean {
+    return text.isNotEmpty() && text.all { it == ' ' || it == '\u3000' || it.isWhitespace() }
+}
+
+private data class WrapTokenParentData(val isBreakSpace: Boolean)
+
+private class BreakSpaceModifier(val isBreakSpace: Boolean) : ParentDataModifier {
+    override fun Density.modifyParentData(parentData: Any?): Any {
+        return WrapTokenParentData(isBreakSpace)
+    }
+}
+
+private fun Modifier.breakSpace(isSpace: Boolean): Modifier {
+    return if (isSpace) this.then(BreakSpaceModifier(true)) else this
+}
+
+internal data class WrapItemSpec(
+    val index: Int,
+    val width: Int,
+    val isBreakSpace: Boolean,
+)
+
+/**
+ * Packs measured items into visual rows while preferring to break long lines at
+ * half-width (' ') or full-width ('\u3000') space boundaries before falling back to
+ * character/word wrapping when a single space-free phrase exceeds [maxWidth].
+ */
+internal fun packIntoSpacePreferredRows(
+    items: List<WrapItemSpec>,
+    maxWidth: Int,
+): List<List<Int>> {
+    if (items.isEmpty()) return emptyList()
+    if (maxWidth <= 0) return listOf(items.map { it.index })
+
+    // Split into alternating phrase groups and break-space separator runs
+    data class Chunk(val items: List<WrapItemSpec>, val isSpace: Boolean)
+
+    val chunks = mutableListOf<Chunk>()
+    var i = 0
+    while (i < items.size) {
+        val isSpace = items[i].isBreakSpace
+        val start = i
+        while (i < items.size && items[i].isBreakSpace == isSpace) i++
+        chunks.add(Chunk(items.subList(start, i), isSpace))
+    }
+
+    val rows = mutableListOf<List<Int>>()
+    val currentRow = mutableListOf<Int>()
+    var currentRowWidth = 0
+    val pendingSpaces = mutableListOf<WrapItemSpec>()
+    var pendingSpaceWidth = 0
+
+    fun flushRow() {
+        if (currentRow.isNotEmpty()) {
+            rows.add(currentRow.toList())
+            currentRow.clear()
+            currentRowWidth = 0
+        }
+        pendingSpaces.clear()
+        pendingSpaceWidth = 0
+    }
+
+    for (chunk in chunks) {
+        if (chunk.isSpace) {
+            if (currentRow.isNotEmpty()) {
+                pendingSpaces.addAll(chunk.items)
+                pendingSpaceWidth += chunk.items.sumOf { it.width }
+            }
+            continue
+        }
+
+        val phraseWidth = chunk.items.sumOf { it.width }
+        val fitsWithPending = currentRowWidth + pendingSpaceWidth + phraseWidth <= maxWidth
+
+        if (currentRow.isNotEmpty() && fitsWithPending) {
+            pendingSpaces.forEach { currentRow.add(it.index) }
+            currentRowWidth += pendingSpaceWidth
+            pendingSpaces.clear()
+            pendingSpaceWidth = 0
+            chunk.items.forEach { currentRow.add(it.index) }
+            currentRowWidth += phraseWidth
+        } else {
+            // Break cleanly at the space boundary before this phrase
+            if (currentRow.isNotEmpty()) {
+                flushRow()
+            }
+            if (phraseWidth <= maxWidth) {
+                chunk.items.forEach { currentRow.add(it.index) }
+                currentRowWidth = phraseWidth
+            } else {
+                // Single space-free phrase is wider than the screen: wrap item-by-item
+                for (item in chunk.items) {
+                    if (currentRow.isNotEmpty() && currentRowWidth + item.width > maxWidth) {
+                        flushRow()
+                    }
+                    currentRow.add(item.index)
+                    currentRowWidth += item.width
+                }
+            }
+        }
+    }
+
+    flushRow()
+    return rows
+}
+
+@Composable
+private fun SpacePreferredWrapLayout(
+    horizontalAlignment: Alignment.Horizontal,
+    rowSpacing: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Layout(
+        content = content,
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val maxWidth = constraints.maxWidth
+        val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val placeables = measurables.map { it.measure(childConstraints) }
+        val specs = measurables.mapIndexed { idx, measurable ->
+            val isSpace = (measurable.parentData as? WrapTokenParentData)?.isBreakSpace == true
+            WrapItemSpec(
+                index = idx,
+                width = placeables[idx].width,
+                isBreakSpace = isSpace,
+            )
+        }
+
+        val rows = packIntoSpacePreferredRows(specs, maxWidth)
+        val spacingPx = rowSpacing.roundToPx()
+        val rowWidths = rows.map { row -> row.sumOf { placeables[it].width } }
+        val rowHeights = rows.map { row -> row.maxOfOrNull { placeables[it].height } ?: 0 }
+
+        val layoutWidth = if (constraints.hasBoundedWidth) {
+            maxWidth
+        } else {
+            (rowWidths.maxOrNull() ?: 0).coerceAtLeast(constraints.minWidth)
+        }
+        val totalHeight = if (rows.isEmpty()) {
+            0
+        } else {
+            rowHeights.sum() + spacingPx * (rows.size - 1)
+        }.coerceIn(constraints.minHeight, constraints.maxHeight)
+
+        layout(layoutWidth, totalHeight) {
+            var y = 0
+            rows.forEachIndexed { rIdx, row ->
+                val rowWidth = rowWidths[rIdx]
+                val rowHeight = rowHeights[rIdx]
+                var x = when (horizontalAlignment) {
+                    Alignment.CenterHorizontally -> ((layoutWidth - rowWidth) / 2).coerceAtLeast(0)
+                    Alignment.End -> (layoutWidth - rowWidth).coerceAtLeast(0)
+                    else -> 0
+                }
+                row.forEach { itemIdx ->
+                    val p = placeables[itemIdx]
+                    p.placeRelative(x = x, y = y + (rowHeight - p.height))
+                    x += p.width
+                }
+                y += rowHeight + spacingPx
+            }
+        }
+    }
+}
+
 /**
  * Renders a single [LyricLine] with precision-aligned Ruby annotations (注音 / 仮名 / 拼音)
  * directly over (or under) each corresponding base character/word segment.
- * Supports smooth word-by-word karaoke sweep gradients and subtle active syllable elevation.
+ * Word-timed lines float smoothly per character (with English words floating as one word).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -66,18 +329,21 @@ fun RubyLyricLineContent(
     val baseFontSp = styleConfig.fontSizeSp.sp
     val rubyFontSp = (styleConfig.fontSizeSp * styleConfig.rubySizeRatio).coerceIn(10f, 18f).sp
     val fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold
+    val density = LocalDensity.current
+    val maxLiftPx = remember(density) { with(density) { 3.5.dp.toPx() } }
 
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = columnAlign,
     ) {
-        FlowRow(
+        val useWordSweep = isActive && styleConfig.karaokeSweepEnabled && line.hasWordTiming
+        SpacePreferredWrapLayout(
+            horizontalAlignment = columnAlign,
+            rowSpacing = 4.dp,
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = horizontalArrangement,
-            verticalArrangement = Arrangement.Bottom,
         ) {
             line.segments.forEach { segment ->
-                val progress = if (isActive && styleConfig.karaokeSweepEnabled) {
+                val segProgress = if (useWordSweep) {
                     val segDur = segment.durationMs.toFloat()
                     ((positionMs - segment.startMs).toFloat() / segDur).coerceIn(0f, 1f)
                 } else if (isActive || isPast) {
@@ -86,20 +352,84 @@ fun RubyLyricLineContent(
                     0f
                 }
 
-                RubyAtom(
-                    segment = segment,
-                    progress = progress,
-                    isActiveLine = isActive,
-                    isPastLine = isPast,
-                    showRubySlot = lineHasRuby,
-                    showRubyText = styleConfig.showRuby,
-                    karaokeSweep = styleConfig.karaokeSweepEnabled,
-                    baseFontSize = baseFontSp,
-                    rubyFontSize = rubyFontSp,
-                    fontWeight = fontWeight,
-                    glowIntensity = styleConfig.glowIntensity,
-                    palette = palette,
-                )
+                if (segment.isWhitespace || isBreakSpaceText(segment.text)) {
+                    Text(
+                        text = segment.text,
+                        fontSize = baseFontSp,
+                        color = Color.Transparent,
+                        modifier = Modifier.breakSpace(true),
+                    )
+                } else {
+                    val units = remember(segment.text) { splitIntoFloatUnits(segment.text) }
+                    val hasRuby = styleConfig.showRuby && segment.hasRuby
+
+                    if (hasRuby && units.size > 1) {
+                        // Keep multi-character ruby centered over its base while floating each base char/word
+                        RubyGroupAtom(
+                            segment = segment,
+                            units = units,
+                            segmentProgress = segProgress,
+                            isActiveLine = isActive,
+                            isPastLine = isPast,
+                            showRubySlot = lineHasRuby,
+                            karaokeSweep = useWordSweep,
+                            baseFontSize = baseFontSp,
+                            rubyFontSize = rubyFontSp,
+                            fontWeight = fontWeight,
+                            glowIntensity = styleConfig.glowIntensity,
+                            maxLiftPx = maxLiftPx,
+                            palette = palette,
+                        )
+                    } else if (hasRuby) {
+                        RubyAtom(
+                            text = segment.text,
+                            ruby = segment.ruby,
+                            rubyPosition = segment.rubyPosition,
+                            progress = segProgress,
+                            isActiveLine = isActive,
+                            isPastLine = isPast,
+                            showRubySlot = lineHasRuby,
+                            showRubyText = true,
+                            karaokeSweep = useWordSweep,
+                            baseFontSize = baseFontSp,
+                            rubyFontSize = rubyFontSp,
+                            fontWeight = fontWeight,
+                            glowIntensity = styleConfig.glowIntensity,
+                            maxLiftPx = maxLiftPx,
+                            palette = palette,
+                        )
+                    } else {
+                        units.forEach { unit ->
+                            if (unit.isWhitespace || isBreakSpaceText(unit.text)) {
+                                Text(
+                                    text = unit.text,
+                                    fontSize = baseFontSp,
+                                    color = Color.Transparent,
+                                    modifier = Modifier.breakSpace(true),
+                                )
+                            } else {
+                                val uProgress = if (useWordSweep) unitProgress(segProgress, unit) else segProgress
+                                RubyAtom(
+                                    text = unit.text,
+                                    ruby = null,
+                                    rubyPosition = segment.rubyPosition,
+                                    progress = uProgress,
+                                    isActiveLine = isActive,
+                                    isPastLine = isPast,
+                                    showRubySlot = lineHasRuby,
+                                    showRubyText = false,
+                                    karaokeSweep = useWordSweep,
+                                    baseFontSize = baseFontSp,
+                                    rubyFontSize = rubyFontSp,
+                                    fontWeight = fontWeight,
+                                    glowIntensity = styleConfig.glowIntensity,
+                                    maxLiftPx = maxLiftPx,
+                                    palette = palette,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -151,33 +481,33 @@ fun RubyLyricLineContent(
     }
 }
 
+private fun calculateUnitLiftPx(
+    isActiveLine: Boolean,
+    karaokeSweep: Boolean,
+    progress: Float,
+    maxLiftPx: Float,
+): Float {
+    val isCurrentlySinging = isActiveLine && karaokeSweep && progress in 0.01f..0.99f
+    return if (isCurrentlySinging) {
+        -maxLiftPx * (1f - kotlin.math.abs(progress - 0.5f) * 2f)
+    } else {
+        0f
+    }
+}
+
 @Composable
-private fun RubyAtom(
-    segment: LyricSegment,
+private fun BaseTextToken(
+    text: String,
     progress: Float,
     isActiveLine: Boolean,
     isPastLine: Boolean,
-    showRubySlot: Boolean,
-    showRubyText: Boolean,
     karaokeSweep: Boolean,
-    baseFontSize: androidx.compose.ui.unit.TextUnit,
-    rubyFontSize: androidx.compose.ui.unit.TextUnit,
+    baseFontSize: TextUnit,
     fontWeight: FontWeight,
     glowIntensity: Float,
     palette: LyricThemePalette,
+    modifier: Modifier = Modifier,
 ) {
-    if (segment.isWhitespace) {
-        Text(
-            text = segment.text,
-            fontSize = baseFontSize,
-            color = Color.Transparent,
-        )
-        return
-    }
-
-    val isCurrentlySinging = isActiveLine && karaokeSweep && progress in 0.01f..0.99f
-    val liftPx = if (isCurrentlySinging) -3f * (1f - kotlin.math.abs(progress - 0.5f) * 2f) else 0f
-
     val sweepAccent = palette.activeStart
     val undimmedActiveText = Color.White
 
@@ -212,64 +542,254 @@ private fun RubyAtom(
         null
     }
 
-    val rubyColor = when {
-        isActiveLine && (progress > 0.05f || !karaokeSweep) -> sweepAccent
-        isActiveLine -> undimmedActiveText.copy(alpha = 0.92f)
-        isPastLine -> palette.inactiveColor.copy(alpha = 0.45f)
-        else -> palette.inactiveColor.copy(alpha = 0.48f)
+    val style = when {
+        isActiveLine && sweepBrush != null -> TextStyle(
+            brush = sweepBrush,
+            fontSize = baseFontSize,
+            lineHeight = (baseFontSize.value * 1.24f).sp,
+            fontWeight = fontWeight,
+            shadow = baseShadow,
+        )
+        isActiveLine -> TextStyle(
+            color = solidActiveColor,
+            fontSize = baseFontSize,
+            lineHeight = (baseFontSize.value * 1.24f).sp,
+            fontWeight = fontWeight,
+            shadow = if (progress > 0f || !karaokeSweep) baseShadow else null,
+        )
+        else -> TextStyle(
+            color = if (isPastLine) palette.inactiveColor.copy(alpha = 0.72f) else palette.inactiveColor,
+            fontSize = baseFontSize,
+            lineHeight = (baseFontSize.value * 1.24f).sp,
+            fontWeight = fontWeight,
+        )
     }
 
-    val hasRuby = showRubyText && segment.hasRuby
-    val rubyText = segment.ruby.orEmpty()
+    Text(
+        text = text,
+        style = style,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier.drawWithContent { drawContent() },
+    )
+}
+
+@Composable
+private fun RubyAnnotationText(
+    text: String,
+    visible: Boolean,
+    progress: Float,
+    isActiveLine: Boolean,
+    isPastLine: Boolean,
+    karaokeSweep: Boolean,
+    rubyFontSize: TextUnit,
+    glowIntensity: Float,
+    palette: LyricThemePalette,
+) {
+    val sweepAccent = palette.activeStart
+    val undimmedRuby = Color.White.copy(alpha = 0.92f)
+
+    if (!visible) {
+        Text(
+            text = " ",
+            color = Color.Transparent,
+            fontSize = rubyFontSize,
+            lineHeight = (rubyFontSize.value * 1.15f).sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 1.dp),
+        )
+        return
+    }
+
+    val rubySweepBrush = when {
+        !isActiveLine -> null
+        !karaokeSweep -> null
+        progress >= 1f || progress <= 0f -> null
+        else -> {
+            val edge = progress.coerceIn(0.02f, 0.98f)
+            Brush.horizontalGradient(
+                0f to sweepAccent,
+                edge to sweepAccent,
+                (edge + 0.06f).coerceAtMost(1f) to undimmedRuby,
+                1f to undimmedRuby,
+            )
+        }
+    }
+
+    val rubySolidColor = when {
+        !isActiveLine && isPastLine -> palette.inactiveColor.copy(alpha = 0.45f)
+        !isActiveLine -> palette.inactiveColor.copy(alpha = 0.48f)
+        !karaokeSweep -> sweepAccent
+        progress >= 1f -> sweepAccent
+        else -> undimmedRuby
+    }
+
+    val rubyShadow = if (isActiveLine && (progress > 0f || !karaokeSweep) && glowIntensity > 0.25f) {
+        Shadow(
+            color = palette.glowColor.copy(alpha = 0.35f * glowIntensity),
+            offset = Offset.Zero,
+            blurRadius = 10f * glowIntensity,
+        )
+    } else {
+        null
+    }
+
+    val style = when {
+        isActiveLine && rubySweepBrush != null -> TextStyle(
+            brush = rubySweepBrush,
+            fontSize = rubyFontSize,
+            lineHeight = (rubyFontSize.value * 1.15f).sp,
+            fontWeight = FontWeight.SemiBold,
+            shadow = rubyShadow,
+        )
+        else -> TextStyle(
+            color = rubySolidColor,
+            fontSize = rubyFontSize,
+            lineHeight = (rubyFontSize.value * 1.15f).sp,
+            fontWeight = if (isActiveLine && (progress > 0f || !karaokeSweep)) FontWeight.SemiBold else FontWeight.Normal,
+            shadow = rubyShadow,
+        )
+    }
+
+    Text(
+        text = text,
+        style = style,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier
+            .padding(horizontal = 1.dp)
+            .drawWithContent { drawContent() },
+    )
+}
+
+@Composable
+private fun RubyGroupAtom(
+    segment: LyricSegment,
+    units: List<FloatTextUnit>,
+    segmentProgress: Float,
+    isActiveLine: Boolean,
+    isPastLine: Boolean,
+    showRubySlot: Boolean,
+    karaokeSweep: Boolean,
+    baseFontSize: TextUnit,
+    rubyFontSize: TextUnit,
+    fontWeight: FontWeight,
+    glowIntensity: Float,
+    maxLiftPx: Float,
+    palette: LyricThemePalette,
+) {
+    val rubyComposable: @Composable () -> Unit = {
+        if (showRubySlot) {
+            RubyAnnotationText(
+                text = segment.ruby.orEmpty(),
+                visible = !segment.ruby.isNullOrBlank(),
+                progress = segmentProgress,
+                isActiveLine = isActiveLine,
+                isPastLine = isPastLine,
+                karaokeSweep = karaokeSweep,
+                rubyFontSize = rubyFontSize,
+                glowIntensity = glowIntensity,
+                palette = palette,
+            )
+        }
+    }
+
+    val baseRowComposable: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.Bottom) {
+            units.forEach { unit ->
+                if (unit.isWhitespace) {
+                    Text(
+                        text = unit.text,
+                        fontSize = baseFontSize,
+                        color = Color.Transparent,
+                    )
+                } else {
+                    val uProgress = if (karaokeSweep) unitProgress(segmentProgress, unit) else segmentProgress
+                    val liftPx = calculateUnitLiftPx(isActiveLine, karaokeSweep, uProgress, maxLiftPx)
+                    BaseTextToken(
+                        text = unit.text,
+                        progress = uProgress,
+                        isActiveLine = isActiveLine,
+                        isPastLine = isPastLine,
+                        karaokeSweep = karaokeSweep,
+                        baseFontSize = baseFontSize,
+                        fontWeight = fontWeight,
+                        glowIntensity = glowIntensity,
+                        palette = palette,
+                        modifier = Modifier.graphicsLayer { translationY = liftPx },
+                    )
+                }
+            }
+        }
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 1.5.dp),
+    ) {
+        if (segment.rubyPosition == RubyPosition.UNDER) {
+            baseRowComposable()
+            rubyComposable()
+        } else {
+            rubyComposable()
+            baseRowComposable()
+        }
+    }
+}
+
+@Composable
+private fun RubyAtom(
+    text: String,
+    ruby: String?,
+    rubyPosition: RubyPosition,
+    progress: Float,
+    isActiveLine: Boolean,
+    isPastLine: Boolean,
+    showRubySlot: Boolean,
+    showRubyText: Boolean,
+    karaokeSweep: Boolean,
+    baseFontSize: TextUnit,
+    rubyFontSize: TextUnit,
+    fontWeight: FontWeight,
+    glowIntensity: Float,
+    maxLiftPx: Float,
+    palette: LyricThemePalette,
+) {
+    val liftPx = calculateUnitLiftPx(isActiveLine, karaokeSweep, progress, maxLiftPx)
+    val hasRuby = showRubyText && !ruby.isNullOrBlank()
+    val rubyText = ruby.orEmpty()
 
     val rubyComposable: @Composable () -> Unit = {
         if (showRubySlot) {
-            Text(
-                text = if (hasRuby) rubyText else " ",
-                color = if (hasRuby) rubyColor else Color.Transparent,
-                fontSize = rubyFontSize,
-                lineHeight = (rubyFontSize.value * 1.15f).sp,
-                fontWeight = if (isActiveLine && progress > 0f) FontWeight.SemiBold else FontWeight.Normal,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.padding(horizontal = 1.dp),
+            RubyAnnotationText(
+                text = rubyText,
+                visible = hasRuby,
+                progress = progress,
+                isActiveLine = isActiveLine,
+                isPastLine = isPastLine,
+                karaokeSweep = karaokeSweep,
+                rubyFontSize = rubyFontSize,
+                glowIntensity = glowIntensity,
+                palette = palette,
             )
         }
     }
 
     val baseComposable: @Composable () -> Unit = {
-        val style = when {
-            isActiveLine && sweepBrush != null -> TextStyle(
-                brush = sweepBrush,
-                fontSize = baseFontSize,
-                lineHeight = (baseFontSize.value * 1.24f).sp,
-                fontWeight = fontWeight,
-                shadow = baseShadow,
-            )
-            isActiveLine -> TextStyle(
-                color = solidActiveColor,
-                fontSize = baseFontSize,
-                lineHeight = (baseFontSize.value * 1.24f).sp,
-                fontWeight = fontWeight,
-                shadow = if (progress > 0f || !karaokeSweep) baseShadow else null,
-            )
-            else -> TextStyle(
-                color = if (isPastLine) palette.inactiveColor.copy(alpha = 0.72f) else palette.inactiveColor,
-                fontSize = baseFontSize,
-                lineHeight = (baseFontSize.value * 1.24f).sp,
-                fontWeight = fontWeight,
-            )
-        }
-        Text(
-            text = segment.text,
-            style = style,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-                .padding(horizontal = 0.5.dp)
-                .drawWithContent { drawContent() },
+        BaseTextToken(
+            text = text,
+            progress = progress,
+            isActiveLine = isActiveLine,
+            isPastLine = isPastLine,
+            karaokeSweep = karaokeSweep,
+            baseFontSize = baseFontSize,
+            fontWeight = fontWeight,
+            glowIntensity = glowIntensity,
+            palette = palette,
         )
     }
 
@@ -281,7 +801,7 @@ private fun RubyAtom(
                 translationY = liftPx
             },
     ) {
-        if (segment.rubyPosition == RubyPosition.UNDER) {
+        if (rubyPosition == RubyPosition.UNDER) {
             baseComposable()
             rubyComposable()
         } else {

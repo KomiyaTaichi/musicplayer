@@ -16,6 +16,7 @@ import com.example.model.TrackItem
 import com.example.model.TtmlDocument
 import com.example.model.TtmlParseResult
 import com.example.parser.EmbeddedMediaMetadataExtractor
+import com.example.parser.FolderAudioScanner
 import com.example.parser.LyricFormatParser
 import com.example.parser.SameFolderTtmlFinder
 import com.example.playback.AudioPlaybackController
@@ -40,6 +41,13 @@ enum class AppDestination {
     LIBRARY,
     LYRICON,
 }
+
+data class FolderScanProgress(
+    val isScanning: Boolean = false,
+    val folderLabel: String = "",
+    val foundAudio: Int = 0,
+    val addedTracks: Int = 0,
+)
 
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -92,8 +100,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _toastMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toastMessage: SharedFlow<String> = _toastMessage.asSharedFlow()
 
+    private val _folderScanProgress = MutableStateFlow(FolderScanProgress())
+    val folderScanProgress: StateFlow<FolderScanProgress> = _folderScanProgress.asStateFlow()
+
     private var loadedTrackKey: String? = null
     private var sameFolderLookupJob: Job? = null
+    private var folderScanJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -148,19 +160,33 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
-        // Observe playback position & state to push live Lyricon updates
+        // Observe playback position & state to push live Lyricon updates (including 5s+ gap countdown)
         viewModelScope.launch {
             combine(isPlaying, positionMs, currentDocument, styleConfig) { playing, pos, doc, cfg ->
                 val adjusted = (pos + cfg.lyricOffsetMs).coerceAtLeast(0L)
                 val idx = doc?.findActiveLineIndex(adjusted) ?: -1
-                val activeLine = if (idx >= 0) doc?.lines?.getOrNull(idx) else null
-                Triple(playing, pos, activeLine to cfg)
-            }.collect { (playing, pos, lineAndCfg) ->
-                val (activeLine, cfg) = lineAndCfg
-                lyriconBridge.syncPlayback(playing, pos, activeLine, cfg)
+                val activeGap = doc?.findActiveGap(adjusted)
+                val activeLine = if (activeGap == null && idx >= 0) doc?.lines?.getOrNull(idx) else null
+                PlaybackSyncSnapshot(playing, pos, activeLine, activeGap, cfg)
+            }.collect { snap ->
+                lyriconBridge.syncPlayback(
+                    isPlaying = snap.isPlaying,
+                    positionMs = snap.positionMs,
+                    activeLine = snap.activeLine,
+                    activeGap = snap.activeGap,
+                    config = snap.config,
+                )
             }
         }
     }
+
+    private data class PlaybackSyncSnapshot(
+        val isPlaying: Boolean,
+        val positionMs: Long,
+        val activeLine: com.example.model.LyricLine?,
+        val activeGap: com.example.model.LyricGap?,
+        val config: LyricStyleConfig,
+    )
 
     private fun parseAndPublishTtml(rawXml: String?, fallbackDurationMs: Long = currentTrack.value?.durationMs ?: 0L) {
         if (rawXml.isNullOrBlank()) {
@@ -288,8 +314,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     baseTrack
                 }
             }
-            trackRepository.addTrack(newTrack)
-            selectTrack(newTrack, autoPlay = true)
+            val hadActiveTrack = currentTrack.value != null
+            if (!hadActiveTrack) {
+                // Pre-set active track key so the Room emission doesn't trigger a duplicate autoPlay=false load
+                _currentTrackId.value = newTrack.id
+                loadedTrackKey = "${newTrack.id}|${newTrack.ttmlXml.hashCode()}"
+                trackRepository.addTrack(newTrack)
+                parseAndPublishTtml(newTrack.ttmlXml, newTrack.durationMs)
+                playbackController.loadTrack(newTrack, autoPlay = true)
+                lyriconBridge.syncSong(newTrack, _currentDocument.value, styleConfig.value)
+            } else {
+                trackRepository.addTrack(newTrack)
+            }
 
             val loadedExtras = buildList {
                 if (!newTrack.coverUri.isNullOrBlank()) add("封面")
@@ -298,50 +334,156 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
             val extraText = if (loadedExtras.isNotEmpty()) "（已自動讀取${loadedExtras.joinToString("與")}）" else ""
-            _toastMessage.tryEmit("已匯入音訊：${newTrack.title}$extraText")
+            val prefix = if (hadActiveTrack) "已加入曲庫" else "已匯入音訊"
+            _toastMessage.tryEmit("$prefix：${newTrack.title}$extraText")
         }
     }
 
     fun authorizeLyricsFolder(uri: Uri) {
+        addAndScanMusicFolder(uri)
+    }
+
+    fun addAndScanMusicFolder(uri: Uri) {
         val app = getApplication<Application>()
-        viewModelScope.launch {
+        if (folderScanJob?.isActive == true) {
+            _toastMessage.tryEmit("正在掃描資料夾中，請稍候…")
+            return
+        }
+        val uriString = uri.toString()
+        folderScanJob = viewModelScope.launch {
             runCatching {
                 app.contentResolver.takePersistableUriPermission(
                     uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
             }
-            styleRepository.addAuthorizedFolder(uri.toString())
-            val label = SameFolderTtmlFinder.extractFolderDisplayLabel(uri.toString())
-            val matchedCount = scanTracksForSameFolderTtml(
-                uris = authorizedFolderUris.value + uri.toString(),
-                force = false,
-            )
-            if (matchedCount > 0) {
-                _toastMessage.tryEmit("已授權「$label」，自動配對 $matchedCount 首同名 TTML")
-            } else {
-                _toastMessage.tryEmit("已授權「$label」，播放時將自動讀取同名 TTML")
-            }
+            styleRepository.addAuthorizedFolder(uriString)
+            executeFolderScan(setOf(uriString), forceTtmlRescan = false)
         }
     }
 
     fun rescanSameFolderTtml() {
+        rescanAllAuthorizedFolders()
+    }
+
+    fun rescanAllAuthorizedFolders() {
         val uris = authorizedFolderUris.value
-        if (uris.isEmpty() && tracks.value.isEmpty()) return
-        viewModelScope.launch {
-            val matchedCount = scanTracksForSameFolderTtml(uris = uris, force = true)
-            if (matchedCount > 0) {
-                _toastMessage.tryEmit("已更新 $matchedCount 首曲目的同名 TTML 歌詞")
-            } else {
-                _toastMessage.tryEmit("未在已授權資料夾中找到新的同名 .ttml 檔案")
+        if (uris.isEmpty()) {
+            _toastMessage.tryEmit("請先添加音樂資料夾")
+            return
+        }
+        if (folderScanJob?.isActive == true) {
+            _toastMessage.tryEmit("正在掃描資料夾中，請稍候…")
+            return
+        }
+        folderScanJob = viewModelScope.launch {
+            executeFolderScan(uris, forceTtmlRescan = true)
+        }
+    }
+
+    private suspend fun executeFolderScan(folderUris: Set<String>, forceTtmlRescan: Boolean) {
+        val app = getApplication<Application>()
+        var totalFound = 0
+        var totalAdded = 0
+        val existingUris = tracks.value.mapNotNull { it.audioUri }.toMutableSet()
+        val existingFileKeys = tracks.value.map { "${it.title.lowercase()}|${it.durationMs / 1000L}" }.toMutableSet()
+
+        try {
+            for (folderUri in folderUris) {
+                val label = SameFolderTtmlFinder.extractFolderDisplayLabel(folderUri)
+                _folderScanProgress.value = FolderScanProgress(
+                    isScanning = true,
+                    folderLabel = label,
+                    foundAudio = totalFound,
+                    addedTracks = totalAdded,
+                )
+
+                val entries = withContext(Dispatchers.IO) {
+                    FolderAudioScanner.scanFolderTree(app, folderUri)
+                }
+                totalFound += entries.size
+                _folderScanProgress.value = FolderScanProgress(
+                    isScanning = true,
+                    folderLabel = label,
+                    foundAudio = totalFound,
+                    addedTracks = totalAdded,
+                )
+
+                for (entry in entries) {
+                    if (entry.audioUri in existingUris) continue
+                    val newTrack = withContext(Dispatchers.IO) {
+                        val baseTrack = extractAudioMetadata(Uri.parse(entry.audioUri), fallbackNameOverride = entry.baseName)
+                        val externalLyric = if (entry.matchedLyricUri != null &&
+                            (!SameFolderTtmlFinder.isTtmlContent(baseTrack.ttmlXml) ||
+                                entry.matchedLyricName?.endsWith(".ttml", ignoreCase = true) == true)
+                        ) {
+                            val raw = FolderAudioScanner.readLyricText(app, entry.matchedLyricUri)
+                            if (raw != null && LyricFormatParser.parse(raw, baseTrack.durationMs) is TtmlParseResult.Success) {
+                                raw
+                            } else {
+                                null
+                            }
+                        } else {
+                            null
+                        }
+                        if (externalLyric != null) baseTrack.copy(ttmlXml = externalLyric) else baseTrack
+                    }
+
+                    val dedupeKey = "${newTrack.title.lowercase()}|${newTrack.durationMs / 1000L}"
+                    if (newTrack.durationMs > 0 && dedupeKey in existingFileKeys) {
+                        existingUris.add(entry.audioUri)
+                        continue
+                    }
+
+                    val hadActiveTrack = currentTrack.value != null
+                    if (!hadActiveTrack) {
+                        // Load first track ready to play without disrupting playback or auto-blasting audio
+                        _currentTrackId.value = newTrack.id
+                        loadedTrackKey = "${newTrack.id}|${newTrack.ttmlXml.hashCode()}"
+                        trackRepository.addTrack(newTrack)
+                        parseAndPublishTtml(newTrack.ttmlXml, newTrack.durationMs)
+                        playbackController.loadTrack(newTrack, autoPlay = false)
+                        lyriconBridge.syncSong(newTrack, _currentDocument.value, styleConfig.value)
+                    } else {
+                        trackRepository.addTrack(newTrack)
+                    }
+
+                    existingUris.add(entry.audioUri)
+                    if (newTrack.durationMs > 0) existingFileKeys.add(dedupeKey)
+                    totalAdded++
+                    _folderScanProgress.value = FolderScanProgress(
+                        isScanning = true,
+                        folderLabel = label,
+                        foundAudio = totalFound,
+                        addedTracks = totalAdded,
+                    )
+                }
             }
+
+            // Also update same-folder TTML lyrics on previously imported tracks
+            val matchedLyrics = scanTracksForSameFolderTtml(
+                uris = authorizedFolderUris.value + folderUris,
+                force = forceTtmlRescan,
+            )
+
+            val summary = buildList {
+                if (totalAdded > 0) add("新增 $totalAdded 首音訊")
+                if (matchedLyrics > 0) add("配對 $matchedLyrics 首歌詞")
+            }
+            if (summary.isNotEmpty()) {
+                _toastMessage.tryEmit("資料夾掃描完成：${summary.joinToString("、")}")
+            } else {
+                _toastMessage.tryEmit("掃描完成（共發現 $totalFound 首音訊，無新增曲目）")
+            }
+        } finally {
+            _folderScanProgress.value = FolderScanProgress(isScanning = false)
         }
     }
 
     fun clearAuthorizedFolders() {
         viewModelScope.launch {
             styleRepository.clearAuthorizedFolders()
-            _toastMessage.tryEmit("已清除授權的歌詞資料夾")
+            _toastMessage.tryEmit("已清除已授權的音樂資料夾")
         }
     }
 
@@ -481,11 +623,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _toastMessage.tryEmit("已發送測試歌詞至詞幕 Provider")
     }
 
-    private fun extractAudioMetadata(uri: Uri): TrackItem {
+    private fun extractAudioMetadata(uri: Uri, fallbackNameOverride: String? = null): TrackItem {
         val app = getApplication<Application>()
         val trackId = "local_${UUID.randomUUID()}"
         val extracted = EmbeddedMediaMetadataExtractor.extract(app, uri, trackId)
-        val fallbackName = queryDisplayName(uri)?.substringBeforeLast('.') ?: "本機音訊"
+        val fallbackName = fallbackNameOverride?.takeIf { it.isNotBlank() }
+            ?: queryDisplayName(uri)?.substringBeforeLast('.')
+            ?: "本機音訊"
         return TrackItem(
             id = trackId,
             title = extracted.title?.takeIf { it.isNotBlank() } ?: fallbackName,

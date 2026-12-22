@@ -3,7 +3,9 @@ package com.example.lyricon
 import android.content.Context
 import android.content.pm.PackageManager
 import com.example.R
+import com.example.model.LyricGap
 import com.example.model.LyricLine
+import com.example.model.LyricSegment
 import com.example.model.LyricStyleConfig
 import com.example.model.LyriconConnectionState
 import com.example.model.LyriconStatus
@@ -35,6 +37,8 @@ class LyriconBridge(private val context: Context) {
     private var lastPlaying: Boolean = false
     private var hasSentPausedState: Boolean = false
     private var lastPositionSentMs: Long = -1L
+    private var wasInCountdownGap: Boolean = false
+    private var lastCountdownSecond: Int = -1
     private var lastConfig: LyricStyleConfig = LyricStyleConfig()
 
     private val _status = MutableStateFlow(
@@ -203,24 +207,8 @@ class LyriconBridge(private val context: Context) {
         lastSyncedSongKey = syncKey
 
         val richLines = document?.lines?.map { line ->
-            // Build exact word-by-word LyricWord timings WITH explicit duration so Lyricon renders karaoke sweep!
-            val wordList = if (config.lyriconWordByWord) {
-                line.segments
-                    .filter { it.text.isNotEmpty() }
-                    .map { seg ->
-                        val start = seg.startMs.coerceAtLeast(line.startMs)
-                        val end = seg.endMs.coerceAtLeast(start + 1L)
-                        LyricWord(
-                            begin = start,
-                            end = end,
-                            duration = (end - start).coerceAtLeast(1L),
-                            text = seg.text,
-                            metadata = null,
-                        )
-                    }
-            } else {
-                emptyList()
-            }
+            // Merge whitespace into adjacent word tokens so Lyricon's `.normalize()` sort never bunches spaces after word #1
+            val wordList = buildLyricWordsForLine(line, config.lyriconWordByWord)
 
             // Keep main line `text` clean so word indices align 1:1 with `words`;
             // send ruby readings in `roma` when enabled so syllable timing AND ruby coexist!
@@ -267,6 +255,7 @@ class LyriconBridge(private val context: Context) {
         isPlaying: Boolean,
         positionMs: Long,
         activeLine: LyricLine?,
+        activeGap: LyricGap? = null,
         config: LyricStyleConfig,
     ) {
         val wasPlaying = lastPlaying
@@ -295,6 +284,42 @@ class LyriconBridge(private val context: Context) {
         val resumed = !wasPlaying || hasSentPausedState
         hasSentPausedState = false
 
+        // 5s+ lyric blank countdown push (intro or interlude)
+        if (activeGap != null) {
+            val remainingSec = activeGap.remainingSeconds(positionMs)
+            val countdownChanged = !wasInCountdownGap || remainingSec != lastCountdownSecond || resumed
+            if (countdownChanged) {
+                wasInCountdownGap = true
+                lastCountdownSecond = remainingSec
+                lastPositionSentMs = positionMs
+                val countdownText = formatCountdownLabel(remainingSec)
+                runCatching {
+                    provider?.player?.apply {
+                        setDisplayTranslation(false)
+                        setPlaybackState(true)
+                        sendText(countdownText)
+                    }
+                }
+                _status.update {
+                    it.copy(
+                        lastPushedText = countdownText,
+                        lastPushedTranslation = "",
+                        lastPushTimestampMs = System.currentTimeMillis(),
+                        pushCount = it.pushCount + 1,
+                        isPushPaused = false,
+                    )
+                }
+            }
+            return
+        }
+
+        val exitedGap = wasInCountdownGap
+        if (exitedGap) {
+            wasInCountdownGap = false
+            lastCountdownSecond = -1
+            needsSongPush = true
+        }
+
         val previewText = activeLine?.plainText.orEmpty()
         val previewTranslation = if (config.lyriconPushTranslation) {
             activeLine?.translation.orEmpty()
@@ -303,13 +328,13 @@ class LyriconBridge(private val context: Context) {
         }
 
         val textChanged = previewText != _status.value.lastPushedText
-        val shouldPush = resumed || kotlin.math.abs(positionMs - lastPositionSentMs) >= 120L || textChanged
+        val shouldPush = resumed || exitedGap || kotlin.math.abs(positionMs - lastPositionSentMs) >= 120L || textChanged
 
         if (shouldPush) {
             lastPositionSentMs = positionMs
             val currentProvider = provider
             if (currentProvider != null) {
-                if (needsSongPush || resumed) {
+                if (needsSongPush || resumed || exitedGap) {
                     lastSong?.let { pushSongToRemote(currentProvider, it, config) }
                 }
                 runCatching {
@@ -320,7 +345,7 @@ class LyriconBridge(private val context: Context) {
                 }
             }
             _status.update { current ->
-                if (previewText.isNotEmpty() && (textChanged || resumed)) {
+                if (previewText.isNotEmpty() && (textChanged || resumed || exitedGap)) {
                     current.copy(
                         lastPushedText = previewText,
                         lastPushedTranslation = previewTranslation,
@@ -338,6 +363,8 @@ class LyriconBridge(private val context: Context) {
     fun onStopped() {
         lastPlaying = false
         hasSentPausedState = true
+        wasInCountdownGap = false
+        lastCountdownSecond = -1
         lastPositionSentMs = 0L
         lastSong = null
         lastSyncedSongKey = null
@@ -395,6 +422,8 @@ class LyriconBridge(private val context: Context) {
         lastSyncedSongKey = null
         needsSongPush = false
         hasSentPausedState = true
+        wasInCountdownGap = false
+        lastCountdownSecond = -1
     }
 
     private fun isLyriconInstalled(): Boolean {
@@ -407,6 +436,85 @@ class LyriconBridge(private val context: Context) {
                 context.packageManager.getPackageInfo(pkg, PackageManager.GET_META_DATA)
                 true
             }.getOrDefault(false)
+        }
+    }
+
+    companion object {
+        internal fun formatCountdownLabel(remainingSeconds: Int): String = "••• ${remainingSeconds}s"
+
+        /**
+         * Returns word-by-word [LyricWord] items only when enabled AND the line genuinely has
+         * per-word timing. Line-by-line lyrics always emit an empty list so Lyricon displays
+         * them as standard line lyrics rather than sweeping across the entire line.
+         */
+        internal fun buildLyricWordsForLine(
+            line: LyricLine,
+            wordByWordEnabled: Boolean,
+        ): List<LyricWord> {
+            return if (wordByWordEnabled && line.hasWordTiming) {
+                buildMonotonicLyricWords(line)
+            } else {
+                emptyList()
+            }
+        }
+
+        /**
+         * Builds strictly monotonic [LyricWord] items while attaching standalone whitespace
+         * segments onto adjacent words so Lyricon's `.normalize()` sort never bunches spaces
+         * after the first word.
+         */
+        internal fun buildMonotonicLyricWords(line: LyricLine): List<LyricWord> {
+            return buildMonotonicLyricWords(line.segments, line.startMs, line.endMs)
+        }
+
+        internal fun buildMonotonicLyricWords(
+            segments: List<LyricSegment>,
+            lineStartMs: Long,
+            lineEndMs: Long,
+        ): List<LyricWord> {
+            data class DraftWord(var text: String, val startMs: Long, val endMs: Long)
+
+            val drafts = mutableListOf<DraftWord>()
+            val pendingLeadingSpace = StringBuilder()
+
+            for (seg in segments) {
+                if (seg.text.isEmpty()) continue
+                if (seg.isWhitespace) {
+                    if (drafts.isNotEmpty()) {
+                        drafts.last().text += seg.text
+                    } else {
+                        pendingLeadingSpace.append(seg.text)
+                    }
+                } else {
+                    val start = seg.startMs.coerceIn(lineStartMs, lineEndMs.coerceAtLeast(lineStartMs))
+                    val end = seg.endMs.coerceAtLeast(start + 1L)
+                    val prefix = if (pendingLeadingSpace.isNotEmpty()) {
+                        pendingLeadingSpace.toString().also { pendingLeadingSpace.clear() }
+                    } else {
+                        ""
+                    }
+                    drafts.add(DraftWord(text = prefix + seg.text, startMs = start, endMs = end))
+                }
+            }
+
+            if (drafts.isEmpty()) return emptyList()
+            if (pendingLeadingSpace.isNotEmpty()) {
+                drafts.last().text += pendingLeadingSpace.toString()
+            }
+
+            var lastBegin = lineStartMs
+            return drafts.map { draft ->
+                val start = draft.startMs.coerceAtLeast(lastBegin)
+                val end = draft.endMs.coerceAtLeast(start + 1L)
+                lastBegin = start
+                LyricWord(
+                    begin = start,
+                    end = end,
+                    duration = (end - start).coerceAtLeast(1L),
+                    text = draft.text,
+                    metadata = null,
+                )
+            }
         }
     }
 }

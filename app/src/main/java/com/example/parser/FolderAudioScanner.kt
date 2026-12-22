@@ -1,0 +1,152 @@
+package com.example.parser
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.util.ArrayDeque
+
+data class ScannedAudioEntry(
+    val audioUri: String,
+    val displayName: String,
+    val baseName: String,
+    val matchedLyricUri: String? = null,
+    val matchedLyricName: String? = null,
+)
+
+/**
+ * Zero-permission SAF folder scanner (`OpenDocumentTree`) that discovers audio files recursively
+ * and matches sibling `.ttml` / `.elrc` / `.lrc` lyric files in the same folder in O(1) time.
+ */
+object FolderAudioScanner {
+
+    private const val MAX_DEPTH = 6
+    private const val MAX_VISITED_DOCS = 2500
+    private const val MAX_LYRIC_BYTES = 4 * 1024 * 1024
+
+    private val audioExtensions = setOf(
+        "mp3", "flac", "m4a", "ogg", "opus", "wav",
+        "aac", "webm", "wma", "alac", "ape", "dsf", "dff",
+    )
+
+    private val docProjection = arrayOf(
+        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        DocumentsContract.Document.COLUMN_MIME_TYPE,
+    )
+
+    internal fun isAudioFile(displayName: String, mimeType: String): Boolean {
+        if (mimeType.startsWith("audio/", ignoreCase = true)) return true
+        val ext = displayName.substringAfterLast('.', missingDelimiterValue = "").lowercase()
+        return ext in audioExtensions
+    }
+
+    /**
+     * Lower rank means higher preference when multiple sibling lyric files share the same base name.
+     * Returns null if not a supported lyric file extension.
+     */
+    internal fun lyricExtensionPriority(displayName: String): Int? {
+        return when (displayName.substringAfterLast('.', missingDelimiterValue = "").lowercase()) {
+            "ttml" -> 0
+            "elrc" -> 1
+            "lrc" -> 2
+            else -> null
+        }
+    }
+
+    fun scanFolderTree(
+        context: Context,
+        treeUriString: String,
+    ): List<ScannedAudioEntry> {
+        val treeUri = runCatching { Uri.parse(treeUriString) }.getOrNull() ?: return emptyList()
+        val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return emptyList()
+
+        val results = mutableListOf<ScannedAudioEntry>()
+        val queue = ArrayDeque<Pair<String, Int>>()
+        queue.add(rootDocId to 0)
+        var visited = 0
+
+        while (queue.isNotEmpty() && visited < MAX_VISITED_DOCS) {
+            val (folderId, depth) = queue.removeFirst()
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, folderId)
+
+            val folderAudios = mutableListOf<Triple<String, String, String>>() // docId, name, baseLower
+            // baseLower -> (priority, docId, displayName)
+            val folderLyrics = mutableMapOf<String, Triple<Int, String, String>>()
+
+            runCatching {
+                context.contentResolver.query(childrenUri, docProjection, null, null, null)?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        visited++
+                        val id = cursor.getString(0) ?: continue
+                        val name = cursor.getString(1) ?: continue
+                        val mime = cursor.getString(2) ?: ""
+
+                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                            if (depth < MAX_DEPTH && !name.startsWith(".")) {
+                                queue.add(id to (depth + 1))
+                            }
+                        } else {
+                            val lyricPrio = lyricExtensionPriority(name)
+                            if (lyricPrio != null) {
+                                val baseLower = SameFolderTtmlFinder.stripExtension(name).lowercase()
+                                val existing = folderLyrics[baseLower]
+                                if (existing == null || lyricPrio < existing.first) {
+                                    folderLyrics[baseLower] = Triple(lyricPrio, id, name)
+                                }
+                            } else if (isAudioFile(name, mime)) {
+                                val base = SameFolderTtmlFinder.stripExtension(name)
+                                folderAudios.add(Triple(id, name, base))
+                            }
+                        }
+
+                        if (visited >= MAX_VISITED_DOCS) break
+                    }
+                }
+            }
+
+            for ((docId, displayName, baseName) in folderAudios) {
+                val audioUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId).toString()
+                val matched = folderLyrics[baseName.lowercase()]
+                val lyricUri = matched?.let { DocumentsContract.buildDocumentUriUsingTree(treeUri, it.second).toString() }
+                results.add(
+                    ScannedAudioEntry(
+                        audioUri = audioUri,
+                        displayName = displayName,
+                        baseName = baseName,
+                        matchedLyricUri = lyricUri,
+                        matchedLyricName = matched?.third,
+                    )
+                )
+            }
+        }
+
+        return results
+    }
+
+    fun readLyricText(context: Context, uriString: String): String? {
+        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                readTextSafely(stream)
+            }?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    private fun readTextSafely(inputStream: InputStream): String {
+        val bytes = inputStream.use { stream ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (total < MAX_LYRIC_BYTES) {
+                val read = stream.read(buf, 0, minOf(buf.size, MAX_LYRIC_BYTES - total))
+                if (read <= 0) break
+                out.write(buf, 0, read)
+                total += read
+            }
+            out.toByteArray()
+        }
+        return String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
+    }
+}

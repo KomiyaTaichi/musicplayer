@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import com.example.ui.theme.AuroraCyan
 import com.example.ui.theme.AuroraViolet
+import com.example.ui.theme.ExtractedCoverColors
 import com.example.ui.theme.MintEmerald
 import com.example.ui.theme.RoseMagenta
 import com.example.ui.theme.SoftIvory
@@ -22,7 +23,19 @@ data class LyricThemePalette(
 )
 
 object LyricStylePresets {
+    private val coverDynamicFallback = LyricThemePalette(
+        id = LyricPresetId.COVER_DYNAMIC,
+        labelZh = "封面流光",
+        activeStart = AuroraCyan,
+        activeEnd = SoftIvory,
+        rubyColor = Color(0xFFB3F3F5),
+        translationColor = Color(0xFFC8D0E2),
+        inactiveColor = Color(0x66DCE3F2),
+        glowColor = AuroraCyan,
+    )
+
     val all: List<LyricThemePalette> = listOf(
+        coverDynamicFallback,
         LyricThemePalette(
             id = LyricPresetId.AURORA_CYAN,
             labelZh = "極光青藍",
@@ -66,4 +79,24 @@ object LyricStylePresets {
     )
 
     fun byId(id: LyricPresetId): LyricThemePalette = all.firstOrNull { it.id == id } ?: all.first()
+
+    /**
+     * Resolves the effective lyric palette: when [LyricPresetId.COVER_DYNAMIC] is selected and
+     * [coverColors] have been extracted, returns a high-contrast adaptive palette matched to the cover.
+     */
+    fun resolve(id: LyricPresetId, coverColors: ExtractedCoverColors?): LyricThemePalette {
+        if (id == LyricPresetId.COVER_DYNAMIC && coverColors != null) {
+            return LyricThemePalette(
+                id = LyricPresetId.COVER_DYNAMIC,
+                labelZh = "封面流光",
+                activeStart = coverColors.readableLyricAccent,
+                activeEnd = coverColors.readableLyricEnd,
+                rubyColor = coverColors.readableRubyTint,
+                translationColor = Color(0xFFD0D7E6),
+                inactiveColor = Color(0x6ADFE6F4),
+                glowColor = coverColors.readableGlow,
+            )
+        }
+        return byId(id)
+    }
 }

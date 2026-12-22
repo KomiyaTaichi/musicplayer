@@ -55,8 +55,8 @@ class StylePreferencesRepository(private val context: Context) {
                 LyricAlignment.valueOf(prefs[Keys.ALIGNMENT] ?: LyricAlignment.START.name)
             }.getOrDefault(LyricAlignment.START),
             preset = runCatching {
-                LyricPresetId.valueOf(prefs[Keys.PRESET] ?: LyricPresetId.AURORA_CYAN.name)
-            }.getOrDefault(LyricPresetId.AURORA_CYAN),
+                LyricPresetId.valueOf(prefs[Keys.PRESET] ?: LyricPresetId.COVER_DYNAMIC.name)
+            }.getOrDefault(LyricPresetId.COVER_DYNAMIC),
             lyriconEnabled = prefs[Keys.LYRICON_ENABLED] ?: true,
             lyriconPushRuby = prefs[Keys.LYRICON_PUSH_RUBY] ?: false,
             lyriconPushTranslation = prefs[Keys.LYRICON_PUSH_TRANSLATION] ?: true,

@@ -24,7 +24,8 @@ import kotlin.math.sin
 
 /**
  * Animated drifting fluid aura behind the player and dynamic lyrics stage.
- * Adapts smoothly to the active track's accent colors and lyric glow intensity.
+ * Adapts smoothly to the active cover's extracted hues while applying dark-mode dimming
+ * and a soft vignette so lyrics remain crisp and comfortable on the eyes.
  */
 @Composable
 fun AmbientAuraBackground(
@@ -33,16 +34,23 @@ fun AmbientAuraBackground(
     glowIntensity: Float,
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
+    tertiaryAccent: Color = secondaryAccent,
+    dimForDarkMode: Boolean = true,
 ) {
     val animPrimary by animateColorAsState(
         targetValue = primaryAccent,
-        animationSpec = tween(durationMillis = 900),
+        animationSpec = tween(durationMillis = 1100),
         label = "aura_primary",
     )
     val animSecondary by animateColorAsState(
         targetValue = secondaryAccent,
-        animationSpec = tween(durationMillis = 900),
+        animationSpec = tween(durationMillis = 1100),
         label = "aura_secondary",
+    )
+    val animTertiary by animateColorAsState(
+        targetValue = tertiaryAccent,
+        animationSpec = tween(durationMillis = 1100),
+        label = "aura_tertiary",
     )
 
     val transition = rememberInfiniteTransition(label = "aura_motion")
@@ -50,72 +58,120 @@ fun AmbientAuraBackground(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isPlaying) 14_000 else 28_000, easing = LinearEasing),
+            animation = tween(durationMillis = if (isPlaying) 18_000 else 36_000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "aura_phase",
     )
 
     val intensity = glowIntensity.coerceIn(0.15f, 1.0f)
+    // Keep alpha restrained in dark mode so flowing cover hues feel atmospheric rather than dazzling
+    val darkScale = if (dimForDarkMode) 0.72f else 1.0f
 
     Box(modifier = modifier.fillMaxSize().background(ObsidianBg)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
 
+            // Soft diagonal atmospheric wash linking primary and secondary cover hues
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        animPrimary.copy(alpha = 0.22f * intensity * darkScale),
+                        ObsidianBg.copy(alpha = 0.35f),
+                        animSecondary.copy(alpha = 0.18f * intensity * darkScale),
+                    ),
+                    start = Offset(x = w * (0.15f + 0.10f * sin(phase)), y = 0f),
+                    end = Offset(x = w * (0.85f + 0.10f * cos(phase)), y = h),
+                ),
+            )
+
             val orb1Center = Offset(
-                x = w * (0.28f + 0.14f * cos(phase)),
-                y = h * (0.26f + 0.08f * sin(phase * 0.8f)),
+                x = w * (0.26f + 0.18f * cos(phase)),
+                y = h * (0.24f + 0.10f * sin(phase * 0.75f)),
             )
             val orb2Center = Offset(
-                x = w * (0.76f + 0.12f * sin(phase + 1.2f)),
-                y = h * (0.62f + 0.10f * cos(phase * 0.9f)),
+                x = w * (0.76f + 0.14f * sin(phase + 1.4f)),
+                y = h * (0.56f + 0.12f * cos(phase * 0.9f)),
             )
             val orb3Center = Offset(
-                x = w * (0.50f + 0.16f * sin(phase * 0.6f + 2.4f)),
-                y = h * (0.86f + 0.06f * cos(phase)),
+                x = w * (0.42f + 0.20f * sin(phase * 0.6f + 2.6f)),
+                y = h * (0.84f + 0.08f * cos(phase)),
+            )
+            val orb4Center = Offset(
+                x = w * (0.72f + 0.16f * cos(phase * 0.8f + 3.8f)),
+                y = h * (0.22f + 0.12f * sin(phase + 1.9f)),
             )
 
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        animPrimary.copy(alpha = 0.28f * intensity),
-                        animPrimary.copy(alpha = 0.09f * intensity),
+                        animPrimary.copy(alpha = 0.34f * intensity * darkScale),
+                        animPrimary.copy(alpha = 0.11f * intensity * darkScale),
                         Color.Transparent,
                     ),
                     center = orb1Center,
-                    radius = w * 0.78f,
+                    radius = w * 0.88f,
                 ),
-                radius = w * 0.78f,
+                radius = w * 0.88f,
                 center = orb1Center,
             )
 
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        animSecondary.copy(alpha = 0.24f * intensity),
-                        animSecondary.copy(alpha = 0.07f * intensity),
+                        animSecondary.copy(alpha = 0.28f * intensity * darkScale),
+                        animSecondary.copy(alpha = 0.08f * intensity * darkScale),
                         Color.Transparent,
                     ),
                     center = orb2Center,
-                    radius = w * 0.72f,
+                    radius = w * 0.82f,
                 ),
-                radius = w * 0.72f,
+                radius = w * 0.82f,
                 center = orb2Center,
             )
 
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        animPrimary.copy(alpha = 0.14f * intensity),
+                        animTertiary.copy(alpha = 0.22f * intensity * darkScale),
+                        animTertiary.copy(alpha = 0.06f * intensity * darkScale),
                         Color.Transparent,
                     ),
                     center = orb3Center,
-                    radius = w * 0.65f,
+                    radius = w * 0.78f,
                 ),
-                radius = w * 0.65f,
+                radius = w * 0.78f,
                 center = orb3Center,
             )
+
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        animPrimary.copy(alpha = 0.16f * intensity * darkScale),
+                        Color.Transparent,
+                    ),
+                    center = orb4Center,
+                    radius = w * 0.64f,
+                ),
+                radius = w * 0.64f,
+                center = orb4Center,
+            )
+
+            if (dimForDarkMode) {
+                // Dark-mode anti-glare scrim keeping the center readable and edges deeply grounded
+                drawRect(
+                    color = ObsidianBg.copy(alpha = 0.34f),
+                )
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to ObsidianBg.copy(alpha = 0.32f),
+                        0.32f to ObsidianBg.copy(alpha = 0.08f),
+                        0.72f to ObsidianBg.copy(alpha = 0.18f),
+                        1.0f to ObsidianBg.copy(alpha = 0.56f),
+                    ),
+                )
+            }
         }
     }
 }

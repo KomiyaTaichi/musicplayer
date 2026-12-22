@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -47,6 +48,7 @@ import com.example.model.TrackItem
 import com.example.parser.LyricFormatParser
 import com.example.parser.SameFolderTtmlFinder
 import com.example.parser.TtmlTimeParser
+import com.example.ui.FolderScanProgress
 import com.example.ui.components.TrackCoverImage
 
 @Composable
@@ -55,6 +57,7 @@ fun LibraryScreen(
     currentTrackId: String?,
     isPlaying: Boolean,
     authorizedFolderUris: Set<String>,
+    scanProgress: FolderScanProgress = FolderScanProgress(),
     onSelectTrack: (TrackItem) -> Unit,
     onImportAudio: () -> Unit,
     onImportTtmlForCurrent: () -> Unit,
@@ -144,7 +147,7 @@ fun LibraryScreen(
             }
         }
 
-        // Zero-permission SAF folder authorization card for automatic same-folder `.ttml` pairing
+        // Zero-permission SAF folder scanning & automatic same-folder lyric pairing card
         item {
             val folderLabels = remember(authorizedFolderUris) {
                 authorizedFolderUris.map { SameFolderTtmlFinder.extractFolderDisplayLabel(it) }
@@ -171,15 +174,15 @@ fun LibraryScreen(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "同名 TTML 自動配對",
+                            text = "資料夾掃描與自動配對",
                             style = MaterialTheme.typography.titleSmall,
                             color = Color.White,
                         )
                         Text(
                             text = if (folderLabels.isEmpty()) {
-                                "授權音樂資料夾後，播放時會自動讀取同資料夾下的同名 .ttml 歌詞檔"
+                                "直接添加音樂資料夾，自動掃描匯入音訊並配對同資料夾的 .ttml / .lrc 歌詞"
                             } else {
-                                "已授權 ${folderLabels.size} 個資料夾：${folderLabels.joinToString("、")}"
+                                "已加入 ${folderLabels.size} 個資料夾：${folderLabels.joinToString("、")}"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -187,7 +190,7 @@ fun LibraryScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (folderLabels.isNotEmpty()) {
+                    if (folderLabels.isNotEmpty() && !scanProgress.isScanning) {
                         TextButton(
                             onClick = onClearAuthorizedFolders,
                             modifier = Modifier.testTag("clear_lyrics_folders_button"),
@@ -196,30 +199,49 @@ fun LibraryScreen(
                         }
                     }
                 }
+                if (scanProgress.isScanning) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(999.dp)),
+                        )
+                        Text(
+                            text = "正在掃描「${scanProgress.folderLabel}」… 已找到 ${scanProgress.foundAudio} 首，新增 ${scanProgress.addedTracks} 首",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     OutlinedButton(
                         onClick = onAuthorizeLyricsFolder,
+                        enabled = !scanProgress.isScanning,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("authorize_lyrics_folder_button"),
                     ) {
                         Icon(Icons.Rounded.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.size(6.dp))
-                        Text(if (folderLabels.isEmpty()) "授權資料夾" else "新增資料夾", maxLines = 1)
+                        Text(if (folderLabels.isEmpty()) "添加並掃描資料夾" else "新增資料夾", maxLines = 1)
                     }
-                    if (folderLabels.isNotEmpty() && tracks.isNotEmpty()) {
+                    if (folderLabels.isNotEmpty()) {
                         OutlinedButton(
                             onClick = onRescanSameFolderTtml,
+                            enabled = !scanProgress.isScanning,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("rescan_same_folder_ttml_button"),
                         ) {
                             Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.size(6.dp))
-                            Text("掃描配對", maxLines = 1)
+                            Text("重新掃描", maxLines = 1)
                         }
                     }
                 }

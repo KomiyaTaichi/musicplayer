@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
+import com.example.model.LyricThemePalette
 import com.example.model.LyriconConnectionState
 import com.example.model.LyriconStatus
 import com.example.ui.theme.MintEmerald
@@ -57,8 +58,9 @@ fun LyriconHubScreen(
     onUpdateConfig: (LyricStyleConfig) -> Unit,
     onSendTestPing: () -> Unit,
     modifier: Modifier = Modifier,
+    resolvedPalette: LyricThemePalette? = null,
 ) {
-    val palette = LyricStylePresets.byId(styleConfig.preset)
+    val palette = resolvedPalette ?: LyricStylePresets.byId(styleConfig.preset)
     val stateColor = when (lyriconStatus.connectionState) {
         LyriconConnectionState.CONNECTED -> MintEmerald
         LyriconConnectionState.WAITING_FOR_HOST -> WarmAmber

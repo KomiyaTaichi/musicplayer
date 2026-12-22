@@ -118,6 +118,59 @@ data class TtmlDocument(
         }
         return lastStarted
     }
+
+    /**
+     * Detects a blank lyric interval of at least [minGapMs] (default 5 seconds)
+     * either before the first line (intro) or between consecutive lines (interlude).
+     */
+    fun findActiveGap(positionMs: Long, minGapMs: Long = DEFAULT_COUNTDOWN_GAP_MS): LyricGap? {
+        if (lines.isEmpty() || positionMs < 0L) return null
+
+        val first = lines.first()
+        if (first.startMs >= minGapMs && positionMs < first.startMs) {
+            return LyricGap(
+                startMs = 0L,
+                endMs = first.startMs,
+                nextLineIndex = 0,
+            )
+        }
+
+        var prevMaxEnd = first.endMs
+        for (i in 0 until lines.lastIndex) {
+            prevMaxEnd = maxOf(prevMaxEnd, lines[i].endMs)
+            val nextStart = lines[i + 1].startMs
+            val gapDuration = nextStart - prevMaxEnd
+            if (gapDuration >= minGapMs && positionMs in prevMaxEnd until nextStart) {
+                return LyricGap(
+                    startMs = prevMaxEnd,
+                    endMs = nextStart,
+                    nextLineIndex = i + 1,
+                )
+            }
+        }
+        return null
+    }
+
+    companion object {
+        const val DEFAULT_COUNTDOWN_GAP_MS = 5_000L
+    }
+}
+
+@Immutable
+data class LyricGap(
+    val startMs: Long,
+    val endMs: Long,
+    val nextLineIndex: Int,
+) {
+    val durationMs: Long get() = (endMs - startMs).coerceAtLeast(0L)
+
+    fun remainingMs(positionMs: Long): Long = (endMs - positionMs).coerceAtLeast(0L)
+
+    fun remainingSeconds(positionMs: Long): Int =
+        kotlin.math.ceil(remainingMs(positionMs) / 1000.0).toInt().coerceAtLeast(1)
+
+    fun progress(positionMs: Long): Float =
+        if (durationMs <= 0L) 1f else ((positionMs - startMs).toFloat() / durationMs).coerceIn(0f, 1f)
 }
 
 sealed interface TtmlParseResult {
@@ -131,6 +184,7 @@ enum class LyricAlignment {
 }
 
 enum class LyricPresetId {
+    COVER_DYNAMIC,
     AURORA_CYAN,
     MIDNIGHT_MAGENTA,
     WARM_VINYL,
@@ -149,7 +203,7 @@ data class LyricStyleConfig(
     val blurInactiveLines: Boolean = true,
     val glowIntensity: Float = 0.72f,
     val alignment: LyricAlignment = LyricAlignment.START,
-    val preset: LyricPresetId = LyricPresetId.AURORA_CYAN,
+    val preset: LyricPresetId = LyricPresetId.COVER_DYNAMIC,
     val lyriconEnabled: Boolean = true,
     val lyriconPushRuby: Boolean = false,
     val lyriconPushTranslation: Boolean = true,

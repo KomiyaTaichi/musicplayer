@@ -44,8 +44,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.model.LyricAlignment
+import com.example.model.LyricPresetId
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
+import com.example.model.LyricThemePalette
 import com.example.ui.theme.ObsidianSurface
 import kotlin.math.roundToInt
 
@@ -56,9 +58,10 @@ fun LyricStyleSheet(
     onUpdate: (LyricStyleConfig) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
+    resolvedPalette: LyricThemePalette? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val palette = LyricStylePresets.byId(config.preset)
+    val palette = resolvedPalette ?: LyricStylePresets.byId(config.preset)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -96,13 +99,75 @@ fun LyricStyleSheet(
                 }
             }
 
-            // Color theme preset row
+            // Color theme preset selector: featured dynamic cover-color card + 4 fixed presets
             Text("流光配色主題", style = MaterialTheme.typography.labelLarge)
+            val dynamicPreset = LyricStylePresets.byId(LyricPresetId.COVER_DYNAMIC)
+            val dynamicPreview = if (config.preset == LyricPresetId.COVER_DYNAMIC && resolvedPalette != null) {
+                resolvedPalette
+            } else {
+                dynamicPreset
+            }
+            val dynamicSelected = config.preset == LyricPresetId.COVER_DYNAMIC
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        if (dynamicSelected) dynamicPreview.activeStart.copy(alpha = 0.14f)
+                        else Color.White.copy(alpha = 0.04f)
+                    )
+                    .border(
+                        width = if (dynamicSelected) 1.5.dp else 1.dp,
+                        color = if (dynamicSelected) dynamicPreview.activeStart else Color.White.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                    .clickable { onUpdate(config.copy(preset = LyricPresetId.COVER_DYNAMIC)) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .testTag("preset_cover_dynamic"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(dynamicPreview.activeStart, dynamicPreview.activeEnd)
+                            )
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (dynamicSelected) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "已選擇",
+                            tint = Color(0xFF0A0D14),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "封面流光（自適應）",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (dynamicSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "依封面取色並自動壓暗防晃眼，確保走字清晰可讀",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                LyricStylePresets.all.forEach { preset ->
+                LyricStylePresets.all.filter { it.id != LyricPresetId.COVER_DYNAMIC }.forEach { preset ->
                     val selected = preset.id == config.preset
                     Column(
                         modifier = Modifier

@@ -1,24 +1,37 @@
 package com.example.ui.components
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lyrics
@@ -43,9 +56,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.model.LyricAlignment
+import com.example.model.LyricGap
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
+import com.example.model.LyricThemePalette
 import com.example.model.TtmlDocument
+import com.example.ui.theme.JetBrainsMono
 import kotlin.math.abs
 
 /**
@@ -53,6 +69,7 @@ import kotlin.math.abs
  * - Soft vertical edge fade mask
  * - Smooth spring-animated auto-scrolling to center the active line
  * - Depth hierarchy (scale, opacity, optional blur on inactive lines on Android 12+)
+ * - Animated countdown dots & timer for 5s+ lyric blanks (intro / interlude)
  * - Song section badges (`Verse`, `Chorus`)
  * - Tap any line to seek instantly
  */
@@ -64,6 +81,7 @@ fun DynamicLyricsView(
     onSeekToLine: (Long) -> Unit,
     onOpenImporter: () -> Unit,
     modifier: Modifier = Modifier,
+    resolvedPalette: LyricThemePalette? = null,
 ) {
     if (document == null || document.lines.isEmpty()) {
         EmptyLyricsState(
@@ -74,16 +92,31 @@ fun DynamicLyricsView(
     }
 
     val adjustedPositionMs = (positionMs + styleConfig.lyricOffsetMs).coerceAtLeast(0L)
-    val activeIndex = document.findActiveLineIndex(adjustedPositionMs)
+    val activeGap = document.findActiveGap(adjustedPositionMs)
+    val activeIndex = if (activeGap != null) -1 else document.findActiveLineIndex(adjustedPositionMs)
+    val scrollAnchorIndex = activeGap?.nextLineIndex ?: activeIndex
     val listState = rememberLazyListState()
-    val palette = LyricStylePresets.byId(styleConfig.preset)
+    val palette = resolvedPalette ?: LyricStylePresets.byId(styleConfig.preset)
 
-    LaunchedEffect(activeIndex) {
-        if (activeIndex >= 0) {
-            listState.animateScrollToItem(
-                index = activeIndex,
-                scrollOffset = -180,
-            )
+    val fluidScrollEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+    LaunchedEffect(scrollAnchorIndex) {
+        if (scrollAnchorIndex >= 0) {
+            val targetOffsetPx = -180
+            val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == scrollAnchorIndex }
+            if (visibleItem != null) {
+                val delta = (visibleItem.offset - targetOffsetPx).toFloat()
+                if (abs(delta) > 4f) {
+                    listState.animateScrollBy(
+                        value = delta,
+                        animationSpec = tween(durationMillis = 640, easing = fluidScrollEasing),
+                    )
+                }
+            } else {
+                listState.animateScrollToItem(
+                    index = scrollAnchorIndex,
+                    scrollOffset = targetOffsetPx,
+                )
+            }
         }
     }
 
@@ -112,41 +145,50 @@ fun DynamicLyricsView(
             items = document.lines,
             key = { idx, line -> "${idx}_${line.startMs}" },
         ) { index, line ->
-            val isActive = index == activeIndex
-            val isPast = activeIndex >= 0 && index < activeIndex
-            val distance = if (activeIndex >= 0) abs(index - activeIndex) else index
+            val showGapCountdownHere = activeGap?.nextLineIndex == index
+            val isActive = activeGap == null && index == activeIndex
+            val isPast = if (activeGap != null) index < activeGap.nextLineIndex else (activeIndex >= 0 && index < activeIndex)
+            val referenceIndex = activeGap?.nextLineIndex ?: activeIndex
+            val distance = if (referenceIndex >= 0) abs(index - referenceIndex) else index
 
             val prevPart = if (index > 0) document.lines[index - 1].songPart else null
             val showSongPartHeader = !line.songPart.isNullOrBlank() && line.songPart != prevPart
 
             val targetScale = when {
                 isActive -> 1.0f
+                showGapCountdownHere -> 0.94f
                 distance == 1 -> 0.92f
                 else -> 0.87f
             }
             val scale by animateFloatAsState(
                 targetValue = targetScale,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessLow),
                 label = "line_scale",
             )
 
             val targetAlpha = when {
                 isActive -> 1.0f
+                showGapCountdownHere -> 0.72f
                 distance == 1 -> 0.62f
                 distance == 2 -> 0.42f
                 else -> 0.28f
             }
             val alpha by animateFloatAsState(
                 targetValue = targetAlpha,
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+                animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
                 label = "line_alpha",
             )
 
-            val blurRadius = if (styleConfig.blurInactiveLines && !isActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val targetBlurRadius = if (styleConfig.blurInactiveLines && !isActive && !showGapCountdownHere && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 (distance.coerceAtMost(3) * 1.15f).dp
             } else {
                 0.dp
             }
+            val blurRadius by animateDpAsState(
+                targetValue = targetBlurRadius,
+                animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+                label = "line_blur",
+            )
 
             val pivotX = when {
                 line.isRightAligned -> 1f
@@ -154,46 +196,117 @@ fun DynamicLyricsView(
                 else -> 0f
             }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        this.scaleX = scale
-                        this.scaleY = scale
-                        this.alpha = alpha
-                        transformOrigin = TransformOrigin(pivotX, 0.5f)
-                    }
-                    .then(if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier)
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable { onSeekToLine(line.startMs) }
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                    .testTag("lyric_line_$index"),
-            ) {
-                if (showSongPartHeader) {
-                    Box(
-                        modifier = Modifier
-                            .padding(bottom = 8.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(palette.activeStart.copy(alpha = 0.14f))
-                            .padding(horizontal = 10.dp, vertical = 3.dp),
-                    ) {
-                        Text(
-                            text = line.songPart.orEmpty().uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.activeStart,
+            Column(modifier = Modifier.fillMaxWidth()) {
+                AnimatedVisibility(
+                    visible = showGapCountdownHere && activeGap != null,
+                    enter = fadeIn(tween(340, easing = FastOutSlowInEasing)) + expandVertically(tween(380, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(220, easing = FastOutSlowInEasing)) + shrinkVertically(tween(260, easing = FastOutSlowInEasing)),
+                ) {
+                    activeGap?.let { gap ->
+                        LyricGapCountdownRow(
+                            gap = gap,
+                            positionMs = adjustedPositionMs,
+                            accentColor = palette.activeStart,
+                            alignment = styleConfig.alignment,
+                            onSkipToNextLine = { onSeekToLine(gap.endMs) },
+                            modifier = Modifier.padding(bottom = 14.dp),
                         )
                     }
                 }
 
-                RubyLyricLineContent(
-                    line = line,
-                    positionMs = adjustedPositionMs,
-                    isActive = isActive,
-                    isPast = isPast,
-                    styleConfig = styleConfig,
-                    palette = palette,
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            this.scaleX = scale
+                            this.scaleY = scale
+                            this.alpha = alpha
+                            transformOrigin = TransformOrigin(pivotX, 0.5f)
+                        }
+                        .then(if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onSeekToLine(line.startMs) }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .testTag("lyric_line_$index"),
+                ) {
+                    if (showSongPartHeader) {
+                        Box(
+                            modifier = Modifier
+                                .padding(bottom = 8.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.activeStart.copy(alpha = 0.14f))
+                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                text = line.songPart.orEmpty().uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.activeStart,
+                            )
+                        }
+                    }
+
+                    RubyLyricLineContent(
+                        line = line,
+                        positionMs = adjustedPositionMs,
+                        isActive = isActive,
+                        isPast = isPast,
+                        styleConfig = styleConfig,
+                        palette = palette,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LyricGapCountdownRow(
+    gap: LyricGap,
+    positionMs: Long,
+    accentColor: Color,
+    alignment: LyricAlignment,
+    onSkipToNextLine: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val progress = gap.progress(positionMs)
+    val remainingSec = gap.remainingSeconds(positionMs)
+    val arrangement = if (alignment == LyricAlignment.CENTER) Arrangement.Center else Arrangement.Start
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onSkipToNextLine)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .testTag("lyric_gap_countdown"),
+        horizontalArrangement = arrangement,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(accentColor.copy(alpha = 0.14f))
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            repeat(3) { dotIdx ->
+                val segStart = dotIdx / 3f
+                val segFill = ((progress - segStart) * 3f).coerceIn(0f, 1f)
+                val dotAlpha = 0.25f + 0.75f * segFill
+                Box(
+                    modifier = Modifier
+                        .size((9f + segFill * 2f).dp)
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = dotAlpha)),
                 )
             }
+            Text(
+                text = "${remainingSec}s",
+                style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMono),
+                color = accentColor,
+            )
         }
     }
 }

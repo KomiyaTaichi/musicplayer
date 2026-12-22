@@ -1,10 +1,18 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,7 +29,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Code
@@ -32,6 +44,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,10 +59,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
+import com.example.model.LyricThemePalette
 import com.example.model.TrackItem
 import com.example.model.TtmlDocument
 import com.example.ui.components.DynamicLyricsView
 import com.example.ui.components.HeroCoverStage
+import com.example.ui.components.LyricGapCountdownRow
 import com.example.ui.components.PlaybackControlsBar
 import com.example.ui.components.RubyLyricLineContent
 import com.example.ui.components.TrackCoverImage
@@ -60,15 +79,16 @@ fun NowPlayingScreen(
     styleConfig: LyricStyleConfig,
     showingLyrics: Boolean,
     onToggleView: () -> Unit,
+    onShowingLyricsChanged: (Boolean) -> Unit,
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
     onOpenStyleSheet: () -> Unit,
     onOpenTtmlInspector: () -> Unit,
-    onPickCover: () -> Unit,
     onImportAudio: () -> Unit,
     modifier: Modifier = Modifier,
+    resolvedPalette: LyricThemePalette? = null,
 ) {
     if (track == null) {
         EmptyPlayerState(
@@ -78,10 +98,12 @@ fun NowPlayingScreen(
         return
     }
 
-    val palette = LyricStylePresets.byId(styleConfig.preset)
+    val palette = resolvedPalette ?: LyricStylePresets.byId(styleConfig.preset)
     val accentColor = palette.activeStart
     val secondaryColor = palette.activeEnd
-    val activeIdx = document?.findActiveLineIndex((positionMs + styleConfig.lyricOffsetMs).coerceAtLeast(0L)) ?: -1
+    val adjustedPosMs = (positionMs + styleConfig.lyricOffsetMs).coerceAtLeast(0L)
+    val activeGap = document?.findActiveGap(adjustedPosMs)
+    val activeIdx = if (activeGap != null) -1 else (document?.findActiveLineIndex(adjustedPosMs) ?: -1)
     val activeLine = if (activeIdx >= 0) document?.lines?.getOrNull(activeIdx) else null
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -107,7 +129,6 @@ fun NowPlayingScreen(
                     HeroCoverStage(
                         track = track,
                         isPlaying = isPlaying,
-                        onPickCover = onPickCover,
                         onTapCover = onPlayPause,
                         modifier = Modifier.weight(1f, fill = false),
                     )
@@ -144,18 +165,48 @@ fun NowPlayingScreen(
                     styleConfig = styleConfig,
                     onSeekToLine = onSeek,
                     onOpenImporter = onOpenTtmlInspector,
+                    resolvedPalette = palette,
                     modifier = Modifier
                         .weight(0.56f)
                         .fillMaxHeight(),
                 )
             }
         } else {
+            val pagerState = rememberPagerState(
+                initialPage = if (showingLyrics) 1 else 0,
+                pageCount = { 2 },
+            )
+            val currentOnShowingLyricsChanged by rememberUpdatedState(onShowingLyricsChanged)
+
+            LaunchedEffect(showingLyrics) {
+                val targetPage = if (showingLyrics) 1 else 0
+                if (pagerState.currentPage != targetPage && pagerState.targetPage != targetPage) {
+                    pagerState.animateScrollToPage(targetPage)
+                }
+            }
+
+            LaunchedEffect(pagerState.settledPage) {
+                currentOnShowingLyricsChanged(pagerState.settledPage == 1)
+            }
+
+            val coroutineScope = rememberCoroutineScope()
+            BackHandler(enabled = showingLyrics || pagerState.currentPage == 1) {
+                currentOnShowingLyricsChanged(false)
+                coroutineScope.launch {
+                    pagerState.animateScrollToPage(0)
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = 12.dp, bottom = 12.dp),
             ) {
-                if (showingLyrics) {
+                AnimatedVisibility(
+                    visible = showingLyrics,
+                    enter = fadeIn(tween(240)) + expandVertically(tween(240)),
+                    exit = fadeOut(tween(180)) + shrinkVertically(tween(180)),
+                ) {
                     CompactTrackHeader(
                         track = track,
                         rubyCount = document?.totalRubyAnnotations ?: 0,
@@ -166,37 +217,34 @@ fun NowPlayingScreen(
                     )
                 }
 
-                AnimatedContent(
-                    targetState = showingLyrics,
-                    transitionSpec = {
-                        (fadeIn() + scaleIn(initialScale = 0.96f)) togetherWith
-                            (fadeOut() + scaleOut(targetScale = 0.96f))
-                    },
-                    label = "stage_mode_switch",
+                HorizontalPager(
+                    state = pagerState,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
-                ) { inLyricsMode ->
-                    if (inLyricsMode) {
+                        .fillMaxWidth()
+                        .testTag("player_cover_lyrics_pager"),
+                ) { page ->
+                    if (page == 1) {
                         DynamicLyricsView(
                             document = document,
                             positionMs = positionMs,
                             styleConfig = styleConfig,
                             onSeekToLine = onSeek,
                             onOpenImporter = onOpenTtmlInspector,
+                            resolvedPalette = palette,
                         )
                     } else {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 24.dp, vertical = 12.dp),
+                                .padding(horizontal = 24.dp)
+                                .padding(top = 20.dp, bottom = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
+                            verticalArrangement = Arrangement.Top,
                         ) {
                             HeroCoverStage(
                                 track = track,
                                 isPlaying = isPlaying,
-                                onPickCover = onPickCover,
                                 onTapCover = onToggleView,
                             )
 
@@ -209,26 +257,74 @@ fun NowPlayingScreen(
                                 onOpenTtmlInspector = onOpenTtmlInspector,
                             )
 
-                            if (activeLine != null) {
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(Color.White.copy(alpha = 0.05f))
-                                        .clickable(onClick = onToggleView)
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                ) {
-                                    RubyLyricLineContent(
-                                        line = activeLine,
-                                        positionMs = (positionMs + styleConfig.lyricOffsetMs).coerceAtLeast(0L),
-                                        isActive = true,
-                                        isPast = false,
-                                        styleConfig = styleConfig.copy(
-                                            fontSizeSp = styleConfig.fontSizeSp.coerceAtMost(21f),
-                                        ),
-                                        palette = palette,
-                                    )
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            // Top-anchored lyrics area with smooth line-change glide so cover/title/top never shift
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .verticalScroll(rememberScrollState()),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                val coverLyricState: Any? = activeGap ?: activeLine
+                                val lineEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                                AnimatedContent(
+                                    targetState = coverLyricState,
+                                    contentKey = { state ->
+                                        when (state) {
+                                            is com.example.model.LyricGap -> "gap_${state.nextLineIndex}_${state.startMs}"
+                                            is com.example.model.LyricLine -> "line_${state.index}_${state.startMs}"
+                                            else -> "none"
+                                        }
+                                    },
+                                    transitionSpec = {
+                                        (fadeIn(tween(340, easing = FastOutSlowInEasing)) +
+                                            slideInVertically(tween(420, easing = lineEase)) { it / 4 }) togetherWith
+                                            (fadeOut(tween(220, easing = FastOutSlowInEasing)) +
+                                                slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { -it / 5 })
+                                    },
+                                    label = "cover_active_lyric_switch",
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { state ->
+                                    when (state) {
+                                        is com.example.model.LyricGap -> {
+                                            LyricGapCountdownRow(
+                                                gap = state,
+                                                positionMs = adjustedPosMs,
+                                                accentColor = accentColor,
+                                                alignment = com.example.model.LyricAlignment.CENTER,
+                                                onSkipToNextLine = { onSeek(state.endMs) },
+                                            )
+                                        }
+                                        is com.example.model.LyricLine -> {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .animateContentSize(
+                                                        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                                                    )
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .background(Color.White.copy(alpha = 0.05f))
+                                                    .clickable(onClick = onToggleView)
+                                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            ) {
+                                                RubyLyricLineContent(
+                                                    line = state,
+                                                    positionMs = adjustedPosMs,
+                                                    isActive = true,
+                                                    isPast = false,
+                                                    styleConfig = styleConfig.copy(
+                                                        fontSizeSp = styleConfig.fontSizeSp.coerceAtMost(21f),
+                                                    ),
+                                                    palette = palette,
+                                                )
+                                            }
+                                        }
+                                        else -> {
+                                            Spacer(modifier = Modifier.height(1.dp))
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -45,6 +45,7 @@ class AudioPlaybackController(
     private var tickerJob: Job? = null
     private var pendingTrackLoad: Pair<TrackItem, Boolean>? = null
     private var loadedMediaId: String? = null
+    private var lastMetadataKey: String? = null
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -113,7 +114,10 @@ class AudioPlaybackController(
     fun updateCurrentCover(track: TrackItem) {
         val ctrl = controller ?: return
         if (loadedMediaId != track.id) return
+        val newMetaKey = metadataKey(track)
+        if (newMetaKey == lastMetadataKey) return
         val currentItem = ctrl.currentMediaItem ?: return
+        lastMetadataKey = newMetaKey
         val updated = currentItem.buildUpon()
             .setMediaMetadata(buildMetadata(track))
             .build()
@@ -123,6 +127,7 @@ class AudioPlaybackController(
     private fun loadTrackInternal(ctrl: MediaController, track: TrackItem, autoPlay: Boolean) {
         val audioUri = track.audioUri ?: return
         loadedMediaId = track.id
+        lastMetadataKey = metadataKey(track)
         _durationMs.value = track.durationMs.coerceAtLeast(1000L)
         _positionMs.value = 0L
 
@@ -151,6 +156,10 @@ class AudioPlaybackController(
             .build()
     }
 
+    private fun metadataKey(track: TrackItem): String {
+        return "${track.id}|${track.title}|${track.artist}|${track.album}|${track.coverUri.orEmpty()}"
+    }
+
     fun togglePlayPause() {
         val ctrl = controller ?: return
         if (ctrl.isPlaying) {
@@ -173,6 +182,7 @@ class AudioPlaybackController(
     fun clear() {
         stopTicker()
         loadedMediaId = null
+        lastMetadataKey = null
         controller?.stop()
         controller?.clearMediaItems()
         _isPlaying.value = false

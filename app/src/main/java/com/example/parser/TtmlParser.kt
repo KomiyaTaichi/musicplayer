@@ -840,27 +840,40 @@ object TtmlParser {
         lineEndMs: Long,
     ): List<LyricSegment> {
         if (segments.isEmpty()) return emptyList()
-        val hasDistinctWordTiming = segments.any { it.startMs != lineStartMs || it.endMs != lineEndMs }
-        if (hasDistinctWordTiming) {
-            return segments.map { seg ->
-                val s = seg.startMs.coerceIn(lineStartMs, lineEndMs)
-                val e = seg.endMs.coerceAtLeast(s + 1L)
-                seg.copy(startMs = s, endMs = e)
-            }
+        val hasDistinctWordTiming = segments.any {
+            !it.isWhitespace && (it.startMs != lineStartMs || it.endMs != lineEndMs)
         }
-        val totalChars = segments.sumOf { it.text.length.coerceAtLeast(1) }.coerceAtLeast(1)
-        val totalDur = (lineEndMs - lineStartMs).coerceAtLeast(segments.size.toLong())
-        var cursor = lineStartMs
-        return segments.mapIndexed { idx, seg ->
-            val weight = seg.text.length.coerceAtLeast(1)
-            val segDur = if (idx == segments.lastIndex) {
-                (lineEndMs - cursor).coerceAtLeast(1L)
-            } else {
-                ((weight.toDouble() / totalChars) * totalDur).toLong().coerceAtLeast(1L)
+        if (hasDistinctWordTiming) {
+            val normalized = segments.map { seg ->
+                val s = seg.startMs.coerceIn(lineStartMs, lineEndMs)
+                val e = seg.endMs.coerceAtLeast(if (seg.isWhitespace) s else s + 1L)
+                seg.copy(startMs = s, endMs = e)
+            }.toMutableList()
+
+            // Anchor whitespace segments strictly between adjacent timed words so they never fall back to lineStartMs
+            for (i in normalized.indices) {
+                val seg = normalized[i]
+                if (!seg.isWhitespace) continue
+                val prevEnd = (i - 1 downTo 0)
+                    .firstOrNull { !normalized[it].isWhitespace }
+                    ?.let { normalized[it].endMs }
+                    ?: lineStartMs
+                val nextStart = (i + 1 until normalized.size)
+                    .firstOrNull { !normalized[it].isWhitespace }
+                    ?.let { normalized[it].startMs }
+                    ?: lineEndMs
+                val wsStart = prevEnd.coerceIn(lineStartMs, lineEndMs)
+                val wsEnd = nextStart.coerceAtLeast(wsStart)
+                normalized[i] = seg.copy(startMs = wsStart, endMs = wsEnd)
             }
-            val updated = seg.copy(startMs = cursor, endMs = cursor + segDur)
-            cursor += segDur
-            updated
+            return normalized
+        }
+        // Preserve line-level timing for line-by-line lyrics so they are never displayed as word-by-word
+        return segments.map { seg ->
+            seg.copy(
+                startMs = lineStartMs,
+                endMs = lineEndMs.coerceAtLeast(lineStartMs + 1L),
+            )
         }
     }
 

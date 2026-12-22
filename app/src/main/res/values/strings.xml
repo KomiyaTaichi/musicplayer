@@ -2,7 +2,7 @@
     <string name="app_name">韻幕</string>
     <string name="nav_player">播放</string>
     <string name="nav_library">曲庫</string>
-    <string name="nav_lyricon">詞幕</string>
+    <string name="nav_lyricon">設定</string>
     <string name="action_play">播放</string>
     <string name="action_pause">暫停</string>
     <string name="action_prev">上一首</string>

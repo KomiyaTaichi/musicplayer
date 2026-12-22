@@ -23,10 +23,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -61,7 +61,9 @@ import com.example.ui.components.TtmlInspectorDialog
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LyriconHubScreen
 import com.example.ui.screens.NowPlayingScreen
+import com.example.ui.theme.CoverPaletteExtractor
 import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.rememberCoverColors
 
 @Composable
 fun YunmuApp(viewModel: PlayerViewModel) {
@@ -74,6 +76,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     val durationMs by viewModel.durationMs.collectAsStateWithLifecycle()
     val styleConfig by viewModel.styleConfig.collectAsStateWithLifecycle()
     val authorizedFolderUris by viewModel.authorizedFolderUris.collectAsStateWithLifecycle()
+    val folderScanProgress by viewModel.folderScanProgress.collectAsStateWithLifecycle()
     val lyriconStatus by viewModel.lyriconStatus.collectAsStateWithLifecycle()
 
     var destination by rememberSaveable { mutableStateOf(AppDestination.PLAYER) }
@@ -114,8 +117,11 @@ fun YunmuApp(viewModel: PlayerViewModel) {
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
+            val hadTrack = currentTrack != null
             viewModel.importAudioFromUri(uri)
-            destination = AppDestination.PLAYER
+            if (!hadTrack) {
+                destination = AppDestination.PLAYER
+            }
         }
     }
 
@@ -140,28 +146,55 @@ fun YunmuApp(viewModel: PlayerViewModel) {
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
         if (uri != null) {
-            viewModel.authorizeLyricsFolder(uri)
+            viewModel.addAndScanMusicFolder(uri)
         }
     }
 
-    val palette = LyricStylePresets.byId(styleConfig.preset)
-    val trackPrimaryAccent = currentTrack?.let { Color(it.accentHex) } ?: palette.activeStart
-    val trackSecondaryAccent = currentTrack?.let { Color(it.secondaryAccentHex) } ?: palette.activeEnd
+    val coverColors = rememberCoverColors(currentTrack?.coverUri)
+    val palette = remember(styleConfig.preset, coverColors) {
+        LyricStylePresets.resolve(styleConfig.preset, coverColors)
+    }
+    val useCoverAura = styleConfig.preset == com.example.model.LyricPresetId.COVER_DYNAMIC
+    val auraPrimary = when {
+        useCoverAura && coverColors != null -> coverColors.auraPrimary
+        useCoverAura && currentTrack != null -> CoverPaletteExtractor.dimFallbackColor(Color(currentTrack!!.accentHex))
+        else -> CoverPaletteExtractor.dimFallbackColor(palette.activeStart)
+    }
+    val auraSecondary = when {
+        useCoverAura && coverColors != null -> coverColors.auraSecondary
+        useCoverAura && currentTrack != null -> CoverPaletteExtractor.dimFallbackColor(Color(currentTrack!!.secondaryAccentHex), maxValue = 0.36f)
+        else -> CoverPaletteExtractor.dimFallbackColor(palette.activeEnd, maxValue = 0.36f)
+    }
+    val auraTertiary = when {
+        useCoverAura && coverColors != null -> coverColors.auraTertiary
+        else -> CoverPaletteExtractor.dimFallbackColor(palette.glowColor, maxValue = 0.32f)
+    }
 
-    val activeLine = remember(document, positionMs, styleConfig.lyricOffsetMs) {
+    val adjustedPreviewPos = (positionMs + styleConfig.lyricOffsetMs).coerceAtLeast(0L)
+    val activeGap = remember(document, adjustedPreviewPos) {
+        document?.findActiveGap(adjustedPreviewPos)
+    }
+    val activeLine = remember(document, adjustedPreviewPos, activeGap) {
+        if (activeGap != null) return@remember null
         val doc = document ?: return@remember null
-        val idx = doc.findActiveLineIndex((positionMs + styleConfig.lyricOffsetMs).coerceAtLeast(0L))
+        val idx = doc.findActiveLineIndex(adjustedPreviewPos)
         if (idx >= 0) doc.lines.getOrNull(idx) else null
     }
-    val previewLineText = activeLine?.plainText.orEmpty()
-    val previewTranslation = activeLine?.translation.orEmpty()
+    val previewLineText = if (activeGap != null) {
+        com.example.lyricon.LyriconBridge.formatCountdownLabel(activeGap.remainingSeconds(adjustedPreviewPos))
+    } else {
+        activeLine?.plainText.orEmpty()
+    }
+    val previewTranslation = if (activeGap != null) "" else activeLine?.translation.orEmpty()
 
     Box(modifier = Modifier.fillMaxSize()) {
         AmbientAuraBackground(
-            primaryAccent = trackPrimaryAccent,
-            secondaryAccent = trackSecondaryAccent,
+            primaryAccent = auraPrimary,
+            secondaryAccent = auraSecondary,
+            tertiaryAccent = auraTertiary,
             glowIntensity = styleConfig.glowIntensity,
             isPlaying = isPlaying,
+            dimForDarkMode = true,
         )
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -216,20 +249,17 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     styleConfig = styleConfig,
                                     showingLyrics = showingLyrics,
                                     onToggleView = { showingLyrics = !showingLyrics },
+                                    onShowingLyricsChanged = { showingLyrics = it },
                                     onPlayPause = viewModel::togglePlayPause,
                                     onPrevious = viewModel::skipPrevious,
                                     onNext = viewModel::skipNext,
                                     onSeek = viewModel::seekTo,
                                     onOpenStyleSheet = { showStyleSheet = true },
                                     onOpenTtmlInspector = { showTtmlInspector = true },
-                                    onPickCover = {
-                                        coverPicker.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    },
                                     onImportAudio = {
                                         audioPicker.launch(arrayOf("audio/*"))
                                     },
+                                    resolvedPalette = palette,
                                 )
                             }
                             AppDestination.LIBRARY -> {
@@ -238,6 +268,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     currentTrackId = currentTrack?.id,
                                     isPlaying = isPlaying,
                                     authorizedFolderUris = authorizedFolderUris,
+                                    scanProgress = folderScanProgress,
                                     onSelectTrack = { track ->
                                         viewModel.selectTrack(track, autoPlay = true)
                                         destination = AppDestination.PLAYER
@@ -257,7 +288,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     onAuthorizeLyricsFolder = {
                                         lyricsFolderPicker.launch(null)
                                     },
-                                    onRescanSameFolderTtml = viewModel::rescanSameFolderTtml,
+                                    onRescanSameFolderTtml = viewModel::rescanAllAuthorizedFolders,
                                     onClearAuthorizedFolders = viewModel::clearAuthorizedFolders,
                                     onDeleteTrack = viewModel::deleteTrack,
                                 )
@@ -270,6 +301,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     currentTranslation = previewTranslation,
                                     onUpdateConfig = viewModel::updateStyleConfig,
                                     onSendTestPing = viewModel::sendLyriconTestPing,
+                                    resolvedPalette = palette,
                                 )
                             }
                         }
@@ -284,6 +316,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                 onUpdate = viewModel::updateStyleConfig,
                 onReset = viewModel::resetStyleConfig,
                 onDismiss = { showStyleSheet = false },
+                resolvedPalette = palette,
             )
         }
 
@@ -355,7 +388,7 @@ private fun YunmuNavigationBar(
             onClick = { onSelect(AppDestination.LYRICON) },
             icon = {
                 Icon(
-                    imageVector = if (current == AppDestination.LYRICON) Icons.Rounded.Subtitles else Icons.Outlined.Subtitles,
+                    imageVector = if (current == AppDestination.LYRICON) Icons.Rounded.Settings else Icons.Outlined.Settings,
                     contentDescription = stringResource(R.string.nav_lyricon),
                 )
             },
@@ -414,7 +447,7 @@ private fun YunmuNavigationRail(
             onClick = { onSelect(AppDestination.LYRICON) },
             icon = {
                 Icon(
-                    imageVector = if (current == AppDestination.LYRICON) Icons.Rounded.Subtitles else Icons.Outlined.Subtitles,
+                    imageVector = if (current == AppDestination.LYRICON) Icons.Rounded.Settings else Icons.Outlined.Settings,
                     contentDescription = stringResource(R.string.nav_lyricon),
                 )
             },
