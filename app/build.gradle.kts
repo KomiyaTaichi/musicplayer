@@ -17,8 +17,8 @@ android {
 
   defaultConfig {
     val versionMajor = 1
-    val versionMinor = 0
-    val buildLocalDate = LocalDate.now(ZoneId.systemDefault())
+    val versionMinor = 1
+    val buildLocalDate = LocalDate.now(ZoneId.of("UTC+8"))
     val buildDate = buildLocalDate.format(DateTimeFormatter.BASIC_ISO_DATE)
     val buildNumber = (
       providers.environmentVariable("BUILD_NUMBER").orNull?.toIntOrNull()
@@ -26,13 +26,12 @@ android {
         ?: providers.gradleProperty("buildNumber").orNull?.toIntOrNull()
         ?: 1
     ).coerceAtLeast(1)
-    val formattedBuildNumber = buildNumber.toString().padStart(3, '0')
 
     applicationId = "com.komiya.music"
     minSdk = 24
     targetSdk = 37
     versionCode = buildNumber
-    versionName = "v$versionMajor.$versionMinor.$buildDate.$formattedBuildNumber"
+    versionName = "v$versionMajor.$versionMinor.$buildDate"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

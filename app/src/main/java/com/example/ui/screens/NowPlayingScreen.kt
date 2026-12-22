@@ -66,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
@@ -624,7 +625,7 @@ private fun TrackMetadataHeader(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -640,46 +641,13 @@ private fun TrackMetadataHeader(
                 ),
             )
             Spacer(modifier = Modifier.height(2.dp))
-            Row(
+            ArtistAlbumInlineRow(
+                displayArtist = displayArtist,
+                displayAlbum = displayAlbum,
+                onOpenArtist = onOpenArtist,
+                onOpenAlbum = onOpenAlbum,
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                ClickableArtistText(
-                    rawArtist = displayArtist,
-                    onArtistClick = onOpenArtist,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    marquee = true,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .padding(horizontal = 3.dp, vertical = 2.dp)
-                        .testTag("player_artist_link"),
-                )
-                Text(
-                    text = "·",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                )
-                Text(
-                    text = displayAlbum,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onOpenAlbum(displayAlbum, displayArtist) }
-                        .padding(horizontal = 3.dp, vertical = 2.dp)
-                        .basicMarquee(
-                            iterations = Int.MAX_VALUE,
-                            initialDelayMillis = 1200,
-                            repeatDelayMillis = 1500,
-                        )
-                        .testTag("player_album_link"),
-                )
-            }
+            )
             if (audioQuality != null || rubyCount > 0) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
@@ -712,6 +680,103 @@ private fun TrackMetadataHeader(
                 contentDescription = stringResource(R.string.cd_open_queue),
                 tint = accentColor,
             )
+        }
+    }
+}
+
+/**
+ * Dynamically allocates horizontal space between artist and album links so whichever side
+ * is shorter yields unused width to the longer side, extending smoothly up to the end gap.
+ */
+@Composable
+private fun ArtistAlbumInlineRow(
+    displayArtist: String,
+    displayAlbum: String,
+    onOpenArtist: (String) -> Unit,
+    onOpenAlbum: (String, String?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            ClickableArtistText(
+                rawArtist = displayArtist,
+                onArtistClick = onOpenArtist,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                marquee = true,
+                modifier = Modifier
+                    .padding(horizontal = 3.dp, vertical = 2.dp)
+                    .testTag("player_artist_link"),
+            )
+            Text(
+                text = "·",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                maxLines = 1,
+                softWrap = false,
+            )
+            Text(
+                text = displayAlbum,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { onOpenAlbum(displayAlbum, displayArtist) }
+                    .padding(horizontal = 3.dp, vertical = 2.dp)
+                    .basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        initialDelayMillis = 1200,
+                        repeatDelayMillis = 1500,
+                    )
+                    .testTag("player_album_link"),
+            )
+        },
+    ) { measurables, constraints ->
+        val gapPx = 4.dp.roundToPx()
+        val artistMeasurable = measurables[0]
+        val dotMeasurable = measurables[1]
+        val albumMeasurable = measurables[2]
+
+        val dotPlaceable = dotMeasurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val textBudget = (constraints.maxWidth - dotPlaceable.width - gapPx * 2).coerceAtLeast(0)
+
+        val artistIdeal = artistMeasurable.maxIntrinsicWidth(constraints.maxHeight).coerceAtLeast(0)
+        val albumIdeal = albumMeasurable.maxIntrinsicWidth(constraints.maxHeight).coerceAtLeast(0)
+
+        val (artistMaxW, albumMaxW) = when {
+            artistIdeal + albumIdeal <= textBudget -> artistIdeal to albumIdeal
+            artistIdeal <= textBudget / 2 -> artistIdeal to (textBudget - artistIdeal)
+            albumIdeal <= textBudget / 2 -> (textBudget - albumIdeal) to albumIdeal
+            else -> {
+                val half = textBudget / 2
+                half to (textBudget - half)
+            }
+        }
+
+        val artistPlaceable = artistMeasurable.measure(
+            constraints.copy(minWidth = 0, maxWidth = artistMaxW.coerceAtLeast(0), minHeight = 0),
+        )
+        val albumPlaceable = albumMeasurable.measure(
+            constraints.copy(minWidth = 0, maxWidth = albumMaxW.coerceAtLeast(0), minHeight = 0),
+        )
+
+        val height = maxOf(artistPlaceable.height, dotPlaceable.height, albumPlaceable.height)
+        val totalWidth = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            artistPlaceable.width + gapPx + dotPlaceable.width + gapPx + albumPlaceable.width
+        }
+
+        layout(totalWidth, height) {
+            var x = 0
+            artistPlaceable.placeRelative(x, (height - artistPlaceable.height) / 2)
+            x += artistPlaceable.width + gapPx
+            dotPlaceable.placeRelative(x, (height - dotPlaceable.height) / 2)
+            x += dotPlaceable.width + gapPx
+            albumPlaceable.placeRelative(x, (height - albumPlaceable.height) / 2)
         }
     }
 }

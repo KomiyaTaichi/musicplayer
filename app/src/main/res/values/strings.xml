@@ -78,13 +78,13 @@
     <string name="library_not_found_artist">找不到此藝術家</string>
     <string name="library_not_found_album">找不到此專輯</string>
     <string name="library_various_artists">多位藝術家</string>
-    <string name="queue_title">播放列表</string>
+    <string name="queue_title">播放佇列</string>
     <string name="queue_subtitle">%1$d 首 · 按住左側拖動排序</string>
-    <string name="queue_empty">播放列表目前是空的</string>
-    <string name="queue_restore_all">還原列表</string>
-    <string name="cd_open_queue">開啟播放列表</string>
+    <string name="queue_empty">播放佇列目前是空的</string>
+    <string name="queue_restore_all">還原佇列</string>
+    <string name="cd_open_queue">開啟播放佇列</string>
     <string name="cd_queue_drag_reorder">拖動排序</string>
-    <string name="cd_queue_remove">從播放列表移除</string>
+    <string name="cd_queue_remove">從播放佇列移除</string>
     <string name="about_github_label">GitHub 專案位址</string>
     <string name="about_github_url">https://github.com/KomiyaTaichi/musicplayer</string>
 </resources>
