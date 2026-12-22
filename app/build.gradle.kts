@@ -25,17 +25,14 @@ android {
         ?: providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()
         ?: providers.gradleProperty("buildNumber").orNull?.toIntOrNull()
         ?: 1
-    ).coerceIn(1, 99)
-    val formattedBuildNumber = buildNumber.toString().padStart(2, '0')
+    ).coerceAtLeast(1)
+    val formattedBuildNumber = buildNumber.toString().padStart(3, '0')
 
     applicationId = "com.komiya.music"
     minSdk = 24
     targetSdk = 37
-    versionCode = ((buildLocalDate.year - 2000) * 1_000_000) +
-      (buildLocalDate.monthValue * 10_000) +
-      (buildLocalDate.dayOfMonth * 100) +
-      buildNumber
-    versionName = "$versionMajor.$versionMinor.$buildDate.$formattedBuildNumber"
+    versionCode = buildNumber
+    versionName = "v$versionMajor.$versionMinor.$buildDate.$formattedBuildNumber"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
