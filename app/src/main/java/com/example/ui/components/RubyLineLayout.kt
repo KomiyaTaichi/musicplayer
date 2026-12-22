@@ -386,6 +386,7 @@ fun RubyLyricLineContent(
                             ruby = segment.ruby,
                             rubyPosition = segment.rubyPosition,
                             progress = segProgress,
+                            unitDurationMs = segment.durationMs,
                             isActiveLine = isActive,
                             isPastLine = isPast,
                             showRubySlot = lineHasRuby,
@@ -409,11 +410,17 @@ fun RubyLyricLineContent(
                                 )
                             } else {
                                 val uProgress = if (useWordSweep) unitProgress(segProgress, unit) else segProgress
+                                val uDurationMs = if (units.size == 1) {
+                                    segment.durationMs
+                                } else {
+                                    (segment.durationMs * (unit.endFrac - unit.startFrac)).toLong().coerceAtLeast(1L)
+                                }
                                 RubyAtom(
                                     text = unit.text,
                                     ruby = null,
                                     rubyPosition = segment.rubyPosition,
                                     progress = uProgress,
+                                    unitDurationMs = uDurationMs,
                                     isActiveLine = isActive,
                                     isPastLine = isPast,
                                     showRubySlot = lineHasRuby,
@@ -495,10 +502,35 @@ private fun calculateUnitLiftPx(
     }
 }
 
+internal fun calculateHeldWordScale(
+    isActiveLine: Boolean,
+    karaokeSweep: Boolean,
+    progress: Float,
+    unitDurationMs: Long,
+): Float {
+    if (!isActiveLine || !karaokeSweep || unitDurationMs < 1000L) return 1f
+    if (progress !in 0.01f..0.99f) return 1f
+    val arc = kotlin.math.sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
+    val maxBonus = ((unitDurationMs - 800L) / 1600f).coerceIn(0.20f, 0.50f)
+    return (1f + maxBonus * arc).coerceIn(1f, 1.5f)
+}
+
+internal fun calculateHeldWordGlowBoost(
+    isActiveLine: Boolean,
+    karaokeSweep: Boolean,
+    progress: Float,
+    unitDurationMs: Long,
+): Float {
+    if (!isActiveLine || !karaokeSweep || unitDurationMs < 1000L) return 0f
+    if (progress !in 0.01f..0.99f) return 0f
+    return kotlin.math.sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
+}
+
 @Composable
 private fun BaseTextToken(
     text: String,
     progress: Float,
+    unitDurationMs: Long,
     isActiveLine: Boolean,
     isPastLine: Boolean,
     karaokeSweep: Boolean,
@@ -532,11 +564,13 @@ private fun BaseTextToken(
         else -> undimmedActiveText
     }
 
-    val baseShadow = if (isActiveLine && (progress > 0f || !karaokeSweep) && glowIntensity > 0.2f) {
+    val heldGlowBoost = calculateHeldWordGlowBoost(isActiveLine, karaokeSweep, progress, unitDurationMs)
+    val baseShadow = if (isActiveLine && (progress > 0f || !karaokeSweep) && (glowIntensity > 0.2f || heldGlowBoost > 0f)) {
+        val effGlow = glowIntensity.coerceAtLeast(if (heldGlowBoost > 0f) 0.7f else 0f)
         Shadow(
-            color = palette.glowColor.copy(alpha = 0.45f * glowIntensity),
+            color = palette.glowColor.copy(alpha = (0.45f * effGlow + 0.42f * heldGlowBoost).coerceAtMost(0.95f)),
             offset = Offset.Zero,
-            blurRadius = 16f * glowIntensity,
+            blurRadius = 16f * effGlow + 24f * heldGlowBoost,
         )
     } else {
         null
@@ -710,9 +744,16 @@ private fun RubyGroupAtom(
                 } else {
                     val uProgress = if (karaokeSweep) unitProgress(segmentProgress, unit) else segmentProgress
                     val liftPx = calculateUnitLiftPx(isActiveLine, karaokeSweep, uProgress, maxLiftPx)
+                    val uDurationMs = if (units.size == 1) {
+                        segment.durationMs
+                    } else {
+                        (segment.durationMs * (unit.endFrac - unit.startFrac)).toLong().coerceAtLeast(1L)
+                    }
+                    val uScale = calculateHeldWordScale(isActiveLine, karaokeSweep, uProgress, uDurationMs)
                     BaseTextToken(
                         text = unit.text,
                         progress = uProgress,
+                        unitDurationMs = uDurationMs,
                         isActiveLine = isActiveLine,
                         isPastLine = isPastLine,
                         karaokeSweep = karaokeSweep,
@@ -720,7 +761,11 @@ private fun RubyGroupAtom(
                         fontWeight = fontWeight,
                         glowIntensity = glowIntensity,
                         palette = palette,
-                        modifier = Modifier.graphicsLayer { translationY = liftPx },
+                        modifier = Modifier.graphicsLayer {
+                            translationY = liftPx
+                            scaleX = uScale
+                            scaleY = uScale
+                        },
                     )
                 }
             }
@@ -747,6 +792,7 @@ private fun RubyAtom(
     ruby: String?,
     rubyPosition: RubyPosition,
     progress: Float,
+    unitDurationMs: Long,
     isActiveLine: Boolean,
     isPastLine: Boolean,
     showRubySlot: Boolean,
@@ -760,6 +806,7 @@ private fun RubyAtom(
     palette: LyricThemePalette,
 ) {
     val liftPx = calculateUnitLiftPx(isActiveLine, karaokeSweep, progress, maxLiftPx)
+    val wordScale = calculateHeldWordScale(isActiveLine, karaokeSweep, progress, unitDurationMs)
     val hasRuby = showRubyText && !ruby.isNullOrBlank()
     val rubyText = ruby.orEmpty()
 
@@ -783,6 +830,7 @@ private fun RubyAtom(
         BaseTextToken(
             text = text,
             progress = progress,
+            unitDurationMs = unitDurationMs,
             isActiveLine = isActiveLine,
             isPastLine = isPastLine,
             karaokeSweep = karaokeSweep,
@@ -799,6 +847,8 @@ private fun RubyAtom(
             .padding(horizontal = if (hasRuby) 1.5.dp else 0.dp)
             .graphicsLayer {
                 translationY = liftPx
+                scaleX = wordScale
+                scaleY = wordScale
             },
     ) {
         if (rubyPosition == RubyPosition.UNDER) {

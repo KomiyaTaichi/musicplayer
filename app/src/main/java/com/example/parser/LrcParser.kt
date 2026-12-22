@@ -204,6 +204,28 @@ object LrcParser {
         val finalLines = mutableListOf<LyricLine>()
         for (idx in grouped.indices) {
             val (item, translation) = grouped[idx]
+            val isBlankTerminator = item.rawBody.isBlank() && item.inlineWordSegments.isNullOrEmpty()
+            if (isBlankTerminator) {
+                // An empty timestamped line explicitly marks the end time of the preceding line
+                if (finalLines.isNotEmpty()) {
+                    val prev = finalLines.last()
+                    val cappedEnd = item.startMs.coerceAtLeast(prev.startMs + 100L)
+                    if (cappedEnd < prev.endMs) {
+                        val updatedSegs = prev.segments.mapIndexed { sIdx, seg ->
+                            val newStart = seg.startMs.coerceAtMost(cappedEnd - 1L).coerceAtLeast(prev.startMs)
+                            val newEnd = if (sIdx == prev.segments.lastIndex && seg.endMs > cappedEnd) {
+                                cappedEnd
+                            } else {
+                                seg.endMs.coerceAtMost(cappedEnd).coerceAtLeast(newStart + 1L)
+                            }
+                            seg.copy(startMs = newStart, endMs = newEnd)
+                        }
+                        finalLines[finalLines.lastIndex] = prev.copy(endMs = cappedEnd, segments = updatedSegs)
+                    }
+                }
+                continue
+            }
+
             val nextStart = grouped.getOrNull(idx + 1)?.first?.startMs
             val lineEnd = when {
                 item.explicitEndMs != null && item.explicitEndMs > item.startMs ->
@@ -214,13 +236,9 @@ object LrcParser {
             }.coerceAtLeast(item.startMs + 100L)
 
             val segments = if (!item.inlineWordSegments.isNullOrEmpty()) {
-                item.inlineWordSegments.mapIndexed { sIdx, seg ->
-                    val segEnd = if (sIdx == item.inlineWordSegments.lastIndex) {
-                        maxOf(seg.endMs, lineEnd)
-                    } else {
-                        seg.endMs
-                    }
-                    seg.copy(endMs = segEnd.coerceAtLeast(seg.startMs + 1L))
+                item.inlineWordSegments.map { seg ->
+                    val segEnd = seg.endMs.coerceAtMost(lineEnd).coerceAtLeast(seg.startMs + 1L)
+                    seg.copy(endMs = segEnd)
                 }
             } else {
                 listOf(

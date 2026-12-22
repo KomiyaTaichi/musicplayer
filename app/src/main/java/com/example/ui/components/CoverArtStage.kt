@@ -56,6 +56,7 @@ fun TrackCoverImage(
     track: TrackItem,
     contentDescription: String,
     modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
 ) {
     val context = LocalContext.current
     val coverKey = CoverRenderKey(
@@ -82,7 +83,7 @@ fun TrackCoverImage(
             AsyncImage(
                 model = imageRequest,
                 contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
+                contentScale = contentScale,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -158,7 +159,7 @@ fun HeroCoverStage(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .widthIn(max = 360.dp)
+            .widthIn(max = 320.dp)
             .aspectRatio(1f)
             .graphicsLayer {
                 scaleX = scale
@@ -166,33 +167,36 @@ fun HeroCoverStage(
                 translationY = floatPhaseY * maxFloatOffsetPx * floatAmplitude
                 rotationZ = floatPhaseRot * 0.7f * floatAmplitude
             }
-            .shadow(
-                elevation = if (isPlaying) 28.dp else 10.dp,
-                shape = RoundedCornerShape(cornerRadius),
-                ambientColor = accent.copy(alpha = 0.55f),
-                spotColor = accent.copy(alpha = 0.65f),
-            )
-            .clip(RoundedCornerShape(cornerRadius))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(cornerRadius))
             .clickable(onClick = onTapCover)
             .testTag("hero_album_cover"),
+        contentAlignment = Alignment.Center,
     ) {
         TrackCoverImage(
             track = track,
             contentDescription = "專輯封面：${track.title}",
-        )
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.White.copy(alpha = 0.08f),
-                        0.28f to Color.Transparent,
-                        0.80f to Color.Transparent,
-                        1.0f to Color.Black.copy(alpha = 0.28f),
+            contentScale = ContentScale.Fit,
+            modifier = if (track.coverUri.isNullOrBlank()) {
+                Modifier
+                    .fillMaxSize()
+                    .shadow(
+                        elevation = if (isPlaying) 24.dp else 10.dp,
+                        shape = RoundedCornerShape(cornerRadius),
+                        ambientColor = accent.copy(alpha = 0.55f),
+                        spotColor = accent.copy(alpha = 0.65f),
                     )
-                ),
+                    .clip(RoundedCornerShape(cornerRadius))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(cornerRadius))
+            } else {
+                Modifier
+                    .fillMaxSize()
+                    .shadow(
+                        elevation = if (isPlaying) 20.dp else 8.dp,
+                        shape = RoundedCornerShape(cornerRadius),
+                        ambientColor = accent.copy(alpha = 0.42f),
+                        spotColor = accent.copy(alpha = 0.50f),
+                    )
+                    .clip(RoundedCornerShape(cornerRadius))
+            },
         )
     }
 }

@@ -18,6 +18,11 @@ class TrackRepository(private val trackDao: TrackDao) {
         trackDao.upsert(TrackEntity.fromTrackItem(item.copy(isDemo = false)))
     }
 
+    suspend fun addTracks(items: List<TrackItem>) {
+        if (items.isEmpty()) return
+        trackDao.upsertAll(items.map { TrackEntity.fromTrackItem(it.copy(isDemo = false)) })
+    }
+
     suspend fun updateTtml(trackId: String, ttmlXml: String) {
         trackDao.updateTtml(trackId, ttmlXml)
     }

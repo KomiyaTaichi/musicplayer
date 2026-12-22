@@ -1,4 +1,4 @@
-name: Build Debug APK
+name: Build Release APK
 
 on:
   push:
@@ -29,29 +29,32 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
 
-      - name: 還原 Debug Keystore
+      - name: 還原固定簽名金鑰 (Release Keystore)
         shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
-            echo "已從 debug.keystore.base64 還原成功"
-          else
-            echo "找不到 debug.keystore.base64，改用 keytool 產生除錯金鑰"
-            keytool -genkeypair -keystore debug.keystore \
-              -storepass android -alias androiddebugkey -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::缺少固定簽名 Secrets：請在 GitHub Repository Settings -> Secrets and variables -> Actions 設定 KEYSTORE_BASE64、STORE_PASSWORD、KEY_PASSWORD。"
+            exit 1
           fi
-          ls -lh debug.keystore
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "${{ github.workspace }}/my-upload-key.jks"
+          ls -lh "${{ github.workspace }}/my-upload-key.jks"
 
       - name: 賦予 gradlew 執行權限
         run: chmod +x gradlew
 
-      - name: 構建 Debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+      - name: 構建 Release APK
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --stacktrace
 
-      - name: 上傳 APK
+      - name: 上傳 Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: app-release
+          path: app/build/outputs/apk/release/app-release.apk

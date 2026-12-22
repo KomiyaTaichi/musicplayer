@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Wifi
@@ -30,6 +31,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,8 +40,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.AppLanguage
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
@@ -59,6 +64,8 @@ fun LyriconHubScreen(
     onSendTestPing: () -> Unit,
     modifier: Modifier = Modifier,
     resolvedPalette: LyricThemePalette? = null,
+    appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
 ) {
     val palette = resolvedPalette ?: LyricStylePresets.byId(styleConfig.preset)
     val stateColor = when (lyriconStatus.connectionState) {
@@ -82,15 +89,65 @@ fun LyriconHubScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "詞幕 (Lyricon)",
+                    text = stringResource(R.string.settings_title),
                     style = MaterialTheme.typography.headlineMedium,
                     color = Color.White,
                 )
                 Text(
-                    text = "整合 Lyricon Provider SDK (0.1.70)，推送逐字時間軸與注音歌詞至系統狀態列",
+                    text = stringResource(R.string.app_name) + " · " + stringResource(R.string.app_tagline),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+
+        // Language Selection Card
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color.White.copy(alpha = 0.05f))
+                    .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(20.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.Language, contentDescription = null, tint = palette.activeStart, modifier = Modifier.size(18.dp))
+                    Text(stringResource(R.string.settings_language_title), style = MaterialTheme.typography.titleMedium, color = Color.White)
+                }
+                val langs = listOf(
+                    AppLanguage.SYSTEM to R.string.lang_system,
+                    AppLanguage.ZH_CN to R.string.lang_zh_cn,
+                    AppLanguage.ZH_TW to R.string.lang_zh_tw,
+                    AppLanguage.EN to R.string.lang_en,
+                )
+                langs.forEach { (lang, labelRes) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onSelectLanguage(lang) }
+                            .padding(horizontal = 4.dp)
+                            .testTag("lang_option_${lang.name.lowercase()}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RadioButton(
+                            selected = appLanguage == lang,
+                            onClick = { onSelectLanguage(lang) },
+                        )
+                        Text(
+                            text = stringResource(labelRes),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White,
+                        )
+                    }
+                }
             }
         }
 
@@ -281,7 +338,7 @@ fun LyriconHubScreen(
                     Text("Provider 模組資訊", style = MaterialTheme.typography.titleMedium, color = Color.White)
                 }
                 InfoRow("SDK 套件", "io.github.proify.lyricon:provider:0.1.70")
-                InfoRow("模組宣告", "lyricon_module = true")
+                InfoRow(stringResource(R.string.about_package_label), "com.komiya.music")
                 InfoRow("能力標籤", "\$syllable, \$translation, \$ruby")
                 Row(
                     modifier = Modifier
@@ -294,11 +351,32 @@ fun LyriconHubScreen(
                 ) {
                     Icon(Icons.Rounded.Info, contentDescription = null, tint = palette.activeStart, modifier = Modifier.size(16.dp))
                     Text(
-                        text = "實機使用提示：請於詞幕 App 中啟用「韻幕」提供端，並確認 LSPosed 作用域已勾選 System UI。",
+                        text = stringResource(R.string.lyricon_tip),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
                     )
                 }
+            }
+        }
+
+        // About App Card
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color.White.copy(alpha = 0.04f))
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(stringResource(R.string.about_title), style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.bodyLarge, color = palette.activeStart)
+                Text(
+                    stringResource(R.string.app_tagline),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 

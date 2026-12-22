@@ -14,6 +14,9 @@ interface TrackDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(track: TrackEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(tracks: List<TrackEntity>)
+
     @Query("UPDATE tracks SET ttmlXml = :ttmlXml WHERE id = :id")
     suspend fun updateTtml(id: String, ttmlXml: String)
 

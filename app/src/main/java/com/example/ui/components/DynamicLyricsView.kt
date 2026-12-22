@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.model.LyricAlignment
@@ -65,13 +66,12 @@ import com.example.ui.theme.JetBrainsMono
 import kotlin.math.abs
 
 /**
- * Full-screen dynamic lyrics stage featuring:
- * - Soft vertical edge fade mask
- * - Smooth spring-animated auto-scrolling to center the active line
- * - Depth hierarchy (scale, opacity, optional blur on inactive lines on Android 12+)
- * - Animated countdown dots & timer for 5s+ lyric blanks (intro / interlude)
- * - Song section badges (`Verse`, `Chorus`)
- * - Tap any line to seek instantly
+ * Full-screen or compact multi-line dynamic lyrics stage featuring:
+ * - Soft vertical edge fade mask (transparent background inheriting player aura)
+ * - Simultaneous multi-line highlighting for overlapping timestamps
+ * - Topmost active line anchored ~2 lyric-line spacings below the track header
+ * - Animated countdown dots & timer aligned with the upcoming line for 5s+ lyric blanks
+ * - Tap any line to seek instantly (or toggle view in compact cover mode)
  */
 @Composable
 fun DynamicLyricsView(
@@ -82,48 +82,88 @@ fun DynamicLyricsView(
     onOpenImporter: () -> Unit,
     modifier: Modifier = Modifier,
     resolvedPalette: LyricThemePalette? = null,
+    compactMode: Boolean = false,
+    showEmptyState: Boolean = true,
+    onTapLineOverride: ((Long) -> Unit)? = null,
 ) {
     if (document == null || document.lines.isEmpty()) {
-        EmptyLyricsState(
-            onOpenImporter = onOpenImporter,
-            modifier = modifier,
-        )
+        if (showEmptyState) {
+            EmptyLyricsState(
+                onOpenImporter = onOpenImporter,
+                modifier = modifier,
+            )
+        } else {
+            Spacer(modifier = modifier.fillMaxSize())
+        }
         return
     }
 
-    val adjustedPositionMs = (positionMs + styleConfig.lyricOffsetMs).coerceAtLeast(0L)
+    val effectiveConfig = if (compactMode) {
+        styleConfig.copy(
+            fontSizeSp = styleConfig.fontSizeSp.coerceAtMost(19f),
+            lineSpacingDp = styleConfig.lineSpacingDp.coerceAtMost(14f),
+            blurInactiveLines = false,
+        )
+    } else {
+        styleConfig
+    }
+
+    val adjustedPositionMs = (positionMs + effectiveConfig.lyricOffsetMs).coerceAtLeast(0L)
     val activeGap = document.findActiveGap(adjustedPositionMs)
-    val activeIndex = if (activeGap != null) -1 else document.findActiveLineIndex(adjustedPositionMs)
-    val scrollAnchorIndex = activeGap?.nextLineIndex ?: activeIndex
+    val activeIndices = if (activeGap != null) {
+        emptyList()
+    } else {
+        document.findActiveLineIndices(adjustedPositionMs)
+    }
+    val activeIndexSet = activeIndices.toSet()
+    val fallbackIndex = if (activeGap != null) -1 else document.findActiveLineIndex(adjustedPositionMs)
+    val topmostActiveIndex = activeIndices.minOrNull() ?: fallbackIndex
+    val scrollAnchorIndex = activeGap?.nextLineIndex ?: topmostActiveIndex
+
     val listState = rememberLazyListState()
-    val palette = resolvedPalette ?: LyricStylePresets.byId(styleConfig.preset)
+    val palette = resolvedPalette ?: LyricStylePresets.byId(effectiveConfig.preset)
+    val density = LocalDensity.current
+
+    // Fixed anchor ~2 lyric-line spacings below the track info header on the lyrics page
+    val targetOffsetPx = if (compactMode) {
+        with(density) { 12.dp.roundToPx() }
+    } else {
+        with(density) {
+            ((effectiveConfig.fontSizeSp * 1.25f + effectiveConfig.lineSpacingDp) * 1.65f)
+                .dp.roundToPx()
+                .coerceIn(72, 280)
+        }
+    }
 
     val fluidScrollEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-    LaunchedEffect(scrollAnchorIndex) {
+    LaunchedEffect(scrollAnchorIndex, targetOffsetPx) {
         if (scrollAnchorIndex >= 0) {
-            val targetOffsetPx = -180
             val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == scrollAnchorIndex }
             if (visibleItem != null) {
                 val delta = (visibleItem.offset - targetOffsetPx).toFloat()
                 if (abs(delta) > 4f) {
                     listState.animateScrollBy(
                         value = delta,
-                        animationSpec = tween(durationMillis = 640, easing = fluidScrollEasing),
+                        animationSpec = tween(durationMillis = 600, easing = fluidScrollEasing),
                     )
                 }
             } else {
                 listState.animateScrollToItem(
                     index = scrollAnchorIndex,
-                    scrollOffset = targetOffsetPx,
+                    scrollOffset = -targetOffsetPx,
                 )
             }
         }
     }
 
+    val topPadding = if (compactMode) 6.dp else 16.dp
+    val bottomPadding = if (compactMode) 18.dp else 180.dp
+    val sidePadding = if (compactMode) 0.dp else 20.dp
+
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(top = 84.dp, bottom = 140.dp, start = 20.dp, end = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(styleConfig.lineSpacingDp.dp),
+        contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding, start = sidePadding, end = sidePadding),
+        verticalArrangement = Arrangement.spacedBy(effectiveConfig.lineSpacingDp.dp),
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
@@ -132,33 +172,41 @@ fun DynamicLyricsView(
                 drawRect(
                     brush = Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.10f to Color.Black,
-                        0.86f to Color.Black,
+                        (if (compactMode) 0.08f else 0.06f) to Color.Black,
+                        (if (compactMode) 0.78f else 0.86f) to Color.Black,
                         1.0f to Color.Transparent,
                     ),
                     blendMode = BlendMode.DstIn,
                 )
             }
-            .testTag("dynamic_lyrics_list"),
+            .testTag(if (compactMode) "cover_multiline_lyrics_list" else "dynamic_lyrics_list"),
     ) {
         itemsIndexed(
             items = document.lines,
             key = { idx, line -> "${idx}_${line.startMs}" },
         ) { index, line ->
             val showGapCountdownHere = activeGap?.nextLineIndex == index
-            val isActive = activeGap == null && index == activeIndex
-            val isPast = if (activeGap != null) index < activeGap.nextLineIndex else (activeIndex >= 0 && index < activeIndex)
-            val referenceIndex = activeGap?.nextLineIndex ?: activeIndex
-            val distance = if (referenceIndex >= 0) abs(index - referenceIndex) else index
+            val isActive = activeGap == null && (index in activeIndexSet || (activeIndexSet.isEmpty() && index == fallbackIndex))
+            val isPast = if (activeGap != null) {
+                index < activeGap.nextLineIndex
+            } else {
+                topmostActiveIndex >= 0 && index < topmostActiveIndex && !isActive
+            }
+            val referenceIndex = activeGap?.nextLineIndex ?: topmostActiveIndex
+            val distance = when {
+                isActive -> 0
+                referenceIndex >= 0 -> abs(index - referenceIndex)
+                else -> index
+            }
 
             val prevPart = if (index > 0) document.lines[index - 1].songPart else null
-            val showSongPartHeader = !line.songPart.isNullOrBlank() && line.songPart != prevPart
+            val showSongPartHeader = !compactMode && !line.songPart.isNullOrBlank() && line.songPart != prevPart
 
             val targetScale = when {
                 isActive -> 1.0f
                 showGapCountdownHere -> 0.94f
-                distance == 1 -> 0.92f
-                else -> 0.87f
+                distance == 1 -> if (compactMode) 0.94f else 0.92f
+                else -> if (compactMode) 0.90f else 0.87f
             }
             val scale by animateFloatAsState(
                 targetValue = targetScale,
@@ -169,8 +217,8 @@ fun DynamicLyricsView(
             val targetAlpha = when {
                 isActive -> 1.0f
                 showGapCountdownHere -> 0.72f
-                distance == 1 -> 0.62f
-                distance == 2 -> 0.42f
+                distance == 1 -> if (compactMode) 0.56f else 0.62f
+                distance == 2 -> if (compactMode) 0.36f else 0.42f
                 else -> 0.28f
             }
             val alpha by animateFloatAsState(
@@ -179,7 +227,7 @@ fun DynamicLyricsView(
                 label = "line_alpha",
             )
 
-            val targetBlurRadius = if (styleConfig.blurInactiveLines && !isActive && !showGapCountdownHere && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val targetBlurRadius = if (effectiveConfig.blurInactiveLines && !isActive && !showGapCountdownHere && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 (distance.coerceAtMost(3) * 1.15f).dp
             } else {
                 0.dp
@@ -192,7 +240,7 @@ fun DynamicLyricsView(
 
             val pivotX = when {
                 line.isRightAligned -> 1f
-                styleConfig.alignment == LyricAlignment.CENTER -> 0.5f
+                effectiveConfig.alignment == LyricAlignment.CENTER -> 0.5f
                 else -> 0f
             }
 
@@ -207,9 +255,10 @@ fun DynamicLyricsView(
                             gap = gap,
                             positionMs = adjustedPositionMs,
                             accentColor = palette.activeStart,
-                            alignment = styleConfig.alignment,
+                            alignment = effectiveConfig.alignment,
+                            alignEnd = line.isRightAligned,
                             onSkipToNextLine = { onSeekToLine(gap.endMs) },
-                            modifier = Modifier.padding(bottom = 14.dp),
+                            modifier = Modifier.padding(bottom = 12.dp),
                         )
                     }
                 }
@@ -225,9 +274,12 @@ fun DynamicLyricsView(
                         }
                         .then(if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier)
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable { onSeekToLine(line.startMs) }
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                        .testTag("lyric_line_$index"),
+                        .clickable {
+                            val handler = onTapLineOverride ?: onSeekToLine
+                            handler(line.startMs)
+                        }
+                        .padding(horizontal = if (compactMode) 2.dp else 8.dp, vertical = if (compactMode) 4.dp else 6.dp)
+                        .testTag(if (compactMode) "cover_lyric_line_$index" else "lyric_line_$index"),
                 ) {
                     if (showSongPartHeader) {
                         Box(
@@ -250,7 +302,7 @@ fun DynamicLyricsView(
                         positionMs = adjustedPositionMs,
                         isActive = isActive,
                         isPast = isPast,
-                        styleConfig = styleConfig,
+                        styleConfig = effectiveConfig,
                         palette = palette,
                     )
                 }
@@ -267,10 +319,15 @@ internal fun LyricGapCountdownRow(
     alignment: LyricAlignment,
     onSkipToNextLine: () -> Unit,
     modifier: Modifier = Modifier,
+    alignEnd: Boolean = false,
 ) {
     val progress = gap.progress(positionMs)
     val remainingSec = gap.remainingSeconds(positionMs)
-    val arrangement = if (alignment == LyricAlignment.CENTER) Arrangement.Center else Arrangement.Start
+    val arrangement = when {
+        alignEnd -> Arrangement.End
+        alignment == LyricAlignment.CENTER -> Arrangement.Center
+        else -> Arrangement.Start
+    }
 
     Row(
         modifier = modifier

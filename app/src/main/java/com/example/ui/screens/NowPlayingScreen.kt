@@ -60,13 +60,12 @@ import androidx.compose.ui.unit.dp
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
+import com.example.model.PlaybackMode
 import com.example.model.TrackItem
 import com.example.model.TtmlDocument
 import com.example.ui.components.DynamicLyricsView
 import com.example.ui.components.HeroCoverStage
-import com.example.ui.components.LyricGapCountdownRow
 import com.example.ui.components.PlaybackControlsBar
-import com.example.ui.components.RubyLyricLineContent
 import com.example.ui.components.TrackCoverImage
 
 @Composable
@@ -89,6 +88,8 @@ fun NowPlayingScreen(
     onImportAudio: () -> Unit,
     modifier: Modifier = Modifier,
     resolvedPalette: LyricThemePalette? = null,
+    playbackMode: PlaybackMode = PlaybackMode.LIST_LOOP,
+    onSelectPlaybackMode: (PlaybackMode) -> Unit = {},
 ) {
     if (track == null) {
         EmptyPlayerState(
@@ -101,10 +102,6 @@ fun NowPlayingScreen(
     val palette = resolvedPalette ?: LyricStylePresets.byId(styleConfig.preset)
     val accentColor = palette.activeStart
     val secondaryColor = palette.activeEnd
-    val adjustedPosMs = (positionMs + styleConfig.lyricOffsetMs).coerceAtLeast(0L)
-    val activeGap = document?.findActiveGap(adjustedPosMs)
-    val activeIdx = if (activeGap != null) -1 else (document?.findActiveLineIndex(adjustedPosMs) ?: -1)
-    val activeLine = if (activeIdx >= 0) document?.lines?.getOrNull(activeIdx) else null
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isExpanded = maxWidth >= 700.dp
@@ -150,6 +147,8 @@ fun NowPlayingScreen(
                         secondaryAccent = secondaryColor,
                         showingLyrics = true,
                         showViewToggle = false,
+                        playbackMode = playbackMode,
+                        onSelectPlaybackMode = onSelectPlaybackMode,
                         onSeek = onSeek,
                         onPlayPause = onPlayPause,
                         onPrevious = onPrevious,
@@ -257,81 +256,33 @@ fun NowPlayingScreen(
                                 onOpenTtmlInspector = onOpenTtmlInspector,
                             )
 
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
 
-                            // Top-anchored lyrics area with smooth line-change glide so cover/title/top never shift
+                            // Fixed transparent multi-line lyrics area spanning metadata header down to playback bar
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f)
-                                    .verticalScroll(rememberScrollState()),
-                                contentAlignment = Alignment.TopCenter,
+                                    .background(Color.Transparent),
                             ) {
-                                val coverLyricState: Any? = activeGap ?: activeLine
-                                val lineEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-                                AnimatedContent(
-                                    targetState = coverLyricState,
-                                    contentKey = { state ->
-                                        when (state) {
-                                            is com.example.model.LyricGap -> "gap_${state.nextLineIndex}_${state.startMs}"
-                                            is com.example.model.LyricLine -> "line_${state.index}_${state.startMs}"
-                                            else -> "none"
-                                        }
-                                    },
-                                    transitionSpec = {
-                                        (fadeIn(tween(340, easing = FastOutSlowInEasing)) +
-                                            slideInVertically(tween(420, easing = lineEase)) { it / 4 }) togetherWith
-                                            (fadeOut(tween(220, easing = FastOutSlowInEasing)) +
-                                                slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { -it / 5 })
-                                    },
-                                    label = "cover_active_lyric_switch",
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) { state ->
-                                    when (state) {
-                                        is com.example.model.LyricGap -> {
-                                            LyricGapCountdownRow(
-                                                gap = state,
-                                                positionMs = adjustedPosMs,
-                                                accentColor = accentColor,
-                                                alignment = com.example.model.LyricAlignment.CENTER,
-                                                onSkipToNextLine = { onSeek(state.endMs) },
-                                            )
-                                        }
-                                        is com.example.model.LyricLine -> {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .animateContentSize(
-                                                        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-                                                    )
-                                                    .clip(RoundedCornerShape(16.dp))
-                                                    .background(Color.White.copy(alpha = 0.05f))
-                                                    .clickable(onClick = onToggleView)
-                                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                            ) {
-                                                RubyLyricLineContent(
-                                                    line = state,
-                                                    positionMs = adjustedPosMs,
-                                                    isActive = true,
-                                                    isPast = false,
-                                                    styleConfig = styleConfig.copy(
-                                                        fontSizeSp = styleConfig.fontSizeSp.coerceAtMost(21f),
-                                                    ),
-                                                    palette = palette,
-                                                )
-                                            }
-                                        }
-                                        else -> {
-                                            Spacer(modifier = Modifier.height(1.dp))
-                                        }
-                                    }
-                                }
+                                DynamicLyricsView(
+                                    document = document,
+                                    positionMs = positionMs,
+                                    styleConfig = styleConfig,
+                                    onSeekToLine = onSeek,
+                                    onOpenImporter = onOpenTtmlInspector,
+                                    resolvedPalette = palette,
+                                    compactMode = true,
+                                    showEmptyState = false,
+                                    onTapLineOverride = { onToggleView() },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 PlaybackControlsBar(
                     isPlaying = isPlaying,
@@ -341,6 +292,8 @@ fun NowPlayingScreen(
                     secondaryAccent = secondaryColor,
                     showingLyrics = showingLyrics,
                     showViewToggle = true,
+                    playbackMode = playbackMode,
+                    onSelectPlaybackMode = onSelectPlaybackMode,
                     onSeek = onSeek,
                     onPlayPause = onPlayPause,
                     onPrevious = onPrevious,

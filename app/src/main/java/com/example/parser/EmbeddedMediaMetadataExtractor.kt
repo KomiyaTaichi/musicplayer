@@ -49,7 +49,7 @@ object EmbeddedMediaMetadataExtractor {
             artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
             album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let {
-                duration = it.coerceAtLeast(1000L)
+                duration = it.coerceAtLeast(0L)
             }
             coverBytes = retriever.embeddedPicture
         }

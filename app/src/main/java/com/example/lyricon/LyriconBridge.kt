@@ -186,6 +186,24 @@ class LyriconBridge(private val context: Context) {
         }
     }
 
+    private fun restoreSongAfterGap(
+        target: LyriconProvider,
+        song: Song?,
+        positionMs: Long,
+        config: LyricStyleConfig,
+    ) {
+        val restored = restoreSongAfterGapOnPlayer(
+            player = target.player,
+            song = song,
+            positionMs = positionMs,
+            displayTranslation = config.lyriconPushTranslation,
+            displayRoma = config.showRomanization || config.lyriconPushRuby,
+        )
+        if (restored && song != null) {
+            needsSongPush = false
+        }
+    }
+
     fun syncSong(
         track: TrackItem?,
         document: TtmlDocument?,
@@ -334,13 +352,17 @@ class LyriconBridge(private val context: Context) {
             lastPositionSentMs = positionMs
             val currentProvider = provider
             if (currentProvider != null) {
-                if (needsSongPush || resumed || exitedGap) {
-                    lastSong?.let { pushSongToRemote(currentProvider, it, config) }
-                }
-                runCatching {
-                    currentProvider.player.apply {
-                        setPlaybackState(true)
-                        setPosition(positionMs)
+                if (exitedGap) {
+                    restoreSongAfterGap(currentProvider, lastSong, positionMs, config)
+                } else {
+                    if (needsSongPush || resumed) {
+                        lastSong?.let { pushSongToRemote(currentProvider, it, config) }
+                    }
+                    runCatching {
+                        currentProvider.player.apply {
+                            setPlaybackState(true)
+                            setPosition(positionMs)
+                        }
                     }
                 }
             }
@@ -371,6 +393,7 @@ class LyriconBridge(private val context: Context) {
         needsSongPush = false
         runCatching {
             provider?.player?.apply {
+                runCatching { sendText(null) }
                 setPlaybackState(false)
                 setPosition(0L)
             }
@@ -393,7 +416,7 @@ class LyriconBridge(private val context: Context) {
         }
     }
 
-    fun sendTestPing(message: String = "♪ 韻幕 × 詞幕 狀態列逐字歌詞已連線") {
+    fun sendTestPing(message: String = "♪ Fox's Music Player × 詞幕 狀態列逐字歌詞已連線") {
         runCatching {
             provider?.player?.apply {
                 setDisplayTranslation(true)
@@ -414,7 +437,10 @@ class LyriconBridge(private val context: Context) {
 
     fun release() {
         runCatching {
-            provider?.player?.setPlaybackState(false)
+            provider?.player?.let { p ->
+                runCatching { p.sendText(null) }
+                p.setPlaybackState(false)
+            }
             provider?.unregister()
             provider?.destroy()
         }
@@ -441,6 +467,33 @@ class LyriconBridge(private val context: Context) {
 
     companion object {
         internal fun formatCountdownLabel(remainingSeconds: Int): String = "••• ${remainingSeconds}s"
+
+        /**
+         * Safely exits Lyricon's `sendText(...)` countdown mode and switches the status bar back
+         * to normal song lyric playback.
+         */
+        internal fun restoreSongAfterGapOnPlayer(
+            player: io.github.proify.lyricon.provider.RemotePlayer,
+            song: Song?,
+            positionMs: Long,
+            displayTranslation: Boolean,
+            displayRoma: Boolean,
+        ): Boolean {
+            return runCatching {
+                // Clear sticky custom text overlay first (isolated in case a host rejects null)
+                runCatching { player.sendText(null) }
+                player.setPositionUpdateInterval(60)
+                player.setDisplayTranslation(displayTranslation)
+                player.setDisplayRoma(displayRoma)
+                if (song != null) {
+                    player.setSong(song)
+                }
+                player.setPlaybackState(true)
+                player.seekTo(positionMs)
+                player.setPosition(positionMs)
+                true
+            }.getOrDefault(false)
+        }
 
         /**
          * Returns word-by-word [LyricWord] items only when enabled AND the line genuinely has

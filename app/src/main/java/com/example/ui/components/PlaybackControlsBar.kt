@@ -16,12 +16,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +49,10 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.PlaybackMode
 import com.example.parser.TtmlTimeParser
 
 @Composable
@@ -53,6 +64,8 @@ fun PlaybackControlsBar(
     secondaryAccent: Color,
     showingLyrics: Boolean,
     showViewToggle: Boolean,
+    playbackMode: PlaybackMode = PlaybackMode.LIST_LOOP,
+    onSelectPlaybackMode: (PlaybackMode) -> Unit = {},
     onSeek: (Long) -> Unit,
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
@@ -64,6 +77,7 @@ fun PlaybackControlsBar(
     val safeDuration = durationMs.coerceAtLeast(1000L)
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
+    var showModeMenu by remember { mutableStateOf(false) }
 
     val sliderValue = if (isDragging) {
         dragFraction
@@ -76,6 +90,21 @@ fun PlaybackControlsBar(
         animationSpec = spring(dampingRatio = 0.6f),
         label = "play_btn_scale",
     )
+
+    val modeIcon = when (playbackMode) {
+        PlaybackMode.SINGLE_LOOP -> Icons.Rounded.RepeatOne
+        PlaybackMode.SEQUENTIAL -> Icons.Rounded.FormatListNumbered
+        PlaybackMode.LIST_LOOP -> Icons.Rounded.Repeat
+        PlaybackMode.SMART_SHUFFLE -> Icons.Rounded.Shuffle
+        PlaybackMode.TRUE_RANDOM -> Icons.Rounded.Casino
+    }
+    val modeLabel = when (playbackMode) {
+        PlaybackMode.SINGLE_LOOP -> stringResource(R.string.mode_single_loop)
+        PlaybackMode.SEQUENTIAL -> stringResource(R.string.mode_sequential)
+        PlaybackMode.LIST_LOOP -> stringResource(R.string.mode_list_loop)
+        PlaybackMode.SMART_SHUFFLE -> stringResource(R.string.mode_smart_shuffle)
+        PlaybackMode.TRUE_RANDOM -> stringResource(R.string.mode_true_random)
+    }
 
     Column(
         modifier = modifier
@@ -105,6 +134,7 @@ fun PlaybackControlsBar(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             val currentMs = if (isDragging) (dragFraction * safeDuration).toLong() else positionMs
             Text(
@@ -112,6 +142,56 @@ fun PlaybackControlsBar(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            Box {
+                IconButton(
+                    onClick = { showModeMenu = true },
+                    modifier = Modifier.testTag("playback_mode_button"),
+                ) {
+                    Icon(
+                        imageVector = modeIcon,
+                        contentDescription = "${stringResource(R.string.cd_playback_mode)}: $modeLabel",
+                        tint = accentColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = showModeMenu,
+                    onDismissRequest = { showModeMenu = false },
+                ) {
+                    val options = listOf(
+                        PlaybackMode.SINGLE_LOOP to R.string.mode_single_loop,
+                        PlaybackMode.SEQUENTIAL to R.string.mode_sequential,
+                        PlaybackMode.LIST_LOOP to R.string.mode_list_loop,
+                        PlaybackMode.SMART_SHUFFLE to R.string.mode_smart_shuffle,
+                        PlaybackMode.TRUE_RANDOM to R.string.mode_true_random,
+                    )
+                    options.forEach { (mode, labelRes) ->
+                        val icon = when (mode) {
+                            PlaybackMode.SINGLE_LOOP -> Icons.Rounded.RepeatOne
+                            PlaybackMode.SEQUENTIAL -> Icons.Rounded.FormatListNumbered
+                            PlaybackMode.LIST_LOOP -> Icons.Rounded.Repeat
+                            PlaybackMode.SMART_SHUFFLE -> Icons.Rounded.Shuffle
+                            PlaybackMode.TRUE_RANDOM -> Icons.Rounded.Casino
+                        }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(labelRes)) },
+                            leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            trailingIcon = {
+                                if (mode == playbackMode) {
+                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
+                                }
+                            },
+                            onClick = {
+                                showModeMenu = false
+                                onSelectPlaybackMode(mode)
+                            },
+                            modifier = Modifier.testTag("playback_mode_${mode.name.lowercase()}"),
+                        )
+                    }
+                }
+            }
+
             Text(
                 text = TtmlTimeParser.formatTimestamp(safeDuration),
                 style = MaterialTheme.typography.labelMedium,
@@ -119,7 +199,7 @@ fun PlaybackControlsBar(
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(2.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -133,7 +213,7 @@ fun PlaybackControlsBar(
                 ) {
                     Icon(
                         imageVector = if (showingLyrics) Icons.Rounded.Album else Icons.Rounded.Lyrics,
-                        contentDescription = if (showingLyrics) "切換至封面視圖" else "切換至動態歌詞視圖",
+                        contentDescription = if (showingLyrics) stringResource(R.string.action_show_cover) else stringResource(R.string.action_show_lyrics),
                         tint = if (showingLyrics) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(24.dp),
                     )
@@ -148,7 +228,7 @@ fun PlaybackControlsBar(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SkipPrevious,
-                    contentDescription = "上一首歌曲",
+                    contentDescription = stringResource(R.string.cd_previous_track),
                     tint = Color.White,
                     modifier = Modifier.size(34.dp),
                 )
@@ -174,7 +254,7 @@ fun PlaybackControlsBar(
                 ) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "暫停播放" else "開始播放",
+                        contentDescription = if (isPlaying) stringResource(R.string.action_pause) else stringResource(R.string.action_play),
                         tint = Color(0xFF07090F),
                         modifier = Modifier.size(36.dp),
                     )
@@ -187,7 +267,7 @@ fun PlaybackControlsBar(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = "下一首歌曲",
+                    contentDescription = stringResource(R.string.cd_next_track),
                     tint = Color.White,
                     modifier = Modifier.size(34.dp),
                 )
@@ -199,7 +279,7 @@ fun PlaybackControlsBar(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Tune,
-                    contentDescription = "開啟歌詞樣式調節",
+                    contentDescription = stringResource(R.string.cd_lyric_style),
                     tint = accentColor,
                     modifier = Modifier.size(24.dp),
                 )

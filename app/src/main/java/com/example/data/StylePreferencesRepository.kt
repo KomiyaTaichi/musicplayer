@@ -10,9 +10,14 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AppLanguage
+import com.example.model.LibrarySortField
+import com.example.model.LibrarySortOption
 import com.example.model.LyricAlignment
 import com.example.model.LyricPresetId
 import com.example.model.LyricStyleConfig
+import com.example.model.PlaybackMode
+import com.example.model.SortDirection
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -38,6 +43,10 @@ class StylePreferencesRepository(private val context: Context) {
         val LYRICON_WORD_BY_WORD = booleanPreferencesKey("lyricon_word_by_word")
         val LYRIC_OFFSET_MS = longPreferencesKey("lyric_offset_ms")
         val AUTHORIZED_FOLDER_URIS = stringSetPreferencesKey("authorized_folder_uris")
+        val SORT_FIELD = stringPreferencesKey("library_sort_field")
+        val SORT_DIRECTION = stringPreferencesKey("library_sort_direction")
+        val PLAYBACK_MODE = stringPreferencesKey("playback_mode")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
     }
 
     val styleConfigFlow: Flow<LyricStyleConfig> = context.styleDataStore.data.map { prefs ->
@@ -83,6 +92,47 @@ class StylePreferencesRepository(private val context: Context) {
             prefs[Keys.LYRICON_PUSH_TRANSLATION] = config.lyriconPushTranslation
             prefs[Keys.LYRICON_WORD_BY_WORD] = config.lyriconWordByWord
             prefs[Keys.LYRIC_OFFSET_MS] = config.lyricOffsetMs
+        }
+    }
+
+    val sortOptionFlow: Flow<LibrarySortOption> = context.styleDataStore.data.map { prefs ->
+        val field = runCatching {
+            LibrarySortField.valueOf(prefs[Keys.SORT_FIELD] ?: LibrarySortField.IMPORTED_TIME.name)
+        }.getOrDefault(LibrarySortField.IMPORTED_TIME)
+        val direction = runCatching {
+            SortDirection.valueOf(prefs[Keys.SORT_DIRECTION] ?: SortDirection.DESC.name)
+        }.getOrDefault(SortDirection.DESC)
+        LibrarySortOption(field = field, direction = direction)
+    }
+
+    suspend fun saveSortOption(option: LibrarySortOption) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.SORT_FIELD] = option.field.name
+            prefs[Keys.SORT_DIRECTION] = option.direction.name
+        }
+    }
+
+    val playbackModeFlow: Flow<PlaybackMode> = context.styleDataStore.data.map { prefs ->
+        runCatching {
+            PlaybackMode.valueOf(prefs[Keys.PLAYBACK_MODE] ?: PlaybackMode.LIST_LOOP.name)
+        }.getOrDefault(PlaybackMode.LIST_LOOP)
+    }
+
+    suspend fun savePlaybackMode(mode: PlaybackMode) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.PLAYBACK_MODE] = mode.name
+        }
+    }
+
+    val appLanguageFlow: Flow<AppLanguage> = context.styleDataStore.data.map { prefs ->
+        runCatching {
+            AppLanguage.valueOf(prefs[Keys.APP_LANGUAGE] ?: AppLanguage.SYSTEM.name)
+        }.getOrDefault(AppLanguage.SYSTEM)
+    }
+
+    suspend fun saveAppLanguage(language: AppLanguage) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.APP_LANGUAGE] = language.name
         }
     }
 

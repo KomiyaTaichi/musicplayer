@@ -19,6 +19,9 @@ data class TrackEntity(
     val accentHex: Long,
     val secondaryAccentHex: Long,
     val addedAtMs: Long = System.currentTimeMillis(),
+    val createdAtMs: Long = 0L,
+    val modifiedAtMs: Long = 0L,
+    val fileSizeBytes: Long = 0L,
 ) {
     fun toTrackItem(): TrackItem = TrackItem(
         id = id,
@@ -33,6 +36,10 @@ data class TrackEntity(
         isDemo = isDemo,
         accentHex = accentHex,
         secondaryAccentHex = secondaryAccentHex,
+        createdAtMs = createdAtMs,
+        modifiedAtMs = modifiedAtMs,
+        importedAtMs = addedAtMs,
+        fileSizeBytes = fileSizeBytes,
     )
 
     companion object {
@@ -49,6 +56,10 @@ data class TrackEntity(
             isDemo = item.isDemo,
             accentHex = item.accentHex,
             secondaryAccentHex = item.secondaryAccentHex,
+            addedAtMs = if (item.importedAtMs > 0L) item.importedAtMs else System.currentTimeMillis(),
+            createdAtMs = item.createdAtMs,
+            modifiedAtMs = item.modifiedAtMs,
+            fileSizeBytes = item.fileSizeBytes,
         )
     }
 }

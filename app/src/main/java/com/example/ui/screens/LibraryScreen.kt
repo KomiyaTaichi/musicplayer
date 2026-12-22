@@ -19,15 +19,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -36,14 +41,22 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.LibrarySortField
+import com.example.model.LibrarySortOption
+import com.example.model.SortDirection
 import com.example.model.TrackItem
 import com.example.parser.LyricFormatParser
 import com.example.parser.SameFolderTtmlFinder
@@ -58,6 +71,9 @@ fun LibraryScreen(
     isPlaying: Boolean,
     authorizedFolderUris: Set<String>,
     scanProgress: FolderScanProgress = FolderScanProgress(),
+    sortOption: LibrarySortOption = LibrarySortOption(),
+    onUpdateSortOption: (LibrarySortOption) -> Unit = {},
+    onScanSystemMediaStore: () -> Unit = {},
     onSelectTrack: (TrackItem) -> Unit,
     onImportAudio: () -> Unit,
     onImportTtmlForCurrent: () -> Unit,
@@ -69,6 +85,8 @@ fun LibraryScreen(
     onDeleteTrack: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showSortMenu by remember { mutableStateOf(false) }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -79,15 +97,30 @@ fun LibraryScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "曲庫與匯入",
+                    text = stringResource(R.string.library_title),
                     style = MaterialTheme.typography.headlineMedium,
                     color = Color.White,
                 )
                 Text(
-                    text = "自動讀取音訊內嵌封面與歌詞（TTML / 增強型逐字 LRC / 逐字 LRC / 逐行 LRC），免儲存權限",
+                    text = stringResource(R.string.library_subtitle),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+
+        // Primary System MediaStore library scan card
+        item {
+            Button(
+                onClick = onScanSystemMediaStore,
+                enabled = !scanProgress.isScanning,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("scan_mediastore_button"),
+            ) {
+                Icon(Icons.Rounded.LibraryMusic, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(stringResource(R.string.library_scan_mediastore), maxLines = 1)
             }
         }
 
@@ -249,12 +282,89 @@ fun LibraryScreen(
         }
 
         item {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "播放清單 · ${tracks.size} 首",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Spacer(modifier = Modifier.height(4.dp))
+            val fieldLabel = when (sortOption.field) {
+                LibrarySortField.NAME -> stringResource(R.string.sort_name)
+                LibrarySortField.CREATED_TIME -> stringResource(R.string.sort_created)
+                LibrarySortField.MODIFIED_TIME -> stringResource(R.string.sort_modified)
+                LibrarySortField.IMPORTED_TIME -> stringResource(R.string.sort_imported)
+                LibrarySortField.FILE_SIZE -> stringResource(R.string.sort_size)
+            }
+            val dirLabel = if (sortOption.direction == SortDirection.ASC) {
+                stringResource(R.string.sort_asc)
+            } else {
+                stringResource(R.string.sort_desc)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.library_playlist_header, tracks.size),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Box {
+                        TextButton(
+                            onClick = { showSortMenu = true },
+                            modifier = Modifier.testTag("library_sort_field_button"),
+                        ) {
+                            Text("${stringResource(R.string.sort_label)}: $fieldLabel")
+                        }
+                        DropdownMenu(
+                            expanded = showSortMenu,
+                            onDismissRequest = { showSortMenu = false },
+                        ) {
+                            val items = listOf(
+                                LibrarySortField.NAME to R.string.sort_name,
+                                LibrarySortField.CREATED_TIME to R.string.sort_created,
+                                LibrarySortField.MODIFIED_TIME to R.string.sort_modified,
+                                LibrarySortField.IMPORTED_TIME to R.string.sort_imported,
+                                LibrarySortField.FILE_SIZE to R.string.sort_size,
+                            )
+                            items.forEach { (field, resId) ->
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(resId)) },
+                                    onClick = {
+                                        showSortMenu = false
+                                        onUpdateSortOption(sortOption.copy(field = field))
+                                    },
+                                    modifier = Modifier.testTag("sort_field_${field.name.lowercase()}"),
+                                )
+                            }
+                        }
+                    }
+
+                    IconButton(
+                        onClick = {
+                            val nextDir = if (sortOption.direction == SortDirection.ASC) {
+                                SortDirection.DESC
+                            } else {
+                                SortDirection.ASC
+                            }
+                            onUpdateSortOption(sortOption.copy(direction = nextDir))
+                        },
+                        modifier = Modifier.testTag("library_sort_direction_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (sortOption.direction == SortDirection.ASC) {
+                                Icons.Rounded.ArrowUpward
+                            } else {
+                                Icons.Rounded.ArrowDownward
+                            },
+                            contentDescription = dirLabel,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
         }
 
         if (tracks.isEmpty()) {
@@ -276,12 +386,12 @@ fun LibraryScreen(
                         modifier = Modifier.size(36.dp),
                     )
                     Text(
-                        text = "曲庫目前是空的",
+                        text = stringResource(R.string.library_empty_title),
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                     )
                     Text(
-                        text = "點擊上方「匯入音訊」選取 MP3 / FLAC / OGG / M4A，會自動讀取內嵌封面與歌詞，也可手動匯入 .ttml / .lrc / .elrc。",
+                        text = stringResource(R.string.library_empty_desc),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

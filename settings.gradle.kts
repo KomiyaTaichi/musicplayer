@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "YunmuLyrics"
+rootProject.name = "Fox's Music Player"
 
 include(":app")

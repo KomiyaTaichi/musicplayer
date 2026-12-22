@@ -85,6 +85,7 @@ object TtmlParser {
                 ?: return TtmlParseResult.Error("TTML 缺少 <body> 標籤")
 
             val bodyDur = TtmlTimeParser.parseToMillis(attrAny(body, "dur"), tickRate, frameRate)
+            val rootTimingIsWord = isWordTimingAttribute(root) || isWordTimingAttribute(body)
             val parsedLines = mutableListOf<LyricLine>()
 
             collectParagraphs(
@@ -92,6 +93,7 @@ object TtmlParser {
                 inheritedBeginMs = 0L,
                 inheritedEndMs = bodyDur,
                 inheritedSongPart = null,
+                inheritedWordTiming = rootTimingIsWord,
                 tickRate = tickRate,
                 frameRate = frameRate,
                 primaryAgentId = primaryAgentId,
@@ -321,6 +323,7 @@ object TtmlParser {
         inheritedBeginMs: Long,
         inheritedEndMs: Long?,
         inheritedSongPart: String?,
+        inheritedWordTiming: Boolean,
         tickRate: Double,
         frameRate: Double,
         primaryAgentId: String?,
@@ -339,11 +342,13 @@ object TtmlParser {
                         ?: divDur?.let { divBegin + it }
                         ?: inheritedEndMs
                     val songPart = attrAny(child, "songPart") ?: inheritedSongPart
+                    val divWordTiming = inheritedWordTiming || isWordTimingAttribute(child)
                     collectParagraphs(
                         container = child,
                         inheritedBeginMs = divBegin,
                         inheritedEndMs = divEnd,
                         inheritedSongPart = songPart,
+                        inheritedWordTiming = divWordTiming,
                         tickRate = tickRate,
                         frameRate = frameRate,
                         primaryAgentId = primaryAgentId,
@@ -358,6 +363,7 @@ object TtmlParser {
                         inheritedBeginMs = inheritedBeginMs,
                         inheritedEndMs = inheritedEndMs,
                         inheritedSongPart = inheritedSongPart,
+                        inheritedWordTiming = inheritedWordTiming || isWordTimingAttribute(child),
                         tickRate = tickRate,
                         frameRate = frameRate,
                         primaryAgentId = primaryAgentId,
@@ -365,6 +371,25 @@ object TtmlParser {
                     )
                     if (line != null && (line.segments.isNotEmpty() || line.plainText.isNotBlank())) {
                         outLines.add(line)
+                    } else if (outLines.isNotEmpty()) {
+                        // Empty <p begin="..."> acts as an explicit blank-line end marker for the preceding line
+                        val blankBegin = TtmlTimeParser.parseToMillis(attrAny(child, "begin"), tickRate, frameRate)
+                        if (blankBegin != null) {
+                            val prev = outLines.last()
+                            val cappedEnd = blankBegin.coerceAtLeast(prev.startMs + 100L)
+                            if (cappedEnd < prev.endMs) {
+                                val cappedSegs = prev.segments.mapIndexed { sIdx, seg ->
+                                    val newStart = seg.startMs.coerceAtMost(cappedEnd - 1L).coerceAtLeast(prev.startMs)
+                                    val newEnd = if (sIdx == prev.segments.lastIndex && seg.endMs > cappedEnd) {
+                                        cappedEnd
+                                    } else {
+                                        seg.endMs.coerceAtMost(cappedEnd).coerceAtLeast(newStart + 1L)
+                                    }
+                                    seg.copy(startMs = newStart, endMs = newEnd)
+                                }
+                                outLines[outLines.lastIndex] = prev.copy(endMs = cappedEnd, segments = cappedSegs)
+                            }
+                        }
                     }
                 }
             }
@@ -377,6 +402,7 @@ object TtmlParser {
         inheritedBeginMs: Long,
         inheritedEndMs: Long?,
         inheritedSongPart: String?,
+        inheritedWordTiming: Boolean,
         tickRate: Double,
         frameRate: Double,
         primaryAgentId: String?,
@@ -437,6 +463,15 @@ object TtmlParser {
             timedBg
         }
 
+        // If a word-timed TTML line contains only a single phrase chunk spanning the line,
+        // automatically split it into per-character (keeping English words intact) timed segments.
+        val expandedMain = maybeSplitSinglePhraseSegments(
+            segments = rubyAlignedMain,
+            lineStartMs = beginMs,
+            lineEndMs = endMs.coerceAtLeast(beginMs + 100L),
+            isWordTimingDoc = inheritedWordTiming,
+        )
+
         val finalRomanization = romanization?.trim()?.takeIf { it.isNotEmpty() }
             ?: itunesKey?.let { itunesBundle.plainTransliterationByKey[it] }
 
@@ -444,7 +479,7 @@ object TtmlParser {
             index = index,
             startMs = beginMs,
             endMs = endMs.coerceAtLeast(beginMs + 100L),
-            segments = rubyAlignedMain,
+            segments = expandedMain,
             translation = finalTranslation,
             romanization = finalRomanization,
             songPart = songPart?.trim()?.takeIf { it.isNotEmpty() },
@@ -875,6 +910,94 @@ object TtmlParser {
                 endMs = lineEndMs.coerceAtLeast(lineStartMs + 1L),
             )
         }
+    }
+
+    private fun isWordTimingAttribute(element: Element): Boolean {
+        val timing = attrAny(element, "timing")?.trim()?.lowercase() ?: return false
+        return timing == "word" || timing == "syllable"
+    }
+
+    internal fun maybeSplitSinglePhraseSegments(
+        segments: List<LyricSegment>,
+        lineStartMs: Long,
+        lineEndMs: Long,
+        isWordTimingDoc: Boolean,
+    ): List<LyricSegment> {
+        if (!isWordTimingDoc || segments.size != 1) return segments
+        val only = segments.first()
+        if (only.isWhitespace || only.hasRuby || only.text.isBlank()) return segments
+
+        val tokens = tokenizePhraseUnits(only.text)
+        if (tokens.size <= 1) return segments
+
+        val spanStart = only.startMs.coerceIn(lineStartMs, lineEndMs)
+        val spanEnd = only.endMs.coerceAtLeast(spanStart + tokens.size.toLong())
+        val totalDuration = (spanEnd - spanStart).coerceAtLeast(tokens.size.toLong())
+        val totalWeight = tokens.sumOf { (text, isWs) -> if (isWs) 1 else text.length.coerceAtLeast(1) }
+            .coerceAtLeast(1)
+            .toDouble()
+
+        var cursorMs = spanStart
+        var weightAcc = 0
+        return tokens.mapIndexed { idx, (text, isWs) ->
+            val weight = if (isWs) 1 else text.length.coerceAtLeast(1)
+            weightAcc += weight
+            val segEnd = if (idx == tokens.lastIndex) {
+                spanEnd
+            } else {
+                (spanStart + (totalDuration * (weightAcc / totalWeight)).toLong())
+                    .coerceIn(cursorMs + 1L, spanEnd)
+            }
+            val seg = LyricSegment(
+                text = text,
+                startMs = cursorMs,
+                endMs = segEnd.coerceAtLeast(cursorMs + 1L),
+                ruby = null,
+                rubyPosition = only.rubyPosition,
+                isWhitespace = isWs,
+            )
+            cursorMs = segEnd
+            seg
+        }
+    }
+
+    private fun tokenizePhraseUnits(text: String): List<Pair<String, Boolean>> {
+        val result = mutableListOf<Pair<String, Boolean>>()
+        var i = 0
+        val len = text.length
+        while (i < len) {
+            val ch = text[i]
+            when {
+                ch.isWhitespace() -> {
+                    val start = i
+                    while (i < len && text[i].isWhitespace()) i++
+                    result.add(text.substring(start, i) to true)
+                }
+                ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch in '\u00C0'..'\u024F' -> {
+                    val start = i
+                    while (i < len) {
+                        val c = text[i]
+                        if (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in '\u00C0'..'\u024F') {
+                            i++
+                        } else if ((c == '\'' || c == '\u2019' || c == '-') && i + 1 < len &&
+                            (text[i + 1] in 'a'..'z' || text[i + 1] in 'A'..'Z' || text[i + 1] in '0'..'9')
+                        ) {
+                            i++
+                        } else {
+                            break
+                        }
+                    }
+                    result.add(text.substring(start, i) to false)
+                }
+                else -> {
+                    val cp = text.codePointAt(i)
+                    val step = Character.charCount(cp)
+                    result.add(text.substring(i, i + step) to false)
+                    i += step
+                }
+            }
+        }
+        return result
     }
 
     private fun trimEdgeWhitespace(segments: List<LyricSegment>): List<LyricSegment> {

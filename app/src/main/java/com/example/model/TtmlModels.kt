@@ -120,6 +120,22 @@ data class TtmlDocument(
     }
 
     /**
+     * Finds ALL active line indices overlapping [positionMs] so simultaneous/duet/overlapping
+     * lyrics are all highlighted at once. Falls back to an empty list when between lines.
+     */
+    fun findActiveLineIndices(positionMs: Long): List<Int> {
+        if (lines.isEmpty()) return emptyList()
+        val active = mutableListOf<Int>()
+        for (i in lines.indices) {
+            val line = lines[i]
+            if (positionMs in line.startMs until line.endMs) {
+                active.add(i)
+            }
+        }
+        return active
+    }
+
+    /**
      * Detects a blank lyric interval of at least [minGapMs] (default 5 seconds)
      * either before the first line (intro) or between consecutive lines (interlude).
      */
@@ -191,6 +207,40 @@ enum class LyricPresetId {
     PURE_FROST,
 }
 
+enum class LibrarySortField {
+    NAME,
+    CREATED_TIME,
+    MODIFIED_TIME,
+    IMPORTED_TIME,
+    FILE_SIZE,
+}
+
+enum class SortDirection {
+    ASC,
+    DESC,
+}
+
+@Immutable
+data class LibrarySortOption(
+    val field: LibrarySortField = LibrarySortField.IMPORTED_TIME,
+    val direction: SortDirection = SortDirection.DESC,
+)
+
+enum class PlaybackMode {
+    SINGLE_LOOP,
+    SEQUENTIAL,
+    LIST_LOOP,
+    SMART_SHUFFLE,
+    TRUE_RANDOM,
+}
+
+enum class AppLanguage(val tag: String) {
+    SYSTEM(""),
+    ZH_CN("zh-CN"),
+    ZH_TW("zh-TW"),
+    EN("en"),
+}
+
 @Immutable
 data class LyricStyleConfig(
     val fontSizeSp: Float = 26f,
@@ -225,6 +275,10 @@ data class TrackItem(
     val isDemo: Boolean = false,
     val accentHex: Long = 0xFF5CE1E6,
     val secondaryAccentHex: Long = 0xFF9F7AEA,
+    val createdAtMs: Long = 0L,
+    val modifiedAtMs: Long = 0L,
+    val importedAtMs: Long = 0L,
+    val fileSizeBytes: Long = 0L,
 )
 
 enum class LyriconConnectionState {

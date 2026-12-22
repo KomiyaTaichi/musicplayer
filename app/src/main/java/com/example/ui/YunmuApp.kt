@@ -1,8 +1,12 @@
 package com.example.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
+import java.util.Locale
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -54,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.model.AppLanguage
 import com.example.model.LyricStylePresets
 import com.example.ui.components.AmbientAuraBackground
 import com.example.ui.components.LyricStyleSheet
@@ -65,10 +70,34 @@ import com.example.ui.theme.CoverPaletteExtractor
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.rememberCoverColors
 
+private fun createLocalizedContext(base: Context, language: AppLanguage): Context {
+    if (language == AppLanguage.SYSTEM) return base
+    val locale = Locale.forLanguageTag(language.tag)
+    Locale.setDefault(locale)
+    val config = Configuration(base.resources.configuration)
+    config.setLocale(locale)
+    return base.createConfigurationContext(config)
+}
+
 @Composable
 fun YunmuApp(viewModel: PlayerViewModel) {
+    val baseContext = LocalContext.current
+    val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
+    val localizedContext = remember(baseContext, appLanguage) {
+        createLocalizedContext(baseContext, appLanguage)
+    }
+
+    CompositionLocalProvider(LocalContext provides localizedContext) {
+        YunmuAppContent(viewModel = viewModel, appLanguage = appLanguage)
+    }
+}
+
+@Composable
+private fun YunmuAppContent(viewModel: PlayerViewModel, appLanguage: AppLanguage) {
     val context = LocalContext.current
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+    val sortOption by viewModel.sortOption.collectAsStateWithLifecycle()
+    val playbackMode by viewModel.playbackMode.collectAsStateWithLifecycle()
     val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()
     val document by viewModel.currentDocument.collectAsStateWithLifecycle()
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
@@ -86,6 +115,22 @@ fun YunmuApp(viewModel: PlayerViewModel) {
 
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val audioReadPermission = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+    }
+
+    val mediaStorePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            viewModel.scanSystemMediaStore(silentIfNoNew = false)
+        }
+    }
+
     // Request POST_NOTIFICATIONS on Android 13+ so Media3 playback notifications are visible
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -100,6 +145,26 @@ fun YunmuApp(viewModel: PlayerViewModel) {
             if (!granted) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
+        }
+        // Prefer reading system MediaStore library automatically when permission is already granted
+        val audioGranted = ContextCompat.checkSelfPermission(
+            context,
+            audioReadPermission,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (audioGranted) {
+            viewModel.maybeAutoScanMediaStore()
+        }
+    }
+
+    val triggerMediaStoreScan: () -> Unit = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            audioReadPermission,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            viewModel.scanSystemMediaStore(silentIfNoNew = false)
+        } else {
+            mediaStorePermissionLauncher.launch(audioReadPermission)
         }
     }
 
@@ -260,6 +325,8 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                         audioPicker.launch(arrayOf("audio/*"))
                                     },
                                     resolvedPalette = palette,
+                                    playbackMode = playbackMode,
+                                    onSelectPlaybackMode = viewModel::updatePlaybackMode,
                                 )
                             }
                             AppDestination.LIBRARY -> {
@@ -269,6 +336,9 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     isPlaying = isPlaying,
                                     authorizedFolderUris = authorizedFolderUris,
                                     scanProgress = folderScanProgress,
+                                    sortOption = sortOption,
+                                    onUpdateSortOption = viewModel::updateSortOption,
+                                    onScanSystemMediaStore = triggerMediaStoreScan,
                                     onSelectTrack = { track ->
                                         viewModel.selectTrack(track, autoPlay = true)
                                         destination = AppDestination.PLAYER
@@ -302,6 +372,8 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     onUpdateConfig = viewModel::updateStyleConfig,
                                     onSendTestPing = viewModel::sendLyriconTestPing,
                                     resolvedPalette = palette,
+                                    appLanguage = appLanguage,
+                                    onSelectLanguage = viewModel::updateAppLanguage,
                                 )
                             }
                         }

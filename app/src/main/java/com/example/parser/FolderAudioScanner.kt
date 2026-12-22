@@ -13,6 +13,8 @@ data class ScannedAudioEntry(
     val baseName: String,
     val matchedLyricUri: String? = null,
     val matchedLyricName: String? = null,
+    val sizeBytes: Long = 0L,
+    val lastModifiedMs: Long = 0L,
 )
 
 /**
@@ -21,8 +23,8 @@ data class ScannedAudioEntry(
  */
 object FolderAudioScanner {
 
-    private const val MAX_DEPTH = 6
-    private const val MAX_VISITED_DOCS = 2500
+    private const val MAX_DEPTH = 12
+    private const val MAX_VISITED_DOCS = 50_000
     private const val MAX_LYRIC_BYTES = 4 * 1024 * 1024
 
     private val audioExtensions = setOf(
@@ -34,6 +36,8 @@ object FolderAudioScanner {
         DocumentsContract.Document.COLUMN_DOCUMENT_ID,
         DocumentsContract.Document.COLUMN_DISPLAY_NAME,
         DocumentsContract.Document.COLUMN_MIME_TYPE,
+        DocumentsContract.Document.COLUMN_SIZE,
+        DocumentsContract.Document.COLUMN_LAST_MODIFIED,
     )
 
     internal fun isAudioFile(displayName: String, mimeType: String): Boolean {
@@ -55,9 +59,18 @@ object FolderAudioScanner {
         }
     }
 
+    private data class RawDocAudio(
+        val docId: String,
+        val displayName: String,
+        val baseName: String,
+        val sizeBytes: Long,
+        val lastModifiedMs: Long,
+    )
+
     fun scanFolderTree(
         context: Context,
         treeUriString: String,
+        onProgress: ((foundAudio: Int) -> Unit)? = null,
     ): List<ScannedAudioEntry> {
         val treeUri = runCatching { Uri.parse(treeUriString) }.getOrNull() ?: return emptyList()
         val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return emptyList()
@@ -71,7 +84,7 @@ object FolderAudioScanner {
             val (folderId, depth) = queue.removeFirst()
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, folderId)
 
-            val folderAudios = mutableListOf<Triple<String, String, String>>() // docId, name, baseLower
+            val folderAudios = mutableListOf<RawDocAudio>()
             // baseLower -> (priority, docId, displayName)
             val folderLyrics = mutableMapOf<String, Triple<Int, String, String>>()
 
@@ -82,6 +95,8 @@ object FolderAudioScanner {
                         val id = cursor.getString(0) ?: continue
                         val name = cursor.getString(1) ?: continue
                         val mime = cursor.getString(2) ?: ""
+                        val size = if (!cursor.isNull(3)) cursor.getLong(3).coerceAtLeast(0L) else 0L
+                        val modMs = if (!cursor.isNull(4)) cursor.getLong(4).coerceAtLeast(0L) else 0L
 
                         if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                             if (depth < MAX_DEPTH && !name.startsWith(".")) {
@@ -97,7 +112,7 @@ object FolderAudioScanner {
                                 }
                             } else if (isAudioFile(name, mime)) {
                                 val base = SameFolderTtmlFinder.stripExtension(name)
-                                folderAudios.add(Triple(id, name, base))
+                                folderAudios.add(RawDocAudio(id, name, base, size, modMs))
                             }
                         }
 
@@ -106,19 +121,24 @@ object FolderAudioScanner {
                 }
             }
 
-            for ((docId, displayName, baseName) in folderAudios) {
-                val audioUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId).toString()
-                val matched = folderLyrics[baseName.lowercase()]
+            for (raw in folderAudios) {
+                val audioUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, raw.docId).toString()
+                val matched = folderLyrics[raw.baseName.lowercase()]
                 val lyricUri = matched?.let { DocumentsContract.buildDocumentUriUsingTree(treeUri, it.second).toString() }
                 results.add(
                     ScannedAudioEntry(
                         audioUri = audioUri,
-                        displayName = displayName,
-                        baseName = baseName,
+                        displayName = raw.displayName,
+                        baseName = raw.baseName,
                         matchedLyricUri = lyricUri,
                         matchedLyricName = matched?.third,
+                        sizeBytes = raw.sizeBytes,
+                        lastModifiedMs = raw.lastModifiedMs,
                     )
                 )
+            }
+            if (folderAudios.isNotEmpty()) {
+                onProgress?.invoke(results.size)
             }
         }
 
