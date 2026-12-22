@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Fox\'s Music Player</string>
-    <string name="app_tagline">一個隨便搓著玩的音樂播放器</string>
+    <string name="app_tagline">一個用AI隨便搓著玩的音樂播放器</string>
     <string name="nav_player">播放</string>
     <string name="nav_library">曲庫</string>
     <string name="nav_lyricon">設定</string>
@@ -58,4 +58,13 @@
     <string name="about_title">關於應用</string>
     <string name="about_package_label">套件名稱</string>
     <string name="lyricon_tip">實機使用提示：請於詞幕 App 中啟用「Fox\'s Music Player」提供端，並確認 LSPosed 作用域已勾選 System UI。</string>
+    <string name="queue_title">播放列表</string>
+    <string name="queue_subtitle">%1$d 首 · 按住左側拖動排序</string>
+    <string name="queue_empty">播放列表目前是空的</string>
+    <string name="queue_restore_all">還原列表</string>
+    <string name="cd_open_queue">開啟播放列表</string>
+    <string name="cd_queue_drag_reorder">拖動排序</string>
+    <string name="cd_queue_remove">從播放列表移除</string>
+    <string name="about_github_label">GitHub 專案位址</string>
+    <string name="about_github_url">https://github.com/KomiyaTaichi/musicplayer</string>
 </resources>

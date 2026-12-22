@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -119,6 +120,41 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = emptyList(),
     )
 
+    val hasUnseenTrash: StateFlow<Boolean> = styleRepository.hasUnseenTrashFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = false,
+    )
+
+    private val _queueOrderIds = MutableStateFlow<List<String>>(emptyList())
+    private val _removedFromQueueIds = MutableStateFlow<Set<String>>(emptySet())
+
+    val playbackQueue: StateFlow<List<TrackItem>> = combine(
+        tracks,
+        _queueOrderIds,
+        _removedFromQueueIds,
+    ) { libraryTracks, customOrder, removedIds ->
+        val filtered = if (removedIds.isEmpty()) libraryTracks else libraryTracks.filter { it.id !in removedIds }
+        if (customOrder.isEmpty()) {
+            filtered
+        } else {
+            val byId = filtered.associateBy { it.id }
+            val ordered = customOrder.mapNotNull { byId[it] }
+            val orderedSet = ordered.mapTo(HashSet()) { it.id }
+            ordered + filtered.filter { it.id !in orderedSet }
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val hasRemovedQueueItems: StateFlow<Boolean> = _removedFromQueueIds.map { it.isNotEmpty() }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = false,
+    )
+
     val playbackMode: StateFlow<PlaybackMode> = styleRepository.playbackModeFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -174,6 +210,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val folderScanProgress: StateFlow<FolderScanProgress> = _folderScanProgress.asStateFlow()
 
     private var loadedTrackKey: String? = null
+    private var loadedTrackCanonicalPath: String? = null
     private var sameFolderLookupJob: Job? = null
     private var lazyEnrichJob: Job? = null
     private var folderScanJob: Job? = null
@@ -218,6 +255,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                             trackRepository.addTracks(mergeResult.updatedTracks)
                         }
                         if (mergeResult.idsToDelete.isNotEmpty()) {
+                            remapCurrentTrackAfterMerge(mergeResult, list)
                             trackRepository.deleteTracks(mergeResult.idsToDelete)
                         }
                     }
@@ -228,16 +266,38 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
-        // Observe track changes to load audio + parse TTML lyrics
+        // Observe track changes to load audio + parse TTML lyrics without ever interrupting active playback on scan/merge
         viewModelScope.launch {
             currentTrack.collect { track ->
                 if (track == null) {
-                    loadedTrackKey = null
-                    _currentDocument.value = null
+                    if (!isPlaying.value && !playbackController.hasLoadedMediaItem()) {
+                        loadedTrackKey = null
+                        loadedTrackCanonicalPath = null
+                        _currentDocument.value = null
+                    }
                     return@collect
                 }
                 val trackKey = "${track.id}|${track.ttmlXml.hashCode()}"
+                val newPath = TrackDeduplicator.canonicalPathOf(track)
+                val isSamePhysicalFile = loadedTrackCanonicalPath != null &&
+                    newPath != null &&
+                    loadedTrackCanonicalPath == newPath
+
+                if (isSamePhysicalFile && loadedTrackKey != null && !loadedTrackKey!!.startsWith("${track.id}|")) {
+                    // Track ID changed due to path-based deduplication merge; keep audio playing uninterrupted!
+                    loadedTrackKey = trackKey
+                    _currentTrackId.value = track.id
+                    playbackController.remapCurrentMediaId(track.id)
+                    parseAndPublishTtml(track.ttmlXml, track.durationMs)
+                    lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
+                    return@collect
+                }
+
                 if (loadedTrackKey == null || !loadedTrackKey!!.startsWith("${track.id}|")) {
+                    // Never interrupt an already-playing session with a background-driven auto-load
+                    if (isPlaying.value && playbackController.hasLoadedMediaItem()) {
+                        return@collect
+                    }
                     val isInitialRestore = loadedTrackKey == null &&
                         pendingRestoreTrackId == track.id &&
                         pendingRestorePositionMs > 0L
@@ -247,6 +307,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         pendingRestorePositionMs = 0L
                     }
                     loadedTrackKey = trackKey
+                    loadedTrackCanonicalPath = newPath
                     _currentTrackId.value = track.id
                     parseAndPublishTtml(track.ttmlXml, track.durationMs)
                     playbackController.loadTrack(
@@ -258,9 +319,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     tryAutoLoadSameFolderTtml(track, force = false)
                 } else if (loadedTrackKey != trackKey) {
                     loadedTrackKey = trackKey
+                    loadedTrackCanonicalPath = newPath
                     parseAndPublishTtml(track.ttmlXml, track.durationMs)
                     lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
                 } else {
+                    loadedTrackCanonicalPath = newPath
                     // Ensure updated cover artwork propagates to the media notification
                     playbackController.updateCurrentCover(track)
                 }
@@ -351,10 +414,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectTrack(track: TrackItem, autoPlay: Boolean = true) {
         viewModelScope.launch {
+            if (track.id in _removedFromQueueIds.value) {
+                _removedFromQueueIds.value = _removedFromQueueIds.value - track.id
+            }
             pendingRestoreTrackId = null
             pendingRestorePositionMs = 0L
             _currentTrackId.value = track.id
             loadedTrackKey = "${track.id}|${track.ttmlXml.hashCode()}"
+            loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(track)
             parseAndPublishTtml(track.ttmlXml, track.durationMs)
             playbackController.loadTrack(track, autoPlay = autoPlay)
             lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
@@ -450,7 +517,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun handleTrackEnded() {
-        val list = tracks.value
+        val list = playbackQueue.value
         if (list.isEmpty()) return
         val next = queueController.nextTrack(
             tracks = list,
@@ -469,7 +536,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun skipNext() {
-        val list = tracks.value
+        val list = playbackQueue.value
         if (list.isEmpty()) return
         val next = queueController.nextTrack(
             tracks = list,
@@ -481,7 +548,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun skipPrevious() {
-        val list = tracks.value
+        val list = playbackQueue.value
         if (list.isEmpty()) return
         if (positionMs.value > 3500L) {
             seekTo(0L)
@@ -493,6 +560,46 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             mode = playbackMode.value,
         ) ?: return
         selectTrack(prev, autoPlay = true)
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val currentIds = playbackQueue.value.map { it.id }.toMutableList()
+        if (fromIndex !in currentIds.indices || toIndex !in currentIds.indices || fromIndex == toIndex) return
+        val moved = currentIds.removeAt(fromIndex)
+        currentIds.add(toIndex, moved)
+        _queueOrderIds.value = currentIds
+    }
+
+    fun removeFromQueue(trackId: String) {
+        val currentQueue = playbackQueue.value
+        val wasCurrent = currentTrack.value?.id == trackId
+        val wasPlaying = isPlaying.value
+        val nextCandidate = if (wasCurrent) {
+            val idx = currentQueue.indexOfFirst { it.id == trackId }
+            currentQueue.getOrNull(idx + 1) ?: currentQueue.getOrNull(idx - 1)
+        } else null
+
+        _queueOrderIds.value = currentQueue.map { it.id }.filterNot { it == trackId }
+        _removedFromQueueIds.value = _removedFromQueueIds.value + trackId
+
+        if (wasCurrent) {
+            if (nextCandidate != null) {
+                selectTrack(nextCandidate, autoPlay = wasPlaying)
+            } else {
+                sameFolderLookupJob?.cancel()
+                _currentTrackId.value = null
+                loadedTrackKey = null
+                loadedTrackCanonicalPath = null
+                _currentDocument.value = null
+                playbackController.clear()
+                lyriconBridge.onStopped()
+            }
+        }
+    }
+
+    fun restoreFullQueue() {
+        _removedFromQueueIds.value = emptySet()
+        _queueOrderIds.value = emptyList()
     }
 
     fun updateSortOption(option: LibrarySortOption) {
@@ -696,6 +803,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         trackRepository.addTracks(dedup.updatedTracks)
                     }
                     if (dedup.idsToDelete.isNotEmpty()) {
+                        remapCurrentTrackAfterMerge(dedup, currentList)
                         trackRepository.deleteTracks(dedup.idsToDelete)
                     }
                 }
@@ -778,11 +886,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val toUpsert = (newTracks + mergeResult.updatedTracks).distinctBy { it.id }
 
                 if (mergeResult.idsToDelete.isNotEmpty()) {
+                    remapCurrentTrackAfterMerge(mergeResult, existingSnapshot + filteredScanned)
                     trackRepository.deleteTracks(mergeResult.idsToDelete)
                 }
                 if (toUpsert.isNotEmpty()) {
                     var addedCount = 0
-                    val hadActiveTrack = currentTrack.value != null
+                    val hadActiveTrack = currentTrack.value != null || playbackController.hasLoadedMediaItem() || isPlaying.value
                     for (chunk in toUpsert.chunked(200)) {
                         trackRepository.addTracks(chunk)
                         addedCount += chunk.size
@@ -793,10 +902,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                             addedTracks = minOf(addedCount, newTracks.size),
                         )
                     }
-                    if (!hadActiveTrack && newTracks.isNotEmpty()) {
+                    if (!hadActiveTrack && currentTrack.value == null && !isPlaying.value &&
+                        !playbackController.hasLoadedMediaItem() && newTracks.isNotEmpty()
+                    ) {
                         val first = newTracks.first()
                         _currentTrackId.value = first.id
                         loadedTrackKey = "${first.id}|${first.ttmlXml.hashCode()}"
+                        loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(first)
                         parseAndPublishTtml(first.ttmlXml, first.durationMs)
                         playbackController.loadTrack(first, autoPlay = false)
                         lyriconBridge.syncSong(first, _currentDocument.value, styleConfig.value)
@@ -900,18 +1012,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     val genuinelyNew = mergeResult.mergedTracks.filter { it.id !in existingIds }
                     val toUpsert = (genuinelyNew + mergeResult.updatedTracks).distinctBy { it.id }
 
-                    val hadActiveTrack = currentTrack.value != null
+                    val hadActiveTrack = currentTrack.value != null || playbackController.hasLoadedMediaItem() || isPlaying.value
                     if (mergeResult.idsToDelete.isNotEmpty()) {
+                        remapCurrentTrackAfterMerge(mergeResult, existingSnapshot + notRemovedBatch)
                         trackRepository.deleteTracks(mergeResult.idsToDelete)
                     }
                     if (toUpsert.isNotEmpty()) {
                         trackRepository.addTracks(toUpsert)
                     }
                     preparedBatch.forEach { it.audioUri?.let(existingUris::add) }
-                    if (!hadActiveTrack && genuinelyNew.isNotEmpty()) {
+                    if (!hadActiveTrack && currentTrack.value == null && !isPlaying.value &&
+                        !playbackController.hasLoadedMediaItem() && genuinelyNew.isNotEmpty()
+                    ) {
                         val first = genuinelyNew.first()
                         _currentTrackId.value = first.id
                         loadedTrackKey = "${first.id}|${first.ttmlXml.hashCode()}"
+                        loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(first)
                         parseAndPublishTtml(first.ttmlXml, first.durationMs)
                         playbackController.loadTrack(first, autoPlay = false)
                         lyriconBridge.syncSong(first, _currentDocument.value, styleConfig.value)
@@ -1101,14 +1217,47 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun markTrashSeen() {
+        viewModelScope.launch {
+            styleRepository.setHasUnseenTrash(false)
+        }
+    }
+
+    private fun remapCurrentTrackAfterMerge(
+        mergeResult: TrackDeduplicator.MergeResult,
+        beforeTracks: List<TrackItem>,
+    ) {
+        val currentId = _currentTrackId.value ?: return
+        if (currentId !in mergeResult.idsToDelete) return
+        val oldTrack = beforeTracks.firstOrNull { it.id == currentId } ?: return
+        val oldPath = TrackDeduplicator.canonicalPathOf(oldTrack)
+        val winner = mergeResult.mergedTracks.firstOrNull { candidate ->
+            val candidatePath = TrackDeduplicator.canonicalPathOf(candidate)
+            (oldPath != null && candidatePath != null && oldPath == candidatePath) ||
+                (!oldTrack.audioUri.isNullOrBlank() && candidate.audioUri == oldTrack.audioUri)
+        } ?: return
+
+        _currentTrackId.value = winner.id
+        loadedTrackKey = "${winner.id}|${winner.ttmlXml.hashCode()}"
+        loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(winner)
+        playbackController.remapCurrentMediaId(winner.id)
+
+        // Keep custom queue order consistent with the winning merged ID
+        if (_queueOrderIds.value.contains(currentId)) {
+            _queueOrderIds.value = _queueOrderIds.value.map { if (it == currentId) winner.id else it }.distinct()
+        }
+    }
+
     fun deleteTrack(trackId: String) {
         viewModelScope.launch {
             val wasCurrent = currentTrack.value?.id == trackId
             trackRepository.markTrackRemoved(trackId)
+            styleRepository.setHasUnseenTrash(true)
             if (wasCurrent) {
                 sameFolderLookupJob?.cancel()
                 _currentTrackId.value = null
                 loadedTrackKey = null
+                loadedTrackCanonicalPath = null
                 _currentDocument.value = null
                 playbackController.clear()
                 lyriconBridge.onStopped()

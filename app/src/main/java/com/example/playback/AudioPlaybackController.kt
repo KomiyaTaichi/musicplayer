@@ -137,6 +137,10 @@ class AudioPlaybackController(
         loadTrackInternal(ctrl, track, autoPlay, clampedPos)
     }
 
+    fun remapCurrentMediaId(newId: String) {
+        loadedMediaId = newId
+    }
+
     fun updateCurrentCover(track: TrackItem) {
         val ctrl = controller ?: return
         if (loadedMediaId != track.id) return
@@ -157,7 +161,9 @@ class AudioPlaybackController(
         initialPositionMs: Long = 0L,
     ) {
         val audioUri = track.audioUri ?: return
-        val matchesLoadedItem = ctrl.currentMediaItem?.mediaId == track.id
+        val currentUri = ctrl.currentMediaItem?.localConfiguration?.uri?.toString()
+        val matchesLoadedItem = ctrl.currentMediaItem?.mediaId == track.id ||
+            (currentUri != null && currentUri == audioUri)
         val hasActiveSession = matchesLoadedItem && (
             ctrl.isPlaying ||
                 ctrl.playbackState == Player.STATE_READY ||

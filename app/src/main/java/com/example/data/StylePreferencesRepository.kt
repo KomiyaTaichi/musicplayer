@@ -78,6 +78,11 @@ class StylePreferencesRepository(private val context: Context) {
         val SORT_DIRECTION = stringPreferencesKey("library_sort_direction")
         val PLAYBACK_MODE = stringPreferencesKey("playback_mode")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val HAS_UNSEEN_TRASH = booleanPreferencesKey("has_unseen_trash")
+        val SHOW_EXTERNAL_LYRICO = booleanPreferencesKey("show_external_lyrico")
+        val SHOW_EXTERNAL_MUSIC_TAG = booleanPreferencesKey("show_external_music_tag")
+        val SHOW_EXTERNAL_SALT_ANALYZER = booleanPreferencesKey("show_external_salt_analyzer")
+        val SHOW_EXTERNAL_HEARUSY_SPECTRUM = booleanPreferencesKey("show_external_hearusy_spectrum")
     }
 
     val styleConfigFlow: Flow<LyricStyleConfig> = context.styleDataStore.data.map { prefs ->
@@ -148,6 +153,10 @@ class StylePreferencesRepository(private val context: Context) {
                 activeLinePositionFraction = (prefs[Keys.MINI_ACTIVE_LINE_POS] ?: defaultMini.activeLinePositionFraction)
                     .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
             ),
+            showExternalLyrico = prefs[Keys.SHOW_EXTERNAL_LYRICO] ?: true,
+            showExternalMusicTag = prefs[Keys.SHOW_EXTERNAL_MUSIC_TAG] ?: true,
+            showExternalSaltAnalyzer = prefs[Keys.SHOW_EXTERNAL_SALT_ANALYZER] ?: true,
+            showExternalHearusySpectrum = prefs[Keys.SHOW_EXTERNAL_HEARUSY_SPECTRUM] ?: true,
         )
     }
 
@@ -199,6 +208,10 @@ class StylePreferencesRepository(private val context: Context) {
             prefs[Keys.MINI_LYRIC_OFFSET_MS] = mini.lyricOffsetMs.coerceIn(LyricVisualStyle.MIN_OFFSET_MS, LyricVisualStyle.MAX_OFFSET_MS)
             prefs[Keys.MINI_ACTIVE_LINE_POS] = mini.activeLinePositionFraction
                 .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS)
+            prefs[Keys.SHOW_EXTERNAL_LYRICO] = config.showExternalLyrico
+            prefs[Keys.SHOW_EXTERNAL_MUSIC_TAG] = config.showExternalMusicTag
+            prefs[Keys.SHOW_EXTERNAL_SALT_ANALYZER] = config.showExternalSaltAnalyzer
+            prefs[Keys.SHOW_EXTERNAL_HEARUSY_SPECTRUM] = config.showExternalHearusySpectrum
         }
     }
 
@@ -257,6 +270,16 @@ class StylePreferencesRepository(private val context: Context) {
     suspend fun clearAuthorizedFolders() {
         context.styleDataStore.edit { prefs ->
             prefs[Keys.AUTHORIZED_FOLDER_URIS] = emptySet()
+        }
+    }
+
+    val hasUnseenTrashFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.HAS_UNSEEN_TRASH] ?: false
+    }
+
+    suspend fun setHasUnseenTrash(unseen: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.HAS_UNSEEN_TRASH] = unseen
         }
     }
 }

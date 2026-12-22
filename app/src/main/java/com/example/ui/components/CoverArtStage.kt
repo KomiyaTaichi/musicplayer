@@ -10,9 +10,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,8 +37,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -174,15 +177,18 @@ fun TrackCoverImage(
 /**
  * Hero album cover display with breathing play scale, gentle floating motion, and crossfade art switching.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HeroCoverStage(
     track: TrackItem,
     isPlaying: Boolean,
     onTapCover: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongPressCover: (() -> Unit)? = null,
     cornerRadius: Dp = 28.dp,
 ) {
     val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
     val maxFloatOffsetPx = remember(density) { with(density) { 8.dp.toPx() } }
 
     val scale by animateFloatAsState(
@@ -234,7 +240,15 @@ fun HeroCoverStage(
                 translationY = floatPhaseY * maxFloatOffsetPx * floatAmplitude
                 rotationZ = floatPhaseRot * 0.7f * floatAmplitude
             }
-            .clickable(onClick = onTapCover)
+            .combinedClickable(
+                onClick = onTapCover,
+                onLongClick = if (onLongPressCover != null) {
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongPressCover()
+                    }
+                } else null,
+            )
             .testTag("hero_album_cover"),
         contentAlignment = Alignment.Center,
     ) {

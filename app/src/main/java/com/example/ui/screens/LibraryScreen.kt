@@ -1,6 +1,11 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,6 +37,7 @@ import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -39,8 +46,11 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RestoreFromTrash
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -51,6 +61,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -65,8 +77,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -79,6 +94,7 @@ import com.example.model.LibraryDetailTarget
 import com.example.model.LibraryNavRequest
 import com.example.model.LibrarySortField
 import com.example.model.LibrarySortOption
+import com.example.model.LyricStyleConfig
 import com.example.model.SortDirection
 import com.example.model.TrackItem
 import com.example.parser.LyricFormatParser
@@ -86,8 +102,12 @@ import com.example.parser.SameFolderTtmlFinder
 import com.example.parser.TtmlTimeParser
 import com.example.ui.FolderScanProgress
 import com.example.ui.components.AudioQualityBadge
+import com.example.ui.components.ClickableArtistText
+import com.example.ui.components.TrackActionDropdownMenu
 import com.example.ui.components.TrackCoverImage
+import com.example.ui.components.TrackDetailsDialog
 import com.example.ui.components.rememberAudioQuality
+import com.example.util.TrackActionHelper
 import kotlinx.coroutines.launch
 
 private const val LIBRARY_HEADER_ITEM_COUNT = 4
@@ -114,30 +134,79 @@ fun LibraryScreen(
     onClearAuthorizedFolders: () -> Unit,
     onDeleteTrack: (String) -> Unit,
     removedTracks: List<TrackItem> = emptyList(),
+    hasUnseenTrash: Boolean = false,
+    onOpenTrash: () -> Unit = {},
     onRestoreTrack: (String) -> Unit = {},
     onRestoreAllRemoved: () -> Unit = {},
     scrollToTopToken: Int = 0,
     navRequest: LibraryNavRequest? = null,
     onConsumeNavRequest: () -> Unit = {},
+    styleConfig: LyricStyleConfig = LyricStyleConfig(),
+    onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     var showSortMenu by remember { mutableStateOf(false) }
     var showTrashScreen by remember { mutableStateOf(false) }
+    var isSearchVisible by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var detailTrackForDialog by remember { mutableStateOf<TrackItem?>(null) }
+    var artistPickerChoices by remember { mutableStateOf<List<String>?>(null) }
     var detailStack by remember { mutableStateOf<List<LibraryDetailTarget>>(emptyList()) }
     var handledNavToken by remember { mutableIntStateOf(0) }
     val haptics = LocalHapticFeedback.current
+    val searchFocusRequester = remember { FocusRequester() }
     val categoryPagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val listState = rememberLazyListState()
     val artistsListState = rememberLazyListState()
     val albumsGridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
+    val currentTrack = remember(tracks, currentTrackId) {
+        if (currentTrackId == null) null else tracks.firstOrNull { it.id == currentTrackId }
+    }
     val currentTrackIndex = remember(tracks, currentTrackId) {
         if (currentTrackId == null) -1 else tracks.indexOfFirst { it.id == currentTrackId }
     }
     val artists = remember(tracks) { LibraryCatalog.groupByArtist(tracks) }
     val albums = remember(tracks) { LibraryCatalog.groupByAlbum(tracks) }
+    val trimmedQuery = searchQuery.trim()
+    val filteredTracks = remember(tracks, trimmedQuery) {
+        if (trimmedQuery.isEmpty()) tracks
+        else tracks.filter {
+            it.title.contains(trimmedQuery, ignoreCase = true) ||
+                it.artist.contains(trimmedQuery, ignoreCase = true) ||
+                it.album.contains(trimmedQuery, ignoreCase = true) ||
+                it.filePath.contains(trimmedQuery, ignoreCase = true)
+        }
+    }
+    val filteredArtists = remember(artists, trimmedQuery) {
+        if (trimmedQuery.isEmpty()) artists
+        else artists.filter { it.name.contains(trimmedQuery, ignoreCase = true) }
+    }
+    val filteredAlbums = remember(albums, trimmedQuery) {
+        if (trimmedQuery.isEmpty()) albums
+        else albums.filter {
+            it.name.contains(trimmedQuery, ignoreCase = true) ||
+                it.albumArtist.contains(trimmedQuery, ignoreCase = true)
+        }
+    }
     var didAutoLocateOnEntry by remember { mutableStateOf(false) }
     var handledScrollToTopToken by remember { mutableIntStateOf(scrollToTopToken) }
+
+    val locateArtistInList: (String) -> Unit = { targetArtist ->
+        val idx = filteredArtists.indexOfFirst { it.name.equals(targetArtist, ignoreCase = true) }
+        if (idx >= 0) {
+            scope.launch { artistsListState.animateScrollToItem(idx) }
+        } else {
+            onShowMessage("「$targetArtist」不在目前的搜尋結果中")
+        }
+    }
+
+    LaunchedEffect(isSearchVisible) {
+        if (isSearchVisible) {
+            runCatching { searchFocusRequester.requestFocus() }
+        }
+    }
 
     val openArtistDetail: (String) -> Unit = { rawName ->
         val normalized = LibraryCatalog.normalizeArtistName(rawName)
@@ -207,6 +276,9 @@ fun LibraryScreen(
                     onBack = { detailStack = detailStack.dropLast(1) },
                     onSelectTrack = onSelectTrack,
                     onOpenAlbum = openAlbumDetail,
+                    styleConfig = styleConfig,
+                    onDeleteTrack = onDeleteTrack,
+                    onShowMessage = onShowMessage,
                     modifier = modifier,
                 )
             }
@@ -224,6 +296,9 @@ fun LibraryScreen(
                     onBack = { detailStack = detailStack.dropLast(1) },
                     onSelectTrack = onSelectTrack,
                     onOpenArtist = openArtistDetail,
+                    styleConfig = styleConfig,
+                    onDeleteTrack = onDeleteTrack,
+                    onShowMessage = onShowMessage,
                     modifier = modifier,
                 )
             }
@@ -257,31 +332,27 @@ fun LibraryScreen(
                 }
                 Box(contentAlignment = Alignment.TopEnd) {
                     IconButton(
-                        onClick = { showTrashScreen = true },
+                        onClick = {
+                            onOpenTrash()
+                            showTrashScreen = true
+                        },
                         modifier = Modifier.testTag("open_trash_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = stringResource(R.string.cd_open_trash),
-                            tint = if (removedTracks.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f),
+                            tint = if (hasUnseenTrash && removedTracks.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f),
                         )
                     }
-                    if (removedTracks.isNotEmpty()) {
+                    if (hasUnseenTrash && removedTracks.isNotEmpty()) {
                         Box(
                             modifier = Modifier
-                                .padding(top = 6.dp, end = 6.dp)
-                                .size(18.dp)
+                                .padding(top = 10.dp, end = 10.dp)
+                                .size(8.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = if (removedTracks.size > 99) "99+" else removedTracks.size.toString(),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                fontSize = 9.sp,
-                                maxLines = 1,
-                            )
-                        }
+                                .background(MaterialTheme.colorScheme.error)
+                                .testTag("trash_unread_dot"),
+                        )
                     }
                 }
             }
@@ -299,6 +370,53 @@ fun LibraryScreen(
                 testTagPrefix = "library_category",
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
+
+            AnimatedVisibility(
+                visible = isSearchVisible,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                val placeholder = when (categoryPagerState.currentPage) {
+                    1 -> "搜尋藝術家"
+                    2 -> "搜尋專輯或藝術家"
+                    else -> "搜尋歌曲、藝術家、專輯或路徑"
+                }
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                        )
+                    },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = {
+                                if (searchQuery.isNotEmpty()) {
+                                    searchQuery = ""
+                                } else {
+                                    isSearchVisible = false
+                                }
+                            },
+                            modifier = Modifier.testTag("library_search_clear_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = if (searchQuery.isNotEmpty()) "清除搜尋" else "關閉搜尋",
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp)
+                        .focusRequester(searchFocusRequester)
+                        .testTag("library_search_input"),
+                )
+            }
 
             Spacer(modifier = Modifier.height(6.dp))
 
@@ -519,7 +637,11 @@ fun LibraryScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(R.string.library_playlist_header, tracks.size),
+                    text = if (trimmedQuery.isEmpty()) {
+                        stringResource(R.string.library_playlist_header, tracks.size)
+                    } else {
+                        "搜尋結果 · ${filteredTracks.size} / ${tracks.size} 首"
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -616,7 +738,34 @@ fun LibraryScreen(
             }
         }
 
-        items(items = tracks, key = { it.id }) { track ->
+        if (filteredTracks.isEmpty() && tracks.isNotEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.70f))
+                        .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+                        .padding(vertical = 28.dp, horizontal = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.size(32.dp),
+                    )
+                    Text(
+                        text = "找不到符合「$trimmedQuery」的歌曲",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        items(items = filteredTracks, key = { it.id }) { track ->
             val isSelected = track.id == currentTrackId
             val accent = Color(track.accentHex)
             var showTrackMenu by remember(track.id) { mutableStateOf(false) }
@@ -638,10 +787,8 @@ fun LibraryScreen(
                         .combinedClickable(
                             onClick = { onSelectTrack(track) },
                             onLongClick = {
-                                if (!track.isDemo) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    showTrackMenu = true
-                                }
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showTrackMenu = true
                             },
                         )
                         .padding(10.dp)
@@ -686,16 +833,13 @@ fun LibraryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text(
-                                text = displayArtist,
+                            ClickableArtistText(
+                                rawArtist = displayArtist,
+                                onArtistClick = openArtistDetail,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
                                     .weight(1f, fill = false)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { openArtistDetail(displayArtist) }
                                     .padding(vertical = 1.dp)
                                     .testTag("track_artist_link_${track.id}"),
                             )
@@ -744,28 +888,20 @@ fun LibraryScreen(
                     }
                 }
 
-                if (!track.isDemo) {
-                    DropdownMenu(
-                        expanded = showTrackMenu,
-                        onDismissRequest = { showTrackMenu = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.library_remove_from_library)) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                )
-                            },
-                            onClick = {
-                                showTrackMenu = false
-                                onDeleteTrack(track.id)
-                            },
-                            modifier = Modifier.testTag("remove_track_menu_${track.id}"),
-                        )
-                    }
-                }
+                TrackActionDropdownMenu(
+                    expanded = showTrackMenu,
+                    track = track,
+                    styleConfig = styleConfig,
+                    onDismiss = { showTrackMenu = false },
+                    onViewDetails = { detailTrackForDialog = track },
+                    onShare = {
+                        TrackActionHelper.shareTrack(context, track)?.let(onShowMessage)
+                    },
+                    onOpenExternal = { app ->
+                        TrackActionHelper.openInExternalApp(context, track, app)?.let(onShowMessage)
+                    },
+                    onRemove = { onDeleteTrack(track.id) },
+                )
             }
         }
 
@@ -775,14 +911,14 @@ fun LibraryScreen(
                     }
                     1 -> {
                         ArtistsCategoryList(
-                            artists = artists,
+                            artists = filteredArtists,
                             listState = artistsListState,
                             onOpenArtist = openArtistDetail,
                         )
                     }
                     2 -> {
                         AlbumsCategoryGrid(
-                            albums = albums,
+                            albums = filteredAlbums,
                             gridState = albumsGridState,
                             onOpenAlbum = openAlbumDetail,
                             onOpenArtist = openArtistDetail,
@@ -792,26 +928,132 @@ fun LibraryScreen(
             }
         }
 
-        if (categoryPagerState.currentPage == 0 && currentTrackIndex >= 0) {
-            FloatingActionButton(
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 20.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SmallFloatingActionButton(
                 onClick = {
-                    scope.launch {
-                        listState.animateScrollToItem(LIBRARY_HEADER_ITEM_COUNT + currentTrackIndex)
+                    if (isSearchVisible && searchQuery.isNotEmpty()) {
+                        searchQuery = ""
                     }
+                    isSearchVisible = !isSearchVisible
                 },
                 shape = CircleShape,
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 20.dp, bottom = 20.dp)
-                    .testTag("locate_current_track_fab"),
+                containerColor = if (isSearchVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = if (isSearchVisible) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.testTag("library_search_fab"),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.MyLocation,
-                    contentDescription = stringResource(R.string.cd_locate_current_track),
+                    imageVector = if (isSearchVisible) Icons.Rounded.Close else Icons.Rounded.Search,
+                    contentDescription = if (isSearchVisible) "關閉搜尋" else "搜尋曲庫",
                 )
             }
+
+            if (currentTrack != null) {
+                FloatingActionButton(
+                    onClick = {
+                        when (categoryPagerState.currentPage) {
+                            0 -> {
+                                val idx = filteredTracks.indexOfFirst { it.id == currentTrack.id }
+                                if (idx >= 0) {
+                                    scope.launch {
+                                        listState.animateScrollToItem(LIBRARY_HEADER_ITEM_COUNT + idx)
+                                    }
+                                } else {
+                                    onShowMessage("目前播放歌曲不在搜尋結果中")
+                                }
+                            }
+                            1 -> {
+                                val split = LibraryCatalog.splitArtists(currentTrack.artist, currentTrack.title)
+                                if (split.size > 1) {
+                                    artistPickerChoices = split
+                                } else {
+                                    locateArtistInList(split.first())
+                                }
+                            }
+                            2 -> {
+                                val albumName = LibraryCatalog.normalizeAlbumName(currentTrack.album)
+                                val idx = filteredAlbums.indexOfFirst { it.name.equals(albumName, ignoreCase = true) }
+                                if (idx >= 0) {
+                                    scope.launch {
+                                        albumsGridState.animateScrollToItem(idx)
+                                    }
+                                } else {
+                                    onShowMessage("目前播放專輯不在搜尋結果中")
+                                }
+                            }
+                        }
+                    },
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.testTag("locate_current_track_fab"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MyLocation,
+                        contentDescription = stringResource(R.string.cd_locate_current_track),
+                    )
+                }
+            }
+        }
+
+        artistPickerChoices?.let { choices ->
+            AlertDialog(
+                onDismissRequest = { artistPickerChoices = null },
+                title = { Text("選擇要定位的藝術家") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        choices.forEach { artistName ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        artistPickerChoices = null
+                                        locateArtistInList(artistName)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .testTag("locate_artist_choice_$artistName"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Person,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = artistName,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { artistPickerChoices = null }) {
+                        Text("取消")
+                    }
+                },
+                modifier = Modifier.testTag("locate_artist_picker_dialog"),
+            )
+        }
+
+        detailTrackForDialog?.let { target ->
+            TrackDetailsDialog(
+                track = target,
+                onDismiss = { detailTrackForDialog = null },
+                onCopied = onShowMessage,
+            )
         }
     }
 }

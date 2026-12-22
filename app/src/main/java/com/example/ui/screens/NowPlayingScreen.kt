@@ -17,6 +17,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -70,12 +72,16 @@ import com.example.model.LyricThemePalette
 import com.example.model.PlaybackMode
 import com.example.model.TrackItem
 import com.example.model.TtmlDocument
+import com.example.R
 import com.example.ui.components.AudioQualityBadge
+import com.example.ui.components.ClickableArtistText
+import com.example.ui.components.CoverPreviewDialog
 import com.example.ui.components.DynamicLyricsView
 import com.example.ui.components.HeroCoverStage
 import com.example.ui.components.PlaybackControlsBar
 import com.example.ui.components.TrackCoverImage
 import com.example.ui.components.rememberAudioQuality
+import androidx.compose.ui.res.stringResource
 
 @Composable
 fun NowPlayingScreen(
@@ -102,6 +108,8 @@ fun NowPlayingScreen(
     onSelectPlaybackMode: (PlaybackMode) -> Unit = {},
     onOpenArtist: (String) -> Unit = {},
     onOpenAlbum: (String, String?) -> Unit = { _, _ -> },
+    onOpenQueue: () -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
 ) {
     if (track == null) {
         EmptyPlayerState(
@@ -110,6 +118,8 @@ fun NowPlayingScreen(
         )
         return
     }
+
+    var showCoverPreview by remember(track.id) { mutableStateOf(false) }
 
     val palette = resolvedPalette ?: LyricStylePresets.byId(styleConfig.preset)
     val accentColor = palette.activeStart
@@ -153,6 +163,7 @@ fun NowPlayingScreen(
                         track = track,
                         isPlaying = isPlaying,
                         onTapCover = onPlayPause,
+                        onLongPressCover = { showCoverPreview = true },
                         modifier = Modifier.weight(1f, fill = false),
                     )
 
@@ -162,7 +173,7 @@ fun NowPlayingScreen(
                         track = track,
                         rubyCount = document?.totalRubyAnnotations ?: 0,
                         accentColor = accentColor,
-                        onOpenTtmlInspector = onOpenTtmlInspector,
+                        onOpenQueue = onOpenQueue,
                         onOpenArtist = onOpenArtist,
                         onOpenAlbum = onOpenAlbum,
                     )
@@ -303,6 +314,7 @@ fun NowPlayingScreen(
                                 track = track,
                                 isPlaying = isPlaying,
                                 onTapCover = onToggleView,
+                                onLongPressCover = { showCoverPreview = true },
                             )
 
                             Spacer(modifier = Modifier.height(24.dp))
@@ -311,7 +323,7 @@ fun NowPlayingScreen(
                                 track = track,
                                 rubyCount = document?.totalRubyAnnotations ?: 0,
                                 accentColor = accentColor,
-                                onOpenTtmlInspector = onOpenTtmlInspector,
+                                onOpenQueue = onOpenQueue,
                                 onOpenArtist = onOpenArtist,
                                 onOpenAlbum = onOpenAlbum,
                             )
@@ -379,6 +391,14 @@ fun NowPlayingScreen(
                 )
             }
         }
+    }
+
+    if (showCoverPreview) {
+        CoverPreviewDialog(
+            track = track,
+            onDismiss = { showCoverPreview = false },
+            onFeedback = onShowMessage,
+        )
     }
 }
 
@@ -482,22 +502,25 @@ private fun CompactTrackHeader(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
+                modifier = Modifier.basicMarquee(
+                    iterations = Int.MAX_VALUE,
+                    initialDelayMillis = 1200,
+                    repeatDelayMillis = 1500,
+                ),
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = displayArtist,
+                ClickableArtistText(
+                    rawArtist = displayArtist,
+                    onArtistClick = onOpenArtist,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    marquee = true,
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onOpenArtist(displayArtist) }
                         .padding(horizontal = 2.dp, vertical = 1.dp)
                         .testTag("compact_artist_link"),
                 )
@@ -518,11 +541,16 @@ private fun CompactTrackHeader(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
                     .clickable { onOpenAlbum(displayAlbum, displayArtist) }
                     .padding(horizontal = 2.dp, vertical = 1.dp)
+                    .basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        initialDelayMillis = 1200,
+                        repeatDelayMillis = 1500,
+                    )
                     .testTag("compact_album_link"),
             )
         }
@@ -546,7 +574,7 @@ private fun TrackMetadataHeader(
     track: TrackItem,
     rubyCount: Int,
     accentColor: Color,
-    onOpenTtmlInspector: () -> Unit,
+    onOpenQueue: () -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String, String?) -> Unit,
 ) {
@@ -565,23 +593,27 @@ private fun TrackMetadataHeader(
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
+                modifier = Modifier.basicMarquee(
+                    iterations = Int.MAX_VALUE,
+                    initialDelayMillis = 1200,
+                    repeatDelayMillis = 1500,
+                ),
             )
             Spacer(modifier = Modifier.height(2.dp))
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    text = displayArtist,
+                ClickableArtistText(
+                    rawArtist = displayArtist,
+                    onArtistClick = onOpenArtist,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    marquee = true,
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onOpenArtist(displayArtist) }
                         .padding(horizontal = 3.dp, vertical = 2.dp)
                         .testTag("player_artist_link"),
                 )
@@ -595,12 +627,17 @@ private fun TrackMetadataHeader(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .clip(RoundedCornerShape(6.dp))
                         .clickable { onOpenAlbum(displayAlbum, displayArtist) }
                         .padding(horizontal = 3.dp, vertical = 2.dp)
+                        .basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            initialDelayMillis = 1200,
+                            repeatDelayMillis = 1500,
+                        )
                         .testTag("player_album_link"),
                 )
             }
@@ -628,12 +665,12 @@ private fun TrackMetadataHeader(
             }
         }
         IconButton(
-            onClick = onOpenTtmlInspector,
-            modifier = Modifier.testTag("cover_inspect_ttml_button"),
+            onClick = onOpenQueue,
+            modifier = Modifier.testTag("cover_open_queue_button"),
         ) {
             Icon(
-                imageVector = Icons.Rounded.Code,
-                contentDescription = "檢視或貼上 TTML 歌詞",
+                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                contentDescription = stringResource(R.string.cd_open_queue),
                 tint = accentColor,
             )
         }

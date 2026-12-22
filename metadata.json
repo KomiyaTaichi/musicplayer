@@ -1,6 +1,6 @@
 {
   "name": "Fox's Music Player",
-  "description": "一個隨便搓著玩的音樂播放器",
+  "description": "一個用AI隨便搓著玩的音樂播放器",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

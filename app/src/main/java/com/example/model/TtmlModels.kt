@@ -326,6 +326,10 @@ data class LyricStyleConfig(
     val activeLinePositionFraction: Float = LyricVisualStyle.DEFAULT_ACTIVE_LINE_POS,
     val miniFollowFullStyle: Boolean = true,
     val miniStyle: LyricVisualStyle = LyricVisualStyle.defaultMini(),
+    val showExternalLyrico: Boolean = true,
+    val showExternalMusicTag: Boolean = true,
+    val showExternalSaltAnalyzer: Boolean = true,
+    val showExternalHearusySpectrum: Boolean = true,
 ) {
     fun extractFullVisualStyle(): LyricVisualStyle = LyricVisualStyle(
         fontSizeSp = fontSizeSp,

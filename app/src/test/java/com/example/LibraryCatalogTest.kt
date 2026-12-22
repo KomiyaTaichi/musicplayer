@@ -87,4 +87,69 @@ class LibraryCatalogTest {
         assertNotNull(LibraryCatalog.findArtist(tracks, "aimer"))
         assertNotNull(LibraryCatalog.findAlbum(tracks, "album 1", "Aimer"))
     }
+
+    @Test
+    fun splitArtists_handlesDelimitersAndTitleFeatures() {
+        assertEquals(
+            listOf("Artist A", "Artist B", "Artist C", "Artist D", "Artist E"),
+            LibraryCatalog.splitArtists("Artist A/Artist B + Artist C & Artist D、Artist E"),
+        )
+        assertEquals(
+            listOf("Main", "Guest1", "Guest2"),
+            LibraryCatalog.splitArtists("Main", "Song Title (ft. Guest1 & Guest2)"),
+        )
+        assertEquals(
+            listOf("Main", "StarA", "StarB"),
+            LibraryCatalog.splitArtists("Main", "Theme staring StarA、StarB"),
+        )
+        assertEquals(
+            listOf("Main", "Star"),
+            LibraryCatalog.splitArtists("Main", "Theme [starring Star]"),
+        )
+        assertEquals(
+            listOf("Main", "Feat1"),
+            LibraryCatalog.splitArtists("Main", "Track feating Feat1"),
+        )
+        assertEquals(
+            listOf("Main", "Feat2"),
+            LibraryCatalog.splitArtists("Main", "Track （featuring Feat2）"),
+        )
+        // Deduplicate case-insensitively while preserving order
+        assertEquals(
+            listOf("YOASOBI", "Aimer"),
+            LibraryCatalog.splitArtists("YOASOBI / Aimer", "Song (ft. yoasobi & AIMER)"),
+        )
+        // Guard against false matches
+        assertEquals(
+            listOf("Artist"),
+            LibraryCatalog.splitArtists("Artist", "Starting Over"),
+        )
+        assertEquals(
+            listOf("Artist"),
+            LibraryCatalog.splitArtists("Artist", "After Hours"),
+        )
+        assertEquals(
+            listOf(LibraryCatalog.VARIOUS_ARTISTS),
+            LibraryCatalog.splitArtistLabelParts(LibraryCatalog.VARIOUS_ARTISTS),
+        )
+        assertEquals(
+            listOf(LibraryCatalog.UNKNOWN_ARTIST),
+            LibraryCatalog.splitArtistLabelParts(""),
+        )
+    }
+
+    @Test
+    fun groupByArtist_indexesMultiArtistAndFeaturedCredits() {
+        val tracks = listOf(
+            track("1", "Collab (ft. Milet)", "Aimer & Vaundy", "Single A"),
+            track("2", "Solo", "Aimer", "Album B"),
+        )
+
+        val artists = LibraryCatalog.groupByArtist(tracks).associateBy { it.name }
+        assertEquals(setOf("Aimer", "Vaundy", "Milet"), artists.keys)
+        assertEquals(2, artists.getValue("Aimer").tracks.size)
+        assertEquals(1, artists.getValue("Vaundy").tracks.size)
+        assertEquals(1, artists.getValue("Milet").tracks.size)
+        assertEquals(listOf("Single A"), artists.getValue("Milet").albums.map { it.name })
+    }
 }

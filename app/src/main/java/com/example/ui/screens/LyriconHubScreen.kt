@@ -19,10 +19,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Subtitles
@@ -41,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,6 +81,7 @@ fun LyriconHubScreen(
     val cardBorder = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f)
     val dividerColor = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.08f)
     val palette = resolvedPalette ?: LyricStylePresets.byId(styleConfig.preset)
+    val uriHandler = LocalUriHandler.current
     val accent = if (isDark) palette.activeStart else MaterialTheme.colorScheme.primary
     val stateColor = when (lyriconStatus.connectionState) {
         LyriconConnectionState.CONNECTED -> MintEmerald
@@ -389,6 +393,58 @@ fun LyriconHubScreen(
             }
         }
 
+        // External App Menu Toggles
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(cardBg)
+                    .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 4.dp),
+                ) {
+                    Icon(Icons.Rounded.Extension, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    Text("歌曲長按選單 · 外部應用", style = MaterialTheme.typography.titleMedium, color = onSurface)
+                }
+                LyriconToggleRow(
+                    title = "使用 Lyrico 編輯歌曲資訊",
+                    subtitle = "com.lonx.lyrico",
+                    checked = styleConfig.showExternalLyrico,
+                    onCheckedChange = { onUpdateConfig(styleConfig.copy(showExternalLyrico = it)) },
+                    testTag = "switch_external_lyrico",
+                )
+                HorizontalDivider(color = dividerColor)
+                LyriconToggleRow(
+                    title = "使用音樂標籤編輯歌曲資訊",
+                    subtitle = "com.xjcheng.musictageditor",
+                    checked = styleConfig.showExternalMusicTag,
+                    onCheckedChange = { onUpdateConfig(styleConfig.copy(showExternalMusicTag = it)) },
+                    testTag = "switch_external_music_tag",
+                )
+                HorizontalDivider(color = dividerColor)
+                LyriconToggleRow(
+                    title = "使用椒鹽音訊解析查看資訊",
+                    subtitle = "com.xuncorp.saltaudioanalyzer",
+                    checked = styleConfig.showExternalSaltAnalyzer,
+                    onCheckedChange = { onUpdateConfig(styleConfig.copy(showExternalSaltAnalyzer = it)) },
+                    testTag = "switch_external_salt_analyzer",
+                )
+                HorizontalDivider(color = dividerColor)
+                LyriconToggleRow(
+                    title = "使用 Hearusy Spectrum 查看頻譜",
+                    subtitle = "com.hearusy.spectrum",
+                    checked = styleConfig.showExternalHearusySpectrum,
+                    onCheckedChange = { onUpdateConfig(styleConfig.copy(showExternalHearusySpectrum = it)) },
+                    testTag = "switch_external_hearusy_spectrum",
+                )
+            }
+        }
+
         // Manifest & SDK Metadata Card
         item {
             Column(
@@ -432,6 +488,43 @@ fun LyriconHubScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                HorizontalDivider(
+                    color = dividerColor,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+                val githubUrl = stringResource(R.string.about_github_url)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { runCatching { uriHandler.openUri(githubUrl) } }
+                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                        .testTag("settings_github_link"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = stringResource(R.string.about_github_label),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = onSurface,
+                        )
+                        Text(
+                            text = githubUrl,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = stringResource(R.string.about_github_label),
+                        tint = accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
 

@@ -51,8 +51,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -68,6 +70,7 @@ import com.example.model.LyricStylePresets
 import com.example.ui.components.AmbientAuraBackground
 import com.example.ui.components.LocalLoadOriginalCover
 import com.example.ui.components.LyricStyleSheet
+import com.example.ui.components.PlaybackQueueSheet
 import com.example.ui.components.TtmlInspectorDialog
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LyriconHubScreen
@@ -81,7 +84,10 @@ import com.example.ui.theme.rememberCoverColors
 fun YunmuApp(viewModel: PlayerViewModel) {
     val context = LocalContext.current
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+    val playbackQueue by viewModel.playbackQueue.collectAsStateWithLifecycle()
+    val hasRemovedQueueItems by viewModel.hasRemovedQueueItems.collectAsStateWithLifecycle()
     val removedTracks by viewModel.removedTracks.collectAsStateWithLifecycle()
+    val hasUnseenTrash by viewModel.hasUnseenTrash.collectAsStateWithLifecycle()
     val sortOption by viewModel.sortOption.collectAsStateWithLifecycle()
     val playbackMode by viewModel.playbackMode.collectAsStateWithLifecycle()
     val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()
@@ -105,6 +111,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     var showingLyrics by rememberSaveable { mutableStateOf(viewModel.initialCheckpoint.showingLyrics) }
     var showStyleSheet by rememberSaveable { mutableStateOf(false) }
     var showTtmlInspector by rememberSaveable { mutableStateOf(false) }
+    var showQueueSheet by rememberSaveable { mutableStateOf(false) }
     var lastLibraryTapMs by remember { mutableLongStateOf(0L) }
     var libraryScrollToTopToken by remember { mutableIntStateOf(0) }
     var libraryNavToken by remember { mutableIntStateOf(0) }
@@ -143,6 +150,10 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val appScope = rememberCoroutineScope()
+    val showFeedback: (String) -> Unit = { message ->
+        appScope.launch { snackbarHostState.showSnackbar(message) }
+    }
 
     val audioReadPermission = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -390,6 +401,8 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     onSelectPlaybackMode = viewModel::updatePlaybackMode,
                                     onOpenArtist = openArtistInLibrary,
                                     onOpenAlbum = openAlbumInLibrary,
+                                    onOpenQueue = { showQueueSheet = true },
+                                    onShowMessage = showFeedback,
                                 )
                             }
                             AppDestination.LIBRARY -> {
@@ -426,11 +439,15 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     onClearAuthorizedFolders = viewModel::clearAuthorizedFolders,
                                     onDeleteTrack = viewModel::deleteTrack,
                                     removedTracks = removedTracks,
+                                    hasUnseenTrash = hasUnseenTrash,
+                                    onOpenTrash = viewModel::markTrashSeen,
                                     onRestoreTrack = viewModel::restoreTrack,
                                     onRestoreAllRemoved = viewModel::restoreAllRemovedTracks,
                                     scrollToTopToken = libraryScrollToTopToken,
                                     navRequest = libraryNavRequest,
                                     onConsumeNavRequest = { libraryNavRequest = null },
+                                    styleConfig = styleConfig,
+                                    onShowMessage = showFeedback,
                                 )
                             }
                             AppDestination.LYRICON -> {
@@ -482,6 +499,23 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                     showingLyrics = true
                 },
                 onDismiss = { showTtmlInspector = false },
+            )
+        }
+
+        if (showQueueSheet) {
+            PlaybackQueueSheet(
+                queue = playbackQueue,
+                currentTrackId = currentTrack?.id,
+                isPlaying = isPlaying,
+                accentColor = palette.activeStart,
+                hasRemovedItems = hasRemovedQueueItems,
+                onSelectTrack = { track ->
+                    viewModel.selectTrack(track, autoPlay = true)
+                },
+                onMoveItem = viewModel::moveQueueItem,
+                onRemoveItem = viewModel::removeFromQueue,
+                onRestoreFullQueue = viewModel::restoreFullQueue,
+                onDismiss = { showQueueSheet = false },
             )
         }
     }

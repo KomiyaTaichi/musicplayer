@@ -3,9 +3,11 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,9 +51,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,12 +72,17 @@ import com.example.R
 import com.example.model.AlbumGroup
 import com.example.model.ArtistGroup
 import com.example.model.LibraryCatalog
+import com.example.model.LyricStyleConfig
 import com.example.model.TrackItem
 import com.example.parser.LyricFormatParser
 import com.example.parser.TtmlTimeParser
 import com.example.ui.components.AudioQualityBadge
+import com.example.ui.components.ClickableArtistText
+import com.example.ui.components.TrackActionDropdownMenu
 import com.example.ui.components.TrackCoverImage
+import com.example.ui.components.TrackDetailsDialog
 import com.example.ui.components.rememberAudioQuality
+import com.example.util.TrackActionHelper
 import kotlinx.coroutines.launch
 
 @Composable
@@ -357,6 +368,9 @@ internal fun ArtistDetailScreen(
     onBack: () -> Unit,
     onSelectTrack: (TrackItem) -> Unit,
     onOpenAlbum: (String, String?) -> Unit,
+    styleConfig: LyricStyleConfig = LyricStyleConfig(),
+    onDeleteTrack: (String) -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
@@ -366,6 +380,7 @@ internal fun ArtistDetailScreen(
     val songsListState = rememberLazyListState()
     val albumsGridState = rememberLazyGridState()
     var handledScrollToTopToken by remember { mutableIntStateOf(scrollToTopToken) }
+    var detailTrackForDialog by remember { mutableStateOf<TrackItem?>(null) }
 
     LaunchedEffect(scrollToTopToken) {
         if (scrollToTopToken > handledScrollToTopToken) {
@@ -486,6 +501,10 @@ internal fun ArtistDetailScreen(
                             subtitleText = albumName,
                             onSubtitleClick = { onOpenAlbum(albumName, artist.name) },
                             onClick = { onSelectTrack(track) },
+                            styleConfig = styleConfig,
+                            onViewDetails = { detailTrackForDialog = track },
+                            onDeleteTrack = { onDeleteTrack(track.id) },
+                            onShowMessage = onShowMessage,
                         )
                     }
                 }
@@ -511,6 +530,14 @@ internal fun ArtistDetailScreen(
             }
         }
     }
+
+    detailTrackForDialog?.let { target ->
+        TrackDetailsDialog(
+            track = target,
+            onDismiss = { detailTrackForDialog = null },
+            onCopied = onShowMessage,
+        )
+    }
 }
 
 @Composable
@@ -523,12 +550,16 @@ internal fun AlbumDetailScreen(
     onBack: () -> Unit,
     onSelectTrack: (TrackItem) -> Unit,
     onOpenArtist: (String) -> Unit,
+    styleConfig: LyricStyleConfig = LyricStyleConfig(),
+    onDeleteTrack: (String) -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
 
     val listState = rememberLazyListState()
     var handledScrollToTopToken by remember { mutableIntStateOf(scrollToTopToken) }
+    var detailTrackForDialog by remember { mutableStateOf<TrackItem?>(null) }
 
     LaunchedEffect(scrollToTopToken) {
         if (scrollToTopToken > handledScrollToTopToken) {
@@ -617,28 +648,44 @@ internal fun AlbumDetailScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         } else {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onOpenArtist(album.albumArtist) }
-                                    .padding(vertical = 4.dp, horizontal = 2.dp)
-                                    .testTag("album_detail_artist_link"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    text = album.albumArtist,
+                            val albumArtistParts = remember(album.albumArtist) {
+                                LibraryCatalog.splitArtistLabelParts(album.albumArtist)
+                            }
+                            if (albumArtistParts.size > 1) {
+                                ClickableArtistText(
+                                    rawArtist = album.albumArtist,
+                                    onArtistClick = onOpenArtist,
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = accent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    maxLines = 2,
+                                    modifier = Modifier
+                                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                                        .testTag("album_detail_artist_link"),
                                 )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(16.dp),
-                                )
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onOpenArtist(albumArtistParts.first()) }
+                                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                                        .testTag("album_detail_artist_link"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = album.albumArtist,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = accent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = accent,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         }
                         Text(
@@ -666,13 +713,24 @@ internal fun AlbumDetailScreen(
                     isSelected = track.id == currentTrackId,
                     isPlaying = isPlaying,
                     subtitleText = if (showArtist) normalizedTrackArtist else null,
-                    onSubtitleClick = if (showArtist) {
-                        { onOpenArtist(normalizedTrackArtist) }
-                    } else null,
+                    onSubtitleClick = null,
+                    onArtistLinkClick = if (showArtist) onOpenArtist else null,
                     onClick = { onSelectTrack(track) },
+                    styleConfig = styleConfig,
+                    onViewDetails = { detailTrackForDialog = track },
+                    onDeleteTrack = { onDeleteTrack(track.id) },
+                    onShowMessage = onShowMessage,
                 )
             }
         }
+    }
+
+    detailTrackForDialog?.let { target ->
+        TrackDetailsDialog(
+            track = target,
+            onDismiss = { detailTrackForDialog = null },
+            onCopied = onShowMessage,
+        )
     }
 }
 
@@ -711,6 +769,7 @@ private fun DetailTopBar(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DetailTrackRow(
     track: TrackItem,
@@ -719,14 +778,23 @@ private fun DetailTrackRow(
     isPlaying: Boolean,
     subtitleText: String?,
     onSubtitleClick: (() -> Unit)?,
+    onArtistLinkClick: ((String) -> Unit)? = null,
     onClick: () -> Unit,
+    styleConfig: LyricStyleConfig = LyricStyleConfig(),
+    onViewDetails: () -> Unit = {},
+    onDeleteTrack: () -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    var showTrackMenu by remember(track.id) { mutableStateOf(false) }
     val accent = Color(track.accentHex)
     val lyricBadge = remember(track.ttmlXml) {
         if (track.ttmlXml.isNullOrBlank()) null
         else LyricFormatParser.detectFormatLabel(track.ttmlXml)
     }
 
+    Box(modifier = Modifier.fillMaxWidth()) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -740,7 +808,13 @@ private fun DetailTrackRow(
                 color = if (isSelected) accent.copy(alpha = 0.55f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
                 shape = RoundedCornerShape(16.dp),
             )
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    showTrackMenu = true
+                },
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("detail_track_row_${track.id}"),
         verticalAlignment = Alignment.CenterVertically,
@@ -805,21 +879,31 @@ private fun DetailTrackRow(
                 overflow = TextOverflow.Ellipsis,
             )
             if (!subtitleText.isNullOrBlank()) {
-                Text(
-                    text = subtitleText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = if (onSubtitleClick != null) {
-                        Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onSubtitleClick)
-                            .padding(vertical = 2.dp)
-                    } else {
-                        Modifier
-                    },
-                )
+                if (onArtistLinkClick != null) {
+                    ClickableArtistText(
+                        rawArtist = subtitleText,
+                        onArtistClick = onArtistLinkClick,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 2.dp),
+                    )
+                } else {
+                    Text(
+                        text = subtitleText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (onSubtitleClick != null) {
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onSubtitleClick)
+                                .padding(vertical = 2.dp)
+                        } else {
+                            Modifier
+                        },
+                    )
+                }
             }
         }
 
@@ -856,6 +940,18 @@ private fun DetailTrackRow(
                 }
             }
         }
+    }
+
+    TrackActionDropdownMenu(
+        expanded = showTrackMenu,
+        track = track,
+        styleConfig = styleConfig,
+        onDismiss = { showTrackMenu = false },
+        onViewDetails = onViewDetails,
+        onShare = { TrackActionHelper.shareTrack(context, track)?.let(onShowMessage) },
+        onOpenExternal = { app -> TrackActionHelper.openInExternalApp(context, track, app)?.let(onShowMessage) },
+        onRemove = onDeleteTrack,
+    )
     }
 }
 
