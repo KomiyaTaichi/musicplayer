@@ -33,24 +33,59 @@ jobs:
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          STORE_PASSWORD_FALLBACK: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::缺少固定簽名 Secrets：請在 GitHub Repository Settings -> Secrets and variables -> Actions 設定 KEYSTORE_BASE64、STORE_PASSWORD、KEY_PASSWORD。"
+          EFFECTIVE_STORE_PASSWORD="${KEYSTORE_PASSWORD:-$STORE_PASSWORD_FALLBACK}"
+          EFFECTIVE_KEY_ALIAS="${KEY_ALIAS:-upload}"
+          KEYSTORE_PATH="${{ github.workspace }}/my-upload-key.jks"
+
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$EFFECTIVE_STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::缺少固定簽名 Secrets：請在 GitHub Repository Settings -> Secrets and variables -> Actions 設定 KEYSTORE_BASE64、KEYSTORE_PASSWORD（或 STORE_PASSWORD）、KEY_ALIAS、KEY_PASSWORD。"
             exit 1
           fi
-          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "${{ github.workspace }}/my-upload-key.jks"
-          ls -lh "${{ github.workspace }}/my-upload-key.jks"
+
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$KEYSTORE_PATH"
+          KS_LIST="$(keytool -list -keystore "$KEYSTORE_PATH" -storepass "$EFFECTIVE_STORE_PASSWORD")"
+          echo "$KS_LIST" | grep -i "Keystore type:" || true
+
+          if echo "$KS_LIST" | grep -qi "Keystore type: PKCS12"; then
+            # PKCS12 does not support separate store/key passwords; JDK uses store password for the key entry.
+            if [ "$EFFECTIVE_KEY_ALIAS" != "upload" ]; then
+              keytool -changealias \
+                -keystore "$KEYSTORE_PATH" \
+                -storepass "$EFFECTIVE_STORE_PASSWORD" \
+                -alias "$EFFECTIVE_KEY_ALIAS" \
+                -destalias "upload"
+            fi
+            EFFECTIVE_KEY_PASSWORD="$EFFECTIVE_STORE_PASSWORD"
+          else
+            if [ "$EFFECTIVE_KEY_ALIAS" != "upload" ]; then
+              keytool -changealias \
+                -keystore "$KEYSTORE_PATH" \
+                -storepass "$EFFECTIVE_STORE_PASSWORD" \
+                -alias "$EFFECTIVE_KEY_ALIAS" \
+                -destalias "upload" \
+                -keypass "$KEY_PASSWORD"
+            fi
+            EFFECTIVE_KEY_PASSWORD="$KEY_PASSWORD"
+          fi
+
+          echo "::add-mask::$EFFECTIVE_STORE_PASSWORD"
+          echo "::add-mask::$EFFECTIVE_KEY_PASSWORD"
+          {
+            echo "KEYSTORE_PATH=$KEYSTORE_PATH"
+            echo "STORE_PASSWORD=$EFFECTIVE_STORE_PASSWORD"
+            echo "KEY_PASSWORD=$EFFECTIVE_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+          ls -lh "$KEYSTORE_PATH"
 
       - name: 賦予 gradlew 執行權限
         run: chmod +x gradlew
 
       - name: 構建 Release APK
-        env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease --stacktrace
 
       - name: 上傳 Release APK
