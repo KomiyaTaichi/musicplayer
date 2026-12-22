@@ -16,12 +16,14 @@ class LibraryCatalogTest {
         artist: String,
         album: String,
         durationMs: Long = 180_000L,
+        albumArtist: String = "",
     ) = TrackItem(
         id = id,
         title = title,
         artist = artist,
         album = album,
         durationMs = durationMs,
+        albumArtist = albumArtist,
     )
 
     @Test
@@ -33,34 +35,40 @@ class LibraryCatalogTest {
     }
 
     @Test
-    fun groupByAlbum_resolvesSingleMajorityAndVariousArtists() {
+    fun groupByAlbum_requiresMatchingAlbumNameAndAlbumArtist() {
         val tracks = listOf(
-            track("1", "Song 1", "Artist A", "Solo Album"),
-            track("2", "Song 2", "Artist A", "Solo Album"),
-            track("3", "Song 3", "Artist B", "Mixed Majority"),
-            track("4", "Song 4", "Artist B", "Mixed Majority"),
-            track("5", "Song 5", "Artist B feat. C", "Mixed Majority"),
-            track("6", "Song 6", "Artist X", "Compilation"),
-            track("7", "Song 7", "Artist Y", "Compilation"),
+            track("1", "Song 1", "Artist A", "Greatest Hits"),
+            track("2", "Song 2", "Artist B", "Greatest Hits"),
+            track("3", "Song 3", "Artist C", "Shared Album", albumArtist = "Artist C"),
+            track("4", "Song 4", "Artist C feat. D", "Shared Album", albumArtist = "Artist C"),
+            track("5", "Song 5", "Artist X", "Compilation", albumArtist = "Various Artists"),
+            track("6", "Song 6", "Artist Y", "Compilation", albumArtist = "Various Artists"),
         )
 
-        val albums = LibraryCatalog.groupByAlbum(tracks).associateBy { it.name }
-        assertEquals(3, albums.size)
+        val albums = LibraryCatalog.groupByAlbum(tracks)
+        assertEquals(4, albums.size)
 
-        val solo = albums.getValue("Solo Album")
-        assertEquals("Artist A", solo.albumArtist)
-        assertFalse(solo.isVariousArtists)
-        assertTrue(solo.tracks.none { LibraryCatalog.shouldShowTrackArtistInAlbum(it.artist, solo.albumArtist) })
+        val hitsA = LibraryCatalog.findAlbum(tracks, "Greatest Hits", "Artist A")
+        val hitsB = LibraryCatalog.findAlbum(tracks, "Greatest Hits", "Artist B")
+        assertNotNull(hitsA)
+        assertNotNull(hitsB)
+        assertEquals("Artist A", hitsA!!.albumArtist)
+        assertEquals("Artist B", hitsB!!.albumArtist)
+        assertEquals(1, hitsA.tracks.size)
+        assertEquals(1, hitsB.tracks.size)
 
-        val mixed = albums.getValue("Mixed Majority")
-        assertEquals("Artist B", mixed.albumArtist)
-        assertFalse(mixed.isVariousArtists)
-        assertFalse(LibraryCatalog.shouldShowTrackArtistInAlbum(mixed.tracks[0].artist, mixed.albumArtist))
-        assertTrue(LibraryCatalog.shouldShowTrackArtistInAlbum(mixed.tracks[2].artist, mixed.albumArtist))
+        val shared = LibraryCatalog.findAlbum(tracks, "Shared Album", "Artist C")
+        assertNotNull(shared)
+        assertEquals("Artist C", shared!!.albumArtist)
+        assertEquals(2, shared.tracks.size)
+        assertFalse(LibraryCatalog.shouldShowTrackArtistInAlbum(shared.tracks[0].artist, shared.albumArtist))
+        assertTrue(LibraryCatalog.shouldShowTrackArtistInAlbum(shared.tracks[1].artist, shared.albumArtist))
 
-        val compilation = albums.getValue("Compilation")
-        assertEquals(LibraryCatalog.VARIOUS_ARTISTS, compilation.albumArtist)
+        val compilation = LibraryCatalog.findAlbum(tracks, "Compilation", "Various Artists")
+        assertNotNull(compilation)
+        assertEquals("Various Artists", compilation!!.albumArtist)
         assertTrue(compilation.isVariousArtists)
+        assertEquals(2, compilation.tracks.size)
         assertTrue(compilation.tracks.all { LibraryCatalog.shouldShowTrackArtistInAlbum(it.artist, compilation.albumArtist) })
     }
 

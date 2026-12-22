@@ -32,7 +32,9 @@ data class AlbumGroup(
     val tracks: List<TrackItem>,
     val totalDurationMs: Long,
     val coverTrack: TrackItem?,
-)
+) {
+    val key: String get() = LibraryCatalog.albumKey(name, albumArtist)
+}
 
 @Immutable
 data class ArtistGroup(
@@ -62,6 +64,24 @@ object LibraryCatalog {
 
     fun normalizeAlbumName(raw: String?): String =
         raw?.trim()?.takeIf { it.isNotEmpty() } ?: UNKNOWN_ALBUM
+
+    fun albumKey(rawAlbumName: String, rawAlbumArtist: String): String =
+        "${normalizeAlbumName(rawAlbumName).lowercase()}\u0000${normalizeArtistName(rawAlbumArtist).lowercase()}"
+
+    fun resolveTrackAlbumArtist(track: TrackItem): String {
+        val explicit = track.albumArtist.trim()
+        if (explicit.isNotEmpty() && !explicit.equals("<unknown>", ignoreCase = true)) {
+            return explicit
+        }
+        return normalizeArtistName(track.artist)
+    }
+
+    fun isVariousArtistsLabel(rawArtist: String): Boolean {
+        return when (rawArtist.trim().lowercase()) {
+            VARIOUS_ARTISTS.lowercase(), "various artists", "various", "v.a.", "va", "群星" -> true
+            else -> false
+        }
+    }
 
     /**
      * Splits an artist/album-artist string into distinct artists using `/`, `+`, `&`, and `、`.
@@ -151,11 +171,16 @@ object LibraryCatalog {
 
     fun groupByAlbum(tracks: List<TrackItem>): List<AlbumGroup> {
         if (tracks.isEmpty()) return emptyList()
-        val grouped = tracks.groupBy { normalizeAlbumName(it.album) }
-        return grouped.entries.map { (albumName, albumTracks) ->
-            val (albumArtist, isVarious) = resolveAlbumArtist(albumTracks)
+        val grouped = tracks.groupBy { track ->
+            albumKey(normalizeAlbumName(track.album), resolveTrackAlbumArtist(track))
+        }
+        return grouped.values.map { albumTracks ->
+            val first = albumTracks.first()
+            val albumName = normalizeAlbumName(first.album)
+            val albumArtist = resolveTrackAlbumArtist(first)
+            val isVarious = isVariousArtistsLabel(albumArtist)
             val cover = albumTracks.firstOrNull { !it.coverUri.isNullOrBlank() || !it.coverDrawableKey.isNullOrBlank() }
-                ?: albumTracks.firstOrNull()
+                ?: first
             AlbumGroup(
                 name = albumName,
                 albumArtist = albumArtist,
@@ -167,17 +192,30 @@ object LibraryCatalog {
         }.sortedWith(
             compareBy<AlbumGroup> { it.name == UNKNOWN_ALBUM }
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.albumArtist }
         )
     }
 
     fun groupByArtist(tracks: List<TrackItem>): List<ArtistGroup> {
         if (tracks.isEmpty()) return emptyList()
-        val allAlbumsByName = groupByAlbum(tracks).associateBy { it.name }
+        val allAlbumsByKey = groupByAlbum(tracks).associateBy { it.key }
         val buckets = linkedMapOf<String, MutableList<TrackItem>>()
         val displayNames = linkedMapOf<String, String>()
 
         for (track in tracks) {
-            val artistNames = splitArtists(track.artist, track.title)
+            val artistNames = splitArtists(track.artist, track.title).toMutableList()
+            val explicitAlbumArtist = track.albumArtist.trim()
+            if (explicitAlbumArtist.isNotEmpty() &&
+                !explicitAlbumArtist.equals("<unknown>", ignoreCase = true) &&
+                !isVariousArtistsLabel(explicitAlbumArtist)
+            ) {
+                val seen = artistNames.mapTo(HashSet()) { it.lowercase() }
+                for (part in splitArtistLabelParts(explicitAlbumArtist)) {
+                    if (seen.add(part.lowercase())) {
+                        artistNames.add(part)
+                    }
+                }
+            }
             for (artistName in artistNames) {
                 val key = artistName.lowercase()
                 displayNames.putIfAbsent(key, artistName)
@@ -188,11 +226,14 @@ object LibraryCatalog {
         return buckets.entries.map { (key, artistTracks) ->
             val artistName = displayNames[key] ?: UNKNOWN_ARTIST
             val distinctTracks = artistTracks.distinctBy { it.id }
-            val albumNames = distinctTracks.map { normalizeAlbumName(it.album) }.distinct()
-            val artistAlbums = albumNames.mapNotNull { allAlbumsByName[it] }
+            val albumKeys = distinctTracks.map {
+                albumKey(normalizeAlbumName(it.album), resolveTrackAlbumArtist(it))
+            }.distinct()
+            val artistAlbums = albumKeys.mapNotNull { allAlbumsByKey[it] }
                 .sortedWith(
                     compareBy<AlbumGroup> { it.name == UNKNOWN_ALBUM }
                         .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+                        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.albumArtist }
                 )
             val cover = distinctTracks.firstOrNull { !it.coverUri.isNullOrBlank() || !it.coverDrawableKey.isNullOrBlank() }
                 ?: distinctTracks.firstOrNull()
@@ -216,22 +257,29 @@ object LibraryCatalog {
             ?: artists.firstOrNull { it.name.equals(target, ignoreCase = true) }
     }
 
-    fun findAlbum(tracks: List<TrackItem>, rawAlbumName: String, artistHint: String? = null): AlbumGroup? {
+    fun findAlbumInGroups(
+        albums: List<AlbumGroup>,
+        rawAlbumName: String,
+        artistHint: String? = null,
+    ): AlbumGroup? {
         val target = normalizeAlbumName(rawAlbumName)
-        val albums = groupByAlbum(tracks)
-        val exact = albums.firstOrNull { it.name == target }
-            ?: albums.firstOrNull { it.name.equals(target, ignoreCase = true) }
-        if (exact != null) return exact
+        val sameName = albums.filter { it.name.equals(target, ignoreCase = true) }
+        if (sameName.isEmpty()) return null
         if (!artistHint.isNullOrBlank()) {
             val normalizedHint = normalizeArtistName(artistHint)
-            return albums.firstOrNull { album ->
-                album.name.equals(target, ignoreCase = true) &&
-                    album.tracks.any { track ->
+            sameName.firstOrNull { it.albumArtist.equals(normalizedHint, ignoreCase = true) }?.let { return it }
+            sameName.firstOrNull { album ->
+                album.tracks.any { track ->
+                    resolveTrackAlbumArtist(track).equals(normalizedHint, ignoreCase = true) ||
                         splitArtists(track.artist, track.title)
                             .any { it.equals(normalizedHint, ignoreCase = true) }
-                    }
-            }
+                }
+            }?.let { return it }
         }
-        return null
+        return sameName.firstOrNull { it.name == target } ?: sameName.firstOrNull()
+    }
+
+    fun findAlbum(tracks: List<TrackItem>, rawAlbumName: String, artistHint: String? = null): AlbumGroup? {
+        return findAlbumInGroups(groupByAlbum(tracks), rawAlbumName, artistHint)
     }
 }

@@ -72,6 +72,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.model.LibraryCatalog
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
@@ -584,7 +585,9 @@ private fun CompactTrackHeader(
                 softWrap = false,
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .clickable { onOpenAlbum(displayAlbum, displayArtist) }
+                    .clickable {
+                        onOpenAlbum(displayAlbum, LibraryCatalog.resolveTrackAlbumArtist(track))
+                    }
                     .padding(horizontal = 2.dp, vertical = 1.dp)
                     .basicMarquee(
                         iterations = Int.MAX_VALUE,
@@ -644,6 +647,7 @@ private fun TrackMetadataHeader(
             ArtistAlbumInlineRow(
                 displayArtist = displayArtist,
                 displayAlbum = displayAlbum,
+                albumArtistHint = LibraryCatalog.resolveTrackAlbumArtist(track),
                 onOpenArtist = onOpenArtist,
                 onOpenAlbum = onOpenAlbum,
                 modifier = Modifier.fillMaxWidth(),
@@ -692,6 +696,7 @@ private fun TrackMetadataHeader(
 private fun ArtistAlbumInlineRow(
     displayArtist: String,
     displayAlbum: String,
+    albumArtistHint: String,
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String, String?) -> Unit,
     modifier: Modifier = Modifier,
@@ -724,7 +729,7 @@ private fun ArtistAlbumInlineRow(
                 softWrap = false,
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .clickable { onOpenAlbum(displayAlbum, displayArtist) }
+                    .clickable { onOpenAlbum(displayAlbum, albumArtistHint) }
                     .padding(horizontal = 3.dp, vertical = 2.dp)
                     .basicMarquee(
                         iterations = Int.MAX_VALUE,

@@ -1370,6 +1370,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val newArtist = if (isPlaceholderArtist) {
             extracted.artist?.takeIf { it.isNotBlank() } ?: track.artist
         } else track.artist
+        val newAlbumArtist = track.albumArtist.takeIf { it.isNotBlank() }
+            ?: extracted.albumArtist.orEmpty()
         val newAlbum = if (isPlaceholderAlbum || track.artist.equals("Local Folder", ignoreCase = true)) {
             extracted.album?.takeIf { it.isNotBlank() } ?: track.album
         } else track.album
@@ -1391,6 +1393,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             title = newTitle,
             artist = newArtist,
             album = newAlbum,
+            albumArtist = newAlbumArtist,
             durationMs = newDuration,
             coverUri = newCover,
             ttmlXml = newLyrics,
@@ -1450,6 +1453,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             title = extracted.title?.takeIf { it.isNotBlank() } ?: fallbackName,
             artist = extracted.artist?.takeIf { it.isNotBlank() } ?: "Unknown Artist",
             album = extracted.album?.takeIf { it.isNotBlank() } ?: "Local Import",
+            albumArtist = extracted.albumArtist.orEmpty(),
             durationMs = extracted.durationMs,
             audioUri = uri.toString(),
             coverUri = extracted.coverUri,

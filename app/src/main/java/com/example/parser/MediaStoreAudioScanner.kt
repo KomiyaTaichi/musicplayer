@@ -45,6 +45,7 @@ object MediaStoreAudioScanner {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             projectionList.add(MediaStore.Audio.Media.BITRATE)
+            projectionList.add(MediaStore.Audio.Media.ALBUM_ARTIST)
         }
         val projection = projectionList.toTypedArray()
         // Do not filter by IS_MUSIC or DURATION so short audio files are never omitted.
@@ -79,6 +80,9 @@ object MediaStoreAudioScanner {
                 val bitrateCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     cursor.getColumnIndex(MediaStore.Audio.Media.BITRATE)
                 } else -1
+                val albumArtistCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ARTIST)
+                } else -1
 
                 val albumArtBaseUri = Uri.parse("content://media/external/audio/albumart")
 
@@ -96,6 +100,11 @@ object MediaStoreAudioScanner {
 
                     val rawAlbum = if (albumCol >= 0) cursor.getString(albumCol) else null
                     val album = rawAlbum?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "System Library"
+
+                    val rawAlbumArtist = if (albumArtistCol >= 0 && !cursor.isNull(albumArtistCol)) {
+                        cursor.getString(albumArtistCol)
+                    } else null
+                    val albumArtist = rawAlbumArtist?.takeIf { it.isNotBlank() && it != "<unknown>" }.orEmpty()
 
                     val albumId = if (albumIdCol >= 0) cursor.getLong(albumIdCol) else -1L
                     val coverUri = if (albumId > 0L) {
@@ -135,6 +144,7 @@ object MediaStoreAudioScanner {
                             title = title,
                             artist = artist,
                             album = album,
+                            albumArtist = albumArtist,
                             durationMs = durationMs.coerceAtLeast(0L),
                             audioUri = contentUri.toString(),
                             coverUri = coverUri,

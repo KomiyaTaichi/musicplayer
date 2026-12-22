@@ -385,6 +385,7 @@ data class TrackItem(
     val artist: String,
     val album: String,
     val durationMs: Long,
+    val albumArtist: String = "",
     val audioUri: String? = null,
     val coverUri: String? = null,
     val coverDrawableKey: String? = null,

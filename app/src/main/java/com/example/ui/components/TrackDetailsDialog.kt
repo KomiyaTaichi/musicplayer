@@ -221,6 +221,9 @@ fun TrackDetailsDialog(
                     if (splitArtists.size > 1) {
                         DetailInfoRow("拆分藝術家", splitArtists.joinToString(" / "))
                     }
+                    if (track.albumArtist.isNotBlank()) {
+                        DetailInfoRow("專輯藝術家", track.albumArtist)
+                    }
                     DetailInfoRow("專輯", LibraryCatalog.normalizeAlbumName(track.album))
                     DetailInfoRow("時長", TtmlTimeParser.formatTimestamp(track.durationMs))
                     DetailInfoRow("目前歌詞格式", lyricLabel)

@@ -258,10 +258,10 @@ internal fun AlbumsCategoryGrid(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(items = albums, key = { it.name }) { album ->
+        items(items = albums, key = { it.key }) { album ->
             AlbumCard(
                 album = album,
-                onClick = { onOpenAlbum(album.name, album.albumArtist.takeUnless { album.isVariousArtists }) },
+                onClick = { onOpenAlbum(album.name, album.albumArtist) },
                 onArtistClick = if (!album.isVariousArtists) {
                     { onOpenArtist(album.albumArtist) }
                 } else null,
@@ -501,7 +501,9 @@ internal fun ArtistDetailScreen(
                             isSelected = track.id == currentTrackId,
                             isPlaying = isPlaying,
                             subtitleText = albumName,
-                            onSubtitleClick = { onOpenAlbum(albumName, artist.name) },
+                            onSubtitleClick = {
+                                onOpenAlbum(albumName, LibraryCatalog.resolveTrackAlbumArtist(track))
+                            },
                             onClick = { onSelectTrack(track) },
                             styleConfig = styleConfig,
                             onViewDetails = { detailTrackForDialog = track },
@@ -521,10 +523,10 @@ internal fun ArtistDetailScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(items = artist.albums, key = { it.name }) { album ->
+                    items(items = artist.albums, key = { it.key }) { album ->
                         AlbumCard(
                             album = album,
-                            onClick = { onOpenAlbum(album.name, artist.name) },
+                            onClick = { onOpenAlbum(album.name, album.albumArtist) },
                             onArtistClick = null,
                         )
                     }
@@ -643,11 +645,12 @@ internal fun AlbumDetailScreen(
                         )
                         if (album.isVariousArtists) {
                             Text(
-                                text = stringResource(R.string.library_various_artists),
+                                text = album.albumArtist.ifBlank { stringResource(R.string.library_various_artists) },
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("album_detail_artist_label"),
                             )
                         } else {
                             val albumArtistParts = remember(album.albumArtist) {

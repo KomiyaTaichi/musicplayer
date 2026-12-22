@@ -173,6 +173,7 @@ object TrackDeduplicator {
 
         val bestTitle = pickRichText(primary.title, secondary.title, emptySet())
         val bestArtist = pickRichText(primary.artist, secondary.artist, placeholderArtists)
+        val bestAlbumArtist = pickRichText(primary.albumArtist, secondary.albumArtist, placeholderArtists)
         val bestAlbum = pickRichText(primary.album, secondary.album, placeholderAlbums)
         val bestLyrics = pickBestLyrics(primary.ttmlXml, secondary.ttmlXml)
         val bestCover = primary.coverUri?.takeIf { it.isNotBlank() }
@@ -200,6 +201,7 @@ object TrackDeduplicator {
             title = bestTitle,
             artist = bestArtist,
             album = bestAlbum,
+            albumArtist = bestAlbumArtist,
             durationMs = bestDuration,
             audioUri = primary.audioUri?.takeIf { it.isNotBlank() } ?: secondary.audioUri,
             coverUri = bestCover,

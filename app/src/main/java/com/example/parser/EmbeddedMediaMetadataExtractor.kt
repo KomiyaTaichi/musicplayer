@@ -16,6 +16,7 @@ import java.nio.charset.Charset
 data class ExtractedAudioMetadata(
     val title: String? = null,
     val artist: String? = null,
+    val albumArtist: String? = null,
     val album: String? = null,
     val durationMs: Long = 180_000L,
     val coverUri: String? = null,
@@ -43,6 +44,7 @@ object EmbeddedMediaMetadataExtractor {
         val retriever = MediaMetadataRetriever()
         var title: String? = null
         var artist: String? = null
+        var albumArtist: String? = null
         var album: String? = null
         var duration = 180_000L
         var coverBytes: ByteArray? = null
@@ -51,6 +53,7 @@ object EmbeddedMediaMetadataExtractor {
             retriever.setDataSource(context, uri)
             title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
             artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+            albumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
             album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let {
                 duration = it.coerceAtLeast(0L)
@@ -106,6 +109,7 @@ object EmbeddedMediaMetadataExtractor {
         return ExtractedAudioMetadata(
             title = title?.takeIf { it.isNotBlank() },
             artist = artist?.takeIf { it.isNotBlank() },
+            albumArtist = albumArtist?.takeIf { it.isNotBlank() && it != "<unknown>" },
             album = album?.takeIf { it.isNotBlank() },
             durationMs = duration,
             coverUri = savedCoverUri,

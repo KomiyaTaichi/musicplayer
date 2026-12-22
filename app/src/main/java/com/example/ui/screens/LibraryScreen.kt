@@ -349,8 +349,7 @@ fun LibraryScreen(
                     }
                     is LibraryDetailTarget.Album -> {
                         val albumGroup = remember(albums, detail.name, detail.artistHint) {
-                            albums.firstOrNull { it.name == detail.name }
-                                ?: albums.firstOrNull { it.name.equals(detail.name, ignoreCase = true) }
+                            LibraryCatalog.findAlbumInGroups(albums, detail.name, detail.artistHint)
                         }
                         AlbumDetailScreen(
                             albumName = detail.name,
@@ -925,7 +924,9 @@ fun LibraryScreen(
                                 modifier = Modifier
                                     .weight(1f, fill = false)
                                     .clip(RoundedCornerShape(6.dp))
-                                    .clickable { openAlbumDetail(displayAlbum, displayArtist) }
+                                    .clickable {
+                                        openAlbumDetail(displayAlbum, LibraryCatalog.resolveTrackAlbumArtist(track))
+                                    }
                                     .padding(vertical = 1.dp)
                                     .testTag("track_album_link_${track.id}"),
                             )
