@@ -1,8 +1,11 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,8 +19,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -29,10 +35,14 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -40,19 +50,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.LibrarySortField
 import com.example.model.LibrarySortOption
@@ -63,7 +79,11 @@ import com.example.parser.SameFolderTtmlFinder
 import com.example.parser.TtmlTimeParser
 import com.example.ui.FolderScanProgress
 import com.example.ui.components.TrackCoverImage
+import kotlinx.coroutines.launch
 
+private const val LIBRARY_HEADER_ITEM_COUNT = 5
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
     tracks: List<TrackItem>,
@@ -74,6 +94,7 @@ fun LibraryScreen(
     sortOption: LibrarySortOption = LibrarySortOption(),
     onUpdateSortOption: (LibrarySortOption) -> Unit = {},
     onScanSystemMediaStore: () -> Unit = {},
+    onRefreshLibrary: () -> Unit = {},
     onSelectTrack: (TrackItem) -> Unit,
     onImportAudio: () -> Unit,
     onImportTtmlForCurrent: () -> Unit,
@@ -83,29 +104,101 @@ fun LibraryScreen(
     onRescanSameFolderTtml: () -> Unit,
     onClearAuthorizedFolders: () -> Unit,
     onDeleteTrack: (String) -> Unit,
+    removedTracks: List<TrackItem> = emptyList(),
+    onRestoreTrack: (String) -> Unit = {},
+    onRestoreAllRemoved: () -> Unit = {},
+    scrollToTopToken: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
+    var showTrashScreen by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val currentTrackIndex = remember(tracks, currentTrackId) {
+        if (currentTrackId == null) -1 else tracks.indexOfFirst { it.id == currentTrackId }
+    }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag("library_list"),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    LaunchedEffect(scrollToTopToken) {
+        if (scrollToTopToken > 0 && !showTrashScreen) {
+            listState.animateScrollToItem(0)
+        }
+    }
+
+    if (showTrashScreen) {
+        RemovedTracksScreen(
+            removedTracks = removedTracks,
+            onBack = { showTrashScreen = false },
+            onRestoreTrack = onRestoreTrack,
+            onRestoreAll = onRestoreAllRemoved,
+            modifier = modifier,
+        )
+        return
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        PullToRefreshBox(
+            isRefreshing = scanProgress.isScanning,
+            onRefresh = onRefreshLibrary,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("library_pull_refresh"),
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("library_list"),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 88.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.library_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Color.White,
-                )
-                Text(
-                    text = stringResource(R.string.library_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.library_title),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.library_subtitle),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Box(contentAlignment = Alignment.TopEnd) {
+                    IconButton(
+                        onClick = { showTrashScreen = true },
+                        modifier = Modifier.testTag("open_trash_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = stringResource(R.string.cd_open_trash),
+                            tint = if (removedTracks.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f),
+                        )
+                    }
+                    if (removedTracks.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 6.dp, end = 6.dp)
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (removedTracks.size > 99) "99+" else removedTracks.size.toString(),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                fontSize = 9.sp,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -189,8 +282,8 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White.copy(alpha = 0.05f))
-                    .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f), RoundedCornerShape(18.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -209,7 +302,7 @@ fun LibraryScreen(
                         Text(
                             text = "資料夾掃描與自動配對",
                             style = MaterialTheme.typography.titleSmall,
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
                             text = if (folderLabels.isEmpty()) {
@@ -373,8 +466,8 @@ fun LibraryScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color.White.copy(alpha = 0.04f))
-                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.70f))
+                        .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
                         .padding(vertical = 32.dp, horizontal = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -388,7 +481,7 @@ fun LibraryScreen(
                     Text(
                         text = stringResource(R.string.library_empty_title),
                         style = MaterialTheme.typography.titleMedium,
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         text = stringResource(R.string.library_empty_desc),
@@ -402,87 +495,283 @@ fun LibraryScreen(
         items(items = tracks, key = { it.id }) { track ->
             val isSelected = track.id == currentTrackId
             val accent = Color(track.accentHex)
+            var showTrackMenu by remember(track.id) { mutableStateOf(false) }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(
-                        if (isSelected) accent.copy(alpha = 0.14f)
-                        else Color.White.copy(alpha = 0.05f)
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = if (isSelected) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.07f),
-                        shape = RoundedCornerShape(18.dp),
-                    )
-                    .clickable { onSelectTrack(track) }
-                    .padding(10.dp)
-                    .testTag("track_row_${track.id}"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Row(
                     modifier = Modifier
-                        .size(58.dp)
-                        .clip(RoundedCornerShape(13.dp)),
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(
+                            if (isSelected) accent.copy(alpha = 0.14f)
+                            else MaterialTheme.colorScheme.surface.copy(alpha = 0.68f)
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (isSelected) accent.copy(alpha = 0.55f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
+                            shape = RoundedCornerShape(18.dp),
+                        )
+                        .combinedClickable(
+                            onClick = { onSelectTrack(track) },
+                            onLongClick = {
+                                if (!track.isDemo) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    showTrackMenu = true
+                                }
+                            },
+                        )
+                        .padding(10.dp)
+                        .testTag("track_row_${track.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    TrackCoverImage(track = track, contentDescription = "封面：${track.title}")
-                    if (isSelected && isPlaying) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.45f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.GraphicEq,
-                                contentDescription = "播放中",
-                                tint = accent,
-                                modifier = Modifier.size(26.dp),
-                            )
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(RoundedCornerShape(13.dp)),
+                    ) {
+                        TrackCoverImage(track = track, contentDescription = "封面：${track.title}")
+                        if (isSelected && isPlaying) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.45f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.GraphicEq,
+                                    contentDescription = "播放中",
+                                    tint = accent,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
                         }
                     }
-                }
 
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        text = track.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${track.artist} · ${TtmlTimeParser.formatTimestamp(track.durationMs)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val lyricBadge = remember(track.ttmlXml) {
-                            if (track.ttmlXml.isNullOrBlank()) null
-                            else LyricFormatParser.detectFormatLabel(track.ttmlXml)
-                        }
-                        if (lyricBadge != null) {
-                            TagPill(lyricBadge, accent)
-                        } else {
-                            TagPill("無歌詞", MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${track.artist} · ${TtmlTimeParser.formatTimestamp(track.durationMs)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val lyricBadge = remember(track.ttmlXml) {
+                                if (track.ttmlXml.isNullOrBlank()) null
+                                else LyricFormatParser.detectFormatLabel(track.ttmlXml)
+                            }
+                            if (lyricBadge != null) {
+                                TagPill(lyricBadge, accent)
+                            } else {
+                                TagPill("無歌詞", MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
 
                 if (!track.isDemo) {
-                    IconButton(
-                        onClick = { onDeleteTrack(track.id) },
-                        modifier = Modifier.testTag("delete_track_${track.id}"),
+                    DropdownMenu(
+                        expanded = showTrackMenu,
+                        onDismissRequest = { showTrackMenu = false },
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "移除曲目",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.library_remove_from_library)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            },
+                            onClick = {
+                                showTrackMenu = false
+                                onDeleteTrack(track.id)
+                            },
+                            modifier = Modifier.testTag("remove_track_menu_${track.id}"),
                         )
+                    }
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(24.dp)) }
+        }
+        }
+
+        if (currentTrackIndex >= 0) {
+            FloatingActionButton(
+                onClick = {
+                    scope.launch {
+                        listState.animateScrollToItem(LIBRARY_HEADER_ITEM_COUNT + currentTrackIndex)
+                    }
+                },
+                shape = CircleShape,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 20.dp, bottom = 20.dp)
+                    .testTag("locate_current_track_fab"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MyLocation,
+                    contentDescription = stringResource(R.string.cd_locate_current_track),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemovedTracksScreen(
+    removedTracks: List<TrackItem>,
+    onBack: () -> Unit,
+    onRestoreTrack: (String) -> Unit,
+    onRestoreAll: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BackHandler(onBack = onBack)
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("removed_tracks_list"),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("trash_back_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.library_trash_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.library_trash_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (removedTracks.isNotEmpty()) {
+                    TextButton(
+                        onClick = onRestoreAll,
+                        modifier = Modifier.testTag("restore_all_tracks_button"),
+                    ) {
+                        Text(stringResource(R.string.library_restore_all))
+                    }
+                }
+            }
+        }
+
+        if (removedTracks.isEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.70f))
+                        .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+                        .padding(vertical = 40.dp, horizontal = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.size(38.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.library_trash_empty),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                    )
+                }
+            }
+        }
+
+        items(items = removedTracks, key = { it.id }) { track ->
+            val accent = Color(track.accentHex)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.70f))
+                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
+                    .padding(10.dp)
+                    .testTag("removed_track_row_${track.id}"),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(RoundedCornerShape(13.dp)),
+                ) {
+                    TrackCoverImage(track = track, contentDescription = "封面：${track.title}")
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${track.artist} · ${track.album} · ${TtmlTimeParser.formatTimestamp(track.durationMs)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(
+                            onClick = { onRestoreTrack(track.id) },
+                            modifier = Modifier.testTag("restore_track_${track.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestoreFromTrash,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.size(6.dp))
+                            Text(
+                                text = stringResource(R.string.library_restore_track),
+                                color = accent,
+                            )
+                        }
                     }
                 }
             }

@@ -29,6 +29,9 @@ class AudioPlaybackController(
     private val context: Context,
     private val scope: CoroutineScope,
     private val onTrackEnded: () -> Unit,
+    private val onSkipPrevious: () -> Unit = {},
+    private val onSkipNext: () -> Unit = {},
+    private val onPlayerClosed: () -> Unit = {},
 ) {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
@@ -43,9 +46,28 @@ class AudioPlaybackController(
     val durationMs: StateFlow<Long> = _durationMs.asStateFlow()
 
     private var tickerJob: Job? = null
-    private var pendingTrackLoad: Pair<TrackItem, Boolean>? = null
+    private var pendingTrackLoad: Triple<TrackItem, Boolean, Long>? = null
     private var loadedMediaId: String? = null
     private var lastMetadataKey: String? = null
+
+    private val notificationListener = object : PlaybackNotificationBridge.Listener {
+        override fun onNotificationSkipPrevious() {
+            onSkipPrevious()
+        }
+
+        override fun onNotificationSkipNext() {
+            onSkipNext()
+        }
+
+        override fun onNotificationPlayerClosed() {
+            stopTicker()
+            loadedMediaId = null
+            lastMetadataKey = null
+            _isPlaying.value = false
+            _positionMs.value = 0L
+            onPlayerClosed()
+        }
+    }
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -74,6 +96,7 @@ class AudioPlaybackController(
     }
 
     init {
+        PlaybackNotificationBridge.setListener(notificationListener)
         val token = SessionToken(context, ComponentName(context, YunmuMediaSessionService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
         controllerFuture = future
@@ -91,9 +114,9 @@ class AudioPlaybackController(
                     if (ctrl.isPlaying) startTicker()
 
                     // Flush any track load requested while connecting to the service
-                    pendingTrackLoad?.let { (track, autoPlay) ->
+                    pendingTrackLoad?.let { (track, autoPlay, initialPos) ->
                         pendingTrackLoad = null
-                        loadTrackInternal(ctrl, track, autoPlay)
+                        loadTrackInternal(ctrl, track, autoPlay, initialPos)
                     }
                 }
             },
@@ -101,14 +124,17 @@ class AudioPlaybackController(
         )
     }
 
-    fun loadTrack(track: TrackItem, autoPlay: Boolean) {
+    fun hasLoadedMediaItem(): Boolean = (controller?.mediaItemCount ?: 0) > 0
+
+    fun loadTrack(track: TrackItem, autoPlay: Boolean, initialPositionMs: Long = 0L) {
         if (track.audioUri.isNullOrBlank()) return
+        val clampedPos = initialPositionMs.coerceAtLeast(0L)
         val ctrl = controller
         if (ctrl == null) {
-            pendingTrackLoad = track to autoPlay
+            pendingTrackLoad = Triple(track, autoPlay, clampedPos)
             return
         }
-        loadTrackInternal(ctrl, track, autoPlay)
+        loadTrackInternal(ctrl, track, autoPlay, clampedPos)
     }
 
     fun updateCurrentCover(track: TrackItem) {
@@ -124,12 +150,44 @@ class AudioPlaybackController(
         ctrl.replaceMediaItem(ctrl.currentMediaItemIndex, updated)
     }
 
-    private fun loadTrackInternal(ctrl: MediaController, track: TrackItem, autoPlay: Boolean) {
+    private fun loadTrackInternal(
+        ctrl: MediaController,
+        track: TrackItem,
+        autoPlay: Boolean,
+        initialPositionMs: Long = 0L,
+    ) {
         val audioUri = track.audioUri ?: return
+        val matchesLoadedItem = ctrl.currentMediaItem?.mediaId == track.id
+        val hasActiveSession = matchesLoadedItem && (
+            ctrl.isPlaying ||
+                ctrl.playbackState == Player.STATE_READY ||
+                ctrl.playbackState == Player.STATE_BUFFERING
+            )
+        if (!autoPlay && hasActiveSession) {
+            loadedMediaId = track.id
+            lastMetadataKey = metadataKey(track)
+            _isPlaying.value = ctrl.isPlaying
+            _positionMs.value = ctrl.currentPosition.coerceAtLeast(0L)
+            val dur = ctrl.duration
+            if (dur > 0L && dur != C.TIME_UNSET) {
+                _durationMs.value = dur
+            } else if (track.durationMs > 0L) {
+                _durationMs.value = track.durationMs
+            }
+            if (ctrl.isPlaying) startTicker()
+            return
+        }
+
         loadedMediaId = track.id
         lastMetadataKey = metadataKey(track)
-        _durationMs.value = track.durationMs.coerceAtLeast(1000L)
-        _positionMs.value = 0L
+        val safeDuration = track.durationMs.coerceAtLeast(1000L)
+        val safeStartPos = if (track.durationMs > 0L) {
+            initialPositionMs.coerceIn(0L, track.durationMs)
+        } else {
+            initialPositionMs.coerceAtLeast(0L)
+        }
+        _durationMs.value = safeDuration
+        _positionMs.value = safeStartPos
 
         val mediaItem = MediaItem.Builder()
             .setMediaId(track.id)
@@ -137,7 +195,7 @@ class AudioPlaybackController(
             .setMediaMetadata(buildMetadata(track))
             .build()
 
-        ctrl.setMediaItem(mediaItem)
+        ctrl.setMediaItem(mediaItem, safeStartPos)
         ctrl.prepare()
         ctrl.playWhenReady = autoPlay
         if (autoPlay) startTicker()
@@ -213,6 +271,7 @@ class AudioPlaybackController(
     }
 
     fun release() {
+        PlaybackNotificationBridge.setListener(null)
         stopTicker()
         controller?.removeListener(listener)
         controllerFuture?.let { MediaController.releaseFuture(it) }

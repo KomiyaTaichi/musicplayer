@@ -6,11 +6,11 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.example.model.AppLanguage
 import com.example.model.LibrarySortField
 import com.example.model.LibrarySortOption
 import com.example.model.LyricAlignment
@@ -18,6 +18,7 @@ import com.example.model.LyricPresetId
 import com.example.model.LyricStyleConfig
 import com.example.model.PlaybackMode
 import com.example.model.SortDirection
+import com.example.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -27,11 +28,13 @@ class StylePreferencesRepository(private val context: Context) {
 
     private object Keys {
         val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
+        val FONT_WEIGHT = intPreferencesKey("font_weight")
         val RUBY_SIZE_RATIO = floatPreferencesKey("ruby_size_ratio")
         val LINE_SPACING_DP = floatPreferencesKey("line_spacing_dp")
         val SHOW_RUBY = booleanPreferencesKey("show_ruby")
         val SHOW_TRANSLATION = booleanPreferencesKey("show_translation")
         val SHOW_ROMANIZATION = booleanPreferencesKey("show_romanization")
+        val SHOW_SONG_PART = booleanPreferencesKey("show_song_part")
         val KARAOKE_SWEEP = booleanPreferencesKey("karaoke_sweep")
         val BLUR_INACTIVE = booleanPreferencesKey("blur_inactive")
         val GLOW_INTENSITY = floatPreferencesKey("glow_intensity")
@@ -46,20 +49,22 @@ class StylePreferencesRepository(private val context: Context) {
         val SORT_FIELD = stringPreferencesKey("library_sort_field")
         val SORT_DIRECTION = stringPreferencesKey("library_sort_direction")
         val PLAYBACK_MODE = stringPreferencesKey("playback_mode")
-        val APP_LANGUAGE = stringPreferencesKey("app_language")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
     }
 
     val styleConfigFlow: Flow<LyricStyleConfig> = context.styleDataStore.data.map { prefs ->
         LyricStyleConfig(
-            fontSizeSp = prefs[Keys.FONT_SIZE_SP] ?: 26f,
-            rubySizeRatio = prefs[Keys.RUBY_SIZE_RATIO] ?: 0.44f,
-            lineSpacingDp = prefs[Keys.LINE_SPACING_DP] ?: 26f,
+            fontSizeSp = (prefs[Keys.FONT_SIZE_SP] ?: 26f).coerceIn(18f, 75f),
+            fontWeight = (prefs[Keys.FONT_WEIGHT] ?: 600).coerceIn(100, 900),
+            rubySizeRatio = (prefs[Keys.RUBY_SIZE_RATIO] ?: 0.44f).coerceIn(0.25f, 1.0f),
+            lineSpacingDp = (prefs[Keys.LINE_SPACING_DP] ?: 26f).coerceIn(0f, 75f),
             showRuby = prefs[Keys.SHOW_RUBY] ?: true,
             showTranslation = prefs[Keys.SHOW_TRANSLATION] ?: true,
             showRomanization = prefs[Keys.SHOW_ROMANIZATION] ?: false,
+            showSongPart = prefs[Keys.SHOW_SONG_PART] ?: true,
             karaokeSweepEnabled = prefs[Keys.KARAOKE_SWEEP] ?: true,
             blurInactiveLines = prefs[Keys.BLUR_INACTIVE] ?: true,
-            glowIntensity = prefs[Keys.GLOW_INTENSITY] ?: 0.72f,
+            glowIntensity = (prefs[Keys.GLOW_INTENSITY] ?: 0.72f).coerceIn(0f, 2.0f),
             alignment = runCatching {
                 LyricAlignment.valueOf(prefs[Keys.ALIGNMENT] ?: LyricAlignment.START.name)
             }.getOrDefault(LyricAlignment.START),
@@ -76,15 +81,17 @@ class StylePreferencesRepository(private val context: Context) {
 
     suspend fun save(config: LyricStyleConfig) {
         context.styleDataStore.edit { prefs ->
-            prefs[Keys.FONT_SIZE_SP] = config.fontSizeSp
-            prefs[Keys.RUBY_SIZE_RATIO] = config.rubySizeRatio
-            prefs[Keys.LINE_SPACING_DP] = config.lineSpacingDp
+            prefs[Keys.FONT_SIZE_SP] = config.fontSizeSp.coerceIn(18f, 75f)
+            prefs[Keys.FONT_WEIGHT] = config.fontWeight.coerceIn(100, 900)
+            prefs[Keys.RUBY_SIZE_RATIO] = config.rubySizeRatio.coerceIn(0.25f, 1.0f)
+            prefs[Keys.LINE_SPACING_DP] = config.lineSpacingDp.coerceIn(0f, 75f)
             prefs[Keys.SHOW_RUBY] = config.showRuby
             prefs[Keys.SHOW_TRANSLATION] = config.showTranslation
             prefs[Keys.SHOW_ROMANIZATION] = config.showRomanization
+            prefs[Keys.SHOW_SONG_PART] = config.showSongPart
             prefs[Keys.KARAOKE_SWEEP] = config.karaokeSweepEnabled
             prefs[Keys.BLUR_INACTIVE] = config.blurInactiveLines
-            prefs[Keys.GLOW_INTENSITY] = config.glowIntensity
+            prefs[Keys.GLOW_INTENSITY] = config.glowIntensity.coerceIn(0f, 2.0f)
             prefs[Keys.ALIGNMENT] = config.alignment.name
             prefs[Keys.PRESET] = config.preset.name
             prefs[Keys.LYRICON_ENABLED] = config.lyriconEnabled
@@ -124,15 +131,15 @@ class StylePreferencesRepository(private val context: Context) {
         }
     }
 
-    val appLanguageFlow: Flow<AppLanguage> = context.styleDataStore.data.map { prefs ->
+    val themeModeFlow: Flow<ThemeMode> = context.styleDataStore.data.map { prefs ->
         runCatching {
-            AppLanguage.valueOf(prefs[Keys.APP_LANGUAGE] ?: AppLanguage.SYSTEM.name)
-        }.getOrDefault(AppLanguage.SYSTEM)
+            ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name)
+        }.getOrDefault(ThemeMode.SYSTEM)
     }
 
-    suspend fun saveAppLanguage(language: AppLanguage) {
+    suspend fun saveThemeMode(mode: ThemeMode) {
         context.styleDataStore.edit { prefs ->
-            prefs[Keys.APP_LANGUAGE] = language.name
+            prefs[Keys.THEME_MODE] = mode.name
         }
     }
 

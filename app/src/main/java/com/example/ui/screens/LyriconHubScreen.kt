@@ -22,8 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Wifi
@@ -44,12 +44,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.model.AppLanguage
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
 import com.example.model.LyriconConnectionState
 import com.example.model.LyriconStatus
+import com.example.model.ThemeMode
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.MintEmerald
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.WarmAmber
@@ -64,10 +65,17 @@ fun LyriconHubScreen(
     onSendTestPing: () -> Unit,
     modifier: Modifier = Modifier,
     resolvedPalette: LyricThemePalette? = null,
-    appLanguage: AppLanguage = AppLanguage.SYSTEM,
-    onSelectLanguage: (AppLanguage) -> Unit = {},
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    onSelectThemeMode: (ThemeMode) -> Unit = {},
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val cardBg = if (isDark) Color.White.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.88f)
+    val cardBgSubtle = if (isDark) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.80f)
+    val cardBorder = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f)
+    val dividerColor = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.08f)
     val palette = resolvedPalette ?: LyricStylePresets.byId(styleConfig.preset)
+    val accent = if (isDark) palette.activeStart else MaterialTheme.colorScheme.primary
     val stateColor = when (lyriconStatus.connectionState) {
         LyriconConnectionState.CONNECTED -> MintEmerald
         LyriconConnectionState.WAITING_FOR_HOST -> WarmAmber
@@ -91,7 +99,7 @@ fun LyriconHubScreen(
                 Text(
                     text = stringResource(R.string.settings_title),
                     style = MaterialTheme.typography.headlineMedium,
-                    color = Color.White,
+                    color = onSurface,
                 )
                 Text(
                     text = stringResource(R.string.app_name) + " · " + stringResource(R.string.app_tagline),
@@ -101,14 +109,14 @@ fun LyriconHubScreen(
             }
         }
 
-        // Language Selection Card
+        // Display Mode Selection Card
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White.copy(alpha = 0.05f))
-                    .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(20.dp))
+                    .background(cardBg)
+                    .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -116,35 +124,34 @@ fun LyriconHubScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.Language, contentDescription = null, tint = palette.activeStart, modifier = Modifier.size(18.dp))
-                    Text(stringResource(R.string.settings_language_title), style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Icon(Icons.Rounded.Contrast, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    Text(stringResource(R.string.settings_theme_title), style = MaterialTheme.typography.titleMedium, color = onSurface)
                 }
-                val langs = listOf(
-                    AppLanguage.SYSTEM to R.string.lang_system,
-                    AppLanguage.ZH_CN to R.string.lang_zh_cn,
-                    AppLanguage.ZH_TW to R.string.lang_zh_tw,
-                    AppLanguage.EN to R.string.lang_en,
+                val themeOptions = listOf(
+                    ThemeMode.SYSTEM to R.string.theme_system,
+                    ThemeMode.DARK to R.string.theme_dark,
+                    ThemeMode.LIGHT to R.string.theme_light,
                 )
-                langs.forEach { (lang, labelRes) ->
+                themeOptions.forEach { (mode, labelRes) ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable { onSelectLanguage(lang) }
+                            .clickable { onSelectThemeMode(mode) }
                             .padding(horizontal = 4.dp)
-                            .testTag("lang_option_${lang.name.lowercase()}"),
+                            .testTag("theme_option_${mode.name.lowercase()}"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         RadioButton(
-                            selected = appLanguage == lang,
-                            onClick = { onSelectLanguage(lang) },
+                            selected = themeMode == mode,
+                            onClick = { onSelectThemeMode(mode) },
                         )
                         Text(
                             text = stringResource(labelRes),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = Color.White,
+                            color = onSurface,
                         )
                     }
                 }
@@ -157,8 +164,8 @@ fun LyriconHubScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(ObsidianSurface.copy(alpha = 0.85f))
-                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+                    .background(if (isDark) ObsidianSurface.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.90f))
+                    .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -170,7 +177,7 @@ fun LyriconHubScreen(
                     Text(
                         text = "狀態列輸出即時模擬預覽",
                         style = MaterialTheme.typography.labelLarge,
-                        color = palette.activeStart,
+                        color = accent,
                     )
                     Text(
                         text = if (lyriconStatus.isPushPaused) "已暫停推送 · #${lyriconStatus.pushCount}" else "推播 #${lyriconStatus.pushCount}",
@@ -235,7 +242,7 @@ fun LyriconHubScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White.copy(alpha = 0.05f))
+                    .background(cardBg)
                     .border(1.dp, stateColor.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -253,7 +260,7 @@ fun LyriconHubScreen(
                     Text(
                         text = stateTitle,
                         style = MaterialTheme.typography.titleMedium,
-                        color = Color.White,
+                        color = onSurface,
                     )
                 }
                 Text(
@@ -281,8 +288,8 @@ fun LyriconHubScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White.copy(alpha = 0.05f))
-                    .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(20.dp))
+                    .background(cardBg)
+                    .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 LyriconToggleRow(
@@ -292,7 +299,7 @@ fun LyriconHubScreen(
                     onCheckedChange = { onUpdateConfig(styleConfig.copy(lyriconEnabled = it)) },
                     testTag = "switch_lyricon_enabled",
                 )
-                HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                HorizontalDivider(color = dividerColor)
                 LyriconToggleRow(
                     title = "附帶注音於副音軌 (Roma)",
                     subtitle = "保留逐字時間軸與翻譯，同時以 roma 軌道推送注音",
@@ -300,7 +307,7 @@ fun LyriconHubScreen(
                     onCheckedChange = { onUpdateConfig(styleConfig.copy(lyriconPushRuby = it)) },
                     testTag = "switch_lyricon_ruby",
                 )
-                HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                HorizontalDivider(color = dividerColor)
                 LyriconToggleRow(
                     title = "推送翻譯軌道",
                     subtitle = "同步 TTML x-translation 至詞幕雙行顯示",
@@ -308,7 +315,7 @@ fun LyriconHubScreen(
                     onCheckedChange = { onUpdateConfig(styleConfig.copy(lyriconPushTranslation = it)) },
                     testTag = "switch_lyricon_translation",
                 )
-                HorizontalDivider(color = Color.White.copy(alpha = 0.07f))
+                HorizontalDivider(color = dividerColor)
                 LyriconToggleRow(
                     title = "逐字時間軸 (Syllable)",
                     subtitle = "將 TTML span 時間軸映射為 LyricWord 卡拉 OK 掃光",
@@ -325,8 +332,8 @@ fun LyriconHubScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White.copy(alpha = 0.04f))
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+                    .background(cardBgSubtle)
+                    .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -334,8 +341,8 @@ fun LyriconHubScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Rounded.Bolt, contentDescription = null, tint = palette.activeStart, modifier = Modifier.size(18.dp))
-                    Text("Provider 模組資訊", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Icon(Icons.Rounded.Bolt, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    Text("Provider 模組資訊", style = MaterialTheme.typography.titleMedium, color = onSurface)
                 }
                 InfoRow("SDK 套件", "io.github.proify.lyricon:provider:0.1.70")
                 InfoRow(stringResource(R.string.about_package_label), "com.komiya.music")
@@ -344,16 +351,16 @@ fun LyriconHubScreen(
                     modifier = Modifier
                         .padding(top = 4.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(palette.activeStart.copy(alpha = 0.10f))
+                        .background(accent.copy(alpha = 0.10f))
                         .padding(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    Icon(Icons.Rounded.Info, contentDescription = null, tint = palette.activeStart, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Info, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
                     Text(
                         text = stringResource(R.string.lyricon_tip),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                        color = onSurface.copy(alpha = 0.85f),
                     )
                 }
             }
@@ -365,13 +372,13 @@ fun LyriconHubScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White.copy(alpha = 0.04f))
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+                    .background(cardBgSubtle)
+                    .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(stringResource(R.string.about_title), style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.bodyLarge, color = palette.activeStart)
+                Text(stringResource(R.string.about_title), style = MaterialTheme.typography.titleMedium, color = onSurface)
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.bodyLarge, color = accent)
                 Text(
                     stringResource(R.string.app_tagline),
                     style = MaterialTheme.typography.bodyMedium,
@@ -403,7 +410,7 @@ private fun LyriconToggleRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodyMedium,
@@ -421,6 +428,6 @@ private fun InfoRow(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.labelMedium, color = Color.White)
+        Text(value, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }

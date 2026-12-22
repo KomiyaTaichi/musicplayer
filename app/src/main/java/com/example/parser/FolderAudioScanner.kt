@@ -169,4 +169,26 @@ object FolderAudioScanner {
         }
         return String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
     }
+
+    /**
+     * Checks whether a track's SAF document URI belongs to any of the provided `OpenDocumentTree` URIs.
+     * Pure string parsing so it works cleanly in unit tests and never touches disk files.
+     */
+    fun belongsToAnyTreeUri(audioUri: String?, treeUris: Set<String>): Boolean {
+        if (audioUri.isNullOrBlank() || treeUris.isEmpty()) return false
+        if (!audioUri.contains("/tree/")) return false
+        val audioAuth = audioUri.substringAfter("://", "").substringBefore('/')
+        val audioTreeId = audioUri.substringAfter("/tree/", "").substringBefore('/').substringBefore('?')
+        if (audioAuth.isEmpty() || audioTreeId.isEmpty()) return false
+
+        for (treeUri in treeUris) {
+            if (!treeUri.contains("/tree/")) continue
+            val treeAuth = treeUri.substringAfter("://", "").substringBefore('/')
+            val treeId = treeUri.substringAfter("/tree/", "").substringBefore('/').substringBefore('?')
+            if (audioAuth.equals(treeAuth, ignoreCase = true) && audioTreeId == treeId) {
+                return true
+            }
+        }
+        return false
+    }
 }

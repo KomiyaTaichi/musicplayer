@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -124,63 +125,73 @@ fun DynamicLyricsView(
     val palette = resolvedPalette ?: LyricStylePresets.byId(effectiveConfig.preset)
     val density = LocalDensity.current
 
-    // Fixed anchor ~2 lyric-line spacings below the track info header on the lyrics page
-    val targetOffsetPx = if (compactMode) {
-        with(density) { 12.dp.roundToPx() }
-    } else {
-        with(density) {
-            ((effectiveConfig.fontSizeSp * 1.25f + effectiveConfig.lineSpacingDp) * 1.65f)
-                .dp.roundToPx()
-                .coerceIn(72, 280)
-        }
-    }
+    val estimatedLineHeightDp = effectiveConfig.fontSizeSp * 1.35f +
+        (if (effectiveConfig.showRuby) effectiveConfig.fontSizeSp * effectiveConfig.rubySizeRatio * 1.2f else 0f) +
+        (if (effectiveConfig.showTranslation) effectiveConfig.fontSizeSp * 0.65f else 0f) +
+        effectiveConfig.lineSpacingDp
 
-    val fluidScrollEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-    LaunchedEffect(scrollAnchorIndex, targetOffsetPx) {
-        if (scrollAnchorIndex >= 0) {
-            val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == scrollAnchorIndex }
-            if (visibleItem != null) {
-                val delta = (visibleItem.offset - targetOffsetPx).toFloat()
-                if (abs(delta) > 4f) {
-                    listState.animateScrollBy(
-                        value = delta,
-                        animationSpec = tween(durationMillis = 600, easing = fluidScrollEasing),
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        // Always pin the active line (or topmost simultaneous line) at the exact same vertical position
+        // from the very first line (index 0) through the very last line of the song.
+        val targetOffsetDp = if (compactMode) {
+            12.dp
+        } else {
+            val desiredDp = (estimatedLineHeightDp * 3.0f).coerceIn(190f, 340f).dp
+            val maxSafeDp = (maxHeight * 0.44f).coerceAtLeast(120.dp)
+            desiredDp.coerceAtMost(maxSafeDp)
+        }
+        val targetOffsetPx = if (compactMode) {
+            with(density) { targetOffsetDp.roundToPx() }
+        } else {
+            0
+        }
+
+        val fluidScrollEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+        LaunchedEffect(scrollAnchorIndex, targetOffsetDp, compactMode) {
+            if (scrollAnchorIndex >= 0) {
+                val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == scrollAnchorIndex }
+                if (visibleItem != null) {
+                    val delta = (visibleItem.offset - targetOffsetPx).toFloat()
+                    if (abs(delta) > 2f) {
+                        listState.animateScrollBy(
+                            value = delta,
+                            animationSpec = tween(durationMillis = 520, easing = fluidScrollEasing),
+                        )
+                    }
+                } else {
+                    listState.animateScrollToItem(
+                        index = scrollAnchorIndex,
+                        scrollOffset = -targetOffsetPx,
                     )
                 }
-            } else {
-                listState.animateScrollToItem(
-                    index = scrollAnchorIndex,
-                    scrollOffset = -targetOffsetPx,
-                )
             }
         }
-    }
 
-    val topPadding = if (compactMode) 6.dp else 16.dp
-    val bottomPadding = if (compactMode) 18.dp else 180.dp
-    val sidePadding = if (compactMode) 0.dp else 20.dp
+        val topPadding = if (compactMode) 6.dp else targetOffsetDp
+        val bottomPadding = if (compactMode) 18.dp else (maxHeight - targetOffsetDp).coerceAtLeast(240.dp)
+        val sidePadding = if (compactMode) 0.dp else 20.dp
 
-    LazyColumn(
-        state = listState,
-        contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding, start = sidePadding, end = sidePadding),
-        verticalArrangement = Arrangement.spacedBy(effectiveConfig.lineSpacingDp.dp),
-        modifier = modifier
-            .fillMaxSize()
-            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-            .drawWithContent {
-                drawContent()
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        (if (compactMode) 0.08f else 0.06f) to Color.Black,
-                        (if (compactMode) 0.78f else 0.86f) to Color.Black,
-                        1.0f to Color.Transparent,
-                    ),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
-            .testTag(if (compactMode) "cover_multiline_lyrics_list" else "dynamic_lyrics_list"),
-    ) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding, start = sidePadding, end = sidePadding),
+            verticalArrangement = Arrangement.spacedBy(effectiveConfig.lineSpacingDp.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            (if (compactMode) 0.08f else 0.06f) to Color.Black,
+                            (if (compactMode) 0.78f else 0.86f) to Color.Black,
+                            1.0f to Color.Transparent,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+                .testTag(if (compactMode) "cover_multiline_lyrics_list" else "dynamic_lyrics_list"),
+        ) {
         itemsIndexed(
             items = document.lines,
             key = { idx, line -> "${idx}_${line.startMs}" },
@@ -200,7 +211,10 @@ fun DynamicLyricsView(
             }
 
             val prevPart = if (index > 0) document.lines[index - 1].songPart else null
-            val showSongPartHeader = !compactMode && !line.songPart.isNullOrBlank() && line.songPart != prevPart
+            val showSongPartHeader = !compactMode &&
+                effectiveConfig.showSongPart &&
+                !line.songPart.isNullOrBlank() &&
+                line.songPart != prevPart
 
             val targetScale = when {
                 isActive -> 1.0f
@@ -308,6 +322,7 @@ fun DynamicLyricsView(
                 }
             }
         }
+    }
     }
 }
 

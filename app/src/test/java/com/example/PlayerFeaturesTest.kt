@@ -5,13 +5,17 @@ import com.example.model.LibrarySortField
 import com.example.model.LibrarySortOption
 import com.example.model.PlaybackMode
 import com.example.model.SortDirection
+import com.example.model.LyricStyleConfig
+import com.example.model.TrackDeduplicator
 import com.example.model.TrackItem
 import com.example.model.TrackSorter
 import com.example.model.TtmlParseResult
+import com.example.parser.FolderAudioScanner
 import com.example.parser.LrcParser
 import com.example.parser.TtmlParser
 import com.example.playback.PlaybackQueueController
 import com.example.ui.components.calculateHeldWordScale
+import com.example.ui.components.calculateUnitLiftPx
 import io.github.proify.lyricon.lyric.model.Song
 import io.github.proify.lyricon.provider.RemotePlayer
 import java.lang.reflect.Proxy
@@ -184,16 +188,28 @@ class PlayerFeaturesTest {
     }
 
     @Test
-    fun heldWordScale_activatesAtOneSecondAndCapsAtOnePointFive() {
+    fun heldWordScale_activatesAtOneSecondAndCapsAtOnePointTwo() {
         assertEquals(1f, calculateHeldWordScale(true, true, 0.5f, 999L), 0.0001f)
         assertEquals(1f, calculateHeldWordScale(false, true, 0.5f, 3000L), 0.0001f)
 
         val oneSecScale = calculateHeldWordScale(true, true, 0.5f, 1000L)
-        assertTrue("Expected > 1.0f for 1s held word, got $oneSecScale", oneSecScale > 1.05f)
-        assertTrue("Expected <= 1.5f for 1s held word, got $oneSecScale", oneSecScale <= 1.5f)
+        assertTrue("Expected > 1.05f for 1s held word, got $oneSecScale", oneSecScale > 1.05f)
+        assertTrue("Expected <= 1.2f for 1s held word, got $oneSecScale", oneSecScale <= 1.2f)
 
         val veryLongScale = calculateHeldWordScale(true, true, 0.5f, 10_000L)
-        assertEquals(1.5f, veryLongScale, 0.0001f)
+        assertEquals(1.2f, veryLongScale, 0.0001f)
+    }
+
+    @Test
+    fun wordFloatLift_settlesSlightlyHigherThanOriginalBaseline() {
+        val maxLift = 10f
+        assertEquals(0f, calculateUnitLiftPx(true, true, 0f, maxLift), 0.001f)
+        val peak = calculateUnitLiftPx(true, true, 0.5f, maxLift)
+        val settled = calculateUnitLiftPx(true, true, 1f, maxLift)
+
+        assertEquals(-10f, peak, 0.05f)
+        assertTrue("Final resting height must be slightly higher (more negative Y) than 0f, got $settled", settled < 0f)
+        assertTrue("Final resting height must settle below peak height, got $settled vs $peak", settled > peak)
     }
 
     @Test
@@ -241,5 +257,165 @@ class PlayerFeaturesTest {
         assertTrue("setPlaybackState(true) must be called", setPlayingIdx > setSongIdx && calls[setPlayingIdx].second == listOf(true))
         assertTrue("seekTo must be called", seekIdx >= 0 && calls[seekIdx].second == listOf(12_345L))
         assertTrue("setPosition must be called", setPosIdx >= 0 && calls[setPosIdx].second == listOf(12_345L))
+    }
+
+    @Test
+    fun trackDeduplicator_mergesMediaStoreAndFolderDuplicatesButKeepsDistinctSongs() {
+        val msTrack = TrackItem(
+            id = "ms_101",
+            title = "Night Sky",
+            artist = "Komiya",
+            album = "Star Album",
+            durationMs = 200_000L,
+            audioUri = "content://media/external/audio/media/101",
+            coverUri = "content://media/external/audio/albumart/9",
+            ttmlXml = null,
+            fileSizeBytes = 8_123_456L,
+            createdAtMs = 1000L,
+            modifiedAtMs = 2000L,
+            importedAtMs = 5000L,
+        )
+        val safTrack = TrackItem(
+            id = "local_abc",
+            title = "Night Sky.flac",
+            artist = "Local Folder",
+            album = "Music",
+            durationMs = 180_000L,
+            audioUri = "content://com.android.externalstorage.documents/tree/primary%3AMusic/document/primary%3AMusic%2FNight%20Sky.flac",
+            coverUri = null,
+            ttmlXml = "<tt><body><div><p begin=\"0:01.000\" end=\"0:05.000\">Hi</p></div></body></tt>",
+            fileSizeBytes = 8_123_456L,
+            createdAtMs = 1500L,
+            modifiedAtMs = 3000L,
+            importedAtMs = 6000L,
+        )
+        val differentTrackSameTitle = TrackItem(
+            id = "ms_202",
+            title = "Night Sky",
+            artist = "Other Artist",
+            album = "Live",
+            durationMs = 200_000L,
+            audioUri = "content://media/external/audio/media/202",
+            fileSizeBytes = 9_999_999L,
+        )
+
+        val result = TrackDeduplicator.deduplicateAndMerge(listOf(msTrack, safTrack, differentTrackSameTitle))
+        assertEquals(2, result.mergedTracks.size)
+        assertEquals(listOf("local_abc"), result.idsToDelete)
+
+        val merged = result.mergedTracks.first { it.id == "ms_101" }
+        assertEquals("Komiya", merged.artist)
+        assertEquals("Star Album", merged.album)
+        assertEquals("content://media/external/audio/albumart/9", merged.coverUri)
+        assertTrue(merged.ttmlXml?.contains("<tt>") == true)
+        assertEquals(200_000L, merged.durationMs)
+    }
+
+    @Test
+    fun folderAudioScanner_belongsToAnyTreeUri_matchesOnlySelectedTree() {
+        val trees = setOf("content://com.android.externalstorage.documents/tree/primary%3AMusic")
+        val insideDoc = "content://com.android.externalstorage.documents/tree/primary%3AMusic/document/primary%3AMusic%2Fa.flac"
+        val otherTreeDoc = "content://com.android.externalstorage.documents/tree/primary%3APodcasts/document/primary%3APodcasts%2Fb.mp3"
+        val mediaStoreDoc = "content://media/external/audio/media/42"
+
+        assertTrue(FolderAudioScanner.belongsToAnyTreeUri(insideDoc, trees))
+        assertTrue(!FolderAudioScanner.belongsToAnyTreeUri(otherTreeDoc, trees))
+        assertTrue(!FolderAudioScanner.belongsToAnyTreeUri(mediaStoreDoc, trees))
+    }
+
+    @Test
+    fun lyriconBridge_embedsCountdownStepsInsideSongTimelineWithNextLineAlignment() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name type="full">A</ttm:name></ttm:agent>
+                  <ttm:agent type="person" xml:id="v2"><ttm:name type="full">B</ttm:name></ttm:agent>
+                </metadata>
+              </head>
+              <body>
+                <div>
+                  <p begin="0:06.000" end="0:08.000" ttm:agent="v2">Intro line</p>
+                  <p begin="0:14.000" end="0:17.000" ttm:agent="v1">After 6s gap</p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val doc = (TtmlParser.parse(xml) as TtmlParseResult.Success).document
+        val rich = LyriconBridge.buildRichLyricLinesWithCountdowns(doc, LyricStyleConfig())
+
+        // 6s intro (6 steps) + Intro line + 6s interlude (6 steps) + After line = 14 entries
+        assertEquals(14, rich.size)
+        assertEquals("••• 6s", rich[0].text)
+        assertEquals("••• 1s", rich[5].text)
+        assertTrue("Intro countdown must match next right-aligned line", rich[0].isAlignedRight)
+        assertEquals("Intro line", rich[6].text)
+        assertEquals("••• 6s", rich[7].text)
+        assertEquals("••• 1s", rich[12].text)
+        assertEquals("After 6s gap", rich[13].text)
+        assertEquals(14_000L, rich[13].begin)
+        assertTrue("Interlude countdown must match next left-aligned line", !rich[7].isAlignedRight)
+    }
+
+    @Test
+    fun checkpointStore_resolveRecoveryMode_handlesNormalRollbackAndSafeReset() {
+        assertEquals(
+            com.example.data.RecoveryMode.NORMAL_RESUME,
+            com.example.data.PlayerStateCheckpointStore.resolveRecoveryMode(
+                lastCrashed = false,
+                uncleanLaunchCount = 0,
+                consecutiveRollbacks = 0,
+                hasLastGood = true,
+            ),
+        )
+        assertEquals(
+            com.example.data.RecoveryMode.ROLLBACK_TO_LAST_GOOD,
+            com.example.data.PlayerStateCheckpointStore.resolveRecoveryMode(
+                lastCrashed = true,
+                uncleanLaunchCount = 0,
+                consecutiveRollbacks = 0,
+                hasLastGood = true,
+            ),
+        )
+        assertEquals(
+            com.example.data.RecoveryMode.ROLLBACK_TO_LAST_GOOD,
+            com.example.data.PlayerStateCheckpointStore.resolveRecoveryMode(
+                lastCrashed = false,
+                uncleanLaunchCount = 2,
+                consecutiveRollbacks = 0,
+                hasLastGood = true,
+            ),
+        )
+        assertEquals(
+            com.example.data.RecoveryMode.SAFE_RESET,
+            com.example.data.PlayerStateCheckpointStore.resolveRecoveryMode(
+                lastCrashed = true,
+                uncleanLaunchCount = 3,
+                consecutiveRollbacks = 1,
+                hasLastGood = true,
+            ),
+        )
+        assertEquals(
+            com.example.data.RecoveryMode.SAFE_RESET,
+            com.example.data.PlayerStateCheckpointStore.resolveRecoveryMode(
+                lastCrashed = true,
+                uncleanLaunchCount = 1,
+                consecutiveRollbacks = 0,
+                hasLastGood = false,
+            ),
+        )
+    }
+
+    @Test
+    fun notificationBridge_nextPlaybackMode_cyclesAllModes() {
+        var mode = PlaybackMode.SINGLE_LOOP
+        val visited = mutableListOf(mode)
+        repeat(PlaybackMode.entries.size) {
+            mode = com.example.playback.PlaybackNotificationBridge.nextPlaybackMode(mode)
+            visited.add(mode)
+        }
+        assertEquals(PlaybackMode.entries.first(), visited.last())
+        assertEquals(PlaybackMode.entries.size, visited.dropLast(1).toSet().size)
     }
 }

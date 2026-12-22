@@ -8,8 +8,14 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TrackDao {
-    @Query("SELECT * FROM tracks WHERE isDemo = 0 ORDER BY addedAtMs ASC")
+    @Query("SELECT * FROM tracks WHERE isDemo = 0 AND isRemoved = 0 ORDER BY addedAtMs ASC")
     fun observeAll(): Flow<List<TrackEntity>>
+
+    @Query("SELECT * FROM tracks WHERE isDemo = 0 AND isRemoved = 1 ORDER BY addedAtMs DESC")
+    fun observeRemoved(): Flow<List<TrackEntity>>
+
+    @Query("SELECT * FROM tracks WHERE isDemo = 0")
+    suspend fun getAllIncludingRemoved(): List<TrackEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(track: TrackEntity)
@@ -23,8 +29,20 @@ interface TrackDao {
     @Query("UPDATE tracks SET coverUri = :coverUri WHERE id = :id")
     suspend fun updateCover(id: String, coverUri: String)
 
+    @Query("UPDATE tracks SET isRemoved = 1 WHERE id = :id")
+    suspend fun markRemoved(id: String)
+
+    @Query("UPDATE tracks SET isRemoved = 0 WHERE id = :id")
+    suspend fun restoreTrack(id: String)
+
+    @Query("UPDATE tracks SET isRemoved = 0 WHERE isRemoved = 1 AND isDemo = 0")
+    suspend fun restoreAllRemoved()
+
     @Query("DELETE FROM tracks WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM tracks WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
 
     @Query("DELETE FROM tracks WHERE isDemo = 1")
     suspend fun deleteDemoTracks()

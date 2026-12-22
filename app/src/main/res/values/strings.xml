@@ -50,12 +50,20 @@
     <string name="library_empty_title">曲庫目前是空的</string>
     <string name="library_empty_desc">可點擊「讀取系統媒體庫」快速匯入，或手動匯入單曲與資料夾。</string>
     <string name="settings_title">設定與詞幕</string>
-    <string name="settings_language_title">語言設定</string>
-    <string name="lang_system">跟隨系統</string>
-    <string name="lang_zh_cn">简体中文</string>
-    <string name="lang_zh_tw">繁體中文（台灣）</string>
-    <string name="lang_en">English</string>
     <string name="about_title">關於應用</string>
     <string name="about_package_label">套件名稱</string>
     <string name="lyricon_tip">實機使用提示：請於詞幕 App 中啟用「Fox\'s Music Player」提供端，並確認 LSPosed 作用域已勾選 System UI。</string>
+    <string name="library_remove_from_library">從音樂庫中移除</string>
+    <string name="library_trash_title">已移除的曲目</string>
+    <string name="library_trash_subtitle">這裡的曲目不會再自動掃描加入音樂庫，可逐首還原</string>
+    <string name="library_trash_empty">目前沒有已移除的曲目</string>
+    <string name="library_restore_track">還原到音樂庫</string>
+    <string name="library_restore_all">全部還原</string>
+    <string name="cd_open_trash">已移除曲目</string>
+    <string name="action_close_player">關閉播放器</string>
+    <string name="settings_theme_title">顯示模式</string>
+    <string name="theme_system">跟隨系統</string>
+    <string name="theme_dark">深色模式</string>
+    <string name="theme_light">淺色模式</string>
+    <string name="cd_locate_current_track">定位目前播放的歌曲</string>
 </resources>

@@ -224,33 +224,7 @@ class LyriconBridge(private val context: Context) {
         if (lastSyncedSongKey == syncKey) return
         lastSyncedSongKey = syncKey
 
-        val richLines = document?.lines?.map { line ->
-            // Merge whitespace into adjacent word tokens so Lyricon's `.normalize()` sort never bunches spaces after word #1
-            val wordList = buildLyricWordsForLine(line, config.lyriconWordByWord)
-
-            // Keep main line `text` clean so word indices align 1:1 with `words`;
-            // send ruby readings in `roma` when enabled so syllable timing AND ruby coexist!
-            val romaText = when {
-                config.lyriconPushRuby && line.rubyCount > 0 -> line.rubyAnnotatedText
-                config.showRomanization -> line.romanization
-                else -> null
-            }
-
-            RichLyricLine(
-                begin = line.startMs,
-                end = line.endMs,
-                duration = (line.endMs - line.startMs).coerceAtLeast(1L),
-                isAlignedRight = line.isRightAligned,
-                metadata = null,
-                text = line.plainText,
-                words = wordList,
-                secondary = null,
-                secondaryWords = emptyList(),
-                translation = if (config.lyriconPushTranslation) line.translation else null,
-                translationWords = emptyList(),
-                roma = romaText,
-            )
-        }.orEmpty()
+        val richLines = buildRichLyricLinesWithCountdowns(document, config)
 
         val song = Song(
             id = track.id,
@@ -302,22 +276,29 @@ class LyriconBridge(private val context: Context) {
         val resumed = !wasPlaying || hasSentPausedState
         hasSentPausedState = false
 
-        // 5s+ lyric blank countdown push (intro or interlude)
+        // Keep Lyricon continuously in SONG mode: 5s+ countdowns are already embedded as
+        // timeline RichLyricLine entries so we NEVER call sendText(...) during playback.
+        // That prevents status bar lyrics from disappearing or getting stuck after a countdown.
         if (activeGap != null) {
             val remainingSec = activeGap.remainingSeconds(positionMs)
             val countdownChanged = !wasInCountdownGap || remainingSec != lastCountdownSecond || resumed
-            if (countdownChanged) {
-                wasInCountdownGap = true
-                lastCountdownSecond = remainingSec
+            wasInCountdownGap = true
+            lastCountdownSecond = remainingSec
+            val currentProvider = provider
+            if (currentProvider != null && (needsSongPush || resumed || kotlin.math.abs(positionMs - lastPositionSentMs) >= 120L)) {
                 lastPositionSentMs = positionMs
-                val countdownText = formatCountdownLabel(remainingSec)
+                if (needsSongPush || resumed) {
+                    lastSong?.let { pushSongToRemote(currentProvider, it, config) }
+                }
                 runCatching {
-                    provider?.player?.apply {
-                        setDisplayTranslation(false)
+                    currentProvider.player.apply {
                         setPlaybackState(true)
-                        sendText(countdownText)
+                        setPosition(positionMs)
                     }
                 }
+            }
+            if (countdownChanged) {
+                val countdownText = formatCountdownLabel(remainingSec)
                 _status.update {
                     it.copy(
                         lastPushedText = countdownText,
@@ -335,7 +316,6 @@ class LyriconBridge(private val context: Context) {
         if (exitedGap) {
             wasInCountdownGap = false
             lastCountdownSecond = -1
-            needsSongPush = true
         }
 
         val previewText = activeLine?.plainText.orEmpty()
@@ -352,17 +332,16 @@ class LyriconBridge(private val context: Context) {
             lastPositionSentMs = positionMs
             val currentProvider = provider
             if (currentProvider != null) {
-                if (exitedGap) {
-                    restoreSongAfterGap(currentProvider, lastSong, positionMs, config)
-                } else {
-                    if (needsSongPush || resumed) {
-                        lastSong?.let { pushSongToRemote(currentProvider, it, config) }
-                    }
-                    runCatching {
-                        currentProvider.player.apply {
-                            setPlaybackState(true)
-                            setPosition(positionMs)
+                if (needsSongPush || resumed) {
+                    lastSong?.let { pushSongToRemote(currentProvider, it, config) }
+                }
+                runCatching {
+                    currentProvider.player.apply {
+                        setPlaybackState(true)
+                        if (exitedGap) {
+                            seekTo(positionMs)
                         }
+                        setPosition(positionMs)
                     }
                 }
             }
@@ -469,6 +448,89 @@ class LyriconBridge(private val context: Context) {
         internal fun formatCountdownLabel(remainingSeconds: Int): String = "••• ${remainingSeconds}s"
 
         /**
+         * Builds timeline-synced [RichLyricLine] entries including 1-second countdown lines
+         * for every blank intro/interlude interval >= [minGapMs] (default 5s).
+         * Embedding countdowns directly in the [Song] timeline keeps Lyricon strictly in SONG mode
+         * so status bar lyrics never vanish or stick on countdown text.
+         */
+        internal fun buildRichLyricLinesWithCountdowns(
+            document: TtmlDocument?,
+            config: LyricStyleConfig,
+            minGapMs: Long = TtmlDocument.DEFAULT_COUNTDOWN_GAP_MS,
+        ): List<RichLyricLine> {
+            val lines = document?.lines ?: return emptyList()
+            if (lines.isEmpty()) return emptyList()
+
+            val result = mutableListOf<RichLyricLine>()
+
+            fun appendCountdownLines(gapStartMs: Long, gapEndMs: Long, alignRight: Boolean) {
+                if (gapEndMs - gapStartMs < minGapMs) return
+                var cursor = gapStartMs
+                while (cursor < gapEndMs) {
+                    val remainingMs = gapEndMs - cursor
+                    val sec = kotlin.math.ceil(remainingMs / 1000.0).toInt().coerceAtLeast(1)
+                    val stepEnd = (gapEndMs - (sec - 1) * 1000L).coerceIn(cursor + 1L, gapEndMs)
+                    result.add(
+                        RichLyricLine(
+                            begin = cursor,
+                            end = stepEnd,
+                            duration = (stepEnd - cursor).coerceAtLeast(1L),
+                            isAlignedRight = alignRight,
+                            metadata = null,
+                            text = formatCountdownLabel(sec),
+                            words = emptyList(),
+                            secondary = null,
+                            secondaryWords = emptyList(),
+                            translation = null,
+                            translationWords = emptyList(),
+                            roma = null,
+                        )
+                    )
+                    cursor = stepEnd
+                }
+            }
+
+            // Intro countdown (0 .. first line)
+            val first = lines.first()
+            if (first.startMs >= minGapMs) {
+                appendCountdownLines(0L, first.startMs, first.isRightAligned)
+            }
+
+            var prevMaxEnd = 0L
+            for ((idx, line) in lines.withIndex()) {
+                if (idx > 0 && line.startMs - prevMaxEnd >= minGapMs) {
+                    appendCountdownLines(prevMaxEnd, line.startMs, line.isRightAligned)
+                }
+
+                val wordList = buildLyricWordsForLine(line, config.lyriconWordByWord)
+                val romaText = when {
+                    config.lyriconPushRuby && line.rubyCount > 0 -> line.rubyAnnotatedText
+                    config.showRomanization -> line.romanization
+                    else -> null
+                }
+
+                result.add(
+                    RichLyricLine(
+                        begin = line.startMs,
+                        end = line.endMs,
+                        duration = (line.endMs - line.startMs).coerceAtLeast(1L),
+                        isAlignedRight = line.isRightAligned,
+                        metadata = null,
+                        text = line.plainText,
+                        words = wordList,
+                        secondary = null,
+                        secondaryWords = emptyList(),
+                        translation = if (config.lyriconPushTranslation) line.translation else null,
+                        translationWords = emptyList(),
+                        roma = romaText,
+                    )
+                )
+                prevMaxEnd = maxOf(prevMaxEnd, line.endMs)
+            }
+            return result
+        }
+
+        /**
          * Safely exits Lyricon's `sendText(...)` countdown mode and switches the status bar back
          * to normal song lyric playback.
          */
@@ -480,7 +542,6 @@ class LyriconBridge(private val context: Context) {
             displayRoma: Boolean,
         ): Boolean {
             return runCatching {
-                // Clear sticky custom text overlay first (isolated in case a host rejects null)
                 runCatching { player.sendText(null) }
                 player.setPositionUpdateInterval(60)
                 player.setDisplayTranslation(displayTranslation)

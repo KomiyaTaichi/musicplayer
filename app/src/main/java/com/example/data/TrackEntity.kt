@@ -22,6 +22,7 @@ data class TrackEntity(
     val createdAtMs: Long = 0L,
     val modifiedAtMs: Long = 0L,
     val fileSizeBytes: Long = 0L,
+    val isRemoved: Boolean = false,
 ) {
     fun toTrackItem(): TrackItem = TrackItem(
         id = id,

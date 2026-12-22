@@ -64,11 +64,12 @@ fun AmbientAuraBackground(
         label = "aura_phase",
     )
 
-    val intensity = glowIntensity.coerceIn(0.15f, 1.0f)
-    // Keep alpha restrained in dark mode so flowing cover hues feel atmospheric rather than dazzling
-    val darkScale = if (dimForDarkMode) 0.72f else 1.0f
+    val intensity = glowIntensity.coerceIn(0.15f, 2.0f)
+    val baseBg = if (dimForDarkMode) ObsidianBg else Color(0xFFF6F7FB)
+    // Keep alpha restrained in dark mode and airy/pastel in light mode
+    val darkScale = if (dimForDarkMode) 0.72f else 0.52f
 
-    Box(modifier = modifier.fillMaxSize().background(ObsidianBg)) {
+    Box(modifier = modifier.fillMaxSize().background(baseBg)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -77,9 +78,9 @@ fun AmbientAuraBackground(
             drawRect(
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        animPrimary.copy(alpha = 0.22f * intensity * darkScale),
-                        ObsidianBg.copy(alpha = 0.35f),
-                        animSecondary.copy(alpha = 0.18f * intensity * darkScale),
+                        animPrimary.copy(alpha = (0.22f * intensity * darkScale).coerceIn(0f, 1f)),
+                        baseBg.copy(alpha = 0.35f),
+                        animSecondary.copy(alpha = (0.18f * intensity * darkScale).coerceIn(0f, 1f)),
                     ),
                     start = Offset(x = w * (0.15f + 0.10f * sin(phase)), y = 0f),
                     end = Offset(x = w * (0.85f + 0.10f * cos(phase)), y = h),
@@ -106,8 +107,8 @@ fun AmbientAuraBackground(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        animPrimary.copy(alpha = 0.34f * intensity * darkScale),
-                        animPrimary.copy(alpha = 0.11f * intensity * darkScale),
+                        animPrimary.copy(alpha = (0.34f * intensity * darkScale).coerceIn(0f, 1f)),
+                        animPrimary.copy(alpha = (0.11f * intensity * darkScale).coerceIn(0f, 1f)),
                         Color.Transparent,
                     ),
                     center = orb1Center,
@@ -120,8 +121,8 @@ fun AmbientAuraBackground(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        animSecondary.copy(alpha = 0.28f * intensity * darkScale),
-                        animSecondary.copy(alpha = 0.08f * intensity * darkScale),
+                        animSecondary.copy(alpha = (0.28f * intensity * darkScale).coerceIn(0f, 1f)),
+                        animSecondary.copy(alpha = (0.08f * intensity * darkScale).coerceIn(0f, 1f)),
                         Color.Transparent,
                     ),
                     center = orb2Center,
@@ -134,8 +135,8 @@ fun AmbientAuraBackground(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        animTertiary.copy(alpha = 0.22f * intensity * darkScale),
-                        animTertiary.copy(alpha = 0.06f * intensity * darkScale),
+                        animTertiary.copy(alpha = (0.22f * intensity * darkScale).coerceIn(0f, 1f)),
+                        animTertiary.copy(alpha = (0.06f * intensity * darkScale).coerceIn(0f, 1f)),
                         Color.Transparent,
                     ),
                     center = orb3Center,
@@ -148,7 +149,7 @@ fun AmbientAuraBackground(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        animPrimary.copy(alpha = 0.16f * intensity * darkScale),
+                        animPrimary.copy(alpha = (0.16f * intensity * darkScale).coerceIn(0f, 1f)),
                         Color.Transparent,
                     ),
                     center = orb4Center,
@@ -161,14 +162,26 @@ fun AmbientAuraBackground(
             if (dimForDarkMode) {
                 // Dark-mode anti-glare scrim keeping the center readable and edges deeply grounded
                 drawRect(
-                    color = ObsidianBg.copy(alpha = 0.34f),
+                    color = baseBg.copy(alpha = 0.34f),
                 )
                 drawRect(
                     brush = Brush.verticalGradient(
-                        0.0f to ObsidianBg.copy(alpha = 0.32f),
-                        0.32f to ObsidianBg.copy(alpha = 0.08f),
-                        0.72f to ObsidianBg.copy(alpha = 0.18f),
-                        1.0f to ObsidianBg.copy(alpha = 0.56f),
+                        0.0f to baseBg.copy(alpha = 0.32f),
+                        0.32f to baseBg.copy(alpha = 0.08f),
+                        0.72f to baseBg.copy(alpha = 0.18f),
+                        1.0f to baseBg.copy(alpha = 0.56f),
+                    ),
+                )
+            } else {
+                // Light-mode frosted veil keeping dark text and controls crisp
+                drawRect(
+                    color = baseBg.copy(alpha = 0.56f),
+                )
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to baseBg.copy(alpha = 0.38f),
+                        0.45f to baseBg.copy(alpha = 0.22f),
+                        1.0f to baseBg.copy(alpha = 0.62f),
                     ),
                 )
             }

@@ -1,12 +1,8 @@
 package com.example.ui
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.os.Build
-import java.util.Locale
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -15,12 +11,15 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -31,8 +30,10 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
@@ -45,6 +46,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,7 +61,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.model.AppLanguage
 import com.example.model.LyricStylePresets
 import com.example.ui.components.AmbientAuraBackground
 import com.example.ui.components.LyricStyleSheet
@@ -67,35 +69,15 @@ import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LyriconHubScreen
 import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.theme.CoverPaletteExtractor
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.rememberCoverColors
 
-private fun createLocalizedContext(base: Context, language: AppLanguage): Context {
-    if (language == AppLanguage.SYSTEM) return base
-    val locale = Locale.forLanguageTag(language.tag)
-    Locale.setDefault(locale)
-    val config = Configuration(base.resources.configuration)
-    config.setLocale(locale)
-    return base.createConfigurationContext(config)
-}
-
 @Composable
 fun YunmuApp(viewModel: PlayerViewModel) {
-    val baseContext = LocalContext.current
-    val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
-    val localizedContext = remember(baseContext, appLanguage) {
-        createLocalizedContext(baseContext, appLanguage)
-    }
-
-    CompositionLocalProvider(LocalContext provides localizedContext) {
-        YunmuAppContent(viewModel = viewModel, appLanguage = appLanguage)
-    }
-}
-
-@Composable
-private fun YunmuAppContent(viewModel: PlayerViewModel, appLanguage: AppLanguage) {
     val context = LocalContext.current
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+    val removedTracks by viewModel.removedTracks.collectAsStateWithLifecycle()
     val sortOption by viewModel.sortOption.collectAsStateWithLifecycle()
     val playbackMode by viewModel.playbackMode.collectAsStateWithLifecycle()
     val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()
@@ -107,11 +89,35 @@ private fun YunmuAppContent(viewModel: PlayerViewModel, appLanguage: AppLanguage
     val authorizedFolderUris by viewModel.authorizedFolderUris.collectAsStateWithLifecycle()
     val folderScanProgress by viewModel.folderScanProgress.collectAsStateWithLifecycle()
     val lyriconStatus by viewModel.lyriconStatus.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val recoveryNotice by viewModel.recoveryNotice.collectAsStateWithLifecycle()
+    val isDarkTheme = LocalIsDarkTheme.current
 
-    var destination by rememberSaveable { mutableStateOf(AppDestination.PLAYER) }
-    var showingLyrics by rememberSaveable { mutableStateOf(true) }
+    val initialDestination = remember(viewModel.initialCheckpoint.destination) {
+        runCatching { AppDestination.valueOf(viewModel.initialCheckpoint.destination) }
+            .getOrDefault(AppDestination.PLAYER)
+    }
+    var destination by rememberSaveable { mutableStateOf(initialDestination) }
+    var showingLyrics by rememberSaveable { mutableStateOf(viewModel.initialCheckpoint.showingLyrics) }
     var showStyleSheet by rememberSaveable { mutableStateOf(false) }
     var showTtmlInspector by rememberSaveable { mutableStateOf(false) }
+    var lastLibraryTapMs by remember { mutableLongStateOf(0L) }
+    var libraryScrollToTopToken by remember { mutableIntStateOf(0) }
+
+    val onSelectDestination: (AppDestination) -> Unit = { target ->
+        if (target == AppDestination.LIBRARY && destination == AppDestination.LIBRARY) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (lastLibraryTapMs > 0L && now - lastLibraryTapMs <= 400L) {
+                libraryScrollToTopToken++
+                lastLibraryTapMs = 0L
+            } else {
+                lastLibraryTapMs = now
+            }
+        } else {
+            lastLibraryTapMs = 0L
+            destination = target
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -168,10 +174,33 @@ private fun YunmuAppContent(viewModel: PlayerViewModel, appLanguage: AppLanguage
         }
     }
 
+    val triggerLibraryRefresh: () -> Unit = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            audioReadPermission,
+        ) == PackageManager.PERMISSION_GRANTED
+        viewModel.refreshLibrary(canReadMediaStore = granted)
+    }
+
     LaunchedEffect(Unit) {
         viewModel.toastMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
+    }
+
+    LaunchedEffect(destination, showingLyrics) {
+        viewModel.updateNavigationState(destination, showingLyrics)
+    }
+
+    LaunchedEffect(recoveryNotice) {
+        val msg = recoveryNotice ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.consumeRecoveryNotice()
+    }
+
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(4000L)
+        viewModel.markSessionHealthy()
     }
 
     BackHandler(enabled = destination != AppDestination.PLAYER) {
@@ -259,7 +288,7 @@ private fun YunmuAppContent(viewModel: PlayerViewModel, appLanguage: AppLanguage
             tertiaryAccent = auraTertiary,
             glowIntensity = styleConfig.glowIntensity,
             isPlaying = isPlaying,
-            dimForDarkMode = true,
+            dimForDarkMode = isDarkTheme,
         )
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -267,14 +296,14 @@ private fun YunmuAppContent(viewModel: PlayerViewModel, appLanguage: AppLanguage
 
             Scaffold(
                 containerColor = Color.Transparent,
-                contentWindowInsets = WindowInsets.safeDrawing,
+                contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 bottomBar = {
                     if (!useRail) {
                         YunmuNavigationBar(
                             current = destination,
                             accent = palette.activeStart,
-                            onSelect = { destination = it },
+                            onSelect = onSelectDestination,
                         )
                     }
                 },
@@ -288,7 +317,7 @@ private fun YunmuAppContent(viewModel: PlayerViewModel, appLanguage: AppLanguage
                         YunmuNavigationRail(
                             current = destination,
                             accent = palette.activeStart,
-                            onSelect = { destination = it },
+                            onSelect = onSelectDestination,
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .windowInsetsPadding(WindowInsets(0)),
@@ -339,6 +368,7 @@ private fun YunmuAppContent(viewModel: PlayerViewModel, appLanguage: AppLanguage
                                     sortOption = sortOption,
                                     onUpdateSortOption = viewModel::updateSortOption,
                                     onScanSystemMediaStore = triggerMediaStoreScan,
+                                    onRefreshLibrary = triggerLibraryRefresh,
                                     onSelectTrack = { track ->
                                         viewModel.selectTrack(track, autoPlay = true)
                                         destination = AppDestination.PLAYER
@@ -361,6 +391,10 @@ private fun YunmuAppContent(viewModel: PlayerViewModel, appLanguage: AppLanguage
                                     onRescanSameFolderTtml = viewModel::rescanAllAuthorizedFolders,
                                     onClearAuthorizedFolders = viewModel::clearAuthorizedFolders,
                                     onDeleteTrack = viewModel::deleteTrack,
+                                    removedTracks = removedTracks,
+                                    onRestoreTrack = viewModel::restoreTrack,
+                                    onRestoreAllRemoved = viewModel::restoreAllRemovedTracks,
+                                    scrollToTopToken = libraryScrollToTopToken,
                                 )
                             }
                             AppDestination.LYRICON -> {
@@ -372,8 +406,8 @@ private fun YunmuAppContent(viewModel: PlayerViewModel, appLanguage: AppLanguage
                                     onUpdateConfig = viewModel::updateStyleConfig,
                                     onSendTestPing = viewModel::sendLyriconTestPing,
                                     resolvedPalette = palette,
-                                    appLanguage = appLanguage,
-                                    onSelectLanguage = viewModel::updateAppLanguage,
+                                    themeMode = themeMode,
+                                    onSelectThemeMode = viewModel::updateThemeMode,
                                 )
                             }
                         }
@@ -417,57 +451,68 @@ private fun YunmuNavigationBar(
     accent: Color,
     onSelect: (AppDestination) -> Unit,
 ) {
-    NavigationBar(
-        containerColor = ObsidianSurface.copy(alpha = 0.88f),
-        tonalElevation = 0.dp,
-    ) {
-        val colors = NavigationBarItemDefaults.colors(
-            selectedIconColor = accent,
-            selectedTextColor = accent,
-            indicatorColor = accent.copy(alpha = 0.16f),
-            unselectedIconColor = Color.White.copy(alpha = 0.62f),
-            unselectedTextColor = Color.White.copy(alpha = 0.62f),
-        )
+    val isDark = LocalIsDarkTheme.current
+    val containerColor = if (isDark) Color.Black else Color.White
+    val selectedColor = if (isDark) accent else Color.Black
+    val indicatorColor = if (isDark) accent.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.10f)
+    val unselectedColor = if (isDark) Color.White.copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.60f)
+    val dividerColor = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f)
 
-        NavigationBarItem(
-            selected = current == AppDestination.PLAYER,
-            onClick = { onSelect(AppDestination.PLAYER) },
-            icon = {
-                Icon(
-                    imageVector = if (current == AppDestination.PLAYER) Icons.Rounded.MusicNote else Icons.Outlined.MusicNote,
-                    contentDescription = stringResource(R.string.nav_player),
-                )
-            },
-            label = { Text(stringResource(R.string.nav_player)) },
-            colors = colors,
-            modifier = Modifier.testTag("nav_player_tab"),
-        )
-        NavigationBarItem(
-            selected = current == AppDestination.LIBRARY,
-            onClick = { onSelect(AppDestination.LIBRARY) },
-            icon = {
-                Icon(
-                    imageVector = if (current == AppDestination.LIBRARY) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic,
-                    contentDescription = stringResource(R.string.nav_library),
-                )
-            },
-            label = { Text(stringResource(R.string.nav_library)) },
-            colors = colors,
-            modifier = Modifier.testTag("nav_library_tab"),
-        )
-        NavigationBarItem(
-            selected = current == AppDestination.LYRICON,
-            onClick = { onSelect(AppDestination.LYRICON) },
-            icon = {
-                Icon(
-                    imageVector = if (current == AppDestination.LYRICON) Icons.Rounded.Settings else Icons.Outlined.Settings,
-                    contentDescription = stringResource(R.string.nav_lyricon),
-                )
-            },
-            label = { Text(stringResource(R.string.nav_lyricon)) },
-            colors = colors,
-            modifier = Modifier.testTag("nav_lyricon_tab"),
-        )
+    Column {
+        HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+        NavigationBar(
+            containerColor = containerColor,
+            tonalElevation = 0.dp,
+            windowInsets = NavigationBarDefaults.windowInsets,
+        ) {
+            val colors = NavigationBarItemDefaults.colors(
+                selectedIconColor = selectedColor,
+                selectedTextColor = selectedColor,
+                indicatorColor = indicatorColor,
+                unselectedIconColor = unselectedColor,
+                unselectedTextColor = unselectedColor,
+            )
+
+            NavigationBarItem(
+                selected = current == AppDestination.PLAYER,
+                onClick = { onSelect(AppDestination.PLAYER) },
+                icon = {
+                    Icon(
+                        imageVector = if (current == AppDestination.PLAYER) Icons.Rounded.MusicNote else Icons.Outlined.MusicNote,
+                        contentDescription = stringResource(R.string.nav_player),
+                    )
+                },
+                label = { Text(stringResource(R.string.nav_player)) },
+                colors = colors,
+                modifier = Modifier.testTag("nav_player_tab"),
+            )
+            NavigationBarItem(
+                selected = current == AppDestination.LIBRARY,
+                onClick = { onSelect(AppDestination.LIBRARY) },
+                icon = {
+                    Icon(
+                        imageVector = if (current == AppDestination.LIBRARY) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic,
+                        contentDescription = stringResource(R.string.nav_library),
+                    )
+                },
+                label = { Text(stringResource(R.string.nav_library)) },
+                colors = colors,
+                modifier = Modifier.testTag("nav_library_tab"),
+            )
+            NavigationBarItem(
+                selected = current == AppDestination.LYRICON,
+                onClick = { onSelect(AppDestination.LYRICON) },
+                icon = {
+                    Icon(
+                        imageVector = if (current == AppDestination.LYRICON) Icons.Rounded.Settings else Icons.Outlined.Settings,
+                        contentDescription = stringResource(R.string.nav_lyricon),
+                    )
+                },
+                label = { Text(stringResource(R.string.nav_lyricon)) },
+                colors = colors,
+                modifier = Modifier.testTag("nav_lyricon_tab"),
+            )
+        }
     }
 }
 
@@ -478,16 +523,22 @@ private fun YunmuNavigationRail(
     onSelect: (AppDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val containerColor = if (isDark) Color.Black else Color.White
+    val selectedColor = if (isDark) accent else Color.Black
+    val indicatorColor = if (isDark) accent.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.10f)
+    val unselectedColor = if (isDark) Color.White.copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.60f)
+
     NavigationRail(
-        containerColor = ObsidianSurface.copy(alpha = 0.72f),
+        containerColor = containerColor,
         modifier = modifier,
     ) {
         val colors = NavigationRailItemDefaults.colors(
-            selectedIconColor = accent,
-            selectedTextColor = accent,
-            indicatorColor = accent.copy(alpha = 0.16f),
-            unselectedIconColor = Color.White.copy(alpha = 0.62f),
-            unselectedTextColor = Color.White.copy(alpha = 0.62f),
+            selectedIconColor = selectedColor,
+            selectedTextColor = selectedColor,
+            indicatorColor = indicatorColor,
+            unselectedIconColor = unselectedColor,
+            unselectedTextColor = unselectedColor,
         )
 
         NavigationRailItem(

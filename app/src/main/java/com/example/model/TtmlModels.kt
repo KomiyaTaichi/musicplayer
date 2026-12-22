@@ -234,21 +234,22 @@ enum class PlaybackMode {
     TRUE_RANDOM,
 }
 
-enum class AppLanguage(val tag: String) {
-    SYSTEM(""),
-    ZH_CN("zh-CN"),
-    ZH_TW("zh-TW"),
-    EN("en"),
+enum class ThemeMode {
+    SYSTEM,
+    DARK,
+    LIGHT,
 }
 
 @Immutable
 data class LyricStyleConfig(
     val fontSizeSp: Float = 26f,
+    val fontWeight: Int = 600,
     val rubySizeRatio: Float = 0.44f,
     val lineSpacingDp: Float = 26f,
     val showRuby: Boolean = true,
     val showTranslation: Boolean = true,
     val showRomanization: Boolean = false,
+    val showSongPart: Boolean = true,
     val karaokeSweepEnabled: Boolean = true,
     val blurInactiveLines: Boolean = true,
     val glowIntensity: Float = 0.72f,

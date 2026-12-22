@@ -122,9 +122,9 @@ fun PlaybackControlsBar(
                 onSeek((dragFraction * safeDuration).toLong())
             },
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
+                thumbColor = MaterialTheme.colorScheme.onSurface,
                 activeTrackColor = accentColor,
-                inactiveTrackColor = Color.White.copy(alpha = 0.18f),
+                inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -229,7 +229,7 @@ fun PlaybackControlsBar(
                 Icon(
                     imageVector = Icons.Rounded.SkipPrevious,
                     contentDescription = stringResource(R.string.cd_previous_track),
-                    tint = Color.White,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(34.dp),
                 )
             }
@@ -268,7 +268,7 @@ fun PlaybackControlsBar(
                 Icon(
                     imageVector = Icons.Rounded.SkipNext,
                     contentDescription = stringResource(R.string.cd_next_track),
-                    tint = Color.White,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(34.dp),
                 )
             }

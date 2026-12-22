@@ -25,7 +25,9 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +59,7 @@ fun TrackCoverImage(
     contentDescription: String,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    onIntrinsicAspectRatio: ((Float) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val coverKey = CoverRenderKey(
@@ -84,6 +87,17 @@ fun TrackCoverImage(
                 model = imageRequest,
                 contentDescription = contentDescription,
                 contentScale = contentScale,
+                onSuccess = { state ->
+                    val size = state.painter.intrinsicSize
+                    if (size.width > 0f && size.height > 0f && size.width.isFinite() && size.height.isFinite()) {
+                        onIntrinsicAspectRatio?.invoke((size.width / size.height).coerceIn(0.35f, 2.8f))
+                    } else {
+                        onIntrinsicAspectRatio?.invoke(1f)
+                    }
+                },
+                onError = {
+                    onIntrinsicAspectRatio?.invoke(1f)
+                },
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -155,6 +169,13 @@ fun HeroCoverStage(
         label = "cover_float_rot",
     )
     val accent = Color(track.accentHex)
+    var coverAspectRatio by remember(track.id, track.coverUri) { mutableFloatStateOf(1f) }
+    val animatedAspectRatio by animateFloatAsState(
+        targetValue = if (track.coverUri.isNullOrBlank()) 1f else coverAspectRatio,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "cover_aspect_ratio",
+    )
+    val coverShape = RoundedCornerShape(cornerRadius)
 
     Box(
         modifier = modifier
@@ -171,32 +192,32 @@ fun HeroCoverStage(
             .testTag("hero_album_cover"),
         contentAlignment = Alignment.Center,
     ) {
-        TrackCoverImage(
-            track = track,
-            contentDescription = "專輯封面：${track.title}",
-            contentScale = ContentScale.Fit,
-            modifier = if (track.coverUri.isNullOrBlank()) {
-                Modifier
-                    .fillMaxSize()
-                    .shadow(
-                        elevation = if (isPlaying) 24.dp else 10.dp,
-                        shape = RoundedCornerShape(cornerRadius),
-                        ambientColor = accent.copy(alpha = 0.55f),
-                        spotColor = accent.copy(alpha = 0.65f),
-                    )
-                    .clip(RoundedCornerShape(cornerRadius))
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(cornerRadius))
-            } else {
-                Modifier
-                    .fillMaxSize()
-                    .shadow(
-                        elevation = if (isPlaying) 20.dp else 8.dp,
-                        shape = RoundedCornerShape(cornerRadius),
-                        ambientColor = accent.copy(alpha = 0.42f),
-                        spotColor = accent.copy(alpha = 0.50f),
-                    )
-                    .clip(RoundedCornerShape(cornerRadius))
-            },
-        )
+        Box(
+            modifier = Modifier
+                .aspectRatio(animatedAspectRatio)
+                .shadow(
+                    elevation = if (isPlaying) 24.dp else 10.dp,
+                    shape = coverShape,
+                    ambientColor = accent.copy(alpha = 0.55f),
+                    spotColor = accent.copy(alpha = 0.65f),
+                )
+                .clip(coverShape)
+                .border(
+                    width = 1.dp,
+                    color = Color.White.copy(alpha = if (track.coverUri.isNullOrBlank()) 0.14f else 0.10f),
+                    shape = coverShape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            TrackCoverImage(
+                track = track,
+                contentDescription = "專輯封面：${track.title}",
+                contentScale = ContentScale.Crop,
+                onIntrinsicAspectRatio = { ratio ->
+                    coverAspectRatio = ratio
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }

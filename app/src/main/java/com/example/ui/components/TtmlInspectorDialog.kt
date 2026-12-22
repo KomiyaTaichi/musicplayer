@@ -36,7 +36,6 @@ import com.example.model.TtmlParseResult
 import com.example.parser.LyricFormatParser
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.MintEmerald
-import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.SoftCoral
 
 /**
@@ -70,7 +69,7 @@ fun TtmlInspectorDialog(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 24.dp),
             shape = RoundedCornerShape(24.dp),
-            color = ObsidianSurface,
+            color = MaterialTheme.colorScheme.surface,
         ) {
             Column(
                 modifier = Modifier

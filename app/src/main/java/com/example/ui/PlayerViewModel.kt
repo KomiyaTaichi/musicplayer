@@ -7,14 +7,19 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppDatabase
+import com.example.data.LaunchRecoveryResult
+import com.example.data.PlayerStateCheckpoint
+import com.example.data.PlayerStateCheckpointStore
+import com.example.data.RecoveryMode
 import com.example.data.StylePreferencesRepository
 import com.example.data.TrackRepository
 import com.example.lyricon.LyriconBridge
-import com.example.model.AppLanguage
 import com.example.model.LibrarySortOption
 import com.example.model.LyricStyleConfig
 import com.example.model.LyriconStatus
 import com.example.model.PlaybackMode
+import com.example.model.ThemeMode
+import com.example.model.TrackDeduplicator
 import com.example.model.TrackItem
 import com.example.model.TrackSorter
 import com.example.model.TtmlDocument
@@ -40,6 +45,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -65,6 +71,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val database = AppDatabase.getInstance(application)
     private val trackRepository = TrackRepository(database.trackDao())
     private val styleRepository = StylePreferencesRepository(application)
+    private val checkpointStore = PlayerStateCheckpointStore(application)
+    private val launchRecovery: LaunchRecoveryResult = checkpointStore.beginLaunchAndEvaluateRecovery()
+    val initialCheckpoint: PlayerStateCheckpoint = launchRecovery.checkpoint
+
     private val lyriconBridge = LyriconBridge(application)
     private val queueController = PlaybackQueueController()
 
@@ -72,6 +82,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         context = application,
         scope = viewModelScope,
         onTrackEnded = { handleTrackEnded() },
+        onSkipPrevious = { skipPrevious() },
+        onSkipNext = { skipNext() },
+        onPlayerClosed = {
+            lyriconBridge.onStopped()
+            saveCheckpointSync(positionOverrideMs = 0L)
+        },
     )
 
     private val rawTracks: StateFlow<List<TrackItem>> = trackRepository.tracks.stateIn(
@@ -87,8 +103,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     )
 
     val tracks: StateFlow<List<TrackItem>> = combine(rawTracks, sortOption) { list, option ->
-        TrackSorter.sortTracks(list, option)
+        val merged = TrackDeduplicator.deduplicateAndMerge(list).mergedTracks
+        TrackSorter.sortTracks(merged, option)
     }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+    )
+
+    val removedTracks: StateFlow<List<TrackItem>> = trackRepository.removedTracks.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList(),
@@ -100,10 +123,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = PlaybackMode.LIST_LOOP,
     )
 
-    val appLanguage: StateFlow<AppLanguage> = styleRepository.appLanguageFlow.stateIn(
+    val themeMode: StateFlow<ThemeMode> = styleRepository.themeModeFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = AppLanguage.SYSTEM,
+        initialValue = ThemeMode.SYSTEM,
     )
 
     val styleConfig: StateFlow<LyricStyleConfig> = styleRepository.styleConfigFlow.stateIn(
@@ -123,7 +146,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val durationMs: StateFlow<Long> = playbackController.durationMs
     val lyriconStatus: StateFlow<LyriconStatus> = lyriconBridge.status
 
-    private val _currentTrackId = MutableStateFlow<String?>(null)
+    private val _currentTrackId = MutableStateFlow<String?>(initialCheckpoint.trackId)
     val currentTrack: StateFlow<TrackItem?> = combine(tracks, _currentTrackId) { list, id ->
         list.firstOrNull { it.id == id } ?: list.firstOrNull()
     }.stateIn(
@@ -138,6 +161,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _toastMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toastMessage: SharedFlow<String> = _toastMessage.asSharedFlow()
 
+    private val _recoveryNotice = MutableStateFlow<String?>(
+        when (launchRecovery.mode) {
+            RecoveryMode.NORMAL_RESUME -> null
+            RecoveryMode.ROLLBACK_TO_LAST_GOOD -> "偵測到上次異常退出，已自動回溯至上次正常狀態"
+            RecoveryMode.SAFE_RESET -> "連續發生異常退出，已自動重設播放狀態並恢復安全預設值"
+        }
+    )
+    val recoveryNotice: StateFlow<String?> = _recoveryNotice.asStateFlow()
+
     private val _folderScanProgress = MutableStateFlow(FolderScanProgress())
     val folderScanProgress: StateFlow<FolderScanProgress> = _folderScanProgress.asStateFlow()
 
@@ -146,10 +178,43 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var lazyEnrichJob: Job? = null
     private var folderScanJob: Job? = null
     private var hasAttemptedAutoMediaStoreScan = false
+    private var pendingRestoreTrackId: String? = initialCheckpoint.trackId
+    private var pendingRestorePositionMs: Long = initialCheckpoint.positionMs
+    private var lastDestinationName: String = initialCheckpoint.destination
+    private var lastShowingLyrics: Boolean = initialCheckpoint.showingLyrics
+    private var lastPeriodicSaveMs: Long = 0L
 
     init {
         viewModelScope.launch {
             trackRepository.clearLegacyDemoTracks()
+        }
+        if (launchRecovery.mode != RecoveryMode.NORMAL_RESUME) {
+            viewModelScope.launch {
+                val restoredStyle = if (launchRecovery.mode == RecoveryMode.SAFE_RESET) {
+                    LyricStyleConfig()
+                } else {
+                    val persistedBase = styleRepository.styleConfigFlow.first()
+                    initialCheckpoint.applyStyleOverrides(persistedBase)
+                }
+                styleRepository.save(restoredStyle)
+            }
+        }
+        viewModelScope.launch {
+            var didRunInitialDedup = false
+            trackRepository.tracks.collect { list ->
+                if (!didRunInitialDedup && list.size > 1) {
+                    didRunInitialDedup = true
+                    val mergeResult = withContext(Dispatchers.Default) {
+                        TrackDeduplicator.deduplicateAndMerge(list)
+                    }
+                    if (mergeResult.updatedTracks.isNotEmpty()) {
+                        trackRepository.addTracks(mergeResult.updatedTracks)
+                    }
+                    if (mergeResult.idsToDelete.isNotEmpty()) {
+                        trackRepository.deleteTracks(mergeResult.idsToDelete)
+                    }
+                }
+            }
         }
 
         // Observe track changes to load audio + parse TTML lyrics
@@ -162,10 +227,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 val trackKey = "${track.id}|${track.ttmlXml.hashCode()}"
                 if (loadedTrackKey == null || !loadedTrackKey!!.startsWith("${track.id}|")) {
+                    val isInitialRestore = loadedTrackKey == null &&
+                        pendingRestoreTrackId == track.id &&
+                        pendingRestorePositionMs > 0L
+                    val restorePos = if (isInitialRestore) pendingRestorePositionMs else 0L
+                    if (loadedTrackKey == null) {
+                        pendingRestoreTrackId = null
+                        pendingRestorePositionMs = 0L
+                    }
                     loadedTrackKey = trackKey
                     _currentTrackId.value = track.id
                     parseAndPublishTtml(track.ttmlXml, track.durationMs)
-                    playbackController.loadTrack(track, autoPlay = false)
+                    playbackController.loadTrack(
+                        track = track,
+                        autoPlay = false,
+                        initialPositionMs = restorePos,
+                    )
                     lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
                     tryAutoLoadSameFolderTtml(track, force = false)
                 } else if (loadedTrackKey != trackKey) {
@@ -216,6 +293,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     activeGap = snap.activeGap,
                     config = snap.config,
                 )
+                if (snap.isPlaying) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastPeriodicSaveMs >= 2000L) {
+                        lastPeriodicSaveMs = now
+                        checkpointStore.saveCurrentCheckpointAsync(
+                            buildCurrentCheckpoint(positionOverrideMs = snap.positionMs)
+                        )
+                    }
+                }
             }
         }
     }
@@ -244,11 +330,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectTrack(track: TrackItem, autoPlay: Boolean = true) {
         viewModelScope.launch {
+            pendingRestoreTrackId = null
+            pendingRestorePositionMs = 0L
             _currentTrackId.value = track.id
             loadedTrackKey = "${track.id}|${track.ttmlXml.hashCode()}"
             parseAndPublishTtml(track.ttmlXml, track.durationMs)
             playbackController.loadTrack(track, autoPlay = autoPlay)
             lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
+            saveCheckpointSync(trackIdOverride = track.id, positionOverrideMs = 0L)
             tryLazyEnrichTrackMetadata(track)
             tryAutoLoadSameFolderTtml(track, force = false)
         }
@@ -259,13 +348,71 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (!isPlaying.value) {
             tryLazyEnrichTrackMetadata(track)
             tryAutoLoadSameFolderTtml(track, force = false)
+            if (!playbackController.hasLoadedMediaItem()) {
+                playbackController.loadTrack(
+                    track = track,
+                    autoPlay = true,
+                    initialPositionMs = positionMs.value,
+                )
+                return
+            }
         }
         playbackController.togglePlayPause()
+        saveCheckpointSync()
     }
 
     fun seekTo(targetMs: Long) {
         playbackController.seekTo(targetMs)
         lyriconBridge.onSeek(targetMs)
+        saveCheckpointSync(positionOverrideMs = targetMs)
+    }
+
+    fun updateNavigationState(destination: AppDestination, showingLyrics: Boolean) {
+        if (lastDestinationName == destination.name && lastShowingLyrics == showingLyrics) return
+        lastDestinationName = destination.name
+        lastShowingLyrics = showingLyrics
+        saveCheckpointSync()
+    }
+
+    fun consumeRecoveryNotice() {
+        _recoveryNotice.value = null
+    }
+
+    fun markSessionHealthy() {
+        checkpointStore.markSessionHealthy(buildCurrentCheckpoint())
+    }
+
+    fun saveCheckpointOnBackground() {
+        checkpointStore.markCleanExitSync(buildCurrentCheckpoint())
+    }
+
+    fun recordCrashSync(throwable: Throwable) {
+        checkpointStore.markCrashedSync(throwable)
+    }
+
+    private fun saveCheckpointSync(
+        trackIdOverride: String? = currentTrack.value?.id ?: _currentTrackId.value,
+        positionOverrideMs: Long = positionMs.value,
+    ) {
+        checkpointStore.saveCurrentCheckpoint(
+            buildCurrentCheckpoint(
+                trackIdOverride = trackIdOverride,
+                positionOverrideMs = positionOverrideMs,
+            )
+        )
+    }
+
+    private fun buildCurrentCheckpoint(
+        trackIdOverride: String? = currentTrack.value?.id ?: _currentTrackId.value,
+        positionOverrideMs: Long = positionMs.value,
+    ): PlayerStateCheckpoint {
+        return PlayerStateCheckpoint.fromStyle(
+            trackId = trackIdOverride,
+            positionMs = positionOverrideMs,
+            destination = lastDestinationName,
+            showingLyrics = lastShowingLyrics,
+            style = styleConfig.value,
+        )
     }
 
     private fun handleTrackEnded() {
@@ -332,9 +479,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         updatePlaybackMode(next)
     }
 
-    fun updateAppLanguage(language: AppLanguage) {
+    fun updateThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
-            styleRepository.saveAppLanguage(language)
+            styleRepository.saveThemeMode(mode)
         }
     }
 
@@ -479,59 +626,48 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         scanSystemMediaStore(silentIfNoNew = true)
     }
 
-    fun scanSystemMediaStore(silentIfNoNew: Boolean = false) {
-        val app = getApplication<Application>()
-        if (folderScanJob?.isActive == true) {
-            if (!silentIfNoNew) _toastMessage.tryEmit("正在掃描媒體庫中，請稍候…")
-            return
-        }
+    fun refreshLibrary(canReadMediaStore: Boolean) {
+        if (folderScanJob?.isActive == true) return
         folderScanJob = viewModelScope.launch {
             try {
                 _folderScanProgress.value = FolderScanProgress(
                     isScanning = true,
-                    folderLabel = "MediaStore",
+                    folderLabel = if (canReadMediaStore) "MediaStore" else "Library",
                     foundAudio = 0,
                     addedTracks = 0,
                 )
-                val existingIds = rawTracks.value.mapTo(HashSet()) { it.id }
-                val existingUris = rawTracks.value.mapNotNullTo(HashSet()) { it.audioUri }
-
-                val scanned = withContext(Dispatchers.IO) {
-                    MediaStoreAudioScanner.scanAllAudio(app) { found ->
-                        _folderScanProgress.value = FolderScanProgress(
-                            isScanning = true,
-                            folderLabel = "MediaStore",
-                            foundAudio = found,
-                            addedTracks = 0,
-                        )
+                // 1. Clean up any lingering duplicates in DB first
+                val currentList = rawTracks.value
+                if (currentList.size > 1) {
+                    val dedup = withContext(Dispatchers.Default) {
+                        TrackDeduplicator.deduplicateAndMerge(currentList)
+                    }
+                    if (dedup.updatedTracks.isNotEmpty()) {
+                        trackRepository.addTracks(dedup.updatedTracks)
+                    }
+                    if (dedup.idsToDelete.isNotEmpty()) {
+                        trackRepository.deleteTracks(dedup.idsToDelete)
                     }
                 }
 
-                val newTracks = scanned.filter { it.id !in existingIds && (it.audioUri == null || it.audioUri !in existingUris) }
-                if (newTracks.isNotEmpty()) {
-                    var addedCount = 0
-                    val hadActiveTrack = currentTrack.value != null
-                    for (chunk in newTracks.chunked(200)) {
-                        trackRepository.addTracks(chunk)
-                        addedCount += chunk.size
-                        _folderScanProgress.value = FolderScanProgress(
-                            isScanning = true,
-                            folderLabel = "MediaStore",
-                            foundAudio = scanned.size,
-                            addedTracks = addedCount,
-                        )
-                    }
-                    if (!hadActiveTrack) {
-                        val first = newTracks.first()
-                        _currentTrackId.value = first.id
-                        loadedTrackKey = "${first.id}|${first.ttmlXml.hashCode()}"
-                        parseAndPublishTtml(first.ttmlXml, first.durationMs)
-                        playbackController.loadTrack(first, autoPlay = false)
-                        lyriconBridge.syncSong(first, _currentDocument.value, styleConfig.value)
-                    }
-                    _toastMessage.tryEmit("系統媒體庫掃描完成：新增 $addedCount 首（共 ${scanned.size} 首）")
-                } else if (!silentIfNoNew) {
-                    _toastMessage.tryEmit("系統媒體庫掃描完成（共 ${scanned.size} 首，無新增曲目）")
+                // 2. Re-scan system MediaStore if permission is granted
+                var didScanAny = false
+                if (canReadMediaStore) {
+                    didScanAny = true
+                    executeMediaStoreScan(silentIfNoNew = true)
+                }
+
+                // 3. Re-scan any authorized SAF folders
+                val folders = authorizedFolderUris.value
+                if (folders.isNotEmpty()) {
+                    didScanAny = true
+                    executeFolderScan(folders, forceTtmlRescan = true)
+                }
+
+                if (!didScanAny) {
+                    _toastMessage.tryEmit("音樂庫已重載（共 ${tracks.value.size} 首）")
+                } else if (canReadMediaStore && folders.isEmpty()) {
+                    _toastMessage.tryEmit("音樂庫已重載（共 ${tracks.value.size} 首）")
                 }
             } finally {
                 _folderScanProgress.value = FolderScanProgress(isScanning = false)
@@ -539,11 +675,101 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun scanSystemMediaStore(silentIfNoNew: Boolean = false) {
+        if (folderScanJob?.isActive == true) {
+            if (!silentIfNoNew) _toastMessage.tryEmit("正在掃描媒體庫中，請稍候…")
+            return
+        }
+        folderScanJob = viewModelScope.launch {
+            try {
+                executeMediaStoreScan(silentIfNoNew = silentIfNoNew)
+            } finally {
+                _folderScanProgress.value = FolderScanProgress(isScanning = false)
+            }
+        }
+    }
+
+    private suspend fun executeMediaStoreScan(silentIfNoNew: Boolean) {
+        val app = getApplication<Application>()
+        _folderScanProgress.value = FolderScanProgress(
+                    isScanning = true,
+                    folderLabel = "MediaStore",
+                    foundAudio = 0,
+                    addedTracks = 0,
+                )
+        val existingSnapshot = rawTracks.value.toMutableList()
+        val removedSnapshot = withContext(Dispatchers.IO) { trackRepository.getRemovedTrackItems() }
+        val removedIds = removedSnapshot.mapTo(HashSet()) { it.id }
+        val removedUris = removedSnapshot.mapNotNullTo(HashSet()) { it.audioUri }
+
+        val scanned = withContext(Dispatchers.IO) {
+            MediaStoreAudioScanner.scanAllAudio(app) { found ->
+                _folderScanProgress.value = FolderScanProgress(
+                    isScanning = true,
+                    folderLabel = "MediaStore",
+                    foundAudio = found,
+                    addedTracks = 0,
+                )
+            }
+        }
+        val filteredScanned = withContext(Dispatchers.Default) {
+            scanned.filterNot { candidate ->
+                candidate.id in removedIds ||
+                    (candidate.audioUri != null && candidate.audioUri in removedUris) ||
+                    removedSnapshot.any { removed -> TrackDeduplicator.areSameSong(removed, candidate) }
+            }
+        }
+
+        val mergeResult = withContext(Dispatchers.Default) {
+            TrackDeduplicator.deduplicateAndMerge(existingSnapshot + filteredScanned)
+        }
+        val existingIds = existingSnapshot.mapTo(HashSet()) { it.id }
+        val newTracks = mergeResult.mergedTracks.filter { it.id !in existingIds }
+        val toUpsert = (newTracks + mergeResult.updatedTracks).distinctBy { it.id }
+
+                if (mergeResult.idsToDelete.isNotEmpty()) {
+                    trackRepository.deleteTracks(mergeResult.idsToDelete)
+                }
+                if (toUpsert.isNotEmpty()) {
+                    var addedCount = 0
+                    val hadActiveTrack = currentTrack.value != null
+                    for (chunk in toUpsert.chunked(200)) {
+                        trackRepository.addTracks(chunk)
+                        addedCount += chunk.size
+                        _folderScanProgress.value = FolderScanProgress(
+                            isScanning = true,
+                            folderLabel = "MediaStore",
+                            foundAudio = scanned.size,
+                            addedTracks = minOf(addedCount, newTracks.size),
+                        )
+                    }
+                    if (!hadActiveTrack && newTracks.isNotEmpty()) {
+                        val first = newTracks.first()
+                        _currentTrackId.value = first.id
+                        loadedTrackKey = "${first.id}|${first.ttmlXml.hashCode()}"
+                        parseAndPublishTtml(first.ttmlXml, first.durationMs)
+                        playbackController.loadTrack(first, autoPlay = false)
+                        lyriconBridge.syncSong(first, _currentDocument.value, styleConfig.value)
+                    }
+                    val mergedCount = mergeResult.idsToDelete.size
+                    val msg = buildString {
+                        append("系統媒體庫掃描完成：新增 ${newTracks.size} 首")
+                        if (mergedCount > 0) append("，合併 $mergedCount 首重複曲目")
+                        append("（共 ${scanned.size} 首）")
+                    }
+                    _toastMessage.tryEmit(msg)
+                } else if (!silentIfNoNew) {
+                    _toastMessage.tryEmit("系統媒體庫掃描完成（共 ${scanned.size} 首，無新增曲目）")
+                }
+    }
+
     private suspend fun executeFolderScan(folderUris: Set<String>, forceTtmlRescan: Boolean) {
         val app = getApplication<Application>()
         var totalFound = 0
         var totalAdded = 0
         val existingUris = rawTracks.value.mapNotNullTo(HashSet()) { it.audioUri }
+        val removedSnapshot = withContext(Dispatchers.IO) { trackRepository.getRemovedTrackItems() }
+        val removedUris = removedSnapshot.mapNotNullTo(HashSet()) { it.audioUri }
         val semaphore = Semaphore(6)
         val importedNow = System.currentTimeMillis()
 
@@ -569,7 +795,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
                 totalFound += entries.size
-                val candidates = entries.filter { it.audioUri !in existingUris }
+                val candidates = entries.filter { it.audioUri !in existingUris && it.audioUri !in removedUris }
 
                 for (batch in candidates.chunked(48)) {
                     val preparedBatch = withContext(Dispatchers.IO) {
@@ -627,18 +853,36 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
 
+                    val existingSnapshot = rawTracks.value
+                    val notRemovedBatch = withContext(Dispatchers.Default) {
+                        preparedBatch.filterNot { candidate ->
+                            removedSnapshot.any { removed -> TrackDeduplicator.areSameSong(removed, candidate) }
+                        }
+                    }
+                    val mergeResult = withContext(Dispatchers.Default) {
+                        TrackDeduplicator.deduplicateAndMerge(existingSnapshot + notRemovedBatch)
+                    }
+                    val existingIds = existingSnapshot.mapTo(HashSet()) { it.id }
+                    val genuinelyNew = mergeResult.mergedTracks.filter { it.id !in existingIds }
+                    val toUpsert = (genuinelyNew + mergeResult.updatedTracks).distinctBy { it.id }
+
                     val hadActiveTrack = currentTrack.value != null
-                    trackRepository.addTracks(preparedBatch)
+                    if (mergeResult.idsToDelete.isNotEmpty()) {
+                        trackRepository.deleteTracks(mergeResult.idsToDelete)
+                    }
+                    if (toUpsert.isNotEmpty()) {
+                        trackRepository.addTracks(toUpsert)
+                    }
                     preparedBatch.forEach { it.audioUri?.let(existingUris::add) }
-                    if (!hadActiveTrack && preparedBatch.isNotEmpty()) {
-                        val first = preparedBatch.first()
+                    if (!hadActiveTrack && genuinelyNew.isNotEmpty()) {
+                        val first = genuinelyNew.first()
                         _currentTrackId.value = first.id
                         loadedTrackKey = "${first.id}|${first.ttmlXml.hashCode()}"
                         parseAndPublishTtml(first.ttmlXml, first.durationMs)
                         playbackController.loadTrack(first, autoPlay = false)
                         lyriconBridge.syncSong(first, _currentDocument.value, styleConfig.value)
                     }
-                    totalAdded += preparedBatch.size
+                    totalAdded += genuinelyNew.size
                     _folderScanProgress.value = FolderScanProgress(
                         isScanning = true,
                         folderLabel = label,
@@ -673,9 +917,39 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun clearAuthorizedFolders() {
+        folderScanJob?.cancel()
         viewModelScope.launch {
+            val foldersToClear = authorizedFolderUris.value
+            val idsToRemove = rawTracks.value
+                .filter { track ->
+                    !TrackDeduplicator.isMediaStoreTrack(track) &&
+                        FolderAudioScanner.belongsToAnyTreeUri(track.audioUri, foldersToClear)
+                }
+                .map { it.id }
+
+            val activeRemoved = _currentTrackId.value in idsToRemove
+            if (idsToRemove.isNotEmpty()) {
+                trackRepository.deleteTracks(idsToRemove)
+            }
             styleRepository.clearAuthorizedFolders()
-            _toastMessage.tryEmit("已清除已授權的音樂資料夾")
+
+            if (activeRemoved) {
+                val remaining = rawTracks.value.filter { it.id !in idsToRemove }
+                val next = remaining.firstOrNull()
+                _currentTrackId.value = next?.id
+                if (next == null) {
+                    playbackController.clear()
+                    lyriconBridge.onStopped()
+                    _currentDocument.value = null
+                    loadedTrackKey = null
+                }
+            }
+
+            if (idsToRemove.isNotEmpty()) {
+                _toastMessage.tryEmit("已清除授權資料夾，並自音樂庫移除 ${idsToRemove.size} 首曲目（未刪除原檔案，其他來源已保留）")
+            } else {
+                _toastMessage.tryEmit("已清除已授權的音樂資料夾")
+            }
         }
     }
 
@@ -788,16 +1062,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun deleteTrack(trackId: String) {
-        val app = getApplication<Application>()
         viewModelScope.launch {
             val wasCurrent = currentTrack.value?.id == trackId
-            trackRepository.deleteTrack(trackId)
-            withContext(Dispatchers.IO) {
-                val coversDir = File(app.filesDir, "covers")
-                listOf("jpg", "png").forEach { ext ->
-                    runCatching { File(coversDir, "$trackId.$ext").delete() }
-                }
-            }
+            trackRepository.markTrackRemoved(trackId)
             if (wasCurrent) {
                 sameFolderLookupJob?.cancel()
                 _currentTrackId.value = null
@@ -806,7 +1073,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 playbackController.clear()
                 lyriconBridge.onStopped()
             }
-            _toastMessage.tryEmit("已從曲庫移除")
+            _toastMessage.tryEmit("已從音樂庫中移除（不會再自動掃描加入）")
+        }
+    }
+
+    fun restoreTrack(trackId: String) {
+        viewModelScope.launch {
+            trackRepository.restoreTrack(trackId)
+            _toastMessage.tryEmit("已還原到音樂庫")
+        }
+    }
+
+    fun restoreAllRemovedTracks() {
+        viewModelScope.launch {
+            val count = removedTracks.value.size
+            if (count == 0) return@launch
+            trackRepository.restoreAllRemovedTracks()
+            _toastMessage.tryEmit("已還原 $count 首曲目到音樂庫")
         }
     }
 

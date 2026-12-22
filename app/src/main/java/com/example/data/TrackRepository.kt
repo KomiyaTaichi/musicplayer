@@ -10,17 +10,27 @@ class TrackRepository(private val trackDao: TrackDao) {
         entities.map { it.toTrackItem() }
     }
 
+    val removedTracks: Flow<List<TrackItem>> = trackDao.observeRemoved().map { entities ->
+        entities.map { it.toTrackItem() }
+    }
+
+    suspend fun getRemovedTrackItems(): List<TrackItem> {
+        return trackDao.getAllIncludingRemoved()
+            .filter { it.isRemoved }
+            .map { it.toTrackItem() }
+    }
+
     suspend fun clearLegacyDemoTracks() {
         trackDao.deleteDemoTracks()
     }
 
     suspend fun addTrack(item: TrackItem) {
-        trackDao.upsert(TrackEntity.fromTrackItem(item.copy(isDemo = false)))
+        trackDao.upsert(TrackEntity.fromTrackItem(item.copy(isDemo = false)).copy(isRemoved = false))
     }
 
     suspend fun addTracks(items: List<TrackItem>) {
         if (items.isEmpty()) return
-        trackDao.upsertAll(items.map { TrackEntity.fromTrackItem(it.copy(isDemo = false)) })
+        trackDao.upsertAll(items.map { TrackEntity.fromTrackItem(it.copy(isDemo = false)).copy(isRemoved = false) })
     }
 
     suspend fun updateTtml(trackId: String, ttmlXml: String) {
@@ -31,7 +41,26 @@ class TrackRepository(private val trackDao: TrackDao) {
         trackDao.updateCover(trackId, coverUri)
     }
 
+    suspend fun markTrackRemoved(trackId: String) {
+        trackDao.markRemoved(trackId)
+    }
+
+    suspend fun restoreTrack(trackId: String) {
+        trackDao.restoreTrack(trackId)
+    }
+
+    suspend fun restoreAllRemovedTracks() {
+        trackDao.restoreAllRemoved()
+    }
+
     suspend fun deleteTrack(trackId: String) {
         trackDao.deleteById(trackId)
+    }
+
+    suspend fun deleteTracks(trackIds: List<String>) {
+        if (trackIds.isEmpty()) return
+        for (chunk in trackIds.chunked(500)) {
+            trackDao.deleteByIds(chunk)
+        }
     }
 }

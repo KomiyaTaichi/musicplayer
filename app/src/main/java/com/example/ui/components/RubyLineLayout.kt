@@ -37,6 +37,7 @@ import com.example.model.LyricSegment
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricThemePalette
 import com.example.model.RubyPosition
+import com.example.ui.theme.LocalIsDarkTheme
 
 internal data class FloatTextUnit(
     val text: String,
@@ -327,10 +328,14 @@ fun RubyLyricLineContent(
     }
 
     val baseFontSp = styleConfig.fontSizeSp.sp
-    val rubyFontSp = (styleConfig.fontSizeSp * styleConfig.rubySizeRatio).coerceIn(10f, 18f).sp
-    val fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold
+    val rubyFontSp = (styleConfig.fontSizeSp * styleConfig.rubySizeRatio)
+        .coerceIn(10f, styleConfig.fontSizeSp.coerceAtLeast(10f))
+        .sp
+    val activeWeightValue = styleConfig.fontWeight.coerceIn(100, 900)
+    val inactiveWeightValue = (activeWeightValue - 100).coerceIn(100, 900)
+    val fontWeight = FontWeight(if (isActive) activeWeightValue else inactiveWeightValue)
     val density = LocalDensity.current
-    val maxLiftPx = remember(density) { with(density) { 3.5.dp.toPx() } }
+    val maxLiftPx = remember(density) { with(density) { 2.2.dp.toPx() } }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -488,17 +493,27 @@ fun RubyLyricLineContent(
     }
 }
 
-private fun calculateUnitLiftPx(
+internal fun calculateUnitLiftPx(
     isActiveLine: Boolean,
     karaokeSweep: Boolean,
     progress: Float,
     maxLiftPx: Float,
 ): Float {
-    val isCurrentlySinging = isActiveLine && karaokeSweep && progress in 0.01f..0.99f
-    return if (isCurrentlySinging) {
-        -maxLiftPx * (1f - kotlin.math.abs(progress - 0.5f) * 2f)
-    } else {
-        0f
+    if (!isActiveLine || !karaokeSweep) return 0f
+    val settledLiftPx = -maxLiftPx * 0.42f
+    return when {
+        progress <= 0.01f -> 0f
+        progress <= 0.50f -> {
+            val t = ((progress - 0.01f) / 0.49f).coerceIn(0f, 1f)
+            val eased = kotlin.math.sin(t * Math.PI * 0.5).toFloat()
+            -maxLiftPx * eased
+        }
+        progress < 0.99f -> {
+            val t = ((progress - 0.50f) / 0.49f).coerceIn(0f, 1f)
+            val eased = (1f - kotlin.math.cos(t * Math.PI).toFloat()) * 0.5f
+            -maxLiftPx + (settledLiftPx + maxLiftPx) * eased
+        }
+        else -> settledLiftPx
     }
 }
 
@@ -511,8 +526,8 @@ internal fun calculateHeldWordScale(
     if (!isActiveLine || !karaokeSweep || unitDurationMs < 1000L) return 1f
     if (progress !in 0.01f..0.99f) return 1f
     val arc = kotlin.math.sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
-    val maxBonus = ((unitDurationMs - 800L) / 1600f).coerceIn(0.20f, 0.50f)
-    return (1f + maxBonus * arc).coerceIn(1f, 1.5f)
+    val maxBonus = ((unitDurationMs - 800L) / 2000f).coerceIn(0.10f, 0.20f)
+    return (1f + maxBonus * arc).coerceIn(1f, 1.2f)
 }
 
 internal fun calculateHeldWordGlowBoost(
@@ -540,8 +555,10 @@ private fun BaseTextToken(
     palette: LyricThemePalette,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = LocalIsDarkTheme.current
     val sweepAccent = palette.activeStart
-    val undimmedActiveText = Color.White
+    val undimmedActiveText = if (isDark) Color.White else Color(0xFF141824)
+    val inactiveBaseColor = if (isDark) palette.inactiveColor else Color(0xFF5A6278)
 
     val sweepBrush = when {
         !isActiveLine -> null
@@ -566,9 +583,9 @@ private fun BaseTextToken(
 
     val heldGlowBoost = calculateHeldWordGlowBoost(isActiveLine, karaokeSweep, progress, unitDurationMs)
     val baseShadow = if (isActiveLine && (progress > 0f || !karaokeSweep) && (glowIntensity > 0.2f || heldGlowBoost > 0f)) {
-        val effGlow = glowIntensity.coerceAtLeast(if (heldGlowBoost > 0f) 0.7f else 0f)
+        val effGlow = glowIntensity.coerceIn(0f, 2.0f).coerceAtLeast(if (heldGlowBoost > 0f) 0.7f else 0f)
         Shadow(
-            color = palette.glowColor.copy(alpha = (0.45f * effGlow + 0.42f * heldGlowBoost).coerceAtMost(0.95f)),
+            color = palette.glowColor.copy(alpha = (0.45f * effGlow + 0.42f * heldGlowBoost).coerceIn(0f, 0.98f)),
             offset = Offset.Zero,
             blurRadius = 16f * effGlow + 24f * heldGlowBoost,
         )
@@ -592,7 +609,7 @@ private fun BaseTextToken(
             shadow = if (progress > 0f || !karaokeSweep) baseShadow else null,
         )
         else -> TextStyle(
-            color = if (isPastLine) palette.inactiveColor.copy(alpha = 0.72f) else palette.inactiveColor,
+            color = if (isPastLine) inactiveBaseColor.copy(alpha = 0.72f) else inactiveBaseColor,
             fontSize = baseFontSize,
             lineHeight = (baseFontSize.value * 1.24f).sp,
             fontWeight = fontWeight,
@@ -621,8 +638,10 @@ private fun RubyAnnotationText(
     glowIntensity: Float,
     palette: LyricThemePalette,
 ) {
+    val isDark = LocalIsDarkTheme.current
     val sweepAccent = palette.activeStart
-    val undimmedRuby = Color.White.copy(alpha = 0.92f)
+    val undimmedRuby = if (isDark) Color.White.copy(alpha = 0.92f) else Color(0xFF141824).copy(alpha = 0.88f)
+    val inactiveRubyBase = if (isDark) palette.inactiveColor else Color(0xFF5A6278)
 
     if (!visible) {
         Text(
@@ -654,18 +673,19 @@ private fun RubyAnnotationText(
     }
 
     val rubySolidColor = when {
-        !isActiveLine && isPastLine -> palette.inactiveColor.copy(alpha = 0.45f)
-        !isActiveLine -> palette.inactiveColor.copy(alpha = 0.48f)
+        !isActiveLine && isPastLine -> inactiveRubyBase.copy(alpha = 0.45f)
+        !isActiveLine -> inactiveRubyBase.copy(alpha = 0.48f)
         !karaokeSweep -> sweepAccent
         progress >= 1f -> sweepAccent
         else -> undimmedRuby
     }
 
-    val rubyShadow = if (isActiveLine && (progress > 0f || !karaokeSweep) && glowIntensity > 0.25f) {
+    val effRubyGlow = glowIntensity.coerceIn(0f, 2.0f)
+    val rubyShadow = if (isActiveLine && (progress > 0f || !karaokeSweep) && effRubyGlow > 0.25f) {
         Shadow(
-            color = palette.glowColor.copy(alpha = 0.35f * glowIntensity),
+            color = palette.glowColor.copy(alpha = (0.35f * effRubyGlow).coerceIn(0f, 0.95f)),
             offset = Offset.Zero,
-            blurRadius = 10f * glowIntensity,
+            blurRadius = 10f * effRubyGlow,
         )
     } else {
         null
