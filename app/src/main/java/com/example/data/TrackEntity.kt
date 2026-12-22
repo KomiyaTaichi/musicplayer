@@ -23,6 +23,11 @@ data class TrackEntity(
     val modifiedAtMs: Long = 0L,
     val fileSizeBytes: Long = 0L,
     val isRemoved: Boolean = false,
+    val filePath: String = "",
+    val audioFormat: String = "",
+    val bitrateKbps: Int = 0,
+    val sampleRateHz: Int = 0,
+    val bitDepth: Int = 0,
 ) {
     fun toTrackItem(): TrackItem = TrackItem(
         id = id,
@@ -41,6 +46,11 @@ data class TrackEntity(
         modifiedAtMs = modifiedAtMs,
         importedAtMs = addedAtMs,
         fileSizeBytes = fileSizeBytes,
+        filePath = filePath,
+        audioFormat = audioFormat,
+        bitrateKbps = bitrateKbps,
+        sampleRateHz = sampleRateHz,
+        bitDepth = bitDepth,
     )
 
     companion object {
@@ -61,6 +71,11 @@ data class TrackEntity(
             createdAtMs = item.createdAtMs,
             modifiedAtMs = item.modifiedAtMs,
             fileSizeBytes = item.fileSizeBytes,
+            filePath = item.filePath,
+            audioFormat = item.audioFormat,
+            bitrateKbps = item.bitrateKbps,
+            sampleRateHz = item.sampleRateHz,
+            bitDepth = item.bitDepth,
         )
     }
 }

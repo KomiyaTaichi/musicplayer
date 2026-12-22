@@ -288,6 +288,7 @@ class PlayerFeaturesTest {
             audioUri = "content://media/external/audio/media/101",
             coverUri = "content://media/external/audio/albumart/9",
             ttmlXml = null,
+            filePath = "/storage/emulated/0/Music/Night Sky.flac",
             fileSizeBytes = 8_123_456L,
             createdAtMs = 1000L,
             modifiedAtMs = 2000L,
@@ -307,23 +308,25 @@ class PlayerFeaturesTest {
             modifiedAtMs = 3000L,
             importedAtMs = 6000L,
         )
-        val differentTrackSameTitle = TrackItem(
+        val differentPathSameEverything = TrackItem(
             id = "ms_202",
             title = "Night Sky",
-            artist = "Other Artist",
-            album = "Live",
+            artist = "Komiya",
+            album = "Star Album",
             durationMs = 200_000L,
             audioUri = "content://media/external/audio/media/202",
-            fileSizeBytes = 9_999_999L,
+            filePath = "/storage/emulated/0/Backup/Night Sky.flac",
+            fileSizeBytes = 8_123_456L,
         )
 
-        val result = TrackDeduplicator.deduplicateAndMerge(listOf(msTrack, safTrack, differentTrackSameTitle))
+        val result = TrackDeduplicator.deduplicateAndMerge(listOf(msTrack, safTrack, differentPathSameEverything))
         assertEquals(2, result.mergedTracks.size)
         assertEquals(listOf("local_abc"), result.idsToDelete)
 
         val merged = result.mergedTracks.first { it.id == "ms_101" }
         assertEquals("Komiya", merged.artist)
         assertEquals("Star Album", merged.album)
+        assertEquals("/storage/emulated/0/Music/Night Sky.flac", merged.filePath)
         assertEquals("content://media/external/audio/albumart/9", merged.coverUri)
         assertTrue(merged.ttmlXml?.contains("<tt>") == true)
         assertEquals(200_000L, merged.durationMs)

@@ -20,6 +20,10 @@ data class ExtractedAudioMetadata(
     val durationMs: Long = 180_000L,
     val coverUri: String? = null,
     val embeddedLyrics: String? = null,
+    val audioFormat: String = "",
+    val bitrateKbps: Int = 0,
+    val sampleRateHz: Int = 0,
+    val bitDepth: Int = 0,
 )
 
 /**
@@ -96,6 +100,8 @@ object EmbeddedMediaMetadataExtractor {
 
         val finalCoverBytes = coverBytes ?: fallbackCoverBytes
         val savedCoverUri = finalCoverBytes?.let { saveCoverToFiles(context, trackId, it) }
+        val specs = runCatching { AudioQualityInspector.inspectUriSpecs(context, uri) }
+            .getOrDefault(AudioQualityInspector.RawAudioSpecs())
 
         return ExtractedAudioMetadata(
             title = title?.takeIf { it.isNotBlank() },
@@ -104,6 +110,10 @@ object EmbeddedMediaMetadataExtractor {
             durationMs = duration,
             coverUri = savedCoverUri,
             embeddedLyrics = embeddedLyrics?.takeIf { it.isNotBlank() },
+            audioFormat = specs.format,
+            bitrateKbps = specs.bitrateKbps,
+            sampleRateHz = specs.sampleRateHz,
+            bitDepth = specs.bitDepth,
         )
     }
 

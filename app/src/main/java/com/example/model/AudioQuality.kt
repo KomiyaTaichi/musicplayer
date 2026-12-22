@@ -1,0 +1,168 @@
+package com.example.model
+
+import androidx.compose.runtime.Immutable
+
+enum class AudioQualityTier {
+    HIRES,
+    LOSSLESS,
+    HQ,
+    STANDARD,
+}
+
+@Immutable
+data class AudioQualityInfo(
+    val codecLabel: String,
+    val tier: AudioQualityTier,
+    val bitrateKbps: Int? = null,
+    val sampleRateHz: Int? = null,
+    val bitDepth: Int? = null,
+) {
+    val tierBadge: String?
+        get() = when (tier) {
+            AudioQualityTier.HIRES -> "HR"
+            AudioQualityTier.LOSSLESS -> "SQ"
+            AudioQualityTier.HQ -> "HQ"
+            AudioQualityTier.STANDARD -> null
+        }
+
+    /**
+     * Concise label for song list rows, e.g. "FLAC 24/96", "FLAC", "MP3 320k", "AAC 256k".
+     */
+    val compactLabel: String
+        get() = when {
+            bitDepth != null && bitDepth > 0 && sampleRateHz != null && sampleRateHz > 0 ->
+                "$codecLabel $bitDepth/${formatSampleRateNumber(sampleRateHz)}"
+            sampleRateHz != null && sampleRateHz >= 88_200 ->
+                "$codecLabel ${formatSampleRate(sampleRateHz)}"
+            bitrateKbps != null && bitrateKbps > 0 && (tier == AudioQualityTier.HQ || tier == AudioQualityTier.STANDARD) ->
+                "$codecLabel ${bitrateKbps}k"
+            else -> codecLabel
+        }
+
+    /**
+     * Detailed label for the cover page metadata header, e.g. "FLAC · 24bit/96kHz" or "MP3 · 320kbps".
+     */
+    val detailLabel: String
+        get() {
+            val specs = buildList {
+                when {
+                    bitDepth != null && bitDepth > 0 && sampleRateHz != null && sampleRateHz > 0 ->
+                        add("${bitDepth}bit/${formatSampleRate(sampleRateHz)}")
+                    sampleRateHz != null && sampleRateHz > 0 ->
+                        add(formatSampleRate(sampleRateHz))
+                }
+                if (bitrateKbps != null && bitrateKbps > 0 && (tier == AudioQualityTier.HQ || tier == AudioQualityTier.STANDARD || isEmpty())) {
+                    add("${bitrateKbps}kbps")
+                }
+            }
+            return if (specs.isEmpty()) codecLabel else "$codecLabel · ${specs.joinToString(" · ")}"
+        }
+
+    companion object {
+        fun formatSampleRateNumber(hz: Int): String {
+            return if (hz >= 1_000_000) {
+                val mhz = hz / 1_000_000.0
+                if (mhz % 1.0 == 0.0) "${mhz.toInt()}M" else "%.1fM".format(mhz)
+            } else {
+                val khz = hz / 1000.0
+                if (khz % 1.0 == 0.0) khz.toInt().toString() else "%.1f".format(khz)
+            }
+        }
+
+        fun formatSampleRate(hz: Int): String {
+            return if (hz >= 1_000_000) {
+                val mhz = hz / 1_000_000.0
+                if (mhz % 1.0 == 0.0) "${mhz.toInt()}MHz" else "%.1fMHz".format(mhz)
+            } else {
+                val khz = hz / 1000.0
+                if (khz % 1.0 == 0.0) "${khz.toInt()}kHz" else "%.1fkHz".format(khz)
+            }
+        }
+    }
+}
+
+object AudioQualityClassifier {
+    private val losslessCodecs = setOf("FLAC", "ALAC", "WAV", "APE", "AIFF", "WV", "TAK", "PCM")
+    private val dsdCodecs = setOf("DSD", "DSF", "DFF")
+
+    fun normalizeCodecLabel(rawFormat: String?, displayName: String? = null): String? {
+        val candidates = listOfNotNull(
+            rawFormat?.trim()?.takeIf { it.isNotEmpty() },
+            displayName?.substringAfterLast('.', missingDelimiterValue = "")?.trim()?.takeIf { it.isNotEmpty() },
+        )
+        for (raw in candidates) {
+            val lower = raw.lowercase()
+            val mapped = when {
+                lower == "flac" || lower.contains("flac") -> "FLAC"
+                lower == "alac" || lower.contains("alac") -> "ALAC"
+                lower == "dsf" || lower == "dff" || lower == "dsd" || lower.contains("dsd") -> "DSD"
+                lower == "wav" || lower == "wave" || lower.contains("x-wav") || lower.contains("/wav") || lower.contains("audio/raw") -> "WAV"
+                lower == "aiff" || lower == "aif" || lower.contains("aiff") -> "AIFF"
+                lower == "ape" || lower.contains("ape") || lower.contains("monkeys") -> "APE"
+                lower == "wv" || lower.contains("wavpack") -> "WV"
+                lower == "tak" -> "TAK"
+                lower == "opus" || lower.contains("opus") -> "OPUS"
+                lower == "ogg" || lower == "oga" || lower.contains("vorbis") || lower.contains("/ogg") -> "OGG"
+                lower == "mp3" || lower.contains("mpeg") || lower.contains("mp3") -> "MP3"
+                lower == "aac" || lower.contains("aac") || lower.contains("mp4a-latm") -> "AAC"
+                lower == "m4a" || lower.contains("mp4") || lower.contains("x-m4a") -> "M4A"
+                lower == "wma" || lower.contains("wma") || lower.contains("x-ms-wma") -> "WMA"
+                lower == "webm" || lower.contains("webm") -> "WEBM"
+                else -> null
+            }
+            if (mapped != null) return mapped
+        }
+        return null
+    }
+
+    fun classify(
+        rawFormat: String?,
+        displayName: String? = null,
+        bitrateKbps: Int? = null,
+        sampleRateHz: Int? = null,
+        bitDepth: Int? = null,
+    ): AudioQualityInfo? {
+        val codec = normalizeCodecLabel(rawFormat, displayName) ?: return null
+        val cleanBitrate = bitrateKbps?.takeIf { it > 0 }
+        val cleanSampleRate = sampleRateHz?.takeIf { it > 0 }
+        val cleanBitDepth = bitDepth?.takeIf { it > 0 }
+
+        val tier = when {
+            codec in dsdCodecs -> AudioQualityTier.HIRES
+            codec in losslessCodecs && (
+                (cleanBitDepth != null && cleanBitDepth > 16) ||
+                    (cleanSampleRate != null && cleanSampleRate >= 88_200)
+                ) -> AudioQualityTier.HIRES
+            codec in losslessCodecs -> AudioQualityTier.LOSSLESS
+            codec == "OPUS" && cleanBitrate != null && cleanBitrate >= 160 -> AudioQualityTier.HQ
+            cleanBitrate != null && cleanBitrate >= 256 -> AudioQualityTier.HQ
+            else -> AudioQualityTier.STANDARD
+        }
+
+        return AudioQualityInfo(
+            codecLabel = codec,
+            tier = tier,
+            bitrateKbps = cleanBitrate,
+            sampleRateHz = cleanSampleRate,
+            bitDepth = cleanBitDepth,
+        )
+    }
+
+    fun fromTrack(track: TrackItem): AudioQualityInfo? {
+        if (track.audioFormat.isBlank()) return null
+        return classify(
+            rawFormat = track.audioFormat,
+            bitrateKbps = track.bitrateKbps.takeIf { it > 0 },
+            sampleRateHz = track.sampleRateHz.takeIf { it > 0 },
+            bitDepth = track.bitDepth.takeIf { it > 0 },
+        )
+    }
+
+    fun hasDetailedSpecs(track: TrackItem): Boolean {
+        val info = fromTrack(track) ?: return false
+        return when (info.tier) {
+            AudioQualityTier.HIRES, AudioQualityTier.LOSSLESS -> info.sampleRateHz != null
+            AudioQualityTier.HQ, AudioQualityTier.STANDARD -> info.bitrateKbps != null
+        }
+    }
+}

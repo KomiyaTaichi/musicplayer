@@ -177,6 +177,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var sameFolderLookupJob: Job? = null
     private var lazyEnrichJob: Job? = null
     private var folderScanJob: Job? = null
+    private var folderBackfillJob: Job? = null
+    private val attemptedBackfillIds = mutableSetOf<String>()
     private var hasAttemptedAutoMediaStoreScan = false
     private var pendingRestoreTrackId: String? = initialCheckpoint.trackId
     private var pendingRestorePositionMs: Long = initialCheckpoint.positionMs
@@ -206,16 +208,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             var didRunInitialDedup = false
             trackRepository.tracks.collect { list ->
-                if (!didRunInitialDedup && list.size > 1) {
+                if (!didRunInitialDedup) {
                     didRunInitialDedup = true
-                    val mergeResult = withContext(Dispatchers.Default) {
-                        TrackDeduplicator.deduplicateAndMerge(list)
+                    if (list.size > 1) {
+                        val mergeResult = withContext(Dispatchers.Default) {
+                            TrackDeduplicator.deduplicateAndMerge(list)
+                        }
+                        if (mergeResult.updatedTracks.isNotEmpty()) {
+                            trackRepository.addTracks(mergeResult.updatedTracks)
+                        }
+                        if (mergeResult.idsToDelete.isNotEmpty()) {
+                            trackRepository.deleteTracks(mergeResult.idsToDelete)
+                        }
                     }
-                    if (mergeResult.updatedTracks.isNotEmpty()) {
-                        trackRepository.addTracks(mergeResult.updatedTracks)
-                    }
-                    if (mergeResult.idsToDelete.isNotEmpty()) {
-                        trackRepository.deleteTracks(mergeResult.idsToDelete)
+                    if (list.any { needsFolderMetadataBackfill(it) }) {
+                        backfillIncompleteFolderTracks(list, force = false)
                     }
                 }
             }
@@ -813,7 +820,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val existingUris = rawTracks.value.mapNotNullTo(HashSet()) { it.audioUri }
         val removedSnapshot = withContext(Dispatchers.IO) { trackRepository.getRemovedTrackItems() }
         val removedUris = removedSnapshot.mapNotNullTo(HashSet()) { it.audioUri }
-        val semaphore = Semaphore(6)
+        val semaphore = Semaphore(4)
         val importedNow = System.currentTimeMillis()
 
         try {
@@ -840,7 +847,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 totalFound += entries.size
                 val candidates = entries.filter { it.audioUri !in existingUris && it.audioUri !in removedUris }
 
-                for (batch in candidates.chunked(48)) {
+                for (batch in candidates.chunked(24)) {
                     val preparedBatch = withContext(Dispatchers.IO) {
                         coroutineScope {
                             batch.map { entry ->
@@ -852,44 +859,28 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                                             LyricFormatParser.parse(raw, 180_000L) is TtmlParseResult.Success
                                         }
                                         val trackId = "local_${UUID.nameUUIDFromBytes(entry.audioUri.toByteArray(Charsets.UTF_8))}"
-                                        // Extract basic tags fast only when batch is small; large libraries stay super fast
-                                        // and enrich embedded cover/lyrics lazily on play!
-                                        val fastTrack = if (candidates.size <= 150) {
-                                            val base = extractAudioMetadata(
-                                                uri = Uri.parse(entry.audioUri),
-                                                fallbackNameOverride = entry.baseName,
-                                                explicitId = trackId,
-                                                sizeHint = entry.sizeBytes,
-                                                modifiedHint = entry.lastModifiedMs,
-                                            )
-                                            if (externalLyric != null &&
-                                                (!SameFolderTtmlFinder.isTtmlContent(base.ttmlXml) ||
-                                                    entry.matchedLyricName?.endsWith(".ttml", ignoreCase = true) == true)
-                                            ) {
-                                                base.copy(ttmlXml = externalLyric)
-                                            } else {
-                                                base
-                                            }
+                                        // Always extract full metadata, embedded cover, lyrics, duration, and audio quality
+                                        // so folder-imported tracks match MediaStore-imported tracks completely.
+                                        val base = extractAudioMetadata(
+                                            uri = Uri.parse(entry.audioUri),
+                                            fallbackNameOverride = entry.baseName,
+                                            explicitId = trackId,
+                                            sizeHint = entry.sizeBytes,
+                                            modifiedHint = entry.lastModifiedMs,
+                                        )
+                                        val resolvedTrack = if (base.album == "Local Import" && label.isNotBlank()) {
+                                            base.copy(album = label)
                                         } else {
-                                            TrackItem(
-                                                id = trackId,
-                                                title = entry.baseName.ifBlank { entry.displayName },
-                                                artist = "Local Folder",
-                                                album = label,
-                                                durationMs = 180_000L,
-                                                audioUri = entry.audioUri,
-                                                coverUri = null,
-                                                ttmlXml = externalLyric,
-                                                isDemo = false,
-                                                accentHex = 0xFF5CE1E6,
-                                                secondaryAccentHex = 0xFF9F7AEA,
-                                                createdAtMs = entry.lastModifiedMs,
-                                                modifiedAtMs = entry.lastModifiedMs,
-                                                importedAtMs = importedNow,
-                                                fileSizeBytes = entry.sizeBytes,
-                                            )
+                                            base
                                         }
-                                        fastTrack
+                                        if (externalLyric != null &&
+                                            (!SameFolderTtmlFinder.isTtmlContent(resolvedTrack.ttmlXml) ||
+                                                entry.matchedLyricName?.endsWith(".ttml", ignoreCase = true) == true)
+                                        ) {
+                                            resolvedTrack.copy(ttmlXml = externalLyric)
+                                        } else {
+                                            resolvedTrack
+                                        }
                                     }
                                 }
                             }.awaitAll()
@@ -945,9 +936,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 0
             }
 
+            val existingIncomplete = rawTracks.value.filter { needsFolderMetadataBackfill(it) }
+            if (existingIncomplete.isNotEmpty()) {
+                backfillIncompleteFolderTracks(existingIncomplete, force = forceTtmlRescan)
+            }
+
             val summary = buildList {
                 if (totalAdded > 0) add("新增 $totalAdded 首音訊")
                 if (matchedLyrics > 0) add("配對 $matchedLyrics 首歌詞")
+                if (existingIncomplete.isNotEmpty()) add("背景補全 ${existingIncomplete.size} 首資訊")
             }
             if (summary.isNotEmpty()) {
                 _toastMessage.tryEmit("資料夾掃描完成：${summary.joinToString("、")}")
@@ -1141,34 +1138,142 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _toastMessage.tryEmit("已發送測試歌詞至詞幕 Provider")
     }
 
+    private fun needsFolderMetadataBackfill(track: TrackItem): Boolean {
+        if (track.audioUri.isNullOrBlank()) return false
+        if (TrackDeduplicator.isMediaStoreTrack(track)) return false
+        return track.artist == "Local Folder" ||
+            track.artist.isBlank() ||
+            track.durationMs <= 0L ||
+            track.durationMs == 180_000L ||
+            track.coverUri.isNullOrBlank() ||
+            track.audioFormat.isBlank() ||
+            track.filePath.isBlank()
+    }
+
+    private fun backfillIncompleteFolderTracks(sourceTracks: List<TrackItem>, force: Boolean) {
+        if (!force && folderBackfillJob?.isActive == true) return
+        val targets = sourceTracks.filter { track ->
+            needsFolderMetadataBackfill(track) && (force || track.id !in attemptedBackfillIds)
+        }
+        if (targets.isEmpty()) return
+        if (force) {
+            folderBackfillJob?.cancel()
+        }
+        val app = getApplication<Application>()
+        val semaphore = Semaphore(3)
+        folderBackfillJob = viewModelScope.launch {
+            for (batch in targets.chunked(16)) {
+                val updatedBatch = withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        batch.map { track ->
+                            async {
+                                semaphore.withPermit {
+                                    attemptedBackfillIds.add(track.id)
+                                    val enriched = buildEnrichedTrack(app, track)
+                                    if (enriched != track) enriched else null
+                                }
+                            }
+                        }.awaitAll().filterNotNull()
+                    }
+                }
+                if (updatedBatch.isNotEmpty()) {
+                    val activeIds = rawTracks.value.mapTo(HashSet()) { it.id }
+                    val safeBatch = updatedBatch.filter { it.id in activeIds }
+                    if (safeBatch.isNotEmpty()) {
+                        trackRepository.addTracks(safeBatch)
+                        val activeId = _currentTrackId.value
+                        safeBatch.firstOrNull { it.id == activeId }?.let { active ->
+                            playbackController.updateCurrentCover(active)
+                            if (!active.ttmlXml.isNullOrBlank() && loadedTrackKey != "${active.id}|${active.ttmlXml.hashCode()}") {
+                                val parsed = LyricFormatParser.parse(active.ttmlXml, active.durationMs)
+                                if (parsed is TtmlParseResult.Success) {
+                                    loadedTrackKey = "${active.id}|${active.ttmlXml.hashCode()}"
+                                    _currentDocument.value = parsed.document
+                                    lyriconBridge.syncSong(active, parsed.document, styleConfig.value)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun buildEnrichedTrack(app: Application, track: TrackItem): TrackItem {
+        val audioUriStr = track.audioUri ?: return track
+        val uri = Uri.parse(audioUriStr)
+        val extracted = EmbeddedMediaMetadataExtractor.extract(app, uri, track.id)
+
+        val isPlaceholderArtist = track.artist.isBlank() ||
+            track.artist.equals("Local Folder", ignoreCase = true) ||
+            track.artist.equals("Unknown Artist", ignoreCase = true)
+        val isPlaceholderAlbum = track.album.isBlank() ||
+            track.album.equals("Local Import", ignoreCase = true) ||
+            track.album.equals("Local Folder", ignoreCase = true)
+
+        val newTitle = if (track.title.isBlank()) {
+            extracted.title?.takeIf { it.isNotBlank() } ?: track.title
+        } else {
+            extracted.title?.takeIf { it.isNotBlank() && track.artist.equals("Local Folder", ignoreCase = true) }
+                ?: track.title
+        }
+        val newArtist = if (isPlaceholderArtist) {
+            extracted.artist?.takeIf { it.isNotBlank() } ?: track.artist
+        } else track.artist
+        val newAlbum = if (isPlaceholderAlbum || track.artist.equals("Local Folder", ignoreCase = true)) {
+            extracted.album?.takeIf { it.isNotBlank() } ?: track.album
+        } else track.album
+        val newDuration = if ((track.durationMs <= 0L || track.durationMs == 180_000L) && extracted.durationMs > 0L) {
+            extracted.durationMs
+        } else track.durationMs
+        val newCover = track.coverUri?.takeIf { it.isNotBlank() } ?: extracted.coverUri
+        val newLyrics = track.ttmlXml?.takeIf { it.isNotBlank() } ?: extracted.embeddedLyrics?.takeIf { raw ->
+            LyricFormatParser.parse(raw, newDuration) is TtmlParseResult.Success
+        }
+        val newPath = track.filePath.takeIf { it.isNotBlank() }
+            ?: TrackDeduplicator.resolveCanonicalPathFromUri(audioUriStr).orEmpty()
+        val newFormat = track.audioFormat.takeIf { it.isNotBlank() } ?: extracted.audioFormat
+        val newBitrate = if (track.bitrateKbps > 0) track.bitrateKbps else extracted.bitrateKbps
+        val newSampleRate = if (track.sampleRateHz > 0) track.sampleRateHz else extracted.sampleRateHz
+        val newBitDepth = if (track.bitDepth > 0) track.bitDepth else extracted.bitDepth
+
+        return track.copy(
+            title = newTitle,
+            artist = newArtist,
+            album = newAlbum,
+            durationMs = newDuration,
+            coverUri = newCover,
+            ttmlXml = newLyrics,
+            filePath = newPath,
+            audioFormat = newFormat,
+            bitrateKbps = newBitrate,
+            sampleRateHz = newSampleRate,
+            bitDepth = newBitDepth,
+        )
+    }
+
     private fun tryLazyEnrichTrackMetadata(track: TrackItem) {
-        if (!track.ttmlXml.isNullOrBlank() && !track.coverUri.isNullOrBlank()) return
-        val audioUriStr = track.audioUri ?: return
+        if (!track.ttmlXml.isNullOrBlank() && !track.coverUri.isNullOrBlank() &&
+            !needsFolderMetadataBackfill(track)
+        ) return
         val app = getApplication<Application>()
         lazyEnrichJob?.cancel()
         lazyEnrichJob = viewModelScope.launch {
-            val extracted = withContext(Dispatchers.IO) {
-                EmbeddedMediaMetadataExtractor.extract(app, Uri.parse(audioUriStr), track.id)
+            val enriched = withContext(Dispatchers.IO) {
+                buildEnrichedTrack(app, track)
             }
-            val newCover = track.coverUri ?: extracted.coverUri
-            val newLyrics = track.ttmlXml ?: extracted.embeddedLyrics
-            if (newCover != track.coverUri && newCover != null) {
-                trackRepository.updateCover(track.id, newCover)
-                playbackController.updateCurrentCover(track.copy(coverUri = newCover))
+            if (enriched == track) return@launch
+            trackRepository.addTrack(enriched)
+            if (enriched.coverUri != track.coverUri && enriched.coverUri != null) {
+                playbackController.updateCurrentCover(enriched)
             }
-            if (newLyrics != track.ttmlXml && newLyrics != null) {
-                val parsed = LyricFormatParser.parse(newLyrics, track.durationMs)
-                if (parsed is TtmlParseResult.Success) {
-                    trackRepository.updateTtml(track.id, newLyrics)
-                    if (_currentTrackId.value == track.id) {
-                        loadedTrackKey = "${track.id}|${newLyrics.hashCode()}"
-                        _currentDocument.value = parsed.document
-                        lyriconBridge.syncSong(
-                            track.copy(ttmlXml = newLyrics),
-                            parsed.document,
-                            styleConfig.value,
-                        )
-                    }
+            val newLyrics = enriched.ttmlXml
+            if (newLyrics != track.ttmlXml && !newLyrics.isNullOrBlank()) {
+                val parsed = LyricFormatParser.parse(newLyrics, enriched.durationMs)
+                if (parsed is TtmlParseResult.Success && _currentTrackId.value == track.id) {
+                    loadedTrackKey = "${track.id}|${newLyrics.hashCode()}"
+                    _currentDocument.value = parsed.document
+                    lyriconBridge.syncSong(enriched, parsed.document, styleConfig.value)
                 }
             }
         }
@@ -1206,6 +1311,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             modifiedAtMs = modMs,
             importedAtMs = System.currentTimeMillis(),
             fileSizeBytes = sizeBytes,
+            filePath = TrackDeduplicator.resolveCanonicalPathFromUri(uri.toString()).orEmpty(),
+            audioFormat = extracted.audioFormat.ifBlank {
+                com.example.model.AudioQualityClassifier.normalizeCodecLabel(null, queried.first).orEmpty()
+            },
+            bitrateKbps = extracted.bitrateKbps,
+            sampleRateHz = extracted.sampleRateHz,
+            bitDepth = extracted.bitDepth,
         )
     }
 

@@ -392,6 +392,11 @@ data class TrackItem(
     val modifiedAtMs: Long = 0L,
     val importedAtMs: Long = 0L,
     val fileSizeBytes: Long = 0L,
+    val filePath: String = "",
+    val audioFormat: String = "",
+    val bitrateKbps: Int = 0,
+    val sampleRateHz: Int = 0,
+    val bitDepth: Int = 0,
 )
 
 enum class LyriconConnectionState {

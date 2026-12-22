@@ -18,8 +18,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -71,6 +74,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.LibraryCatalog
+import com.example.model.LibraryDetailTarget
+import com.example.model.LibraryNavRequest
 import com.example.model.LibrarySortField
 import com.example.model.LibrarySortOption
 import com.example.model.SortDirection
@@ -79,10 +85,12 @@ import com.example.parser.LyricFormatParser
 import com.example.parser.SameFolderTtmlFinder
 import com.example.parser.TtmlTimeParser
 import com.example.ui.FolderScanProgress
+import com.example.ui.components.AudioQualityBadge
 import com.example.ui.components.TrackCoverImage
+import com.example.ui.components.rememberAudioQuality
 import kotlinx.coroutines.launch
 
-private const val LIBRARY_HEADER_ITEM_COUNT = 5
+private const val LIBRARY_HEADER_ITEM_COUNT = 4
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -109,21 +117,50 @@ fun LibraryScreen(
     onRestoreTrack: (String) -> Unit = {},
     onRestoreAllRemoved: () -> Unit = {},
     scrollToTopToken: Int = 0,
+    navRequest: LibraryNavRequest? = null,
+    onConsumeNavRequest: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showSortMenu by remember { mutableStateOf(false) }
     var showTrashScreen by remember { mutableStateOf(false) }
+    var detailStack by remember { mutableStateOf<List<LibraryDetailTarget>>(emptyList()) }
+    var handledNavToken by remember { mutableIntStateOf(0) }
     val haptics = LocalHapticFeedback.current
+    val categoryPagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val listState = rememberLazyListState()
+    val artistsListState = rememberLazyListState()
+    val albumsGridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val currentTrackIndex = remember(tracks, currentTrackId) {
         if (currentTrackId == null) -1 else tracks.indexOfFirst { it.id == currentTrackId }
     }
+    val artists = remember(tracks) { LibraryCatalog.groupByArtist(tracks) }
+    val albums = remember(tracks) { LibraryCatalog.groupByAlbum(tracks) }
     var didAutoLocateOnEntry by remember { mutableStateOf(false) }
     var handledScrollToTopToken by remember { mutableIntStateOf(scrollToTopToken) }
 
-    LaunchedEffect(currentTrackIndex) {
-        if (!didAutoLocateOnEntry && currentTrackIndex >= 0 && !showTrashScreen) {
+    val openArtistDetail: (String) -> Unit = { rawName ->
+        val normalized = LibraryCatalog.normalizeArtistName(rawName)
+        detailStack = detailStack + LibraryDetailTarget.Artist(normalized)
+    }
+    val openAlbumDetail: (String, String?) -> Unit = { rawAlbum, artistHint ->
+        val normalized = LibraryCatalog.normalizeAlbumName(rawAlbum)
+        detailStack = detailStack + LibraryDetailTarget.Album(normalized, artistHint)
+    }
+
+    LaunchedEffect(navRequest?.token) {
+        val req = navRequest ?: return@LaunchedEffect
+        if (req.token > handledNavToken) {
+            handledNavToken = req.token
+            showTrashScreen = false
+            detailStack = listOf(req.target)
+            didAutoLocateOnEntry = true
+            onConsumeNavRequest()
+        }
+    }
+
+    LaunchedEffect(currentTrackIndex, detailStack.isEmpty(), showTrashScreen) {
+        if (!didAutoLocateOnEntry && currentTrackIndex >= 0 && !showTrashScreen && detailStack.isEmpty() && navRequest == null) {
             didAutoLocateOnEntry = true
             listState.scrollToItem(LIBRARY_HEADER_ITEM_COUNT + currentTrackIndex)
         }
@@ -132,8 +169,12 @@ fun LibraryScreen(
     LaunchedEffect(scrollToTopToken) {
         if (scrollToTopToken > handledScrollToTopToken) {
             handledScrollToTopToken = scrollToTopToken
-            if (!showTrashScreen) {
-                listState.animateScrollToItem(0)
+            if (!showTrashScreen && detailStack.isEmpty()) {
+                when (categoryPagerState.currentPage) {
+                    0 -> listState.animateScrollToItem(0)
+                    1 -> artistsListState.animateScrollToItem(0)
+                    2 -> albumsGridState.animateScrollToItem(0)
+                }
             }
         }
     }
@@ -149,25 +190,54 @@ fun LibraryScreen(
         return
     }
 
+    val topDetail = detailStack.lastOrNull()
+    if (topDetail != null) {
+        when (topDetail) {
+            is LibraryDetailTarget.Artist -> {
+                val artistGroup = remember(artists, topDetail.name) {
+                    artists.firstOrNull { it.name == topDetail.name }
+                        ?: artists.firstOrNull { it.name.equals(topDetail.name, ignoreCase = true) }
+                }
+                ArtistDetailScreen(
+                    artistName = topDetail.name,
+                    artist = artistGroup,
+                    currentTrackId = currentTrackId,
+                    isPlaying = isPlaying,
+                    scrollToTopToken = scrollToTopToken,
+                    onBack = { detailStack = detailStack.dropLast(1) },
+                    onSelectTrack = onSelectTrack,
+                    onOpenAlbum = openAlbumDetail,
+                    modifier = modifier,
+                )
+            }
+            is LibraryDetailTarget.Album -> {
+                val albumGroup = remember(albums, topDetail.name, topDetail.artistHint) {
+                    albums.firstOrNull { it.name == topDetail.name }
+                        ?: albums.firstOrNull { it.name.equals(topDetail.name, ignoreCase = true) }
+                }
+                AlbumDetailScreen(
+                    albumName = topDetail.name,
+                    album = albumGroup,
+                    currentTrackId = currentTrackId,
+                    isPlaying = isPlaying,
+                    scrollToTopToken = scrollToTopToken,
+                    onBack = { detailStack = detailStack.dropLast(1) },
+                    onSelectTrack = onSelectTrack,
+                    onOpenArtist = openArtistDetail,
+                    modifier = modifier,
+                )
+            }
+        }
+        return
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
-        PullToRefreshBox(
-            isRefreshing = scanProgress.isScanning,
-            onRefresh = onRefreshLibrary,
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("library_pull_refresh"),
-        ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("library_list"),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 88.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-        item {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Pinned top header & category tabs
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -181,6 +251,8 @@ fun LibraryScreen(
                         text = stringResource(R.string.library_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Box(contentAlignment = Alignment.TopEnd) {
@@ -213,10 +285,49 @@ fun LibraryScreen(
                     }
                 }
             }
-        }
 
-        // Primary System MediaStore library scan card
-        item {
+            LibraryPillTabBar(
+                tabs = listOf(
+                    stringResource(R.string.library_tab_songs),
+                    stringResource(R.string.library_tab_artists),
+                    stringResource(R.string.library_tab_albums),
+                ),
+                selectedIndex = categoryPagerState.currentPage,
+                onSelectTab = { index ->
+                    scope.launch { categoryPagerState.animateScrollToPage(index) }
+                },
+                testTagPrefix = "library_category",
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            HorizontalPager(
+                state = categoryPagerState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .testTag("library_category_pager"),
+            ) { page ->
+                when (page) {
+                    0 -> {
+                        PullToRefreshBox(
+                            isRefreshing = scanProgress.isScanning,
+                            onRefresh = onRefreshLibrary,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("library_pull_refresh"),
+                        ) {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("library_list"),
+                                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 88.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                // Primary System MediaStore library scan card
+                                item {
             Button(
                 onClick = onScanSystemMediaStore,
                 enabled = !scanProgress.isScanning,
@@ -569,14 +680,49 @@ fun LibraryScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = "${track.artist} · ${TtmlTimeParser.formatTimestamp(track.durationMs)}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val displayArtist = remember(track.artist) { LibraryCatalog.normalizeArtistName(track.artist) }
+                        val displayAlbum = remember(track.album) { LibraryCatalog.normalizeAlbumName(track.album) }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = displayArtist,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { openArtistDetail(displayArtist) }
+                                    .padding(vertical = 1.dp)
+                                    .testTag("track_artist_link_${track.id}"),
+                            )
+                            Text(
+                                text = "·",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            )
+                            Text(
+                                text = displayAlbum,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { openAlbumDetail(displayAlbum, displayArtist) }
+                                    .padding(vertical = 1.dp)
+                                    .testTag("track_album_link_${track.id}"),
+                            )
+                        }
+                        val audioQuality = rememberAudioQuality(track)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             val lyricBadge = remember(track.ttmlXml) {
                                 if (track.ttmlXml.isNullOrBlank()) null
                                 else LyricFormatParser.detectFormatLabel(track.ttmlXml)
@@ -586,6 +732,14 @@ fun LibraryScreen(
                             } else {
                                 TagPill("無歌詞", MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                            if (audioQuality != null) {
+                                AudioQualityBadge(quality = audioQuality, compact = true)
+                            }
+                            Text(
+                                text = TtmlTimeParser.formatTimestamp(track.durationMs),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -616,10 +770,29 @@ fun LibraryScreen(
         }
 
         item { Spacer(modifier = Modifier.height(24.dp)) }
-        }
+                            }
+                        }
+                    }
+                    1 -> {
+                        ArtistsCategoryList(
+                            artists = artists,
+                            listState = artistsListState,
+                            onOpenArtist = openArtistDetail,
+                        )
+                    }
+                    2 -> {
+                        AlbumsCategoryGrid(
+                            albums = albums,
+                            gridState = albumsGridState,
+                            onOpenAlbum = openAlbumDetail,
+                            onOpenArtist = openArtistDetail,
+                        )
+                    }
+                }
+            }
         }
 
-        if (currentTrackIndex >= 0) {
+        if (categoryPagerState.currentPage == 0 && currentTrackIndex >= 0) {
             FloatingActionButton(
                 onClick = {
                     scope.launch {

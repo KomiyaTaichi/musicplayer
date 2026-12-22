@@ -70,10 +70,12 @@ import com.example.model.LyricThemePalette
 import com.example.model.PlaybackMode
 import com.example.model.TrackItem
 import com.example.model.TtmlDocument
+import com.example.ui.components.AudioQualityBadge
 import com.example.ui.components.DynamicLyricsView
 import com.example.ui.components.HeroCoverStage
 import com.example.ui.components.PlaybackControlsBar
 import com.example.ui.components.TrackCoverImage
+import com.example.ui.components.rememberAudioQuality
 
 @Composable
 fun NowPlayingScreen(
@@ -98,6 +100,8 @@ fun NowPlayingScreen(
     miniResolvedPalette: LyricThemePalette? = null,
     playbackMode: PlaybackMode = PlaybackMode.LIST_LOOP,
     onSelectPlaybackMode: (PlaybackMode) -> Unit = {},
+    onOpenArtist: (String) -> Unit = {},
+    onOpenAlbum: (String, String?) -> Unit = { _, _ -> },
 ) {
     if (track == null) {
         EmptyPlayerState(
@@ -159,6 +163,8 @@ fun NowPlayingScreen(
                         rubyCount = document?.totalRubyAnnotations ?: 0,
                         accentColor = accentColor,
                         onOpenTtmlInspector = onOpenTtmlInspector,
+                        onOpenArtist = onOpenArtist,
+                        onOpenAlbum = onOpenAlbum,
                     )
 
                     PlaybackControlsBar(
@@ -235,6 +241,8 @@ fun NowPlayingScreen(
                         accentColor = accentColor,
                         onCoverClick = onToggleView,
                         onInspectClick = onOpenTtmlInspector,
+                        onOpenArtist = onOpenArtist,
+                        onOpenAlbum = onOpenAlbum,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
@@ -304,6 +312,8 @@ fun NowPlayingScreen(
                                 rubyCount = document?.totalRubyAnnotations ?: 0,
                                 accentColor = accentColor,
                                 onOpenTtmlInspector = onOpenTtmlInspector,
+                                onOpenArtist = onOpenArtist,
+                                onOpenAlbum = onOpenAlbum,
                             )
 
                             Spacer(modifier = Modifier.height(lyricsGapHeight))
@@ -432,8 +442,13 @@ private fun CompactTrackHeader(
     accentColor: Color,
     onCoverClick: () -> Unit,
     onInspectClick: () -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenAlbum: (String, String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val displayArtist = track.artist.trim().ifEmpty { "未知藝術家" }
+    val displayAlbum = track.album.trim().ifEmpty { "未知專輯" }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -474,12 +489,17 @@ private fun CompactTrackHeader(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = track.artist,
+                    text = displayArtist,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onOpenArtist(displayArtist) }
+                        .padding(horizontal = 2.dp, vertical = 1.dp)
+                        .testTag("compact_artist_link"),
                 )
                 if (rubyCount > 0) {
                     Text(
@@ -494,11 +514,16 @@ private fun CompactTrackHeader(
                 }
             }
             Text(
-                text = track.album.ifBlank { "未知專輯" },
+                text = displayAlbum,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { onOpenAlbum(displayAlbum, displayArtist) }
+                    .padding(horizontal = 2.dp, vertical = 1.dp)
+                    .testTag("compact_album_link"),
             )
         }
 
@@ -522,7 +547,13 @@ private fun TrackMetadataHeader(
     rubyCount: Int,
     accentColor: Color,
     onOpenTtmlInspector: () -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenAlbum: (String, String?) -> Unit,
 ) {
+    val displayArtist = track.artist.trim().ifEmpty { "未知藝術家" }
+    val displayAlbum = track.album.trim().ifEmpty { "未知專輯" }
+    val audioQuality = rememberAudioQuality(track)
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -539,26 +570,60 @@ private fun TrackMetadataHeader(
             Spacer(modifier = Modifier.height(2.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = "${track.artist} · ${track.album}",
+                    text = displayArtist,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onOpenArtist(displayArtist) }
+                        .padding(horizontal = 3.dp, vertical = 2.dp)
+                        .testTag("player_artist_link"),
                 )
-                if (rubyCount > 0) {
-                    Text(
-                        text = "$rubyCount 注音",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accentColor,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(accentColor.copy(alpha = 0.15f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
+                Text(
+                    text = "·",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                )
+                Text(
+                    text = displayAlbum,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onOpenAlbum(displayAlbum, displayArtist) }
+                        .padding(horizontal = 3.dp, vertical = 2.dp)
+                        .testTag("player_album_link"),
+                )
+            }
+            if (audioQuality != null || rubyCount > 0) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (audioQuality != null) {
+                        AudioQualityBadge(quality = audioQuality, compact = false)
+                    }
+                    if (rubyCount > 0) {
+                        Text(
+                            text = "$rubyCount 注音",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accentColor,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(accentColor.copy(alpha = 0.15f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
                 }
             }
         }

@@ -62,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.model.LibraryDetailTarget
+import com.example.model.LibraryNavRequest
 import com.example.model.LyricStylePresets
 import com.example.ui.components.AmbientAuraBackground
 import com.example.ui.components.LocalLoadOriginalCover
@@ -105,6 +107,25 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     var showTtmlInspector by rememberSaveable { mutableStateOf(false) }
     var lastLibraryTapMs by remember { mutableLongStateOf(0L) }
     var libraryScrollToTopToken by remember { mutableIntStateOf(0) }
+    var libraryNavToken by remember { mutableIntStateOf(0) }
+    var libraryNavRequest by remember { mutableStateOf<LibraryNavRequest?>(null) }
+
+    val openArtistInLibrary: (String) -> Unit = { artistName ->
+        libraryNavToken++
+        libraryNavRequest = LibraryNavRequest(
+            target = LibraryDetailTarget.Artist(artistName),
+            token = libraryNavToken,
+        )
+        destination = AppDestination.LIBRARY
+    }
+    val openAlbumInLibrary: (String, String?) -> Unit = { albumName, artistHint ->
+        libraryNavToken++
+        libraryNavRequest = LibraryNavRequest(
+            target = LibraryDetailTarget.Album(albumName, artistHint),
+            token = libraryNavToken,
+        )
+        destination = AppDestination.LIBRARY
+    }
 
     val onSelectDestination: (AppDestination) -> Unit = { target ->
         if (target == AppDestination.LIBRARY && destination == AppDestination.LIBRARY) {
@@ -367,6 +388,8 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     miniResolvedPalette = miniPalette,
                                     playbackMode = playbackMode,
                                     onSelectPlaybackMode = viewModel::updatePlaybackMode,
+                                    onOpenArtist = openArtistInLibrary,
+                                    onOpenAlbum = openAlbumInLibrary,
                                 )
                             }
                             AppDestination.LIBRARY -> {
@@ -406,6 +429,8 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     onRestoreTrack = viewModel::restoreTrack,
                                     onRestoreAllRemoved = viewModel::restoreAllRemovedTracks,
                                     scrollToTopToken = libraryScrollToTopToken,
+                                    navRequest = libraryNavRequest,
+                                    onConsumeNavRequest = { libraryNavRequest = null },
                                 )
                             }
                             AppDestination.LYRICON -> {

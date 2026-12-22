@@ -458,17 +458,26 @@ internal fun LyricGapCountdownRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val wave = (kotlin.math.cos(phase * 2.0 * Math.PI).toFloat() + 1f) * 0.5f
+            val pulseScale = 0.58f + 0.42f * wave
+            val pulseAlpha = 0.48f + 0.52f * wave
             repeat(3) { dotIdx ->
-                val wave = (kotlin.math.cos((phase - dotIdx * 0.2f) * 2.0 * Math.PI).toFloat() + 1f) * 0.5f
-                val dotScale = 0.58f + 0.42f * wave
-                val dotAlpha = 0.42f + 0.58f * wave
+                val isDotVisible = remainingSec > (dotIdx + 1)
+                val dotPresence by animateFloatAsState(
+                    targetValue = if (isDotVisible) 1f else 0f,
+                    animationSpec = tween(
+                        durationMillis = 360,
+                        easing = LyricTransitionEasing,
+                    ),
+                    label = "countdown_dot_presence_$dotIdx",
+                )
                 Box(
                     modifier = Modifier
                         .size(11.dp)
                         .graphicsLayer {
-                            scaleX = dotScale
-                            scaleY = dotScale
-                            alpha = dotAlpha
+                            scaleX = pulseScale * dotPresence
+                            scaleY = pulseScale * dotPresence
+                            alpha = pulseAlpha * dotPresence
                         }
                         .clip(CircleShape)
                         .background(accentColor),

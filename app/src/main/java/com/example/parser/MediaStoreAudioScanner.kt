@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import com.example.model.AudioQualityClassifier
 import com.example.model.TrackItem
 import java.io.File
 
@@ -37,7 +38,14 @@ object MediaStoreAudioScanner {
             MediaStore.Audio.Media.DATE_MODIFIED,
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.MIME_TYPE,
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            projectionList.add(MediaStore.Audio.Media.RELATIVE_PATH)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            projectionList.add(MediaStore.Audio.Media.BITRATE)
+        }
         val projection = projectionList.toTypedArray()
         // Do not filter by IS_MUSIC or DURATION so short audio files are never omitted.
         val selection: String? = null
@@ -64,6 +72,13 @@ object MediaStoreAudioScanner {
                 val modifiedCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
                 val displayNameCol = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
                 val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+                val mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
+                val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+                } else -1
+                val bitrateCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.BITRATE)
+                } else -1
 
                 val albumArtBaseUri = Uri.parse("content://media/external/audio/albumart")
 
@@ -103,6 +118,16 @@ object MediaStoreAudioScanner {
 
                     val createdMs = if (dateAddedSec > 0L) dateAddedSec * 1000L else dateModSec * 1000L
                     val modifiedMs = if (dateModSec > 0L) dateModSec * 1000L else createdMs
+                    val relPath = if (relPathCol >= 0 && !cursor.isNull(relPathCol)) cursor.getString(relPathCol) else null
+                    val resolvedFilePath = filePath?.takeIf { it.isNotBlank() }
+                        ?: if (!relPath.isNullOrBlank() && !displayName.isNullOrBlank()) {
+                            "/storage/emulated/0/${relPath.trim('/')}/$displayName"
+                        } else ""
+                    val mimeType = if (mimeCol >= 0 && !cursor.isNull(mimeCol)) cursor.getString(mimeCol) else null
+                    val bitrateKbps = if (bitrateCol >= 0 && !cursor.isNull(bitrateCol)) {
+                        (cursor.getInt(bitrateCol) / 1000).coerceAtLeast(0)
+                    } else 0
+                    val audioFormat = AudioQualityClassifier.normalizeCodecLabel(mimeType, displayName).orEmpty()
 
                     results.add(
                         TrackItem(
@@ -121,6 +146,9 @@ object MediaStoreAudioScanner {
                             modifiedAtMs = modifiedMs,
                             importedAtMs = importedNow,
                             fileSizeBytes = fileSize,
+                            filePath = resolvedFilePath,
+                            audioFormat = audioFormat,
+                            bitrateKbps = bitrateKbps,
                         )
                     )
 

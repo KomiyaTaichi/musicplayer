@@ -1,18 +1,14 @@
 package com.example.model
 
-import kotlin.math.abs
+import java.net.URLDecoder
 
 /**
- * Merges duplicate entries of the same physical song scanned from multiple sources
- * (e.g. system MediaStore + SAF folder scan + manual import) into a single complete [TrackItem]
- * without collapsing distinct songs that merely happen to share a title.
+ * Merges duplicate entries of the same physical audio file scanned from multiple sources
+ * (e.g. system MediaStore + SAF folder scan + manual import) strictly based on the actual
+ * normalized file path (falling back only to identical URI / ID when a path is unavailable).
+ * Distinct files at different paths are never merged even if title, artist, size, or duration match.
  */
 object TrackDeduplicator {
-
-    private val audioExtensions = setOf(
-        "mp3", "flac", "m4a", "ogg", "opus", "wav",
-        "aac", "webm", "wma", "alac", "ape", "dsf", "dff",
-    )
 
     private val placeholderArtists = setOf(
         "",
@@ -42,28 +38,28 @@ object TrackDeduplicator {
         val kept = mutableListOf<TrackItem>()
         val changedIds = mutableSetOf<String>()
         val removedIds = mutableListOf<String>()
+        val byPath = HashMap<String, Int>()
         val byUri = HashMap<String, Int>()
-        val byTitle = HashMap<String, MutableList<Int>>()
+        val byId = HashMap<String, Int>()
 
         for (candidate in tracks) {
+            val pathKey = canonicalPathOf(candidate)
             val uriKey = candidate.audioUri?.takeIf { it.isNotBlank() }
-            var matchIdx = if (uriKey != null) byUri[uriKey] else null
 
-            val normTitle = normalizeTitle(candidate.title)
-            if (matchIdx == null && normTitle.isNotEmpty()) {
-                val bucket = byTitle[normTitle]
-                if (bucket != null) {
-                    matchIdx = bucket.firstOrNull { idx -> areSameSong(kept[idx], candidate) }
-                }
+            var matchIdx = if (pathKey != null) byPath[pathKey] else null
+            if (matchIdx == null && uriKey != null) {
+                matchIdx = byUri[uriKey]
+            }
+            if (matchIdx == null) {
+                matchIdx = byId[candidate.id]
             }
 
             if (matchIdx == null) {
                 val newIdx = kept.size
                 kept.add(candidate)
+                if (pathKey != null) byPath[pathKey] = newIdx
                 if (uriKey != null) byUri[uriKey] = newIdx
-                if (normTitle.isNotEmpty()) {
-                    byTitle.getOrPut(normTitle) { mutableListOf() }.add(newIdx)
-                }
+                byId[candidate.id] = newIdx
             } else {
                 val existing = kept[matchIdx]
                 val merged = mergePair(existing, candidate)
@@ -75,14 +71,15 @@ object TrackDeduplicator {
                 if (merged != existing) {
                     changedIds.add(merged.id)
                 }
+                canonicalPathOf(merged)?.let { byPath[it] = matchIdx }
+                canonicalPathOf(existing)?.let { byPath[it] = matchIdx }
+                if (pathKey != null) byPath[pathKey] = matchIdx
                 merged.audioUri?.takeIf { it.isNotBlank() }?.let { byUri[it] = matchIdx }
                 existing.audioUri?.takeIf { it.isNotBlank() }?.let { byUri[it] = matchIdx }
                 uriKey?.let { byUri[it] = matchIdx }
-                val mergedTitle = normalizeTitle(merged.title)
-                if (mergedTitle.isNotEmpty() && mergedTitle != normTitle) {
-                    val list = byTitle.getOrPut(mergedTitle) { mutableListOf() }
-                    if (matchIdx !in list) list.add(matchIdx)
-                }
+                byId[merged.id] = matchIdx
+                byId[existing.id] = matchIdx
+                byId[candidate.id] = matchIdx
             }
         }
 
@@ -95,30 +92,73 @@ object TrackDeduplicator {
     }
 
     fun areSameSong(a: TrackItem, b: TrackItem): Boolean {
-        if (!a.audioUri.isNullOrBlank() && a.audioUri == b.audioUri) return true
-        if (a.id == b.id) return true
-
-        val titleA = normalizeTitle(a.title)
-        val titleB = normalizeTitle(b.title)
-        if (titleA.isEmpty() || titleA != titleB) return false
-
-        val sizeA = a.fileSizeBytes
-        val sizeB = b.fileSizeBytes
-        val durDiff = abs(a.durationMs - b.durationMs)
-        val hasRealDurA = a.durationMs > 0L && a.durationMs != 180_000L
-        val hasRealDurB = b.durationMs > 0L && b.durationMs != 180_000L
-
-        // Strongest safe match across MediaStore & SAF: exact same title AND exact non-zero byte size
-        if (sizeA > 0L && sizeB > 0L) {
-            if (sizeA != sizeB) return false
-            return !hasRealDurA || !hasRealDurB || durDiff <= 3_000L
+        val pathA = canonicalPathOf(a)
+        val pathB = canonicalPathOf(b)
+        if (pathA != null && pathB != null) {
+            return pathA == pathB
         }
+        if (a.id == b.id) return true
+        return !a.audioUri.isNullOrBlank() && a.audioUri == b.audioUri
+    }
 
-        // Fallback when one side is missing fileSizeBytes: require close duration + compatible artist
-        if (!hasRealDurA || !hasRealDurB || durDiff > 1_500L) return false
-        val artistA = normalizeMeta(a.artist)
-        val artistB = normalizeMeta(b.artist)
-        return artistA in placeholderArtists || artistB in placeholderArtists || artistA == artistB
+    fun canonicalPathOf(track: TrackItem): String? {
+        val direct = track.filePath.takeIf { it.isNotBlank() }?.let { normalizeFilePath(it) }
+        if (direct != null) return direct
+        return resolveCanonicalPathFromUri(track.audioUri)
+    }
+
+    /**
+     * Resolves a canonical local filesystem path from `file://` or Android external-storage
+     * SAF document URIs (pure Kotlin so it works identically in JVM unit tests and runtime).
+     */
+    fun resolveCanonicalPathFromUri(uriString: String?): String? {
+        if (uriString.isNullOrBlank()) return null
+        val trimmed = uriString.trim()
+        if (trimmed.startsWith("/")) {
+            return normalizeFilePath(trimmed)
+        }
+        if (trimmed.startsWith("file://", ignoreCase = true)) {
+            val rawPath = trimmed.removePrefix("file://").substringBefore('?').substringBefore('#')
+            val decoded = runCatching { URLDecoder.decode(rawPath, "UTF-8") }.getOrDefault(rawPath)
+            return normalizeFilePath(decoded)
+        }
+        // SAF external storage document URI:
+        // content://com.android.externalstorage.documents/tree/<tree>/document/primary%3AMusic%2Fsong.flac
+        if (trimmed.contains("com.android.externalstorage.documents", ignoreCase = true) &&
+            trimmed.contains("/document/", ignoreCase = true)
+        ) {
+            val encodedDocId = trimmed.substringAfter("/document/").substringBefore('?').substringBefore('#')
+            val docId = runCatching { URLDecoder.decode(encodedDocId, "UTF-8") }.getOrDefault(encodedDocId)
+            val colon = docId.indexOf(':')
+            if (colon > 0) {
+                val volume = docId.substring(0, colon)
+                val rel = docId.substring(colon + 1).trimStart('/')
+                val rawPath = if (volume.equals("primary", ignoreCase = true)) {
+                    "/storage/emulated/0/$rel"
+                } else {
+                    "/storage/$volume/$rel"
+                }
+                return normalizeFilePath(rawPath)
+            }
+        }
+        return null
+    }
+
+    fun normalizeFilePath(rawPath: String): String? {
+        var path = rawPath.trim().replace('\\', '/')
+        if (path.isEmpty()) return null
+        path = path.replace(Regex("/+"), "/")
+        if (path.length > 1 && path.endsWith('/')) {
+            path = path.trimEnd('/')
+        }
+        path = when {
+            path.equals("/sdcard", ignoreCase = true) -> "/storage/emulated/0"
+            path.startsWith("/sdcard/", ignoreCase = true) -> "/storage/emulated/0/" + path.substring(8)
+            path.equals("/storage/self/primary", ignoreCase = true) -> "/storage/emulated/0"
+            path.startsWith("/storage/self/primary/", ignoreCase = true) -> "/storage/emulated/0/" + path.substring(22)
+            else -> path
+        }
+        return path
     }
 
     fun mergePair(a: TrackItem, b: TrackItem): TrackItem {
@@ -146,6 +186,15 @@ object TrackDeduplicator {
         val bestCreated = pickEarliestPositive(primary.createdAtMs, secondary.createdAtMs)
         val bestModified = maxOf(primary.modifiedAtMs, secondary.modifiedAtMs)
         val bestImported = pickEarliestPositive(primary.importedAtMs, secondary.importedAtMs)
+        val bestPath = primary.filePath.takeIf { it.isNotBlank() }
+            ?: secondary.filePath.takeIf { it.isNotBlank() }
+            ?: resolveCanonicalPathFromUri(primary.audioUri)
+            ?: resolveCanonicalPathFromUri(secondary.audioUri)
+            ?: ""
+        val bestFormat = primary.audioFormat.takeIf { it.isNotBlank() } ?: secondary.audioFormat
+        val bestBitrate = maxOf(primary.bitrateKbps, secondary.bitrateKbps)
+        val bestSampleRate = maxOf(primary.sampleRateHz, secondary.sampleRateHz)
+        val bestBitDepth = maxOf(primary.bitDepth, secondary.bitDepth)
 
         return primary.copy(
             title = bestTitle,
@@ -159,24 +208,17 @@ object TrackDeduplicator {
             modifiedAtMs = bestModified,
             importedAtMs = bestImported,
             fileSizeBytes = bestSize,
+            filePath = bestPath,
+            audioFormat = bestFormat,
+            bitrateKbps = bestBitrate,
+            sampleRateHz = bestSampleRate,
+            bitDepth = bestBitDepth,
         )
     }
 
     internal fun isMediaStoreTrack(track: TrackItem): Boolean {
         return track.id.startsWith("ms_") ||
             track.audioUri?.startsWith("content://media/", ignoreCase = true) == true
-    }
-
-    internal fun normalizeTitle(raw: String): String {
-        var cleaned = raw.trim()
-        val ext = cleaned.substringAfterLast('.', missingDelimiterValue = "").lowercase()
-        if (ext in audioExtensions && cleaned.contains('.')) {
-            cleaned = cleaned.substringBeforeLast('.')
-        }
-        return cleaned
-            .lowercase()
-            .replace(Regex("\\s+"), " ")
-            .trim()
     }
 
     private fun normalizeMeta(raw: String): String =
@@ -203,7 +245,7 @@ object TrackDeduplicator {
         if (raw.isNullOrBlank()) return 0
         val head = raw.trimStart().take(320).lowercase()
         return when {
-            head.startsWith("<?xml") || head.contains("<tt") -> 3
+            head.startsWith("<?xml", ignoreCase = true) || head.contains("<tt") -> 3
             raw.contains("<") && raw.contains(">") && raw.contains("begin=") -> 3
             raw.contains("[") && raw.contains("]") -> 2
             else -> 1
@@ -224,6 +266,7 @@ object TrackDeduplicator {
         if (normalizeMeta(t.artist) !in placeholderArtists) score += 3
         if (normalizeMeta(t.album) !in placeholderAlbums) score += 2
         if (t.fileSizeBytes > 0L) score += 2
+        if (t.filePath.isNotBlank()) score += 2
         if (t.durationMs > 0L && t.durationMs != 180_000L) score += 2
         return score
     }

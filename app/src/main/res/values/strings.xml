@@ -66,4 +66,16 @@
     <string name="theme_dark">深色模式</string>
     <string name="theme_light">淺色模式</string>
     <string name="cd_locate_current_track">定位目前播放的歌曲</string>
+    <string name="library_tab_songs">歌曲</string>
+    <string name="library_tab_artists">藝術家</string>
+    <string name="library_tab_albums">專輯</string>
+    <string name="library_artists_empty">目前沒有藝術家資料</string>
+    <string name="library_albums_empty">目前沒有專輯資料</string>
+    <string name="library_artist_summary">%1$d 首歌曲 · %2$d 張專輯</string>
+    <string name="library_album_summary">%1$d 首歌曲 · %2$s</string>
+    <string name="library_track_count">%1$d 首</string>
+    <string name="library_album_count">%1$d 張專輯</string>
+    <string name="library_not_found_artist">找不到此藝術家</string>
+    <string name="library_not_found_album">找不到此專輯</string>
+    <string name="library_various_artists">多位藝術家</string>
 </resources>
