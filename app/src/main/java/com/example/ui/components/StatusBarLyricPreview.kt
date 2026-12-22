@@ -96,7 +96,11 @@ fun StatusBarLyricPreview(
         AnimatedContent(
             targetState = displayText,
             transitionSpec = {
-                (fadeIn() + slideInVertically { it / 2 }) togetherWith (fadeOut() + slideOutVertically { -it / 2 })
+                if (targetState.startsWith("••• ") || initialState.startsWith("••• ")) {
+                    fadeIn() togetherWith fadeOut()
+                } else {
+                    (fadeIn() + slideInVertically { it / 2 }) togetherWith (fadeOut() + slideOutVertically { -it / 2 })
+                }
             },
             label = "status_lyric_swap",
             modifier = Modifier.weight(1f),

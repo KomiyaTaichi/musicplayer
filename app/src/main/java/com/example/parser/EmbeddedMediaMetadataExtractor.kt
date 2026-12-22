@@ -118,6 +118,33 @@ object EmbeddedMediaMetadataExtractor {
     }
 
     /**
+     * Reads embedded lyrics (TTML, enhanced/word/line LRC, or plain text) from the audio
+     * container tags without decoding artwork or writing cache files.
+     */
+    fun extractEmbeddedLyrics(context: Context, uri: Uri): String? {
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val header = readUpTo(stream, MAX_SCAN_BYTES)
+                val lyrics = when {
+                    header.startsWithAscii("ID3") -> parseId3v2(header).lyrics
+                    header.startsWithAscii("fLaC") -> parseFlac(header).lyrics
+                    header.startsWithAscii("OggS") -> parseOggComments(header)
+                    header.size >= 12 &&
+                        header[4] == 'f'.code.toByte() &&
+                        header[5] == 't'.code.toByte() &&
+                        header[6] == 'y'.code.toByte() &&
+                        header[7] == 'p'.code.toByte() -> {
+                        val parsed = parseMp4Atoms(header)
+                        parsed.lyrics ?: parseMp4FromFileDescriptor(context, uri)?.lyrics
+                    }
+                    else -> null
+                }
+                lyrics?.trim()?.takeIf { it.isNotEmpty() }
+            }
+        }.getOrNull()
+    }
+
+    /**
      * Extracts and caches raw embedded cover artwork bytes without downsampling or re-encoding,
      * used when the user enables original-resolution cover loading on MediaStore tracks.
      */

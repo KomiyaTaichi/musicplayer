@@ -357,6 +357,7 @@ fun PlaybackQueueSheet(
                                 TrackCoverImage(
                                     track = track,
                                     contentDescription = track.title,
+                                    thumbnailSizeDp = 56.dp,
                                 )
                                 if (isCurrent && isPlaying) {
                                     Box(
@@ -403,7 +404,7 @@ fun PlaybackQueueSheet(
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
                                     if (audioQuality != null) {
-                                        AudioQualityBadge(quality = audioQuality, compact = true)
+                                        AudioQualityBadge(quality = audioQuality, compact = true, track = track)
                                     }
                                     Text(
                                         text = TtmlTimeParser.formatTimestamp(track.durationMs),

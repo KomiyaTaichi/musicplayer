@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.net.Uri
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -25,8 +26,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,18 +40,14 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import android.net.Uri
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.mutableStateOf
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
@@ -75,10 +75,15 @@ fun TrackCoverImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     allowOriginalSize: Boolean = false,
+    thumbnailSizeDp: Dp = 128.dp,
     onIntrinsicAspectRatio: ((Float) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val loadOriginal = LocalLoadOriginalCover.current && allowOriginalSize
+    val decodeSizePx = remember(density, thumbnailSizeDp) {
+        with(density) { thumbnailSizeDp.roundToPx() }.coerceIn(64, 512)
+    }
 
     var resolvedCoverUri by remember(track.id, track.coverUri, track.audioUri, loadOriginal) {
         mutableStateOf(track.coverUri)
@@ -104,72 +109,126 @@ fun TrackCoverImage(
         }
     }
 
-    val coverKey = CoverRenderKey(
-        trackId = track.id,
-        coverUri = resolvedCoverUri,
-        loadOriginal = loadOriginal,
-        accentHex = track.accentHex,
-        secondaryAccentHex = track.secondaryAccentHex,
-        title = track.title,
-    )
+    val coverKey = remember(
+        track.id,
+        resolvedCoverUri,
+        loadOriginal,
+        track.accentHex,
+        track.secondaryAccentHex,
+        track.title,
+    ) {
+        CoverRenderKey(
+            trackId = track.id,
+            coverUri = resolvedCoverUri,
+            loadOriginal = loadOriginal,
+            accentHex = track.accentHex,
+            secondaryAccentHex = track.secondaryAccentHex,
+            title = track.title,
+        )
+    }
 
-    Crossfade(
-        targetState = coverKey,
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
-        label = "cover_crossfade",
-        modifier = modifier.fillMaxSize(),
-    ) { target ->
-        if (!target.coverUri.isNullOrBlank()) {
-            val imageRequest = remember(context, target.coverUri, target.loadOriginal) {
-                ImageRequest.Builder(context)
-                    .data(target.coverUri)
-                    .crossfade(420)
-                    .apply {
-                        if (target.loadOriginal) {
-                            size(Size.ORIGINAL)
-                            precision(Precision.EXACT)
-                        }
-                    }
-                    .build()
-            }
-            AsyncImage(
-                model = imageRequest,
+    // Only run Crossfade on hero/detail views; list thumbnails render directly to eliminate scroll jank
+    if (allowOriginalSize) {
+        Crossfade(
+            targetState = coverKey,
+            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+            label = "cover_crossfade",
+            modifier = modifier.fillMaxSize(),
+        ) { target ->
+            CoverImageContent(
+                target = target,
                 contentDescription = contentDescription,
                 contentScale = contentScale,
-                onSuccess = { state ->
+                decodeSizePx = decodeSizePx,
+                crossfadeMs = 420,
+                onIntrinsicAspectRatio = onIntrinsicAspectRatio,
+            )
+        }
+    } else {
+        Box(modifier = modifier.fillMaxSize()) {
+            CoverImageContent(
+                target = coverKey,
+                contentDescription = contentDescription,
+                contentScale = contentScale,
+                decodeSizePx = decodeSizePx,
+                crossfadeMs = 150,
+                onIntrinsicAspectRatio = onIntrinsicAspectRatio,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CoverImageContent(
+    target: CoverRenderKey,
+    contentDescription: String,
+    contentScale: ContentScale,
+    decodeSizePx: Int,
+    crossfadeMs: Int,
+    onIntrinsicAspectRatio: ((Float) -> Unit)?,
+) {
+    val context = LocalContext.current
+    if (!target.coverUri.isNullOrBlank()) {
+        val imageRequest = remember(context, target.coverUri, target.loadOriginal, decodeSizePx, crossfadeMs) {
+            ImageRequest.Builder(context)
+                .data(target.coverUri)
+                .crossfade(crossfadeMs)
+                .apply {
+                    if (target.loadOriginal) {
+                        size(Size.ORIGINAL)
+                        precision(Precision.EXACT)
+                    } else {
+                        size(decodeSizePx, decodeSizePx)
+                        scale(coil.size.Scale.FIT)
+                        precision(Precision.INEXACT)
+                    }
+                }
+                .build()
+        }
+        AsyncImage(
+            model = imageRequest,
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            onSuccess = if (onIntrinsicAspectRatio != null) {
+                { state ->
                     val size = state.painter.intrinsicSize
                     if (size.width > 0f && size.height > 0f && size.width.isFinite() && size.height.isFinite()) {
-                        onIntrinsicAspectRatio?.invoke((size.width / size.height).coerceIn(0.35f, 2.8f))
+                        onIntrinsicAspectRatio((size.width / size.height).coerceIn(0.35f, 2.8f))
                     } else {
-                        onIntrinsicAspectRatio?.invoke(1f)
+                        onIntrinsicAspectRatio(1f)
                     }
-                },
-                onError = {
-                    onIntrinsicAspectRatio?.invoke(1f)
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                Color(target.accentHex).copy(alpha = 0.55f),
-                                Color(target.secondaryAccentHex).copy(alpha = 0.45f),
-                            )
-                        )
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MusicNote,
-                    contentDescription = contentDescription,
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(44.dp),
+                }
+            } else {
+                null
+            },
+            onError = if (onIntrinsicAspectRatio != null) {
+                { onIntrinsicAspectRatio(1f) }
+            } else {
+                null
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+    } else {
+        val placeholderBrush = remember(target.accentHex, target.secondaryAccentHex) {
+            Brush.linearGradient(
+                colors = listOf(
+                    Color(target.accentHex).copy(alpha = 0.55f),
+                    Color(target.secondaryAccentHex).copy(alpha = 0.45f),
                 )
-            }
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(placeholderBrush),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MusicNote,
+                contentDescription = contentDescription,
+                tint = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.size(44.dp),
+            )
         }
     }
 }
@@ -201,33 +260,43 @@ fun HeroCoverStage(
         animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
         label = "cover_float_amplitude",
     )
-    val infiniteTransition = rememberInfiniteTransition(label = "cover_float_transition")
-    val floatPhaseY by infiniteTransition.animateFloat(
-        initialValue = -1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "cover_float_y",
-    )
-    val floatPhaseRot by infiniteTransition.animateFloat(
-        initialValue = -1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "cover_float_rot",
-    )
-    val accent = Color(track.accentHex)
+
+    // Only run infinite floating transitions while playing so idle screens wake zero frames
+    val floatPhaseY: Float
+    val floatPhaseRot: Float
+    if (isPlaying || floatAmplitude > 0.01f) {
+        val infiniteTransition = rememberInfiniteTransition(label = "cover_float_transition")
+        floatPhaseY = infiniteTransition.animateFloat(
+            initialValue = -1f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "cover_float_y",
+        ).value
+        floatPhaseRot = infiniteTransition.animateFloat(
+            initialValue = -1f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "cover_float_rot",
+        ).value
+    } else {
+        floatPhaseY = 0f
+        floatPhaseRot = 0f
+    }
+
+    val accent = remember(track.accentHex) { Color(track.accentHex) }
     var coverAspectRatio by remember(track.id, track.coverUri) { mutableFloatStateOf(1f) }
     val animatedAspectRatio by animateFloatAsState(
         targetValue = if (track.coverUri.isNullOrBlank()) 1f else coverAspectRatio,
         animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
         label = "cover_aspect_ratio",
     )
-    val coverShape = RoundedCornerShape(cornerRadius)
+    val coverShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
 
     Box(
         modifier = modifier
@@ -274,6 +343,7 @@ fun HeroCoverStage(
                 contentDescription = "專輯封面：${track.title}",
                 contentScale = ContentScale.Crop,
                 allowOriginalSize = true,
+                thumbnailSizeDp = 360.dp,
                 onIntrinsicAspectRatio = { ratio ->
                     coverAspectRatio = ratio
                 },

@@ -2,32 +2,51 @@ package com.example.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AudioQualityInfo
 import com.example.model.AudioQualityTier
 import com.example.model.TrackItem
 import com.example.parser.AudioQualityInspector
+import com.example.parser.TtmlTimeParser
 import com.example.ui.theme.LocalIsDarkTheme
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -56,13 +75,18 @@ fun rememberAudioQuality(track: TrackItem?): AudioQualityInfo? {
 /**
  * Audiophile-style audio quality badge displaying real tier emblem (HR / SQ / HQ)
  * alongside concrete codec and format details (e.g. FLAC 24/96, FLAC, MP3 320k).
+ * Tapping the badge opens a detail dialog showing sample rate, bitrate, channels,
+ * bit depth, and container/MIME format.
  */
 @Composable
 fun AudioQualityBadge(
     quality: AudioQualityInfo,
     compact: Boolean = true,
     modifier: Modifier = Modifier,
+    track: TrackItem? = null,
+    onClick: (() -> Unit)? = null,
 ) {
+    var showDetailDialog by remember { mutableStateOf(false) }
     val isDark = LocalIsDarkTheme.current
     val accent = when (quality.tier) {
         AudioQualityTier.HIRES -> if (isDark) Color(0xFFF5B942) else Color(0xFFB7791F)
@@ -79,6 +103,8 @@ fun AudioQualityBadge(
     val tierText = quality.tierBadge
     val mainText = if (compact) quality.compactLabel else quality.detailLabel
     val shape = RoundedCornerShape(if (compact) 6.dp else 7.dp)
+    val interactive = onClick != null || track != null
+    val clickAction = onClick ?: { showDetailDialog = true }
 
     Row(
         modifier = modifier
@@ -89,12 +115,27 @@ fun AudioQualityBadge(
                 color = accent.copy(alpha = if (quality.tier == AudioQualityTier.STANDARD) 0.28f else 0.50f),
                 shape = shape,
             )
+            .then(
+                if (interactive) {
+                    Modifier.clickable(
+                        role = Role.Button,
+                        onClickLabel = "查看音質詳細資訊",
+                        onClick = clickAction,
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .padding(
                 horizontal = if (tierText != null) (if (compact) 3.dp else 4.dp) else (if (compact) 6.dp else 7.dp),
                 vertical = if (compact) 1.5.dp else 2.5.dp,
             )
             .semantics(mergeDescendants = true) {
-                contentDescription = "音質 ${quality.detailLabel}"
+                contentDescription = if (interactive) {
+                    "音質 ${quality.detailLabel}，點擊查看詳細資訊"
+                } else {
+                    "音質 ${quality.detailLabel}"
+                }
             }
             .testTag(if (compact) "audio_quality_badge_compact" else "audio_quality_badge_detail"),
         verticalAlignment = Alignment.CenterVertically,
@@ -131,5 +172,215 @@ fun AudioQualityBadge(
             maxLines = 1,
             modifier = if (tierText != null) Modifier.padding(end = if (compact) 3.dp else 4.dp) else Modifier,
         )
+    }
+
+    if (showDetailDialog && track != null) {
+        AudioQualityDetailDialog(
+            track = track,
+            initialQuality = quality,
+            onDismiss = { showDetailDialog = false },
+        )
+    }
+}
+
+@Composable
+fun AudioQualityDetailDialog(
+    track: TrackItem,
+    initialQuality: AudioQualityInfo,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var details by remember(track.id, track.audioUri) {
+        mutableStateOf(
+            AudioQualityInspector.AudioQualityDetails(
+                info = initialQuality,
+                containerOrFormat = track.audioFormat.ifBlank { initialQuality.codecLabel },
+                sampleRateHz = track.sampleRateHz.takeIf { it > 0 } ?: initialQuality.sampleRateHz,
+                bitrateKbps = track.bitrateKbps.takeIf { it > 0 } ?: initialQuality.bitrateKbps,
+                bitDepth = track.bitDepth.takeIf { it > 0 } ?: initialQuality.bitDepth,
+                channels = initialQuality.channels,
+                durationMs = track.durationMs,
+                fileSizeBytes = track.fileSizeBytes,
+            )
+        )
+    }
+    var isLoading by remember(track.id, track.audioUri) { mutableStateOf(true) }
+
+    LaunchedEffect(track.id, track.audioUri) {
+        isLoading = true
+        val resolved = withContext(Dispatchers.IO) {
+            AudioQualityInspector.inspectDetailed(context, track, initialQuality)
+        }
+        details = resolved
+        isLoading = false
+    }
+
+    val effectiveInfo = details.info ?: initialQuality
+    val isDark = LocalIsDarkTheme.current
+    val accent = when (effectiveInfo.tier) {
+        AudioQualityTier.HIRES -> if (isDark) Color(0xFFF5B942) else Color(0xFFB7791F)
+        AudioQualityTier.LOSSLESS -> if (isDark) Color(0xFF2ED8A3) else Color(0xFF0E8763)
+        AudioQualityTier.HQ -> MaterialTheme.colorScheme.primary
+        AudioQualityTier.STANDARD -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    val formatLabel = buildString {
+        append(details.containerOrFormat?.takeIf { it.isNotBlank() } ?: effectiveInfo.codecLabel)
+        val mime = details.mimeType?.takeIf { it.isNotBlank() }
+        if (mime != null) {
+            append(" ($mime)")
+        }
+    }
+    val sampleRateLabel = details.sampleRateHz?.takeIf { it > 0 }?.let { hz ->
+        "${AudioQualityInfo.formatSampleRate(hz)} (${String.format(Locale.US, "%,d Hz", hz)})"
+    } ?: "未知"
+    val bitrateLabel = details.bitrateKbps?.takeIf { it > 0 }?.let { kbps ->
+        String.format(Locale.US, "%,d kbps", kbps)
+    } ?: "未知"
+    val bitDepthLabel = details.bitDepth?.takeIf { it > 0 }?.let { "$it bit" } ?: "未知"
+    val channelLabel = details.channels?.takeIf { it > 0 }?.let { ch ->
+        AudioQualityInfo(
+            codecLabel = effectiveInfo.codecLabel,
+            tier = effectiveInfo.tier,
+            channels = ch,
+        ).channelLabel
+    } ?: "未知"
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.GraphicEq,
+                contentDescription = null,
+                tint = accent,
+            )
+        },
+        title = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "音質詳細資訊",
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(accent.copy(alpha = 0.12f))
+                        .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    AudioQualityBadge(quality = effectiveInfo, compact = false, onClick = {})
+                    Text(
+                        text = effectiveInfo.tierDisplayName,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                if (isLoading) {
+                    LinearProgressIndicator(
+                        color = accent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(999.dp)),
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                            RoundedCornerShape(14.dp),
+                        )
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    QualitySpecRow("格式 / 編碼", formatLabel)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    QualitySpecRow("採樣率", sampleRateLabel)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    QualitySpecRow("比特率", bitrateLabel)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    QualitySpecRow("位元深度", bitDepthLabel)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    QualitySpecRow("通道數", channelLabel)
+                    if (details.durationMs > 0L || details.fileSizeBytes > 0L) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                        val extraMeta = buildList {
+                            if (details.durationMs > 0L) add(TtmlTimeParser.formatTimestamp(details.durationMs))
+                            if (details.fileSizeBytes > 0L) add(formatQualityFileSize(details.fileSizeBytes))
+                        }.joinToString(" · ")
+                        QualitySpecRow("時長 / 檔案大小", extraMeta)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("audio_quality_detail_close_button"),
+            ) {
+                Text("關閉")
+            }
+        },
+        modifier = Modifier.testTag("audio_quality_detail_dialog"),
+    )
+}
+
+@Composable
+private fun QualitySpecRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun formatQualityFileSize(bytes: Long): String {
+    if (bytes <= 0L) return "未知"
+    val kb = bytes / 1024.0
+    val mb = kb / 1024.0
+    val gb = mb / 1024.0
+    return when {
+        gb >= 1.0 -> String.format(Locale.US, "%.2f GB", gb)
+        mb >= 1.0 -> String.format(Locale.US, "%.2f MB", mb)
+        kb >= 1.0 -> String.format(Locale.US, "%.1f KB", kb)
+        else -> "$bytes B"
     }
 }

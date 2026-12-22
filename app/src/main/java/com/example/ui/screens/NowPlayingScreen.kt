@@ -47,20 +47,25 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
@@ -110,6 +115,7 @@ fun NowPlayingScreen(
     onOpenAlbum: (String, String?) -> Unit = { _, _ -> },
     onOpenQueue: () -> Unit = {},
     onShowMessage: (String) -> Unit = {},
+    positionMsFlow: StateFlow<Long>? = null,
 ) {
     if (track == null) {
         EmptyPlayerState(
@@ -178,9 +184,10 @@ fun NowPlayingScreen(
                         onOpenAlbum = onOpenAlbum,
                     )
 
-                    PlaybackControlsBar(
+                    LivePlaybackControlsBar(
+                        positionMsFlow = positionMsFlow,
+                        fallbackPositionMs = positionMs,
                         isPlaying = isPlaying,
-                        positionMs = positionMs,
                         durationMs = durationMs,
                         accentColor = accentColor,
                         secondaryAccent = secondaryColor,
@@ -198,9 +205,10 @@ fun NowPlayingScreen(
                     )
                 }
 
-                DynamicLyricsView(
+                LiveDynamicLyricsView(
+                    positionMsFlow = positionMsFlow,
+                    fallbackPositionMs = positionMs,
                     document = document,
-                    positionMs = positionMs,
                     styleConfig = styleConfig,
                     onSeekToLine = onSeek,
                     onOpenImporter = onOpenTtmlInspector,
@@ -266,9 +274,10 @@ fun NowPlayingScreen(
                         .testTag("player_cover_lyrics_pager"),
                 ) { page ->
                     if (page == 1) {
-                        DynamicLyricsView(
+                        LiveDynamicLyricsView(
+                            positionMsFlow = positionMsFlow,
+                            fallbackPositionMs = positionMs,
                             document = document,
-                            positionMs = positionMs,
                             styleConfig = styleConfig,
                             onSeekToLine = onSeek,
                             onOpenImporter = onOpenTtmlInspector,
@@ -351,9 +360,10 @@ fun NowPlayingScreen(
                                     } else {
                                         miniResolvedPalette ?: LyricStylePresets.byId(miniConfig.preset)
                                     }
-                                    DynamicLyricsView(
+                                    LiveDynamicLyricsView(
+                                        positionMsFlow = positionMsFlow,
+                                        fallbackPositionMs = positionMs,
                                         document = renderedDocument,
-                                        positionMs = positionMs,
                                         styleConfig = miniConfig,
                                         onSeekToLine = onSeek,
                                         onOpenImporter = onOpenTtmlInspector,
@@ -371,9 +381,10 @@ fun NowPlayingScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                PlaybackControlsBar(
+                LivePlaybackControlsBar(
+                    positionMsFlow = positionMsFlow,
+                    fallbackPositionMs = positionMs,
                     isPlaying = isPlaying,
-                    positionMs = positionMs,
                     durationMs = durationMs,
                     accentColor = accentColor,
                     secondaryAccent = secondaryColor,
@@ -468,6 +479,24 @@ private fun CompactTrackHeader(
 ) {
     val displayArtist = track.artist.trim().ifEmpty { "未知藝術家" }
     val displayAlbum = track.album.trim().ifEmpty { "未知專輯" }
+    var coverAspectRatio by remember(track.id, track.coverUri) { mutableFloatStateOf(1f) }
+    val animatedAspectRatio by animateFloatAsState(
+        targetValue = coverAspectRatio.coerceIn(0.45f, 2.2f),
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        label = "compact_cover_aspect_ratio",
+    )
+    val safeRatio = animatedAspectRatio.coerceIn(0.45f, 2.2f)
+    val maxW = 112f
+    val maxH = 68f
+    val boxW: Float
+    val boxH: Float
+    if (safeRatio >= 1f) {
+        boxW = (maxH * safeRatio).coerceAtMost(maxW)
+        boxH = (boxW / safeRatio).coerceAtMost(maxH)
+    } else {
+        boxH = maxH
+        boxW = (boxH * safeRatio).coerceIn(36f, maxW)
+    }
 
     Row(
         modifier = modifier
@@ -480,17 +509,27 @@ private fun CompactTrackHeader(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(68.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .minimumInteractiveComponentSize()
                 .clickable(onClick = onCoverClick)
                 .testTag("compact_cover_thumbnail"),
         ) {
-            TrackCoverImage(
-                track = track,
-                contentDescription = "切換至封面視圖",
-                allowOriginalSize = true,
-            )
+            Box(
+                modifier = Modifier
+                    .size(width = boxW.dp, height = boxH.dp)
+                    .clip(RoundedCornerShape(12.dp)),
+            ) {
+                TrackCoverImage(
+                    track = track,
+                    contentDescription = "切換至封面視圖",
+                    contentScale = ContentScale.Crop,
+                    allowOriginalSize = true,
+                    onIntrinsicAspectRatio = { ratio ->
+                        coverAspectRatio = ratio
+                    },
+                )
+            }
         }
 
         Column(
@@ -648,7 +687,7 @@ private fun TrackMetadataHeader(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (audioQuality != null) {
-                        AudioQualityBadge(quality = audioQuality, compact = false)
+                        AudioQualityBadge(quality = audioQuality, compact = false, track = track)
                     }
                     if (rubyCount > 0) {
                         Text(
@@ -676,3 +715,84 @@ private fun TrackMetadataHeader(
         }
     }
 }
+
+@Composable
+private fun LivePlaybackControlsBar(
+    positionMsFlow: StateFlow<Long>?,
+    fallbackPositionMs: Long,
+    isPlaying: Boolean,
+    durationMs: Long,
+    accentColor: Color,
+    secondaryAccent: Color,
+    showingLyrics: Boolean,
+    showViewToggle: Boolean,
+    useSolidPlayButton: Boolean,
+    playbackMode: PlaybackMode,
+    onSelectPlaybackMode: (PlaybackMode) -> Unit,
+    onSeek: (Long) -> Unit,
+    onPlayPause: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onToggleView: () -> Unit,
+    onOpenStyleSheet: () -> Unit,
+) {
+    val livePos = if (positionMsFlow != null) {
+        val collected by positionMsFlow.collectAsStateWithLifecycle()
+        collected
+    } else {
+        fallbackPositionMs
+    }
+    PlaybackControlsBar(
+        isPlaying = isPlaying,
+        positionMs = livePos,
+        durationMs = durationMs,
+        accentColor = accentColor,
+        secondaryAccent = secondaryAccent,
+        showingLyrics = showingLyrics,
+        showViewToggle = showViewToggle,
+        useSolidPlayButton = useSolidPlayButton,
+        playbackMode = playbackMode,
+        onSelectPlaybackMode = onSelectPlaybackMode,
+        onSeek = onSeek,
+        onPlayPause = onPlayPause,
+        onPrevious = onPrevious,
+        onNext = onNext,
+        onToggleView = onToggleView,
+        onOpenStyleSheet = onOpenStyleSheet,
+    )
+}
+
+@Composable
+private fun LiveDynamicLyricsView(
+    positionMsFlow: StateFlow<Long>?,
+    fallbackPositionMs: Long,
+    document: TtmlDocument?,
+    styleConfig: LyricStyleConfig,
+    onSeekToLine: (Long) -> Unit,
+    onOpenImporter: () -> Unit,
+    modifier: Modifier = Modifier,
+    resolvedPalette: LyricThemePalette? = null,
+    compactMode: Boolean = false,
+    showEmptyState: Boolean = true,
+    onTapLineOverride: ((Long) -> Unit)? = null,
+) {
+    val livePos = if (positionMsFlow != null) {
+        val collected by positionMsFlow.collectAsStateWithLifecycle()
+        collected
+    } else {
+        fallbackPositionMs
+    }
+    DynamicLyricsView(
+        document = document,
+        positionMs = livePos,
+        styleConfig = styleConfig,
+        onSeekToLine = onSeekToLine,
+        onOpenImporter = onOpenImporter,
+        modifier = modifier,
+        resolvedPalette = resolvedPalette,
+        compactMode = compactMode,
+        showEmptyState = showEmptyState,
+        onTapLineOverride = onTapLineOverride,
+    )
+}
+

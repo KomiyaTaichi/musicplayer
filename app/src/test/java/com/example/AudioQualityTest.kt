@@ -77,6 +77,7 @@ class AudioQualityTest {
         assertEquals("FLAC", parsedFlac.format)
         assertEquals(96_000, parsedFlac.sampleRateHz)
         assertEquals(24, parsedFlac.bitDepth)
+        assertEquals(2, parsedFlac.channels)
 
         // Synthetic WAV header: 16-bit, 44.1kHz, stereo
         val wav = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
@@ -95,6 +96,7 @@ class AudioQualityTest {
         assertEquals("WAV", parsedWav.format)
         assertEquals(44_100, parsedWav.sampleRateHz)
         assertEquals(16, parsedWav.bitDepth)
+        assertEquals(2, parsedWav.channels)
         assertEquals(1411, parsedWav.bitrateKbps)
     }
 

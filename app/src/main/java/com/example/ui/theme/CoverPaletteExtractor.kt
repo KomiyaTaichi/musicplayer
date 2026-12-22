@@ -16,7 +16,8 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import coil.size.Scale
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
+import java.util.LinkedHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -42,7 +43,14 @@ data class ExtractedCoverColors(
  */
 object CoverPaletteExtractor {
 
-    private val cache = ConcurrentHashMap<String, ExtractedCoverColors>()
+    private const val MAX_CACHE_ENTRIES = 64
+    private val cache: MutableMap<String, ExtractedCoverColors> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, ExtractedCoverColors>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ExtractedCoverColors>?): Boolean {
+                return size > MAX_CACHE_ENTRIES
+            }
+        }
+    )
 
     // Conservative worst-case dark ambient canvas luminance (#1B2030) to guarantee legibility even atop glow orbs.
     private val worstCaseBackdropLuminance = relativeLuminance(

@@ -11,6 +11,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.Coil
+import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.example.model.ThemeMode
 import com.example.ui.PlayerViewModel
 import com.example.ui.YunmuApp
@@ -22,6 +26,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installCrashHandler()
+        installCoilImageLoader()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
@@ -59,6 +64,29 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    private fun installCoilImageLoader() {
+        if (coilInitialized) return
+        coilInitialized = true
+        val appContext = applicationContext
+        Coil.setImageLoader(
+            ImageLoader.Builder(appContext)
+                .memoryCache {
+                    MemoryCache.Builder(appContext)
+                        .maxSizePercent(0.15)
+                        .build()
+                }
+                .diskCache {
+                    DiskCache.Builder()
+                        .directory(appContext.cacheDir.resolve("coil_cover_cache"))
+                        .maxSizeBytes(64L * 1024L * 1024L)
+                        .build()
+                }
+                .allowRgb565(true)
+                .respectCacheHeaders(false)
+                .build()
+        )
+    }
+
     private fun installCrashHandler() {
         if (crashHandlerInstalled) return
         crashHandlerInstalled = true
@@ -75,5 +103,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         @Volatile
         private var crashHandlerInstalled = false
+
+        @Volatile
+        private var coilInitialized = false
     }
 }

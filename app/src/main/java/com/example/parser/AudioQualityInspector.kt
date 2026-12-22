@@ -14,7 +14,8 @@ import com.example.model.TrackItem
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
+import java.util.LinkedHashMap
 
 /**
  * Lightweight, read-only inspector that extracts real codec, bitrate, sample rate,
@@ -22,16 +23,46 @@ import java.util.concurrent.ConcurrentHashMap
  * with MediaExtractor/MediaMetadataRetriever fallback) and caches results in memory.
  */
 object AudioQualityInspector {
-    private const val HEADER_READ_BYTES = 64 * 1024
-    private val cache = ConcurrentHashMap<String, CachedResult>()
+    private const val HEADER_READ_BYTES = 32 * 1024
+    private const val MAX_CACHE_ENTRIES = 512
+    private val cache: MutableMap<String, CachedResult> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, CachedResult>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedResult>?): Boolean {
+                return size > MAX_CACHE_ENTRIES
+            }
+        }
+    )
 
     private data class CachedResult(val info: AudioQualityInfo?)
+    private data class DetailedCachedResult(val details: AudioQualityDetails)
+
+    private val detailedCache: MutableMap<String, DetailedCachedResult> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, DetailedCachedResult>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, DetailedCachedResult>?): Boolean {
+                return size > 128
+            }
+        }
+    )
 
     data class RawAudioSpecs(
         val format: String = "",
         val bitrateKbps: Int = 0,
         val sampleRateHz: Int = 0,
         val bitDepth: Int = 0,
+        val channels: Int = 0,
+    )
+
+    data class AudioQualityDetails(
+        val info: AudioQualityInfo?,
+        val mimeType: String? = null,
+        val containerOrFormat: String? = null,
+        val sampleRateHz: Int? = null,
+        val bitrateKbps: Int? = null,
+        val bitDepth: Int? = null,
+        val channels: Int? = null,
+        val durationMs: Long = 0L,
+        val fileSizeBytes: Long = 0L,
+        val fileName: String? = null,
     )
 
     private fun cacheKey(track: TrackItem): String =
@@ -79,6 +110,41 @@ object AudioQualityInspector {
         )
     }
 
+    fun inspectDetailed(context: Context, track: TrackItem, fallbackInfo: AudioQualityInfo? = null): AudioQualityDetails {
+        val key = cacheKey(track)
+        detailedCache[key]?.let { return it.details }
+
+        val uriStr = track.audioUri?.takeIf { it.isNotBlank() }
+        val details = if (uriStr != null) {
+            inspectUriDetailed(
+                context = context,
+                uri = Uri.parse(uriStr),
+                existingFormat = track.audioFormat.takeIf { it.isNotBlank() } ?: fallbackInfo?.codecLabel,
+                existingBitrateKbps = track.bitrateKbps.takeIf { it > 0 } ?: fallbackInfo?.bitrateKbps,
+                existingSampleRateHz = track.sampleRateHz.takeIf { it > 0 } ?: fallbackInfo?.sampleRateHz,
+                existingBitDepth = track.bitDepth.takeIf { it > 0 } ?: fallbackInfo?.bitDepth,
+                existingChannels = fallbackInfo?.channels,
+                requireChannels = true,
+                durationMs = track.durationMs,
+                fileSizeBytes = track.fileSizeBytes,
+            )
+        } else {
+            val info = fallbackInfo ?: AudioQualityClassifier.fromTrack(track)
+            AudioQualityDetails(
+                info = info,
+                containerOrFormat = track.audioFormat.ifBlank { info?.codecLabel },
+                sampleRateHz = track.sampleRateHz.takeIf { it > 0 } ?: info?.sampleRateHz,
+                bitrateKbps = track.bitrateKbps.takeIf { it > 0 } ?: info?.bitrateKbps,
+                bitDepth = track.bitDepth.takeIf { it > 0 } ?: info?.bitDepth,
+                channels = info?.channels,
+                durationMs = track.durationMs,
+                fileSizeBytes = track.fileSizeBytes,
+            )
+        }
+        detailedCache[key] = DetailedCachedResult(details)
+        return details
+    }
+
     private fun inspectUri(
         context: Context,
         uri: Uri,
@@ -88,11 +154,40 @@ object AudioQualityInspector {
         existingSampleRateHz: Int? = null,
         existingBitDepth: Int? = null,
     ): AudioQualityInfo? {
+        return inspectUriDetailed(
+            context = context,
+            uri = uri,
+            displayNameHint = displayNameHint,
+            existingFormat = existingFormat,
+            existingBitrateKbps = existingBitrateKbps,
+            existingSampleRateHz = existingSampleRateHz,
+            existingBitDepth = existingBitDepth,
+            existingChannels = null,
+            requireChannels = false,
+            durationMs = 0L,
+            fileSizeBytes = 0L,
+        ).info
+    }
+
+    private fun inspectUriDetailed(
+        context: Context,
+        uri: Uri,
+        displayNameHint: String? = null,
+        existingFormat: String? = null,
+        existingBitrateKbps: Int? = null,
+        existingSampleRateHz: Int? = null,
+        existingBitDepth: Int? = null,
+        existingChannels: Int? = null,
+        requireChannels: Boolean = false,
+        durationMs: Long = 0L,
+        fileSizeBytes: Long = 0L,
+    ): AudioQualityDetails {
         var displayName: String? = displayNameHint
         var mimeType: String? = null
         var bitrateKbps: Int? = existingBitrateKbps
         var sampleRateHz: Int? = existingSampleRateHz
         var bitDepth: Int? = existingBitDepth
+        var channels: Int? = existingChannels
         var codecOverride: String? = existingFormat
 
         // 1. Fast ContentResolver query (display name, mime type, MediaStore bitrate on API 30+)
@@ -144,6 +239,7 @@ object AudioQualityInspector {
                 if (parsed.sampleRateHz > 0 && sampleRateHz == null) sampleRateHz = parsed.sampleRateHz
                 if (parsed.bitDepth > 0 && bitDepth == null) bitDepth = parsed.bitDepth
                 if (parsed.bitrateKbps > 0 && bitrateKbps == null) bitrateKbps = parsed.bitrateKbps
+                if (parsed.channels > 0 && channels == null) channels = parsed.channels
             }
         }
 
@@ -154,9 +250,12 @@ object AudioQualityInspector {
         val isLossless = provisionalCodec in setOf("FLAC", "ALAC", "WAV", "APE", "AIFF", "DSD")
         val needsExtractor = provisionalCodec == null ||
             (isLossless && sampleRateHz == null) ||
-            (!isLossless && bitrateKbps == null)
+            (!isLossless && bitrateKbps == null) ||
+            (requireChannels && channels == null) ||
+            (requireChannels && sampleRateHz == null) ||
+            (requireChannels && bitrateKbps == null)
 
-        // 3. MediaExtractor fallback for exact sample rate / bitrate / ALAC / MIME on API 24+
+        // 3. MediaExtractor fallback for exact sample rate / bitrate / channels / ALAC / MIME on API 24+
         if (needsExtractor) {
             runCatching {
                 val extractor = MediaExtractor()
@@ -172,6 +271,8 @@ object AudioQualityInspector {
                             } else if (mimeType == null) {
                                 mimeType = trackMime
                             }
+                        } else if (mimeType == null) {
+                            mimeType = trackMime
                         }
                         if (sampleRateHz == null && format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                             val sr = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
@@ -180,6 +281,10 @@ object AudioQualityInspector {
                         if (bitrateKbps == null && format.containsKey(MediaFormat.KEY_BIT_RATE)) {
                             val bps = format.getInteger(MediaFormat.KEY_BIT_RATE)
                             if (bps > 0) bitrateKbps = bps / 1000
+                        }
+                        if (channels == null && format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                            val ch = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                            if (ch > 0) channels = ch
                         }
                         break
                     }
@@ -192,7 +297,8 @@ object AudioQualityInspector {
         // 4. MediaMetadataRetriever fallback if still missing codec/bitrate/sampleRate/bitDepth
         val stillMissing = (codecOverride == null && mimeType == null) ||
             (isLossless && (sampleRateHz == null || bitDepth == null)) ||
-            (!isLossless && bitrateKbps == null)
+            (!isLossless && bitrateKbps == null) ||
+            (requireChannels && (bitrateKbps == null || sampleRateHz == null || mimeType == null))
 
         if (stillMissing) {
             runCatching {
@@ -228,12 +334,31 @@ object AudioQualityInspector {
             }
         }
 
-        return AudioQualityClassifier.classify(
+        // Estimate bitrate for lossless PCM/FLAC if still unavailable and size+duration are known
+        if (requireChannels && bitrateKbps == null && fileSizeBytes > 0L && durationMs > 0L) {
+            val est = ((fileSizeBytes * 8L) / durationMs).toInt()
+            if (est > 0) bitrateKbps = est
+        }
+
+        val info = AudioQualityClassifier.classify(
             rawFormat = codecOverride ?: mimeType,
             displayName = displayName,
             bitrateKbps = bitrateKbps,
             sampleRateHz = sampleRateHz,
             bitDepth = bitDepth,
+            channels = channels,
+        )
+        return AudioQualityDetails(
+            info = info,
+            mimeType = mimeType,
+            containerOrFormat = codecOverride ?: info?.codecLabel,
+            sampleRateHz = sampleRateHz,
+            bitrateKbps = bitrateKbps,
+            bitDepth = bitDepth,
+            channels = channels,
+            durationMs = durationMs,
+            fileSizeBytes = fileSizeBytes,
+            fileName = displayName,
         )
     }
 
@@ -256,12 +381,14 @@ object AudioQualityInspector {
                     val sr = ((header[18].toInt() and 0xFF) shl 12) or
                         ((header[19].toInt() and 0xFF) shl 4) or
                         ((header[20].toInt() and 0xF0) ushr 4)
+                    val ch = ((header[20].toInt() and 0x0E) ushr 1) + 1
                     val bps = (((header[20].toInt() and 0x01) shl 4) or
                         ((header[21].toInt() and 0xF0) ushr 4)) + 1
                     return RawAudioSpecs(
                         format = "FLAC",
                         sampleRateHz = sr.takeIf { it in 8_000..768_000 } ?: 0,
                         bitDepth = bps.takeIf { it in 8..32 } ?: 0,
+                        channels = ch.takeIf { it in 1..16 } ?: 0,
                     )
                 }
             }
@@ -291,6 +418,7 @@ object AudioQualityInspector {
                         bitrateKbps = kbps.coerceAtLeast(0),
                         sampleRateHz = sampleRate.takeIf { it in 8_000..768_000 } ?: 0,
                         bitDepth = bitsPerSample.takeIf { it in 8..64 } ?: 0,
+                        channels = channels.takeIf { it in 1..32 } ?: 0,
                     )
                 }
                 val next = pos + 8 + chunkSize + (chunkSize and 1)
@@ -305,7 +433,10 @@ object AudioQualityInspector {
             val sr = if (header.size >= 60 && header.sliceStartsWithAscii(28, "fmt ")) {
                 ByteBuffer.wrap(header, 56, 4).order(ByteOrder.LITTLE_ENDIAN).int.coerceAtLeast(0)
             } else 0
-            return RawAudioSpecs(format = "DSD", sampleRateHz = sr, bitDepth = 1)
+            val ch = if (header.size >= 56 && header.sliceStartsWithAscii(28, "fmt ")) {
+                ByteBuffer.wrap(header, 52, 4).order(ByteOrder.LITTLE_ENDIAN).int.takeIf { it in 1..16 } ?: 0
+            } else 0
+            return RawAudioSpecs(format = "DSD", sampleRateHz = sr, bitDepth = 1, channels = ch)
         }
 
         // DFF (DSDIFF)
@@ -315,13 +446,26 @@ object AudioQualityInspector {
 
         // OGG (Opus vs Vorbis)
         if (header.startsWithAscii("OggS")) {
-            val isOpus = containsAscii(header, "OpusHead")
-            val isVorbis = containsAscii(header, "vorbis")
-            return RawAudioSpecs(format = when {
-                isOpus -> "OPUS"
-                isVorbis -> "OGG"
-                else -> "OGG"
-            })
+            val opusIdx = indexOfAscii(header, "OpusHead")
+            val vorbisIdx = indexOfAscii(header, "\u0001vorbis")
+            val isOpus = opusIdx >= 0
+            val isVorbis = vorbisIdx >= 0
+            val ch = when {
+                isOpus && opusIdx + 9 < header.size -> header[opusIdx + 9].toInt() and 0xFF
+                isVorbis && vorbisIdx + 11 < header.size -> header[vorbisIdx + 11].toInt() and 0xFF
+                else -> 0
+            }.takeIf { it in 1..16 } ?: 0
+            val sr = when {
+                isOpus -> 48_000
+                isVorbis && vorbisIdx + 16 <= header.size ->
+                    ByteBuffer.wrap(header, vorbisIdx + 12, 4).order(ByteOrder.LITTLE_ENDIAN).int.takeIf { it in 8_000..384_000 } ?: 0
+                else -> 0
+            }
+            return RawAudioSpecs(
+                format = if (isOpus) "OPUS" else "OGG",
+                sampleRateHz = sr,
+                channels = ch,
+            )
         }
 
         // MP4 / M4A: distinguish ALAC when "alac" atom appears in header
@@ -356,16 +500,18 @@ object AudioQualityInspector {
         return true
     }
 
-    private fun containsAscii(data: ByteArray, needle: String): Boolean {
+    private fun containsAscii(data: ByteArray, needle: String): Boolean = indexOfAscii(data, needle) >= 0
+
+    private fun indexOfAscii(data: ByteArray, needle: String): Int {
         val bytes = needle.toByteArray(Charsets.ISO_8859_1)
-        if (bytes.isEmpty() || data.size < bytes.size) return false
+        if (bytes.isEmpty() || data.size < bytes.size) return -1
         outer@ for (i in 0..(data.size - bytes.size)) {
             for (j in bytes.indices) {
                 if (data[i + j] != bytes[j]) continue@outer
             }
-            return true
+            return i
         }
-        return false
+        return -1
     }
 
     private fun readUpTo(stream: java.io.InputStream, maxBytes: Int): ByteArray {

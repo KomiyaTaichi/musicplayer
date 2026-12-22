@@ -160,7 +160,7 @@ internal fun ArtistsCategoryList(
         modifier = modifier
             .fillMaxSize()
             .testTag("library_artists_list"),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 88.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 148.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(items = artists, key = { it.name }) { artist ->
@@ -188,6 +188,7 @@ internal fun ArtistsCategoryList(
                         TrackCoverImage(
                             track = artist.coverTrack,
                             contentDescription = artist.name,
+                            thumbnailSizeDp = 64.dp,
                         )
                     } else {
                         Icon(
@@ -253,7 +254,7 @@ internal fun AlbumsCategoryGrid(
         modifier = modifier
             .fillMaxSize()
             .testTag("library_albums_grid"),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 88.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 148.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -300,6 +301,7 @@ private fun AlbumCard(
                 TrackCoverImage(
                     track = album.coverTrack,
                     contentDescription = album.name,
+                    thumbnailSizeDp = 180.dp,
                 )
             } else {
                 Icon(
@@ -846,7 +848,11 @@ private fun DetailTrackRow(
                     .size(50.dp)
                     .clip(RoundedCornerShape(11.dp)),
             ) {
-                TrackCoverImage(track = track, contentDescription = "封面：${track.title}")
+                TrackCoverImage(
+                    track = track,
+                    contentDescription = "封面：${track.title}",
+                    thumbnailSizeDp = 56.dp,
+                )
                 if (isSelected && isPlaying) {
                     Box(
                         modifier = Modifier
@@ -922,7 +928,7 @@ private fun DetailTrackRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (audioQuality != null) {
-                    AudioQualityBadge(quality = audioQuality, compact = true)
+                    AudioQualityBadge(quality = audioQuality, compact = true, track = track)
                 }
                 if (lyricBadge != null) {
                     Box(

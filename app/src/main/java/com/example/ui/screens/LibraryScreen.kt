@@ -1,11 +1,17 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,7 +68,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -112,6 +117,23 @@ import kotlinx.coroutines.launch
 
 private const val LIBRARY_HEADER_ITEM_COUNT = 4
 
+private sealed interface LibraryScreenRoute {
+    val depth: Int
+
+    data object Home : LibraryScreenRoute {
+        override val depth: Int = 0
+    }
+
+    data object Trash : LibraryScreenRoute {
+        override val depth: Int = 1
+    }
+
+    data class Detail(
+        val target: LibraryDetailTarget,
+        override val depth: Int,
+    ) : LibraryScreenRoute
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
@@ -152,8 +174,12 @@ fun LibraryScreen(
     var searchQuery by remember { mutableStateOf("") }
     var detailTrackForDialog by remember { mutableStateOf<TrackItem?>(null) }
     var artistPickerChoices by remember { mutableStateOf<List<String>?>(null) }
-    var detailStack by remember { mutableStateOf<List<LibraryDetailTarget>>(emptyList()) }
-    var handledNavToken by remember { mutableIntStateOf(0) }
+    var detailStack by remember {
+        mutableStateOf(navRequest?.let { listOf(it.target) } ?: emptyList())
+    }
+    var handledNavToken by remember {
+        mutableIntStateOf(navRequest?.token ?: 0)
+    }
     val haptics = LocalHapticFeedback.current
     val searchFocusRequester = remember { FocusRequester() }
     val categoryPagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
@@ -225,6 +251,9 @@ fun LibraryScreen(
             detailStack = listOf(req.target)
             didAutoLocateOnEntry = true
             onConsumeNavRequest()
+        } else if (req.token == handledNavToken) {
+            didAutoLocateOnEntry = true
+            onConsumeNavRequest()
         }
     }
 
@@ -248,65 +277,100 @@ fun LibraryScreen(
         }
     }
 
-    if (showTrashScreen) {
-        RemovedTracksScreen(
-            removedTracks = removedTracks,
-            onBack = { showTrashScreen = false },
-            onRestoreTrack = onRestoreTrack,
-            onRestoreAll = onRestoreAllRemoved,
-            modifier = modifier,
+    val currentRoute: LibraryScreenRoute = when {
+        showTrashScreen -> LibraryScreenRoute.Trash
+        detailStack.isNotEmpty() -> LibraryScreenRoute.Detail(
+            target = detailStack.last(),
+            depth = detailStack.size,
         )
-        return
+        else -> LibraryScreenRoute.Home
     }
 
-    val topDetail = detailStack.lastOrNull()
-    if (topDetail != null) {
-        when (topDetail) {
-            is LibraryDetailTarget.Artist -> {
-                val artistGroup = remember(artists, topDetail.name) {
-                    artists.firstOrNull { it.name == topDetail.name }
-                        ?: artists.firstOrNull { it.name.equals(topDetail.name, ignoreCase = true) }
-                }
-                ArtistDetailScreen(
-                    artistName = topDetail.name,
-                    artist = artistGroup,
-                    currentTrackId = currentTrackId,
-                    isPlaying = isPlaying,
-                    scrollToTopToken = scrollToTopToken,
-                    onBack = { detailStack = detailStack.dropLast(1) },
-                    onSelectTrack = onSelectTrack,
-                    onOpenAlbum = openAlbumDetail,
-                    styleConfig = styleConfig,
-                    onDeleteTrack = onDeleteTrack,
-                    onShowMessage = onShowMessage,
-                    modifier = modifier,
+    AnimatedContent(
+        targetState = currentRoute,
+        transitionSpec = {
+            val forward = targetState.depth >= initialState.depth
+            if (forward) {
+                (slideInHorizontally(
+                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                ) { it / 4 } + fadeIn(
+                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                )) togetherWith (slideOutHorizontally(
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                ) { -it / 6 } + fadeOut(
+                    animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                ))
+            } else {
+                (slideInHorizontally(
+                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                ) { -it / 6 } + fadeIn(
+                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                )) togetherWith (slideOutHorizontally(
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                ) { it / 4 } + fadeOut(
+                    animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                ))
+            }
+        },
+        label = "library_route_transition",
+        modifier = modifier.fillMaxSize(),
+    ) { route ->
+        when (route) {
+            is LibraryScreenRoute.Trash -> {
+                RemovedTracksScreen(
+                    removedTracks = removedTracks,
+                    onBack = { showTrashScreen = false },
+                    onRestoreTrack = onRestoreTrack,
+                    onRestoreAll = onRestoreAllRemoved,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
-            is LibraryDetailTarget.Album -> {
-                val albumGroup = remember(albums, topDetail.name, topDetail.artistHint) {
-                    albums.firstOrNull { it.name == topDetail.name }
-                        ?: albums.firstOrNull { it.name.equals(topDetail.name, ignoreCase = true) }
+            is LibraryScreenRoute.Detail -> {
+                when (val detail = route.target) {
+                    is LibraryDetailTarget.Artist -> {
+                        val artistGroup = remember(artists, detail.name) {
+                            artists.firstOrNull { it.name == detail.name }
+                                ?: artists.firstOrNull { it.name.equals(detail.name, ignoreCase = true) }
+                        }
+                        ArtistDetailScreen(
+                            artistName = detail.name,
+                            artist = artistGroup,
+                            currentTrackId = currentTrackId,
+                            isPlaying = isPlaying,
+                            scrollToTopToken = scrollToTopToken,
+                            onBack = { detailStack = detailStack.dropLast(1) },
+                            onSelectTrack = onSelectTrack,
+                            onOpenAlbum = openAlbumDetail,
+                            styleConfig = styleConfig,
+                            onDeleteTrack = onDeleteTrack,
+                            onShowMessage = onShowMessage,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    is LibraryDetailTarget.Album -> {
+                        val albumGroup = remember(albums, detail.name, detail.artistHint) {
+                            albums.firstOrNull { it.name == detail.name }
+                                ?: albums.firstOrNull { it.name.equals(detail.name, ignoreCase = true) }
+                        }
+                        AlbumDetailScreen(
+                            albumName = detail.name,
+                            album = albumGroup,
+                            currentTrackId = currentTrackId,
+                            isPlaying = isPlaying,
+                            scrollToTopToken = scrollToTopToken,
+                            onBack = { detailStack = detailStack.dropLast(1) },
+                            onSelectTrack = onSelectTrack,
+                            onOpenArtist = openArtistDetail,
+                            styleConfig = styleConfig,
+                            onDeleteTrack = onDeleteTrack,
+                            onShowMessage = onShowMessage,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
-                AlbumDetailScreen(
-                    albumName = topDetail.name,
-                    album = albumGroup,
-                    currentTrackId = currentTrackId,
-                    isPlaying = isPlaying,
-                    scrollToTopToken = scrollToTopToken,
-                    onBack = { detailStack = detailStack.dropLast(1) },
-                    onSelectTrack = onSelectTrack,
-                    onOpenArtist = openArtistDetail,
-                    styleConfig = styleConfig,
-                    onDeleteTrack = onDeleteTrack,
-                    onShowMessage = onShowMessage,
-                    modifier = modifier,
-                )
             }
-        }
-        return
-    }
-
-    Box(modifier = modifier.fillMaxSize()) {
+            is LibraryScreenRoute.Home -> {
+    Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Pinned top header & category tabs
             Row(
@@ -441,7 +505,7 @@ fun LibraryScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .testTag("library_list"),
-                                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 88.dp),
+                                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 148.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 // Primary System MediaStore library scan card
@@ -801,7 +865,11 @@ fun LibraryScreen(
                             .size(58.dp)
                             .clip(RoundedCornerShape(13.dp)),
                     ) {
-                        TrackCoverImage(track = track, contentDescription = "封面：${track.title}")
+                        TrackCoverImage(
+                            track = track,
+                            contentDescription = "封面：${track.title}",
+                            thumbnailSizeDp = 64.dp,
+                        )
                         if (isSelected && isPlaying) {
                             Box(
                                 modifier = Modifier
@@ -877,7 +945,7 @@ fun LibraryScreen(
                                 TagPill("無歌詞", MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (audioQuality != null) {
-                                AudioQualityBadge(quality = audioQuality, compact = true)
+                                AudioQualityBadge(quality = audioQuality, compact = true, track = track)
                             }
                             Text(
                                 text = TtmlTimeParser.formatTimestamp(track.durationMs),
@@ -935,7 +1003,7 @@ fun LibraryScreen(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SmallFloatingActionButton(
+            FloatingActionButton(
                 onClick = {
                     if (isSearchVisible && searchQuery.isNotEmpty()) {
                         searchQuery = ""
@@ -945,11 +1013,14 @@ fun LibraryScreen(
                 shape = CircleShape,
                 containerColor = if (isSearchVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = if (isSearchVisible) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.testTag("library_search_fab"),
+                modifier = Modifier
+                    .size(52.dp)
+                    .testTag("library_search_fab"),
             ) {
                 Icon(
                     imageVector = if (isSearchVisible) Icons.Rounded.Close else Icons.Rounded.Search,
                     contentDescription = if (isSearchVisible) "關閉搜尋" else "搜尋曲庫",
+                    modifier = Modifier.size(22.dp),
                 )
             }
 
@@ -991,11 +1062,14 @@ fun LibraryScreen(
                     shape = CircleShape,
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.testTag("locate_current_track_fab"),
+                    modifier = Modifier
+                        .size(52.dp)
+                        .testTag("locate_current_track_fab"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.MyLocation,
                         contentDescription = stringResource(R.string.cd_locate_current_track),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
@@ -1054,6 +1128,9 @@ fun LibraryScreen(
                 onDismiss = { detailTrackForDialog = null },
                 onCopied = onShowMessage,
             )
+        }
+    }
+            }
         }
     }
 }

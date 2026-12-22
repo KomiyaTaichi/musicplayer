@@ -8,8 +8,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -93,7 +97,6 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()
     val document by viewModel.currentDocument.collectAsStateWithLifecycle()
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
-    val positionMs by viewModel.positionMs.collectAsStateWithLifecycle()
     val durationMs by viewModel.durationMs.collectAsStateWithLifecycle()
     val styleConfig by viewModel.styleConfig.collectAsStateWithLifecycle()
     val authorizedFolderUris by viewModel.authorizedFolderUris.collectAsStateWithLifecycle()
@@ -305,22 +308,8 @@ fun YunmuApp(viewModel: PlayerViewModel) {
         else -> CoverPaletteExtractor.dimFallbackColor(palette.glowColor, maxValue = 0.32f)
     }
 
-    val adjustedPreviewPos = (positionMs + styleConfig.lyricOffsetMs).coerceAtLeast(0L)
-    val activeGap = remember(document, adjustedPreviewPos) {
-        document?.findActiveGap(adjustedPreviewPos)
-    }
-    val activeLine = remember(document, adjustedPreviewPos, activeGap) {
-        if (activeGap != null) return@remember null
-        val doc = document ?: return@remember null
-        val idx = doc.findActiveLineIndex(adjustedPreviewPos)
-        if (idx >= 0) doc.lines.getOrNull(idx) else null
-    }
-    val previewLineText = when {
-        activeGap != null -> com.example.lyricon.LyriconBridge.formatCountdownLabel(activeGap.remainingSeconds(adjustedPreviewPos))
-        styleConfig.lyriconPushRuby && (activeLine?.rubyCount ?: 0) > 0 -> activeLine?.rubyAnnotatedText.orEmpty()
-        else -> activeLine?.plainText.orEmpty()
-    }
-    val previewTranslation = if (activeGap != null) "" else activeLine?.distinctTranslation.orEmpty()
+    // Position ticks are collected locally inside NowPlayingScreen / LyriconHubPreviewHost
+    // so Library and the root scaffold never recompose every 32ms during playback.
 
     CompositionLocalProvider(LocalLoadOriginalCover provides styleConfig.loadOriginalCover) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -368,7 +357,30 @@ fun YunmuApp(viewModel: PlayerViewModel) {
 
                     AnimatedContent(
                         targetState = destination,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        transitionSpec = {
+                            val forward = targetState.ordinal >= initialState.ordinal
+                            if (forward) {
+                                (slideInHorizontally(
+                                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                                ) { it / 6 } + fadeIn(
+                                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                                )) togetherWith (slideOutHorizontally(
+                                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                                ) { -it / 8 } + fadeOut(
+                                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                ))
+                            } else {
+                                (slideInHorizontally(
+                                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                                ) { -it / 6 } + fadeIn(
+                                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                                )) togetherWith (slideOutHorizontally(
+                                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                                ) { it / 8 } + fadeOut(
+                                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                ))
+                            }
+                        },
                         label = "nav_content",
                         modifier = Modifier
                             .weight(1f)
@@ -380,7 +392,8 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     track = currentTrack,
                                     document = document,
                                     isPlaying = isPlaying,
-                                    positionMs = positionMs,
+                                    positionMs = 0L,
+                                    positionMsFlow = viewModel.positionMs,
                                     durationMs = durationMs,
                                     styleConfig = styleConfig,
                                     showingLyrics = showingLyrics,
@@ -451,11 +464,11 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                 )
                             }
                             AppDestination.LYRICON -> {
-                                LyriconHubScreen(
+                                LyriconHubPreviewHost(
+                                    document = document,
+                                    positionMsFlow = viewModel.positionMs,
                                     styleConfig = styleConfig,
                                     lyriconStatus = lyriconStatus,
-                                    currentLineText = previewLineText,
-                                    currentTranslation = previewTranslation,
                                     onUpdateConfig = viewModel::updateStyleConfig,
                                     onSendTestPing = viewModel::sendLyriconTestPing,
                                     resolvedPalette = palette,
@@ -656,3 +669,47 @@ private fun YunmuNavigationRail(
         )
     }
 }
+
+@Composable
+private fun LyriconHubPreviewHost(
+    document: com.example.model.TtmlDocument?,
+    positionMsFlow: kotlinx.coroutines.flow.StateFlow<Long>,
+    styleConfig: com.example.model.LyricStyleConfig,
+    lyriconStatus: com.example.model.LyriconStatus,
+    onUpdateConfig: (com.example.model.LyricStyleConfig) -> Unit,
+    onSendTestPing: () -> Unit,
+    resolvedPalette: com.example.model.LyricThemePalette,
+    themeMode: com.example.model.ThemeMode,
+    onSelectThemeMode: (com.example.model.ThemeMode) -> Unit,
+) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    val adjustedPreviewPos = (positionMs + styleConfig.lyricOffsetMs).coerceAtLeast(0L)
+    val activeGap = remember(document, adjustedPreviewPos) {
+        document?.findActiveGap(adjustedPreviewPos)
+    }
+    val activeLine = remember(document, adjustedPreviewPos, activeGap) {
+        if (activeGap != null) return@remember null
+        val doc = document ?: return@remember null
+        val idx = doc.findActiveLineIndex(adjustedPreviewPos)
+        if (idx >= 0) doc.lines.getOrNull(idx) else null
+    }
+    val previewLineText = when {
+        activeGap != null -> com.example.lyricon.LyriconBridge.formatCountdownLabel(activeGap.remainingSeconds(adjustedPreviewPos))
+        styleConfig.lyriconPushRuby && (activeLine?.rubyCount ?: 0) > 0 -> activeLine?.rubyAnnotatedText.orEmpty()
+        else -> activeLine?.plainText.orEmpty()
+    }
+    val previewTranslation = if (activeGap != null) "" else activeLine?.distinctTranslation.orEmpty()
+
+    LyriconHubScreen(
+        styleConfig = styleConfig,
+        lyriconStatus = lyriconStatus,
+        currentLineText = previewLineText,
+        currentTranslation = previewTranslation,
+        onUpdateConfig = onUpdateConfig,
+        onSendTestPing = onSendTestPing,
+        resolvedPalette = resolvedPalette,
+        themeMode = themeMode,
+        onSelectThemeMode = onSelectThemeMode,
+    )
+}
+

@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -24,26 +25,39 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.model.AudioQualityInfo
 import com.example.model.LibraryCatalog
 import com.example.model.TrackItem
+import com.example.parser.AudioQualityInspector
+import com.example.parser.EmbeddedMediaMetadataExtractor
 import com.example.parser.LyricFormatParser
 import com.example.parser.TtmlTimeParser
 import com.example.util.TrackActionHelper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun TrackDetailsDialog(
@@ -62,6 +76,86 @@ fun TrackDetailsDialog(
         else LyricFormatParser.detectFormatLabel(track.ttmlXml)
     }
 
+    var qualityDetails by remember(track.id, track.audioUri) {
+        mutableStateOf(
+            AudioQualityInspector.AudioQualityDetails(
+                info = audioQuality,
+                containerOrFormat = track.audioFormat.ifBlank { audioQuality?.codecLabel },
+                sampleRateHz = track.sampleRateHz.takeIf { it > 0 } ?: audioQuality?.sampleRateHz,
+                bitrateKbps = track.bitrateKbps.takeIf { it > 0 } ?: audioQuality?.bitrateKbps,
+                bitDepth = track.bitDepth.takeIf { it > 0 } ?: audioQuality?.bitDepth,
+                channels = audioQuality?.channels,
+                durationMs = track.durationMs,
+                fileSizeBytes = track.fileSizeBytes,
+            )
+        )
+    }
+    var isLoadingQuality by remember(track.id, track.audioUri) { mutableStateOf(true) }
+    var embeddedLyrics by remember(track.id, track.audioUri) { mutableStateOf<String?>(null) }
+    var isLoadingEmbeddedLyrics by remember(track.id, track.audioUri) {
+        mutableStateOf(!track.audioUri.isNullOrBlank())
+    }
+    var expandEmbeddedLyrics by remember(track.id, track.audioUri) { mutableStateOf(false) }
+
+    LaunchedEffect(track.id, track.audioUri) {
+        isLoadingQuality = true
+        val resolvedDetails = withContext(Dispatchers.IO) {
+            AudioQualityInspector.inspectDetailed(context, track, audioQuality)
+        }
+        qualityDetails = resolvedDetails
+        isLoadingQuality = false
+    }
+
+    LaunchedEffect(track.id, track.audioUri) {
+        val uriStr = track.audioUri?.takeIf { it.isNotBlank() }
+        if (uriStr == null) {
+            embeddedLyrics = null
+            isLoadingEmbeddedLyrics = false
+            return@LaunchedEffect
+        }
+        isLoadingEmbeddedLyrics = true
+        val extracted = withContext(Dispatchers.IO) {
+            EmbeddedMediaMetadataExtractor.extractEmbeddedLyrics(context, Uri.parse(uriStr))
+        }
+        embeddedLyrics = extracted
+        isLoadingEmbeddedLyrics = false
+    }
+
+    val effectiveQuality = qualityDetails.info ?: audioQuality
+    val formatLabel = buildString {
+        val baseFormat = qualityDetails.containerOrFormat?.takeIf { it.isNotBlank() }
+            ?: track.audioFormat.takeIf { it.isNotBlank() }
+            ?: effectiveQuality?.codecLabel.orEmpty()
+        append(baseFormat.ifBlank { "未知" })
+        val mime = qualityDetails.mimeType?.takeIf { it.isNotBlank() }
+        if (mime != null) {
+            append(" ($mime)")
+        }
+    }
+    val sampleRateLabel = qualityDetails.sampleRateHz?.takeIf { it > 0 }?.let { hz ->
+        "${AudioQualityInfo.formatSampleRate(hz)} (${String.format(Locale.US, "%,d Hz", hz)})"
+    } ?: "未知"
+    val bitrateLabel = qualityDetails.bitrateKbps?.takeIf { it > 0 }?.let { kbps ->
+        String.format(Locale.US, "%,d kbps", kbps)
+    } ?: "未知"
+    val bitDepthLabel = qualityDetails.bitDepth?.takeIf { it > 0 }?.let { "$it bit" } ?: "未知"
+    val channelLabel = qualityDetails.channels?.takeIf { it > 0 }?.let { ch ->
+        AudioQualityInfo(
+            codecLabel = effectiveQuality?.codecLabel.orEmpty(),
+            tier = effectiveQuality?.tier ?: com.example.model.AudioQualityTier.STANDARD,
+            channels = ch,
+        ).channelLabel
+    } ?: "未知"
+    val embeddedLyricFormat = remember(embeddedLyrics) {
+        embeddedLyrics?.takeIf { it.isNotBlank() }?.let { LyricFormatParser.detectFormatLabel(it) }
+    }
+    val embeddedLyricsPreviewLines = remember(embeddedLyrics, expandEmbeddedLyrics) {
+        val text = embeddedLyrics.orEmpty()
+        val lines = text.lines()
+        if (expandEmbeddedLyrics || lines.size <= 10) text to false
+        else lines.take(10).joinToString("\n") + "\n…" to true
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = {
@@ -73,7 +167,7 @@ fun TrackDetailsDialog(
         },
         title = {
             Text(
-                text = "歌曲具體資訊",
+                text = "歌曲詳細資訊",
                 style = MaterialTheme.typography.titleLarge,
             )
         },
@@ -81,12 +175,12 @@ fun TrackDetailsDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = 500.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 // Quality badge summary
-                if (audioQuality != null) {
+                if (effectiveQuality != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -101,14 +195,24 @@ fun TrackDetailsDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        AudioQualityBadge(quality = audioQuality, compact = false)
+                        AudioQualityBadge(quality = effectiveQuality, compact = false, track = track)
                         Text(
-                            text = audioQuality.detailLabel,
-                            style = MaterialTheme.typography.bodySmall,
+                            text = effectiveQuality.tierDisplayName,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                     }
+                }
+
+                if (isLoadingQuality) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(999.dp)),
+                    )
                 }
 
                 DetailSection("基本資訊") {
@@ -119,32 +223,102 @@ fun TrackDetailsDialog(
                     }
                     DetailInfoRow("專輯", LibraryCatalog.normalizeAlbumName(track.album))
                     DetailInfoRow("時長", TtmlTimeParser.formatTimestamp(track.durationMs))
-                    DetailInfoRow("歌詞格式", lyricLabel)
+                    DetailInfoRow("目前歌詞格式", lyricLabel)
                 }
 
-                DetailSection("音訊規格") {
-                    DetailInfoRow(
-                        "格式 / 編碼",
-                        track.audioFormat.ifBlank { audioQuality?.codecLabel.orEmpty() }.ifBlank { "未知" },
-                    )
-                    DetailInfoRow(
-                        "位元率",
-                        if (track.bitrateKbps > 0) "${track.bitrateKbps} kbps" else "未知",
-                    )
-                    DetailInfoRow(
-                        "取樣率",
-                        if (track.sampleRateHz > 0) {
-                            if (track.sampleRateHz >= 1_000_000) {
-                                String.format(Locale.US, "%.2f MHz", track.sampleRateHz / 1_000_000.0)
-                            } else {
-                                String.format(Locale.US, "%.1f kHz", track.sampleRateHz / 1000.0)
+                DetailSection("音質詳細資訊") {
+                    if (effectiveQuality != null) {
+                        DetailInfoRow("音質等級", effectiveQuality.tierDisplayName)
+                    }
+                    DetailInfoRow("格式 / 編碼", formatLabel)
+                    DetailInfoRow("採樣率", sampleRateLabel)
+                    DetailInfoRow("比特率", bitrateLabel)
+                    DetailInfoRow("位元深度", bitDepthLabel)
+                    DetailInfoRow("通道數", channelLabel)
+                }
+
+                DetailSection("內嵌歌詞") {
+                    when {
+                        isLoadingEmbeddedLyrics -> {
+                            Text(
+                                text = "正在讀取檔案內嵌歌詞…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        !embeddedLyrics.isNullOrBlank() -> {
+                            val rawLyrics = embeddedLyrics!!
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "偵測格式：${embeddedLyricFormat ?: "純文字"}（${rawLyrics.lines().size} 行 · ${rawLyrics.length} 字元）",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        copyToClipboard(context, "內嵌歌詞", rawLyrics)
+                                        onCopied("已複製內嵌歌詞")
+                                    },
+                                    modifier = Modifier.testTag("copy_embedded_lyrics_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentCopy,
+                                        contentDescription = "複製內嵌歌詞",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
-                        } else "未知",
-                    )
-                    DetailInfoRow(
-                        "位元深度",
-                        if (track.bitDepth > 0) "${track.bitDepth} bit" else "未知",
-                    )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f))
+                                    .padding(10.dp),
+                            ) {
+                                Text(
+                                    text = embeddedLyricsPreviewLines.first,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.testTag("embedded_lyrics_content"),
+                                )
+                            }
+                            if (embeddedLyricsPreviewLines.second || (expandEmbeddedLyrics && rawLyrics.lines().size > 10)) {
+                                TextButton(
+                                    onClick = { expandEmbeddedLyrics = !expandEmbeddedLyrics },
+                                    modifier = Modifier
+                                        .align(Alignment.End)
+                                        .testTag("toggle_embedded_lyrics_expand_button"),
+                                ) {
+                                    Text(if (expandEmbeddedLyrics) "收起" else "展開全部歌詞")
+                                }
+                            }
+                        }
+                        else -> {
+                            Text(
+                                text = "檔案內無內嵌歌詞",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (!track.ttmlXml.isNullOrBlank()) {
+                                Text(
+                                    text = "目前使用：$lyricLabel（外部或已匯入歌詞）",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                )
+                            }
+                        }
+                    }
                 }
 
                 DetailSection("檔案資訊") {

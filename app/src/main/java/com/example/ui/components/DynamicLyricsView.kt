@@ -1,8 +1,11 @@
 package com.example.ui.components
 
 import android.os.Build
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -15,6 +18,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -54,7 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -76,7 +80,12 @@ import kotlinx.coroutines.delay
 
 private const val USER_SCROLL_RETURN_DELAY_MS = 5_000L
 private const val LYRIC_TRANSITION_DURATION_MS = 420
+private const val COUNTDOWN_ENTER_DURATION_MS = 650
+private const val COUNTDOWN_EXIT_DURATION_MS = 540
+private const val COUNTDOWN_DOT_CYCLE_MS = 2800
+private const val COUNTDOWN_DOT_FADE_MS = 700
 private val LyricTransitionEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private val GentleCountdownEasing = CubicBezierEasing(0.37f, 0f, 0.63f, 1f)
 
 /**
  * Full-screen or compact multi-line dynamic lyrics stage featuring:
@@ -231,17 +240,17 @@ fun DynamicLyricsView(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            (if (compactMode) 0.08f else 0.06f) to Color.Black,
-                            (if (compactMode) 0.78f else 0.86f) to Color.Black,
-                            1.0f to Color.Transparent,
-                        ),
-                        blendMode = BlendMode.DstIn,
+                .drawWithCache {
+                    val fadeBrush = Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        (if (compactMode) 0.08f else 0.06f) to Color.Black,
+                        (if (compactMode) 0.78f else 0.86f) to Color.Black,
+                        1.0f to Color.Transparent,
                     )
+                    onDrawWithContent {
+                        drawContent()
+                        drawRect(brush = fadeBrush, blendMode = BlendMode.DstIn)
+                    }
                 }
                 .testTag(if (compactMode) "cover_multiline_lyrics_list" else "dynamic_lyrics_list"),
         ) {
@@ -294,23 +303,22 @@ fun DynamicLyricsView(
                 label = "line_alpha",
             )
 
-            val targetBlurRadius = if (
-                effectiveConfig.blurInactiveLines &&
-                !isUserScrolling &&
-                !isActive &&
-                !isUpcomingReadyLine &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            ) {
-                (distance.coerceAtMost(3) * 1.15f).dp
+            val canBlur = effectiveConfig.blurInactiveLines && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val blurRadius = if (canBlur) {
+                val targetBlurRadius = if (!isUserScrolling && !isActive && !isUpcomingReadyLine) {
+                    (distance.coerceAtMost(3) * 1.15f).dp
+                } else {
+                    0.dp
+                }
+                val animatedBlurRadius by animateDpAsState(
+                    targetValue = targetBlurRadius,
+                    animationSpec = blurAnimSpec,
+                    label = "line_blur",
+                )
+                if (isUserScrolling) 0.dp else animatedBlurRadius
             } else {
                 0.dp
             }
-            val animatedBlurRadius by animateDpAsState(
-                targetValue = targetBlurRadius,
-                animationSpec = blurAnimSpec,
-                label = "line_blur",
-            )
-            val blurRadius = if (isUserScrolling) 0.dp else animatedBlurRadius
 
             val targetTranslationY = if (isUpcomingReadyLine) liftOffsetPx else 0f
             val lineTranslationY by animateFloatAsState(
@@ -333,14 +341,14 @@ fun DynamicLyricsView(
             Column(modifier = Modifier.fillMaxWidth()) {
                 AnimatedVisibility(
                     visible = showGapCountdownHere && activeGap != null,
-                    enter = fadeIn(tween(LYRIC_TRANSITION_DURATION_MS, easing = LyricTransitionEasing)) +
+                    enter = fadeIn(tween(COUNTDOWN_ENTER_DURATION_MS, easing = GentleCountdownEasing)) +
                         expandVertically(
-                            animationSpec = tween(LYRIC_TRANSITION_DURATION_MS, easing = LyricTransitionEasing),
+                            animationSpec = tween(COUNTDOWN_ENTER_DURATION_MS, easing = GentleCountdownEasing),
                             expandFrom = Alignment.Top,
                         ),
-                    exit = fadeOut(tween(LYRIC_TRANSITION_DURATION_MS, easing = LyricTransitionEasing)) +
+                    exit = fadeOut(tween(COUNTDOWN_EXIT_DURATION_MS, easing = GentleCountdownEasing)) +
                         shrinkVertically(
-                            animationSpec = tween(LYRIC_TRANSITION_DURATION_MS, easing = LyricTransitionEasing),
+                            animationSpec = tween(COUNTDOWN_EXIT_DURATION_MS, easing = GentleCountdownEasing),
                             shrinkTowards = Alignment.Top,
                         ),
                 ) {
@@ -397,9 +405,14 @@ fun DynamicLyricsView(
                         }
                     }
 
+                    val linePositionMs = if (isActive && effectiveConfig.karaokeSweepEnabled && line.hasWordTiming) {
+                        adjustedPositionMs
+                    } else {
+                        0L
+                    }
                     RubyLyricLineContent(
                         line = line,
-                        positionMs = adjustedPositionMs,
+                        positionMs = linePositionMs,
                         isActive = isActive,
                         isPast = isPast,
                         styleConfig = effectiveConfig,
@@ -433,7 +446,7 @@ internal fun LyricGapCountdownRow(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            animation = tween(durationMillis = COUNTDOWN_DOT_CYCLE_MS, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "countdown_dot_phase",
@@ -458,36 +471,48 @@ internal fun LyricGapCountdownRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val wave = (kotlin.math.cos(phase * 2.0 * Math.PI).toFloat() + 1f) * 0.5f
-            val pulseScale = 0.58f + 0.42f * wave
-            val pulseAlpha = 0.48f + 0.52f * wave
             repeat(3) { dotIdx ->
                 val isDotVisible = remainingSec > (dotIdx + 1)
                 val dotPresence by animateFloatAsState(
                     targetValue = if (isDotVisible) 1f else 0f,
                     animationSpec = tween(
-                        durationMillis = 360,
-                        easing = LyricTransitionEasing,
+                        durationMillis = COUNTDOWN_DOT_FADE_MS,
+                        easing = FastOutSlowInEasing,
                     ),
                     label = "countdown_dot_presence_$dotIdx",
                 )
+                val dotPhase = (phase + dotIdx * 0.14f) % 1f
+                val wave = (kotlin.math.cos(dotPhase * 2.0 * Math.PI).toFloat() + 1f) * 0.5f
+                val pulseScale = 0.86f + 0.14f * wave
+                val pulseAlpha = 0.62f + 0.34f * wave
                 Box(
                     modifier = Modifier
                         .size(11.dp)
                         .graphicsLayer {
-                            scaleX = pulseScale * dotPresence
-                            scaleY = pulseScale * dotPresence
+                            val combinedScale = pulseScale * (0.6f + 0.4f * dotPresence)
+                            scaleX = combinedScale
+                            scaleY = combinedScale
                             alpha = pulseAlpha * dotPresence
                         }
                         .clip(CircleShape)
                         .background(accentColor),
                 )
             }
-            Text(
-                text = "${remainingSec}s",
-                style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMono),
-                color = accentColor,
-            )
+            AnimatedContent(
+                targetState = remainingSec,
+                transitionSpec = {
+                    (fadeIn(tween(340, easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(tween(260, easing = FastOutSlowInEasing)))
+                        .using(SizeTransform(clip = false))
+                },
+                label = "countdown_seconds_fade",
+            ) { seconds ->
+                Text(
+                    text = "${seconds}s",
+                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMono),
+                    color = accentColor,
+                )
+            }
         }
     }
 }

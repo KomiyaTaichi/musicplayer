@@ -39,7 +39,7 @@ fun TrackActionDropdownMenu(
         onDismissRequest = onDismiss,
     ) {
         DropdownMenuItem(
-            text = { Text("查看歌曲具體資訊") },
+            text = { Text("查看歌曲詳細資訊") },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Rounded.Info,

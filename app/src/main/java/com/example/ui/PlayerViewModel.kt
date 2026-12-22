@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -108,7 +109,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val tracks: StateFlow<List<TrackItem>> = combine(rawTracks, sortOption) { list, option ->
         val merged = TrackDeduplicator.deduplicateAndMerge(list).mergedTracks
         TrackSorter.sortTracks(merged, option)
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList(),
@@ -143,7 +144,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val orderedSet = ordered.mapTo(HashSet()) { it.id }
             ordered + filtered.filter { it.id !in orderedSet }
         }
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList(),

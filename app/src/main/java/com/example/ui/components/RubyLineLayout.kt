@@ -311,7 +311,9 @@ fun RubyLyricLineContent(
     palette: LyricThemePalette,
     modifier: Modifier = Modifier,
 ) {
-    val lineHasRuby = styleConfig.showRuby && line.segments.any { it.hasRuby }
+    val lineHasRuby = remember(line, styleConfig.showRuby) {
+        styleConfig.showRuby && line.segments.any { it.hasRuby }
+    }
     val horizontalArrangement = when {
         line.isRightAligned -> Arrangement.End
         styleConfig.alignment == LyricAlignment.CENTER -> Arrangement.Center
@@ -584,27 +586,41 @@ private fun BaseTextToken(
         null
     }
 
-    val style = when {
-        isActiveLine && sweepBrush != null -> TextStyle(
+    val staticInactiveColor = if (isPastLine) inactiveBaseColor.copy(alpha = 0.72f) else inactiveBaseColor
+    val style = if (isActiveLine && sweepBrush != null) {
+        TextStyle(
             brush = sweepBrush,
             fontSize = baseFontSize,
             lineHeight = (baseFontSize.value * 1.24f).sp,
             fontWeight = fontWeight,
             shadow = baseShadow,
         )
-        isActiveLine -> TextStyle(
+    } else if (isActiveLine && baseShadow != null) {
+        TextStyle(
             color = solidActiveColor,
             fontSize = baseFontSize,
             lineHeight = (baseFontSize.value * 1.24f).sp,
             fontWeight = fontWeight,
-            shadow = if (progress > 0f || !karaokeSweep) baseShadow else null,
+            shadow = baseShadow,
         )
-        else -> TextStyle(
-            color = if (isPastLine) inactiveBaseColor.copy(alpha = 0.72f) else inactiveBaseColor,
-            fontSize = baseFontSize,
-            lineHeight = (baseFontSize.value * 1.24f).sp,
-            fontWeight = fontWeight,
-        )
+    } else if (isActiveLine) {
+        remember(solidActiveColor, baseFontSize, fontWeight) {
+            TextStyle(
+                color = solidActiveColor,
+                fontSize = baseFontSize,
+                lineHeight = (baseFontSize.value * 1.24f).sp,
+                fontWeight = fontWeight,
+            )
+        }
+    } else {
+        remember(staticInactiveColor, baseFontSize, fontWeight) {
+            TextStyle(
+                color = staticInactiveColor,
+                fontSize = baseFontSize,
+                lineHeight = (baseFontSize.value * 1.24f).sp,
+                fontWeight = fontWeight,
+            )
+        }
     }
 
     Text(

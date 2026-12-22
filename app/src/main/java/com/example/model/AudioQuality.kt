@@ -16,6 +16,7 @@ data class AudioQualityInfo(
     val bitrateKbps: Int? = null,
     val sampleRateHz: Int? = null,
     val bitDepth: Int? = null,
+    val channels: Int? = null,
 ) {
     val tierBadge: String?
         get() = when (tier) {
@@ -23,6 +24,26 @@ data class AudioQualityInfo(
             AudioQualityTier.LOSSLESS -> "SQ"
             AudioQualityTier.HQ -> "HQ"
             AudioQualityTier.STANDARD -> null
+        }
+
+    val tierDisplayName: String
+        get() = when (tier) {
+            AudioQualityTier.HIRES -> "Hi-Res 高解析音訊"
+            AudioQualityTier.LOSSLESS -> "SQ 無損音質"
+            AudioQualityTier.HQ -> "HQ 高音質"
+            AudioQualityTier.STANDARD -> "標準音質"
+        }
+
+    val channelLabel: String?
+        get() = when (channels) {
+            1 -> "單聲道 (1 ch)"
+            2 -> "立體聲 (2 ch)"
+            3 -> "2.1 聲道 (3 ch)"
+            4 -> "4.0 聲道 (4 ch)"
+            6 -> "5.1 環繞 (6 ch)"
+            8 -> "7.1 環繞 (8 ch)"
+            null -> null
+            else -> if (channels > 0) "$channels 聲道" else null
         }
 
     /**
@@ -121,11 +142,13 @@ object AudioQualityClassifier {
         bitrateKbps: Int? = null,
         sampleRateHz: Int? = null,
         bitDepth: Int? = null,
+        channels: Int? = null,
     ): AudioQualityInfo? {
         val codec = normalizeCodecLabel(rawFormat, displayName) ?: return null
         val cleanBitrate = bitrateKbps?.takeIf { it > 0 }
         val cleanSampleRate = sampleRateHz?.takeIf { it > 0 }
         val cleanBitDepth = bitDepth?.takeIf { it > 0 }
+        val cleanChannels = channels?.takeIf { it > 0 }
 
         val tier = when {
             codec in dsdCodecs -> AudioQualityTier.HIRES
@@ -145,6 +168,7 @@ object AudioQualityClassifier {
             bitrateKbps = cleanBitrate,
             sampleRateHz = cleanSampleRate,
             bitDepth = cleanBitDepth,
+            channels = cleanChannels,
         )
     }
 
