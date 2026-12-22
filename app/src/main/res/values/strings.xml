@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">韻幕</string>
+    <string name="nav_player">播放</string>
+    <string name="nav_library">曲庫</string>
+    <string name="nav_lyricon">詞幕</string>
+    <string name="action_play">播放</string>
+    <string name="action_pause">暫停</string>
+    <string name="action_prev">上一首</string>
+    <string name="action_next">下一首</string>
+    <string name="action_style">樣式</string>
+    <string name="action_import_audio">匯入音訊</string>
+    <string name="action_import_ttml">匯入 TTML 歌詞</string>
+    <string name="action_paste_ttml">貼上 / 編輯 TTML</string>
+    <string name="action_import_cover">更換封面</string>
+    <string name="action_show_cover">封面視圖</string>
+    <string name="action_show_lyrics">歌詞視圖</string>
+    <string name="lyricon_preview_label">狀態列歌詞預覽</string>
+    <string name="demo_audio_badge">示範音訊</string>
+    <string name="cd_album_cover">專輯封面</string>
+    <string name="cd_play_pause">播放或暫停</string>
+    <string name="cd_previous_track">上一首歌曲</string>
+    <string name="cd_next_track">下一首歌曲</string>
+    <string name="cd_lyric_style">開啟歌詞樣式設定</string>
+    <string name="cd_toggle_view">切換封面與歌詞視圖</string>
+    <string name="cd_back">返回</string>
+    <string name="cd_delete_track">移除曲目</string>
+    <string name="cd_import_cover">選擇專輯封面圖片</string>
+    <string name="cd_edit_ttml">編輯或預覽 TTML 原始碼</string>
+</resources>

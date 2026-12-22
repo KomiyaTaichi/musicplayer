@@ -1,0 +1,192 @@
+package com.example.model
+
+import androidx.compose.runtime.Immutable
+
+enum class RubyPosition {
+    OVER,
+    UNDER,
+}
+
+/**
+ * A single ruby annotation pair (e.g. kanji/hanzi base text + furigana/zhuyin/pinyin reading).
+ */
+@Immutable
+data class RubyAnnotation(
+    val base: String,
+    val ruby: String,
+    val position: RubyPosition = RubyPosition.OVER,
+)
+
+/**
+ * A timed lyric segment inside a line. It may represent:
+ * - A plain text chunk or word/syllable with optional word-by-word timing.
+ * - A ruby-annotated chunk where [ruby] sits aligned directly above/below [text].
+ */
+@Immutable
+data class LyricSegment(
+    val text: String,
+    val startMs: Long,
+    val endMs: Long,
+    val ruby: String? = null,
+    val rubyPosition: RubyPosition = RubyPosition.OVER,
+    val isWhitespace: Boolean = false,
+) {
+    val hasRuby: Boolean get() = !ruby.isNullOrBlank()
+    val durationMs: Long get() = (endMs - startMs).coerceAtLeast(1L)
+}
+
+/**
+ * Represents one timed line in a TTML document, including word/ruby segments,
+ * optional translation, romanization, background vocal line, and vocalist agent info.
+ */
+@Immutable
+data class LyricLine(
+    val index: Int,
+    val startMs: Long,
+    val endMs: Long,
+    val segments: List<LyricSegment>,
+    val translation: String? = null,
+    val romanization: String? = null,
+    val songPart: String? = null,
+    val agentId: String? = null,
+    val isRightAligned: Boolean = false,
+    val isBackground: Boolean = false,
+    val backgroundSegments: List<LyricSegment> = emptyList(),
+) {
+    val plainText: String
+        get() = segments.joinToString(separator = "") { it.text }
+
+    val rubyAnnotatedText: String
+        get() = segments.joinToString(separator = "") { seg ->
+            if (seg.hasRuby) "${seg.text}(${seg.ruby})" else seg.text
+        }
+
+    val rubyCount: Int
+        get() = segments.count { it.hasRuby } + backgroundSegments.count { it.hasRuby }
+
+    val hasWordTiming: Boolean
+        get() = segments.size > 1 && segments.any { it.startMs != startMs || it.endMs != endMs }
+
+    val durationMs: Long get() = (endMs - startMs).coerceAtLeast(1L)
+}
+
+@Immutable
+data class TtmlMetadata(
+    val title: String? = null,
+    val artist: String? = null,
+    val language: String? = null,
+    val copyright: String? = null,
+    val durationMs: Long? = null,
+    val agents: Map<String, String> = emptyMap(),
+)
+
+@Immutable
+data class TtmlDocument(
+    val metadata: TtmlMetadata,
+    val lines: List<LyricLine>,
+    val rawXml: String = "",
+) {
+    val totalRubyAnnotations: Int
+        get() = lines.sumOf { it.rubyCount }
+
+    val hasWordTiming: Boolean
+        get() = lines.any { it.hasWordTiming }
+
+    val hasTranslations: Boolean
+        get() = lines.any { !it.translation.isNullOrBlank() }
+
+    val hasRomanization: Boolean
+        get() = lines.any { !it.romanization.isNullOrBlank() }
+
+    /**
+     * Finds the active line index for a given playback position in milliseconds.
+     * Returns -1 before the first line starts.
+     */
+    fun findActiveLineIndex(positionMs: Long): Int {
+        if (lines.isEmpty()) return -1
+        var lastStarted = -1
+        for (i in lines.indices) {
+            val line = lines[i]
+            if (positionMs in line.startMs until line.endMs) {
+                return i
+            }
+            if (line.startMs <= positionMs) {
+                lastStarted = i
+            } else {
+                break
+            }
+        }
+        return lastStarted
+    }
+}
+
+sealed interface TtmlParseResult {
+    data class Success(val document: TtmlDocument) : TtmlParseResult
+    data class Error(val message: String, val cause: Throwable? = null) : TtmlParseResult
+}
+
+enum class LyricAlignment {
+    START,
+    CENTER,
+}
+
+enum class LyricPresetId {
+    AURORA_CYAN,
+    MIDNIGHT_MAGENTA,
+    WARM_VINYL,
+    PURE_FROST,
+}
+
+@Immutable
+data class LyricStyleConfig(
+    val fontSizeSp: Float = 26f,
+    val rubySizeRatio: Float = 0.44f,
+    val lineSpacingDp: Float = 26f,
+    val showRuby: Boolean = true,
+    val showTranslation: Boolean = true,
+    val showRomanization: Boolean = false,
+    val karaokeSweepEnabled: Boolean = true,
+    val blurInactiveLines: Boolean = true,
+    val glowIntensity: Float = 0.72f,
+    val alignment: LyricAlignment = LyricAlignment.START,
+    val preset: LyricPresetId = LyricPresetId.AURORA_CYAN,
+    val lyriconEnabled: Boolean = true,
+    val lyriconPushRuby: Boolean = false,
+    val lyriconPushTranslation: Boolean = true,
+    val lyriconWordByWord: Boolean = true,
+    val lyricOffsetMs: Long = 0L,
+)
+
+@Immutable
+data class TrackItem(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationMs: Long,
+    val audioUri: String? = null,
+    val coverUri: String? = null,
+    val coverDrawableKey: String? = null,
+    val ttmlXml: String? = null,
+    val isDemo: Boolean = false,
+    val accentHex: Long = 0xFF5CE1E6,
+    val secondaryAccentHex: Long = 0xFF9F7AEA,
+)
+
+enum class LyriconConnectionState {
+    CONNECTED,
+    WAITING_FOR_HOST,
+    NOT_INSTALLED,
+    DISABLED,
+}
+
+@Immutable
+data class LyriconStatus(
+    val connectionState: LyriconConnectionState = LyriconConnectionState.WAITING_FOR_HOST,
+    val lastPushedText: String = "",
+    val lastPushedTranslation: String = "",
+    val lastPushTimestampMs: Long = 0L,
+    val pushCount: Int = 0,
+    val isLyriconPackageDetected: Boolean = false,
+    val statusDetail: String = "",
+)

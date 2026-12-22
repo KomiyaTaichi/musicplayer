@@ -1,0 +1,6 @@
+{
+  "name": "韻幕",
+  "description": "動態 TTML 歌詞音樂播放器，支援注音（Ruby text）精準對齊、封面視覺渲染、樣式自訂與詞幕（Lyricon）狀態列歌詞同步",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

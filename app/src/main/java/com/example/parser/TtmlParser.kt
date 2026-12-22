@@ -1,0 +1,707 @@
+package com.example.parser
+
+import com.example.model.LyricLine
+import com.example.model.LyricSegment
+import com.example.model.RubyPosition
+import com.example.model.TtmlDocument
+import com.example.model.TtmlMetadata
+import com.example.model.TtmlParseResult
+import org.w3c.dom.Element
+import org.w3c.dom.Node
+import org.xml.sax.InputSource
+import java.io.InputStream
+import java.io.StringReader
+import javax.xml.parsers.DocumentBuilderFactory
+
+/**
+ * Full-featured TTML / TTML2 lyrics parser supporting:
+ * - Standard `<tt><body><div><p>` timeline extraction (`begin`, `end`, `dur`)
+ * - Word-by-word timed `<span>` segments (Apple Music / AMLL compatible)
+ * - W3C TTML2 Ruby annotations:
+ *   - `<span tts:ruby="container"><span tts:ruby="base">...</span><span tts:ruby="text">...</span></span>`
+ *   - Paired `tts:ruby="baseContainer"` and `tts:ruby="textContainer"`
+ *   - Sibling `<span tts:ruby="base">` + `<span tts:ruby="text">`
+ *   - Inline `<span ruby="...">...</span>` and HTML-style `<ruby><rb/><rt/></ruby>`
+ * - Ruby position (`tts:rubyPosition="before|after|over|under"`)
+ * - Apple Music / AMLL metadata (`ttm:role="x-translation"`, `x-roman`, `x-bg`, `itunes:songPart`, `ttm:agent`)
+ */
+object TtmlParser {
+
+    fun parse(inputStream: InputStream): TtmlParseResult = runCatching {
+        val text = inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        parse(text)
+    }.getOrElse { error ->
+        TtmlParseResult.Error(message = "無法讀取 TTML 檔案：${error.localizedMessage ?: "未知錯誤"}", cause = error)
+    }
+
+    fun parse(rawXml: String): TtmlParseResult {
+        val cleaned = rawXml.removePrefix("\uFEFF").trim()
+        if (cleaned.isEmpty()) {
+            return TtmlParseResult.Error("TTML 內容為空白")
+        }
+
+        return try {
+            val factory = DocumentBuilderFactory.newInstance().apply {
+                isNamespaceAware = true
+                isExpandEntityReferences = false
+                // Harden XML parser against XXE where supported by the runtime
+                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+                runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+                runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+                runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
+            }
+            val builder = factory.newDocumentBuilder().apply {
+                setEntityResolver { _, _ -> InputSource(StringReader("")) }
+            }
+            val doc = builder.parse(InputSource(StringReader(cleaned)))
+            val root = doc.documentElement
+                ?: return TtmlParseResult.Error("找不到 TTML 根節點 <tt>")
+
+            val tickRate = attrAny(root, "tickRate")?.toDoubleOrNull() ?: 1.0
+            val frameRate = attrAny(root, "frameRate")?.toDoubleOrNull() ?: 30.0
+            val language = attrAny(root, "lang")
+            val metadata = extractMetadata(root, language)
+
+            val agents = metadata.agents
+            val primaryAgentId = agents.keys.firstOrNull()
+
+            val body = firstChildElementByLocalName(root, "body")
+                ?: return TtmlParseResult.Error("TTML 缺少 <body> 標籤")
+
+            val bodyDur = TtmlTimeParser.parseToMillis(attrAny(body, "dur"), tickRate, frameRate)
+            val parsedLines = mutableListOf<LyricLine>()
+
+            // Traverse <div> containers (supports nested <div>s) and collect <p> lines
+            collectParagraphs(
+                container = body,
+                inheritedBeginMs = 0L,
+                inheritedEndMs = bodyDur,
+                inheritedSongPart = null,
+                tickRate = tickRate,
+                frameRate = frameRate,
+                primaryAgentId = primaryAgentId,
+                outLines = parsedLines,
+            )
+
+            // Normalize end times if omitted and infer document duration
+            val normalized = normalizeTimelines(parsedLines, metadata.durationMs ?: bodyDur)
+
+            val finalMetadata = metadata.copy(
+                durationMs = metadata.durationMs ?: normalized.maxOfOrNull { it.endMs } ?: bodyDur,
+            )
+
+            TtmlParseResult.Success(
+                TtmlDocument(
+                    metadata = finalMetadata,
+                    lines = normalized,
+                    rawXml = cleaned,
+                )
+            )
+        } catch (e: Exception) {
+            TtmlParseResult.Error(
+                message = "TTML 解析失敗：${e.localizedMessage ?: e.javaClass.simpleName}",
+                cause = e,
+            )
+        }
+    }
+
+    private fun extractMetadata(root: Element, rootLang: String?): TtmlMetadata {
+        val head = firstChildElementByLocalName(root, "head")
+        val metadataElem = head?.let { firstChildElementByLocalName(it, "metadata") }
+        val agents = linkedMapOf<String, String>()
+        var title: String? = null
+        var artist: String? = null
+        var copyright: String? = null
+
+        if (metadataElem != null) {
+            val children = metadataElem.childNodes
+            for (i in 0 until children.length) {
+                val child = children.item(i) as? Element ?: continue
+                when (child.localName ?: child.tagName.substringAfter(':')) {
+                    "title" -> title = child.textContent?.trim()?.takeIf { it.isNotEmpty() }
+                    "copyright" -> copyright = child.textContent?.trim()?.takeIf { it.isNotEmpty() }
+                    "agent" -> {
+                        val id = attrAny(child, "id") ?: continue
+                        val name = firstChildElementByLocalName(child, "name")?.textContent?.trim()
+                            ?: child.textContent?.trim()
+                            ?: id
+                        agents[id] = name
+                        if (artist == null && attrAny(child, "type").equals("person", ignoreCase = true)) {
+                            artist = name
+                        }
+                    }
+                    "iTunesMetadata" -> {
+                        // Optional iTunes metadata fallback
+                        val songWriters = firstChildElementByLocalName(child, "songwriters")
+                        if (artist == null && songWriters != null) {
+                            artist = firstChildElementByLocalName(songWriters, "songwriter")?.textContent?.trim()
+                        }
+                    }
+                }
+            }
+        }
+
+        val body = firstChildElementByLocalName(root, "body")
+        val dur = body?.let { TtmlTimeParser.parseToMillis(attrAny(it, "dur")) }
+
+        return TtmlMetadata(
+            title = title,
+            artist = artist,
+            language = rootLang,
+            copyright = copyright,
+            durationMs = dur,
+            agents = agents,
+        )
+    }
+
+    private fun collectParagraphs(
+        container: Element,
+        inheritedBeginMs: Long,
+        inheritedEndMs: Long?,
+        inheritedSongPart: String?,
+        tickRate: Double,
+        frameRate: Double,
+        primaryAgentId: String?,
+        outLines: MutableList<LyricLine>,
+    ) {
+        val children = container.childNodes
+        for (i in 0 until children.length) {
+            val child = children.item(i) as? Element ?: continue
+            val local = localName(child)
+            when (local) {
+                "div" -> {
+                    val divBegin = TtmlTimeParser.parseToMillis(attrAny(child, "begin"), tickRate, frameRate)
+                        ?: inheritedBeginMs
+                    val divDur = TtmlTimeParser.parseToMillis(attrAny(child, "dur"), tickRate, frameRate)
+                    val divEnd = TtmlTimeParser.parseToMillis(attrAny(child, "end"), tickRate, frameRate)
+                        ?: divDur?.let { divBegin + it }
+                        ?: inheritedEndMs
+                    val songPart = attrAny(child, "songPart") ?: inheritedSongPart
+                    collectParagraphs(
+                        container = child,
+                        inheritedBeginMs = divBegin,
+                        inheritedEndMs = divEnd,
+                        inheritedSongPart = songPart,
+                        tickRate = tickRate,
+                        frameRate = frameRate,
+                        primaryAgentId = primaryAgentId,
+                        outLines = outLines,
+                    )
+                }
+                "p" -> {
+                    val line = parseParagraph(
+                        p = child,
+                        index = outLines.size,
+                        inheritedBeginMs = inheritedBeginMs,
+                        inheritedEndMs = inheritedEndMs,
+                        inheritedSongPart = inheritedSongPart,
+                        tickRate = tickRate,
+                        frameRate = frameRate,
+                        primaryAgentId = primaryAgentId,
+                    )
+                    if (line != null && (line.segments.isNotEmpty() || line.plainText.isNotBlank())) {
+                        outLines.add(line)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun parseParagraph(
+        p: Element,
+        index: Int,
+        inheritedBeginMs: Long,
+        inheritedEndMs: Long?,
+        inheritedSongPart: String?,
+        tickRate: Double,
+        frameRate: Double,
+        primaryAgentId: String?,
+    ): LyricLine? {
+        val beginMs = TtmlTimeParser.parseToMillis(attrAny(p, "begin"), tickRate, frameRate) ?: inheritedBeginMs
+        val durMs = TtmlTimeParser.parseToMillis(attrAny(p, "dur"), tickRate, frameRate)
+        val explicitEndMs = TtmlTimeParser.parseToMillis(attrAny(p, "end"), tickRate, frameRate)
+        val endMs = explicitEndMs ?: durMs?.let { beginMs + it } ?: inheritedEndMs ?: (beginMs + 4000L)
+
+        val agentId = attrAny(p, "agent")
+        val songPart = attrAny(p, "songPart") ?: inheritedSongPart
+        val isRightAligned = primaryAgentId != null && agentId != null && agentId != primaryAgentId
+        val role = attrAny(p, "role")?.lowercase()
+        val isBackgroundLine = role == "x-bg"
+
+        val mainSegments = mutableListOf<LyricSegment>()
+        val bgSegments = mutableListOf<LyricSegment>()
+        var translation: String? = null
+        var romanization: String? = null
+
+        parseInlineChildren(
+            parent = p,
+            parentBeginMs = beginMs,
+            parentEndMs = endMs,
+            tickRate = tickRate,
+            frameRate = frameRate,
+            outMain = mainSegments,
+            outBg = bgSegments,
+            onTranslation = { text -> if (translation == null) translation = text },
+            onRomanization = { text -> if (romanization == null) romanization = text },
+        )
+
+        val cleanedMain = trimEdgeWhitespace(mainSegments)
+        val cleanedBg = trimEdgeWhitespace(bgSegments)
+        if (cleanedMain.isEmpty() && cleanedBg.isEmpty()) return null
+
+        // If line-level spans lack individual timing, interpolate smoothly across the line duration.
+        val timedMain = fillMissingWordTimings(cleanedMain, beginMs, endMs)
+        val timedBg = fillMissingWordTimings(cleanedBg, beginMs, endMs)
+
+        return LyricLine(
+            index = index,
+            startMs = beginMs,
+            endMs = endMs.coerceAtLeast(beginMs + 100L),
+            segments = timedMain,
+            translation = translation?.trim()?.takeIf { it.isNotEmpty() },
+            romanization = romanization?.trim()?.takeIf { it.isNotEmpty() },
+            songPart = songPart?.trim()?.takeIf { it.isNotEmpty() },
+            agentId = agentId,
+            isRightAligned = isRightAligned,
+            isBackground = isBackgroundLine,
+            backgroundSegments = timedBg,
+        )
+    }
+
+    private fun parseInlineChildren(
+        parent: Element,
+        parentBeginMs: Long,
+        parentEndMs: Long,
+        tickRate: Double,
+        frameRate: Double,
+        outMain: MutableList<LyricSegment>,
+        outBg: MutableList<LyricSegment>,
+        onTranslation: (String) -> Unit,
+        onRomanization: (String) -> Unit,
+    ) {
+        val children = parent.childNodes
+        var i = 0
+        while (i < children.length) {
+            val node = children.item(i)
+            when (node.nodeType) {
+                Node.TEXT_NODE, Node.CDATA_SECTION_NODE -> {
+                    val rawText = node.nodeValue.orEmpty()
+                    val isPrettyIndent = rawText.isBlank() &&
+                        (rawText.contains('\n') || rawText.contains('\r') || rawText.contains('\t'))
+                    if (!isPrettyIndent) {
+                        val normalizedText = normalizeInlineWhitespace(rawText)
+                        if (normalizedText.isNotEmpty()) {
+                            outMain.add(
+                                LyricSegment(
+                                    text = normalizedText,
+                                    startMs = parentBeginMs,
+                                    endMs = parentEndMs,
+                                    isWhitespace = normalizedText.isBlank(),
+                                )
+                            )
+                        }
+                    }
+                }
+                Node.ELEMENT_NODE -> {
+                    val elem = node as Element
+                    val local = localName(elem)
+                    when (local) {
+                        "br" -> {
+                            outMain.add(
+                                LyricSegment(
+                                    text = " ",
+                                    startMs = parentBeginMs,
+                                    endMs = parentEndMs,
+                                    isWhitespace = true,
+                                )
+                            )
+                        }
+                        "ruby" -> {
+                            parseHtmlRubyElement(elem, parentBeginMs, parentEndMs, tickRate, frameRate, outMain)
+                        }
+                        "span" -> {
+                            val role = attrAny(elem, "role")?.lowercase()
+                            when (role) {
+                                "x-translation", "translation" -> {
+                                    val text = extractPlainText(elem)
+                                    if (text.isNotBlank()) onTranslation(text)
+                                }
+                                "x-roman", "roman", "x-romaji" -> {
+                                    val text = extractPlainText(elem)
+                                    if (text.isNotBlank()) onRomanization(text)
+                                }
+                                "x-bg" -> {
+                                    val bgStart = TtmlTimeParser.parseToMillis(attrAny(elem, "begin"), tickRate, frameRate)
+                                        ?: parentBeginMs
+                                    val bgDur = TtmlTimeParser.parseToMillis(attrAny(elem, "dur"), tickRate, frameRate)
+                                    val bgEnd = TtmlTimeParser.parseToMillis(attrAny(elem, "end"), tickRate, frameRate)
+                                        ?: bgDur?.let { bgStart + it }
+                                        ?: parentEndMs
+                                    parseInlineChildren(
+                                        parent = elem,
+                                        parentBeginMs = bgStart,
+                                        parentEndMs = bgEnd,
+                                        tickRate = tickRate,
+                                        frameRate = frameRate,
+                                        outMain = outBg,
+                                        outBg = outBg,
+                                        onTranslation = onTranslation,
+                                        onRomanization = onRomanization,
+                                    )
+                                }
+                                else -> {
+                                    val rubyAttr = attrAny(elem, "ruby")?.lowercase()
+                                    val nextSpan = nextElementSibling(elem)
+                                    when {
+                                        rubyAttr == "container" -> {
+                                            parseRubyContainer(elem, parentBeginMs, parentEndMs, tickRate, frameRate, outMain)
+                                        }
+                                        rubyAttr == "base" && nextSpan != null &&
+                                            attrAny(nextSpan, "ruby")?.lowercase() == "text" -> {
+                                            // Sibling base + text pair without explicit container wrapper
+                                            val segBegin = TtmlTimeParser.parseToMillis(attrAny(elem, "begin"), tickRate, frameRate)
+                                                ?: TtmlTimeParser.parseToMillis(attrAny(nextSpan, "begin"), tickRate, frameRate)
+                                                ?: parentBeginMs
+                                            val segDur = TtmlTimeParser.parseToMillis(attrAny(elem, "dur"), tickRate, frameRate)
+                                            val segEnd = TtmlTimeParser.parseToMillis(attrAny(elem, "end"), tickRate, frameRate)
+                                                ?: segDur?.let { segBegin + it }
+                                                ?: TtmlTimeParser.parseToMillis(attrAny(nextSpan, "end"), tickRate, frameRate)
+                                                ?: parentEndMs
+                                            val pos = parseRubyPosition(attrAny(nextSpan, "rubyPosition") ?: attrAny(elem, "rubyPosition"))
+                                            outMain.add(
+                                                LyricSegment(
+                                                    text = extractPlainText(elem),
+                                                    startMs = segBegin,
+                                                    endMs = segEnd,
+                                                    ruby = extractPlainText(nextSpan).takeIf { it.isNotBlank() },
+                                                    rubyPosition = pos,
+                                                )
+                                            )
+                                            // Advance past the paired ruby text sibling
+                                            while (i + 1 < children.length && children.item(i + 1) !== nextSpan) {
+                                                i++
+                                            }
+                                            i++
+                                        }
+                                        rubyAttr == "text" -> {
+                                            // Stray ruby text without base: ignore so it doesn't pollute main lyrics
+                                        }
+                                        !rubyAttr.isNullOrBlank() && rubyAttr != "none" && rubyAttr != "base" &&
+                                            rubyAttr != "basecontainer" && rubyAttr != "textcontainer" -> {
+                                            // Shorthand attribute value treated directly as ruby reading (e.g. ruby="ㄓㄨˋ")
+                                            val segBegin = TtmlTimeParser.parseToMillis(attrAny(elem, "begin"), tickRate, frameRate)
+                                                ?: parentBeginMs
+                                            val segDur = TtmlTimeParser.parseToMillis(attrAny(elem, "dur"), tickRate, frameRate)
+                                            val segEnd = TtmlTimeParser.parseToMillis(attrAny(elem, "end"), tickRate, frameRate)
+                                                ?: segDur?.let { segBegin + it }
+                                                ?: parentEndMs
+                                            val pos = parseRubyPosition(attrAny(elem, "rubyPosition"))
+                                            outMain.add(
+                                                LyricSegment(
+                                                    text = extractPlainText(elem),
+                                                    startMs = segBegin,
+                                                    endMs = segEnd,
+                                                    ruby = rubyAttr,
+                                                    rubyPosition = pos,
+                                                )
+                                            )
+                                        }
+                                        else -> {
+                                            // Generic span: may contain timing, nested ruby containers, or word text
+                                            val segBegin = TtmlTimeParser.parseToMillis(attrAny(elem, "begin"), tickRate, frameRate)
+                                                ?: parentBeginMs
+                                            val segDur = TtmlTimeParser.parseToMillis(attrAny(elem, "dur"), tickRate, frameRate)
+                                            val segEnd = TtmlTimeParser.parseToMillis(attrAny(elem, "end"), tickRate, frameRate)
+                                                ?: segDur?.let { segBegin + it }
+                                                ?: parentEndMs
+                                            val hasChildElements = hasElementChildren(elem)
+                                            if (hasChildElements) {
+                                                parseInlineChildren(
+                                                    parent = elem,
+                                                    parentBeginMs = segBegin,
+                                                    parentEndMs = segEnd,
+                                                    tickRate = tickRate,
+                                                    frameRate = frameRate,
+                                                    outMain = outMain,
+                                                    outBg = outBg,
+                                                    onTranslation = onTranslation,
+                                                    onRomanization = onRomanization,
+                                                )
+                                            } else {
+                                                val raw = elem.textContent.orEmpty()
+                                                val text = normalizeInlineWhitespace(raw)
+                                                val inlineRuby = attrAny(elem, "rubyText") ?: attrAny(elem, "rt")
+                                                if (text.isNotEmpty()) {
+                                                    outMain.add(
+                                                        LyricSegment(
+                                                            text = text,
+                                                            startMs = segBegin,
+                                                            endMs = segEnd,
+                                                            ruby = inlineRuby?.trim()?.takeIf { it.isNotEmpty() },
+                                                            rubyPosition = parseRubyPosition(attrAny(elem, "rubyPosition")),
+                                                            isWhitespace = text.isBlank(),
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            i++
+        }
+    }
+
+    /**
+     * Handles W3C TTML2 `<span tts:ruby="container">` including:
+     * - Simple single pair: base + text
+     * - Multiple interleaved base/text pairs inside one container
+     * - Grouped `baseContainer` + `textContainer`
+     * - Word-timed spans wrapping or nested inside base/text
+     */
+    private fun parseRubyContainer(
+        container: Element,
+        parentBeginMs: Long,
+        parentEndMs: Long,
+        tickRate: Double,
+        frameRate: Double,
+        outMain: MutableList<LyricSegment>,
+    ) {
+        val containerBegin = TtmlTimeParser.parseToMillis(attrAny(container, "begin"), tickRate, frameRate)
+            ?: parentBeginMs
+        val containerDur = TtmlTimeParser.parseToMillis(attrAny(container, "dur"), tickRate, frameRate)
+        val containerEnd = TtmlTimeParser.parseToMillis(attrAny(container, "end"), tickRate, frameRate)
+            ?: containerDur?.let { containerBegin + it }
+            ?: parentEndMs
+        val containerPos = parseRubyPosition(attrAny(container, "rubyPosition"))
+
+        val baseElements = mutableListOf<Element>()
+        val textElements = mutableListOf<Element>()
+
+        val children = container.childNodes
+        for (i in 0 until children.length) {
+            val child = children.item(i) as? Element ?: continue
+            when (attrAny(child, "ruby")?.lowercase()) {
+                "base" -> baseElements.add(child)
+                "text" -> textElements.add(child)
+                "basecontainer" -> {
+                    val sub = child.childNodes
+                    for (j in 0 until sub.length) {
+                        val s = sub.item(j) as? Element ?: continue
+                        if (attrAny(s, "ruby")?.lowercase() == "base" || localName(s) == "span") {
+                            baseElements.add(s)
+                        }
+                    }
+                }
+                "textcontainer" -> {
+                    val sub = child.childNodes
+                    for (j in 0 until sub.length) {
+                        val s = sub.item(j) as? Element ?: continue
+                        if (attrAny(s, "ruby")?.lowercase() == "text" || localName(s) == "span") {
+                            textElements.add(s)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (baseElements.isEmpty()) {
+            val fallbackBase = extractPlainText(container)
+            if (fallbackBase.isNotBlank()) {
+                outMain.add(LyricSegment(fallbackBase, containerBegin, containerEnd))
+            }
+            return
+        }
+
+        baseElements.forEachIndexed { idx, baseEl ->
+            val textEl = textElements.getOrNull(idx)
+            val baseText = extractPlainText(baseEl)
+            val rubyText = textEl?.let { extractPlainText(it) }?.trim()?.takeIf { it.isNotEmpty() }
+            val segBegin = TtmlTimeParser.parseToMillis(attrAny(baseEl, "begin"), tickRate, frameRate)
+                ?: textEl?.let { TtmlTimeParser.parseToMillis(attrAny(it, "begin"), tickRate, frameRate) }
+                ?: containerBegin
+            val segDur = TtmlTimeParser.parseToMillis(attrAny(baseEl, "dur"), tickRate, frameRate)
+            val segEnd = TtmlTimeParser.parseToMillis(attrAny(baseEl, "end"), tickRate, frameRate)
+                ?: segDur?.let { segBegin + it }
+                ?: textEl?.let { TtmlTimeParser.parseToMillis(attrAny(it, "end"), tickRate, frameRate) }
+                ?: containerEnd
+            val pos = textEl?.let { attrAny(it, "rubyPosition") }?.let { parseRubyPosition(it) } ?: containerPos
+
+            if (baseText.isNotEmpty()) {
+                outMain.add(
+                    LyricSegment(
+                        text = baseText,
+                        startMs = segBegin,
+                        endMs = segEnd,
+                        ruby = rubyText,
+                        rubyPosition = pos,
+                        isWhitespace = baseText.isBlank(),
+                    )
+                )
+            }
+        }
+    }
+
+    /**
+     * Fallback support for HTML-style `<ruby>漢字<rt>かんじ</rt></ruby>` or `<ruby><rb>漢字</rb><rt>かんじ</rt></ruby>`.
+     */
+    private fun parseHtmlRubyElement(
+        rubyEl: Element,
+        parentBeginMs: Long,
+        parentEndMs: Long,
+        tickRate: Double,
+        frameRate: Double,
+        outMain: MutableList<LyricSegment>,
+    ) {
+        val segBegin = TtmlTimeParser.parseToMillis(attrAny(rubyEl, "begin"), tickRate, frameRate) ?: parentBeginMs
+        val segEnd = TtmlTimeParser.parseToMillis(attrAny(rubyEl, "end"), tickRate, frameRate) ?: parentEndMs
+
+        val baseBuffer = StringBuilder()
+        var rubyText: String? = null
+        val children = rubyEl.childNodes
+        for (i in 0 until children.length) {
+            val child = children.item(i)
+            when (child.nodeType) {
+                Node.TEXT_NODE -> baseBuffer.append(child.nodeValue.orEmpty().trim())
+                Node.ELEMENT_NODE -> {
+                    val el = child as Element
+                    when (localName(el)) {
+                        "rt" -> {
+                            rubyText = extractPlainText(el).trim().takeIf { it.isNotEmpty() }
+                            val base = baseBuffer.toString()
+                            if (base.isNotEmpty()) {
+                                outMain.add(LyricSegment(base, segBegin, segEnd, ruby = rubyText))
+                                baseBuffer.clear()
+                                rubyText = null
+                            }
+                        }
+                        "rb" -> baseBuffer.append(extractPlainText(el))
+                        "rp" -> { /* ignore ruby parentheses fallback */ }
+                    }
+                }
+            }
+        }
+        val remaining = baseBuffer.toString()
+        if (remaining.isNotEmpty()) {
+            outMain.add(LyricSegment(remaining, segBegin, segEnd, ruby = rubyText))
+        }
+    }
+
+    private fun normalizeTimelines(lines: List<LyricLine>, docDurationMs: Long?): List<LyricLine> {
+        if (lines.isEmpty()) return emptyList()
+        val sorted = lines.sortedWith(compareBy({ it.startMs }, { it.index }))
+        return sorted.mapIndexed { idx, line ->
+            val safeEnd = when {
+                line.endMs > line.startMs -> line.endMs
+                idx + 1 < sorted.size && sorted[idx + 1].startMs > line.startMs -> sorted[idx + 1].startMs
+                docDurationMs != null && docDurationMs > line.startMs -> docDurationMs
+                else -> line.startMs + 4000L
+            }
+            line.copy(index = idx, endMs = safeEnd)
+        }
+    }
+
+    private fun fillMissingWordTimings(
+        segments: List<LyricSegment>,
+        lineStartMs: Long,
+        lineEndMs: Long,
+    ): List<LyricSegment> {
+        if (segments.isEmpty()) return emptyList()
+        val hasDistinctWordTiming = segments.any { it.startMs != lineStartMs || it.endMs != lineEndMs }
+        if (hasDistinctWordTiming) {
+            return segments.map { seg ->
+                val s = seg.startMs.coerceIn(lineStartMs, lineEndMs)
+                val e = seg.endMs.coerceAtLeast(s + 1L)
+                seg.copy(startMs = s, endMs = e)
+            }
+        }
+        val totalChars = segments.sumOf { it.text.length.coerceAtLeast(1) }.coerceAtLeast(1)
+        val totalDur = (lineEndMs - lineStartMs).coerceAtLeast(segments.size.toLong())
+        var cursor = lineStartMs
+        return segments.mapIndexed { idx, seg ->
+            val weight = seg.text.length.coerceAtLeast(1)
+            val segDur = if (idx == segments.lastIndex) {
+                (lineEndMs - cursor).coerceAtLeast(1L)
+            } else {
+                ((weight.toDouble() / totalChars) * totalDur).toLong().coerceAtLeast(1L)
+            }
+            val updated = seg.copy(startMs = cursor, endMs = cursor + segDur)
+            cursor += segDur
+            updated
+        }
+    }
+
+    private fun trimEdgeWhitespace(segments: List<LyricSegment>): List<LyricSegment> {
+        if (segments.isEmpty()) return emptyList()
+        var start = 0
+        var end = segments.lastIndex
+        while (start <= end && segments[start].isWhitespace) start++
+        while (end >= start && segments[end].isWhitespace) end--
+        if (start > end) return emptyList()
+        return segments.subList(start, end + 1).toList()
+    }
+
+    private fun normalizeInlineWhitespace(raw: String): String {
+        if (raw.isEmpty()) return ""
+        val collapsed = raw.replace(Regex("[\\r\\n\\t]+"), " ").replace(Regex(" {2,}"), " ")
+        return collapsed
+    }
+
+    private fun parseRubyPosition(raw: String?): RubyPosition {
+        return when (raw?.trim()?.lowercase()) {
+            "after", "under" -> RubyPosition.UNDER
+            else -> RubyPosition.OVER
+        }
+    }
+
+    private fun attrAny(element: Element, targetLocalName: String): String? {
+        val attrs = element.attributes
+        for (i in 0 until attrs.length) {
+            val attr = attrs.item(i)
+            val name = attr.localName ?: attr.nodeName.substringAfter(':')
+            if (name.equals(targetLocalName, ignoreCase = true)) {
+                return attr.nodeValue
+            }
+        }
+        return null
+    }
+
+    private fun localName(element: Element): String {
+        return (element.localName ?: element.tagName.substringAfter(':')).lowercase()
+    }
+
+    private fun firstChildElementByLocalName(parent: Element, target: String): Element? {
+        val children = parent.childNodes
+        for (i in 0 until children.length) {
+            val child = children.item(i) as? Element ?: continue
+            if (localName(child).equals(target, ignoreCase = true)) return child
+        }
+        return null
+    }
+
+    private fun nextElementSibling(element: Element): Element? {
+        var cur: Node? = element.nextSibling
+        while (cur != null) {
+            if (cur.nodeType == Node.ELEMENT_NODE) return cur as Element
+            if (cur.nodeType == Node.TEXT_NODE && !cur.nodeValue.isNullOrBlank()) return null
+            cur = cur.nextSibling
+        }
+        return null
+    }
+
+    private fun hasElementChildren(element: Element): Boolean {
+        val children = element.childNodes
+        for (i in 0 until children.length) {
+            if (children.item(i).nodeType == Node.ELEMENT_NODE) return true
+        }
+        return false
+    }
+
+    private fun extractPlainText(element: Element): String {
+        return element.textContent?.replace(Regex("[\\r\\n\\t]+"), "")?.trim().orEmpty()
+    }
+}

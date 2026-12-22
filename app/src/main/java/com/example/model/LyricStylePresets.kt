@@ -1,0 +1,69 @@
+package com.example.model
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
+import com.example.ui.theme.AuroraCyan
+import com.example.ui.theme.AuroraViolet
+import com.example.ui.theme.MintEmerald
+import com.example.ui.theme.RoseMagenta
+import com.example.ui.theme.SoftIvory
+import com.example.ui.theme.WarmAmber
+
+@Immutable
+data class LyricThemePalette(
+    val id: LyricPresetId,
+    val labelZh: String,
+    val activeStart: Color,
+    val activeEnd: Color,
+    val rubyColor: Color,
+    val translationColor: Color,
+    val inactiveColor: Color,
+    val glowColor: Color,
+)
+
+object LyricStylePresets {
+    val all: List<LyricThemePalette> = listOf(
+        LyricThemePalette(
+            id = LyricPresetId.AURORA_CYAN,
+            labelZh = "極光青藍",
+            activeStart = AuroraCyan,
+            activeEnd = MintEmerald,
+            rubyColor = Color(0xFFB3F3F5),
+            translationColor = Color(0xFFC2CADC),
+            inactiveColor = Color(0x66DCE3F2),
+            glowColor = AuroraCyan,
+        ),
+        LyricThemePalette(
+            id = LyricPresetId.MIDNIGHT_MAGENTA,
+            labelZh = "霓虹紫莓",
+            activeStart = RoseMagenta,
+            activeEnd = AuroraViolet,
+            rubyColor = Color(0xFFFFC1D8),
+            translationColor = Color(0xFFD5CBE6),
+            inactiveColor = Color(0x66E6D8EA),
+            glowColor = RoseMagenta,
+        ),
+        LyricThemePalette(
+            id = LyricPresetId.WARM_VINYL,
+            labelZh = "暖金黑膠",
+            activeStart = WarmAmber,
+            activeEnd = Color(0xFFFFE4A3),
+            rubyColor = Color(0xFFFFDFB5),
+            translationColor = Color(0xFFDCD3C5),
+            inactiveColor = Color(0x66ECE2D3),
+            glowColor = WarmAmber,
+        ),
+        LyricThemePalette(
+            id = LyricPresetId.PURE_FROST,
+            labelZh = "琉璃霧白",
+            activeStart = Color.White,
+            activeEnd = SoftIvory,
+            rubyColor = Color(0xE0E5ECFA),
+            translationColor = Color(0xB8C7D0E4),
+            inactiveColor = Color(0x52DCE3F2),
+            glowColor = Color(0xFFAEC4FF),
+        ),
+    )
+
+    fun byId(id: LyricPresetId): LyricThemePalette = all.firstOrNull { it.id == id } ?: all.first()
+}
