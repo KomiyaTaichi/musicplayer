@@ -17,6 +17,7 @@ import com.example.model.LyricAlignment
 import com.example.model.LyricPresetId
 import com.example.model.LyricStyleConfig
 import com.example.model.PlaybackMode
+import com.example.model.RubyPosition
 import com.example.model.SortDirection
 import com.example.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -30,6 +31,8 @@ class StylePreferencesRepository(private val context: Context) {
         val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
         val FONT_WEIGHT = intPreferencesKey("font_weight")
         val RUBY_SIZE_RATIO = floatPreferencesKey("ruby_size_ratio")
+        val RUBY_SPACING_DP = floatPreferencesKey("ruby_spacing_dp")
+        val RUBY_POSITION = stringPreferencesKey("ruby_position")
         val LINE_SPACING_DP = floatPreferencesKey("line_spacing_dp")
         val SHOW_RUBY = booleanPreferencesKey("show_ruby")
         val SHOW_TRANSLATION = booleanPreferencesKey("show_translation")
@@ -37,6 +40,7 @@ class StylePreferencesRepository(private val context: Context) {
         val SHOW_SONG_PART = booleanPreferencesKey("show_song_part")
         val KARAOKE_SWEEP = booleanPreferencesKey("karaoke_sweep")
         val BLUR_INACTIVE = booleanPreferencesKey("blur_inactive")
+        val KEEP_SCREEN_ON_LYRICS = booleanPreferencesKey("keep_screen_on_lyrics")
         val GLOW_INTENSITY = floatPreferencesKey("glow_intensity")
         val ALIGNMENT = stringPreferencesKey("alignment")
         val PRESET = stringPreferencesKey("preset")
@@ -57,6 +61,10 @@ class StylePreferencesRepository(private val context: Context) {
             fontSizeSp = (prefs[Keys.FONT_SIZE_SP] ?: 26f).coerceIn(18f, 75f),
             fontWeight = (prefs[Keys.FONT_WEIGHT] ?: 600).coerceIn(100, 900),
             rubySizeRatio = (prefs[Keys.RUBY_SIZE_RATIO] ?: 0.44f).coerceIn(0.25f, 1.0f),
+            rubySpacingDp = (prefs[Keys.RUBY_SPACING_DP] ?: 0f).coerceIn(0f, 35f),
+            rubyPosition = runCatching {
+                RubyPosition.valueOf(prefs[Keys.RUBY_POSITION] ?: RubyPosition.OVER.name)
+            }.getOrDefault(RubyPosition.OVER),
             lineSpacingDp = (prefs[Keys.LINE_SPACING_DP] ?: 26f).coerceIn(0f, 75f),
             showRuby = prefs[Keys.SHOW_RUBY] ?: true,
             showTranslation = prefs[Keys.SHOW_TRANSLATION] ?: true,
@@ -64,6 +72,7 @@ class StylePreferencesRepository(private val context: Context) {
             showSongPart = prefs[Keys.SHOW_SONG_PART] ?: true,
             karaokeSweepEnabled = prefs[Keys.KARAOKE_SWEEP] ?: true,
             blurInactiveLines = prefs[Keys.BLUR_INACTIVE] ?: true,
+            keepScreenOnOnLyrics = prefs[Keys.KEEP_SCREEN_ON_LYRICS] ?: false,
             glowIntensity = (prefs[Keys.GLOW_INTENSITY] ?: 0.72f).coerceIn(0f, 2.0f),
             alignment = runCatching {
                 LyricAlignment.valueOf(prefs[Keys.ALIGNMENT] ?: LyricAlignment.START.name)
@@ -84,6 +93,8 @@ class StylePreferencesRepository(private val context: Context) {
             prefs[Keys.FONT_SIZE_SP] = config.fontSizeSp.coerceIn(18f, 75f)
             prefs[Keys.FONT_WEIGHT] = config.fontWeight.coerceIn(100, 900)
             prefs[Keys.RUBY_SIZE_RATIO] = config.rubySizeRatio.coerceIn(0.25f, 1.0f)
+            prefs[Keys.RUBY_SPACING_DP] = config.rubySpacingDp.coerceIn(0f, 35f)
+            prefs[Keys.RUBY_POSITION] = config.rubyPosition.name
             prefs[Keys.LINE_SPACING_DP] = config.lineSpacingDp.coerceIn(0f, 75f)
             prefs[Keys.SHOW_RUBY] = config.showRuby
             prefs[Keys.SHOW_TRANSLATION] = config.showTranslation
@@ -91,6 +102,7 @@ class StylePreferencesRepository(private val context: Context) {
             prefs[Keys.SHOW_SONG_PART] = config.showSongPart
             prefs[Keys.KARAOKE_SWEEP] = config.karaokeSweepEnabled
             prefs[Keys.BLUR_INACTIVE] = config.blurInactiveLines
+            prefs[Keys.KEEP_SCREEN_ON_LYRICS] = config.keepScreenOnOnLyrics
             prefs[Keys.GLOW_INTENSITY] = config.glowIntensity.coerceIn(0f, 2.0f)
             prefs[Keys.ALIGNMENT] = config.alignment.name
             prefs[Keys.PRESET] = config.preset.name

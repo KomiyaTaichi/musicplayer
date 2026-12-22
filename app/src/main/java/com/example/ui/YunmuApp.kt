@@ -279,7 +279,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     } else {
         activeLine?.plainText.orEmpty()
     }
-    val previewTranslation = if (activeGap != null) "" else activeLine?.translation.orEmpty()
+    val previewTranslation = if (activeGap != null) "" else activeLine?.distinctTranslation.orEmpty()
 
     Box(modifier = Modifier.fillMaxSize()) {
         AmbientAuraBackground(

@@ -44,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -103,8 +105,22 @@ fun NowPlayingScreen(
     val accentColor = palette.activeStart
     val secondaryColor = palette.activeEnd
 
+    val view = LocalView.current
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isExpanded = maxWidth >= 700.dp
+        val shouldKeepScreenOn = styleConfig.keepScreenOnOnLyrics && (isExpanded || showingLyrics)
+
+        DisposableEffect(view, shouldKeepScreenOn) {
+            if (shouldKeepScreenOn) {
+                view.keepScreenOn = true
+            }
+            onDispose {
+                if (shouldKeepScreenOn) {
+                    view.keepScreenOn = false
+                }
+            }
+        }
 
         if (isExpanded) {
             Row(

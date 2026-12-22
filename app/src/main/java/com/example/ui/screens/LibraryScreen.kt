@@ -118,6 +118,14 @@ fun LibraryScreen(
     val currentTrackIndex = remember(tracks, currentTrackId) {
         if (currentTrackId == null) -1 else tracks.indexOfFirst { it.id == currentTrackId }
     }
+    var didAutoLocateOnEntry by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentTrackIndex) {
+        if (!didAutoLocateOnEntry && currentTrackIndex >= 0 && !showTrashScreen) {
+            didAutoLocateOnEntry = true
+            listState.scrollToItem(LIBRARY_HEADER_ITEM_COUNT + currentTrackIndex)
+        }
+    }
 
     LaunchedEffect(scrollToTopToken) {
         if (scrollToTopToken > 0 && !showTrashScreen) {

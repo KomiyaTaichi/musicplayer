@@ -3,11 +3,8 @@ package com.example.ui.components
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -16,6 +13,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,6 +41,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -65,6 +67,11 @@ import com.example.model.LyricThemePalette
 import com.example.model.TtmlDocument
 import com.example.ui.theme.JetBrainsMono
 import kotlin.math.abs
+import kotlinx.coroutines.delay
+
+private const val USER_SCROLL_RETURN_DELAY_MS = 5_000L
+private const val LYRIC_TRANSITION_DURATION_MS = 360
+private val LyricTransitionEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 /**
  * Full-screen or compact multi-line dynamic lyrics stage featuring:
@@ -121,51 +128,76 @@ fun DynamicLyricsView(
     val topmostActiveIndex = activeIndices.minOrNull() ?: fallbackIndex
     val scrollAnchorIndex = activeGap?.nextLineIndex ?: topmostActiveIndex
 
-    val listState = rememberLazyListState()
-    val palette = resolvedPalette ?: LyricStylePresets.byId(effectiveConfig.preset)
-    val density = LocalDensity.current
+        val listState = rememberLazyListState()
+        val palette = resolvedPalette ?: LyricStylePresets.byId(effectiveConfig.preset)
+        val density = LocalDensity.current
 
-    val estimatedLineHeightDp = effectiveConfig.fontSizeSp * 1.35f +
-        (if (effectiveConfig.showRuby) effectiveConfig.fontSizeSp * effectiveConfig.rubySizeRatio * 1.2f else 0f) +
-        (if (effectiveConfig.showTranslation) effectiveConfig.fontSizeSp * 0.65f else 0f) +
-        effectiveConfig.lineSpacingDp
+        var isUserScrolling by remember { mutableStateOf(false) }
+        var isDraggingNow by remember { mutableStateOf(false) }
+        var autoReturnToken by remember { mutableIntStateOf(0) }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        // Always pin the active line (or topmost simultaneous line) at the exact same vertical position
-        // from the very first line (index 0) through the very last line of the song.
-        val targetOffsetDp = if (compactMode) {
-            12.dp
-        } else {
-            val desiredDp = (estimatedLineHeightDp * 3.0f).coerceIn(190f, 340f).dp
-            val maxSafeDp = (maxHeight * 0.44f).coerceAtLeast(120.dp)
-            desiredDp.coerceAtMost(maxSafeDp)
-        }
-        val targetOffsetPx = if (compactMode) {
-            with(density) { targetOffsetDp.roundToPx() }
-        } else {
-            0
-        }
-
-        val fluidScrollEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-        LaunchedEffect(scrollAnchorIndex, targetOffsetDp, compactMode) {
-            if (scrollAnchorIndex >= 0) {
-                val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == scrollAnchorIndex }
-                if (visibleItem != null) {
-                    val delta = (visibleItem.offset - targetOffsetPx).toFloat()
-                    if (abs(delta) > 2f) {
-                        listState.animateScrollBy(
-                            value = delta,
-                            animationSpec = tween(durationMillis = 520, easing = fluidScrollEasing),
-                        )
+        LaunchedEffect(listState.interactionSource) {
+            listState.interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is DragInteraction.Start -> {
+                        isDraggingNow = true
+                        isUserScrolling = true
                     }
-                } else {
-                    listState.animateScrollToItem(
-                        index = scrollAnchorIndex,
-                        scrollOffset = -targetOffsetPx,
-                    )
+                    is DragInteraction.Stop, is DragInteraction.Cancel -> {
+                        isDraggingNow = false
+                        autoReturnToken++
+                    }
                 }
             }
         }
+
+        LaunchedEffect(isUserScrolling, isDraggingNow, listState.isScrollInProgress, autoReturnToken) {
+            if (isUserScrolling && !isDraggingNow && !listState.isScrollInProgress) {
+                delay(USER_SCROLL_RETURN_DELAY_MS)
+                isUserScrolling = false
+            }
+        }
+
+        val estimatedLineHeightDp = effectiveConfig.fontSizeSp * 1.35f +
+            (if (effectiveConfig.showRuby) effectiveConfig.fontSizeSp * effectiveConfig.rubySizeRatio * 1.2f + effectiveConfig.rubySpacingDp else 0f) +
+            (if (effectiveConfig.showTranslation) effectiveConfig.fontSizeSp * 0.65f else 0f) +
+            effectiveConfig.lineSpacingDp
+
+        BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+            // Always pin the active line (or topmost simultaneous line) at the exact same vertical position
+            // from the very first line (index 0) through the very last line of the song.
+            val targetOffsetDp = if (compactMode) {
+                12.dp
+            } else {
+                val desiredDp = (estimatedLineHeightDp * 3.0f).coerceIn(190f, 340f).dp
+                val maxSafeDp = (maxHeight * 0.44f).coerceAtLeast(120.dp)
+                desiredDp.coerceAtMost(maxSafeDp)
+            }
+            val targetOffsetPx = if (compactMode) {
+                with(density) { targetOffsetDp.roundToPx() }
+            } else {
+                0
+            }
+
+            LaunchedEffect(scrollAnchorIndex, targetOffsetDp, compactMode, isUserScrolling) {
+                if (!isUserScrolling && scrollAnchorIndex >= 0) {
+                    val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == scrollAnchorIndex }
+                    if (visibleItem != null) {
+                        val delta = (visibleItem.offset - targetOffsetPx).toFloat()
+                        if (abs(delta) > 2f) {
+                            listState.animateScrollBy(
+                                value = delta,
+                                animationSpec = tween(durationMillis = 520, easing = LyricTransitionEasing),
+                            )
+                        }
+                    } else {
+                        listState.animateScrollToItem(
+                            index = scrollAnchorIndex,
+                            scrollOffset = -targetOffsetPx,
+                        )
+                    }
+                }
+            }
 
         val topPadding = if (compactMode) 6.dp else targetOffsetDp
         val bottomPadding = if (compactMode) 18.dp else (maxHeight - targetOffsetDp).coerceAtLeast(240.dp)
@@ -222,9 +254,13 @@ fun DynamicLyricsView(
                 distance == 1 -> if (compactMode) 0.94f else 0.92f
                 else -> if (compactMode) 0.90f else 0.87f
             }
+            val lineFloatSpec = tween<Float>(
+                durationMillis = LYRIC_TRANSITION_DURATION_MS,
+                easing = LyricTransitionEasing,
+            )
             val scale by animateFloatAsState(
                 targetValue = targetScale,
-                animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessLow),
+                animationSpec = lineFloatSpec,
                 label = "line_scale",
             )
 
@@ -237,18 +273,27 @@ fun DynamicLyricsView(
             }
             val alpha by animateFloatAsState(
                 targetValue = targetAlpha,
-                animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+                animationSpec = lineFloatSpec,
                 label = "line_alpha",
             )
 
-            val targetBlurRadius = if (effectiveConfig.blurInactiveLines && !isActive && !showGapCountdownHere && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val targetBlurRadius = if (
+                effectiveConfig.blurInactiveLines &&
+                !isUserScrolling &&
+                !isActive &&
+                !showGapCountdownHere &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            ) {
                 (distance.coerceAtMost(3) * 1.15f).dp
             } else {
                 0.dp
             }
             val blurRadius by animateDpAsState(
                 targetValue = targetBlurRadius,
-                animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+                animationSpec = tween(
+                    durationMillis = LYRIC_TRANSITION_DURATION_MS,
+                    easing = LyricTransitionEasing,
+                ),
                 label = "line_blur",
             )
 
@@ -258,20 +303,31 @@ fun DynamicLyricsView(
                 else -> 0f
             }
 
+            var rememberedGap by remember { mutableStateOf<LyricGap?>(null) }
+            if (showGapCountdownHere && activeGap != null) {
+                rememberedGap = activeGap
+            }
+
             Column(modifier = Modifier.fillMaxWidth()) {
                 AnimatedVisibility(
                     visible = showGapCountdownHere && activeGap != null,
-                    enter = fadeIn(tween(340, easing = FastOutSlowInEasing)) + expandVertically(tween(380, easing = FastOutSlowInEasing)),
-                    exit = fadeOut(tween(220, easing = FastOutSlowInEasing)) + shrinkVertically(tween(260, easing = FastOutSlowInEasing)),
+                    enter = fadeIn(tween(LYRIC_TRANSITION_DURATION_MS, easing = LyricTransitionEasing)) +
+                        expandVertically(tween(LYRIC_TRANSITION_DURATION_MS, easing = LyricTransitionEasing)),
+                    exit = fadeOut(tween(LYRIC_TRANSITION_DURATION_MS, easing = LyricTransitionEasing)) +
+                        shrinkVertically(tween(LYRIC_TRANSITION_DURATION_MS, easing = LyricTransitionEasing)),
                 ) {
-                    activeGap?.let { gap ->
+                    val gapToRender = if (showGapCountdownHere && activeGap != null) activeGap else rememberedGap
+                    gapToRender?.let { gap ->
                         LyricGapCountdownRow(
                             gap = gap,
                             positionMs = adjustedPositionMs,
                             accentColor = palette.activeStart,
                             alignment = effectiveConfig.alignment,
                             alignEnd = line.isRightAligned,
-                            onSkipToNextLine = { onSeekToLine(gap.endMs) },
+                            onSkipToNextLine = {
+                                isUserScrolling = false
+                                onSeekToLine(gap.endMs)
+                            },
                             modifier = Modifier.padding(bottom = 12.dp),
                         )
                     }
@@ -289,6 +345,7 @@ fun DynamicLyricsView(
                         .then(if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier)
                         .clip(RoundedCornerShape(16.dp))
                         .clickable {
+                            isUserScrolling = false
                             val handler = onTapLineOverride ?: onSeekToLine
                             handler(line.startMs)
                         }

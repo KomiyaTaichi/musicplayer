@@ -155,6 +155,14 @@ fun LyriconHubScreen(
                         )
                     }
                 }
+                HorizontalDivider(color = dividerColor)
+                LyriconToggleRow(
+                    title = "歌詞頁常亮顯示",
+                    subtitle = "停留於歌詞頁面時保持螢幕喚醒不自動熄滅",
+                    checked = styleConfig.keepScreenOnOnLyrics,
+                    onCheckedChange = { onUpdateConfig(styleConfig.copy(keepScreenOnOnLyrics = it)) },
+                    testTag = "settings_switch_keep_screen_on_lyrics",
+                )
             }
         }
 

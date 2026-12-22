@@ -188,28 +188,46 @@ class PlayerFeaturesTest {
     }
 
     @Test
-    fun heldWordScale_activatesAtOneSecondAndCapsAtOnePointTwo() {
+    fun heldWordScale_activatesAtOneSecondAndCapsAtOnePointOneFour() {
         assertEquals(1f, calculateHeldWordScale(true, true, 0.5f, 999L), 0.0001f)
         assertEquals(1f, calculateHeldWordScale(false, true, 0.5f, 3000L), 0.0001f)
 
         val oneSecScale = calculateHeldWordScale(true, true, 0.5f, 1000L)
         assertTrue("Expected > 1.05f for 1s held word, got $oneSecScale", oneSecScale > 1.05f)
-        assertTrue("Expected <= 1.2f for 1s held word, got $oneSecScale", oneSecScale <= 1.2f)
+        assertTrue("Expected <= 1.14f for 1s held word, got $oneSecScale", oneSecScale <= 1.14f)
 
         val veryLongScale = calculateHeldWordScale(true, true, 0.5f, 10_000L)
-        assertEquals(1.2f, veryLongScale, 0.0001f)
+        assertEquals(1.14f, veryLongScale, 0.0001f)
     }
 
     @Test
-    fun wordFloatLift_settlesSlightlyHigherThanOriginalBaseline() {
+    fun wordFloatLift_settlesNoticeablyHigherThanOriginalBaseline() {
         val maxLift = 10f
         assertEquals(0f, calculateUnitLiftPx(true, true, 0f, maxLift), 0.001f)
         val peak = calculateUnitLiftPx(true, true, 0.5f, maxLift)
         val settled = calculateUnitLiftPx(true, true, 1f, maxLift)
 
         assertEquals(-10f, peak, 0.05f)
-        assertTrue("Final resting height must be slightly higher (more negative Y) than 0f, got $settled", settled < 0f)
+        assertTrue("Final resting height must be noticeably higher (more negative Y) than 0f, got $settled", settled <= -6f)
         assertTrue("Final resting height must settle below peak height, got $settled vs $peak", settled > peak)
+    }
+
+    @Test
+    fun lyricLine_distinctTranslation_omitsWhenIdenticalToPlainText() {
+        val sameLine = com.example.model.LyricLine(
+            index = 0,
+            startMs = 0L,
+            endMs = 2000L,
+            segments = listOf(com.example.model.LyricSegment(text = "Hello world", startMs = 0L, endMs = 2000L)),
+            translation = "Hello world",
+        )
+        assertNull(sameLine.distinctTranslation)
+
+        val sameWithWhitespace = sameLine.copy(translation = "  Hello world  ")
+        assertNull(sameWithWhitespace.distinctTranslation)
+
+        val differentLine = sameLine.copy(translation = "你好世界")
+        assertEquals("你好世界", differentLine.distinctTranslation)
     }
 
     @Test

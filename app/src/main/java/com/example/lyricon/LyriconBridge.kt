@@ -320,7 +320,7 @@ class LyriconBridge(private val context: Context) {
 
         val previewText = activeLine?.plainText.orEmpty()
         val previewTranslation = if (config.lyriconPushTranslation) {
-            activeLine?.translation.orEmpty()
+            activeLine?.distinctTranslation.orEmpty()
         } else {
             ""
         }
@@ -520,7 +520,7 @@ class LyriconBridge(private val context: Context) {
                         words = wordList,
                         secondary = null,
                         secondaryWords = emptyList(),
-                        translation = if (config.lyriconPushTranslation) line.translation else null,
+                        translation = if (config.lyriconPushTranslation) line.distinctTranslation else null,
                         translationWords = emptyList(),
                         roma = romaText,
                     )

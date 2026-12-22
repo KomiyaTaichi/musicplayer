@@ -23,6 +23,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FormatAlignCenter
 import androidx.compose.material.icons.rounded.FormatAlignLeft
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.VerticalAlignBottom
+import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,6 +50,7 @@ import com.example.model.LyricPresetId
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
+import com.example.model.RubyPosition
 import com.example.ui.theme.LocalIsDarkTheme
 import kotlin.math.roundToInt
 
@@ -256,6 +259,43 @@ fun LyricStyleSheet(
                 onValueChange = { onUpdate(config.copy(rubySizeRatio = it)) },
             )
 
+            // Ruby spacing slider (0 - 35 dp)
+            StyleSliderRow(
+                label = "注音與原文間距",
+                valueLabel = "${config.rubySpacingDp.roundToInt()} dp",
+                value = config.rubySpacingDp.coerceIn(0f, 35f),
+                range = 0f..35f,
+                accent = accent,
+                onValueChange = { onUpdate(config.copy(rubySpacingDp = it)) },
+            )
+
+            // Ruby position toggle (above / below)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("注音位置", style = MaterialTheme.typography.bodyLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AlignmentChip(
+                        label = "上方",
+                        icon = Icons.Rounded.VerticalAlignTop,
+                        selected = config.rubyPosition == RubyPosition.OVER,
+                        accent = accent,
+                        onClick = { onUpdate(config.copy(rubyPosition = RubyPosition.OVER)) },
+                        testTag = "ruby_position_over",
+                    )
+                    AlignmentChip(
+                        label = "下方",
+                        icon = Icons.Rounded.VerticalAlignBottom,
+                        selected = config.rubyPosition == RubyPosition.UNDER,
+                        accent = accent,
+                        onClick = { onUpdate(config.copy(rubyPosition = RubyPosition.UNDER)) },
+                        testTag = "ruby_position_under",
+                    )
+                }
+            }
+
             // Line spacing slider (0 - 75 dp)
             StyleSliderRow(
                 label = "行距留白",
@@ -349,6 +389,13 @@ fun LyricStyleSheet(
             StyleSwitchRow("非當前行景深模糊", config.blurInactiveLines) {
                 onUpdate(config.copy(blurInactiveLines = it))
             }
+            StyleSwitchRow(
+                label = "歌詞頁常亮顯示",
+                checked = config.keepScreenOnOnLyrics,
+                testTag = "switch_keep_screen_on_lyrics",
+            ) {
+                onUpdate(config.copy(keepScreenOnOnLyrics = it))
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
         }
@@ -409,13 +456,15 @@ private fun StyleSliderRow(
 private fun StyleSwitchRow(
     label: String,
     checked: Boolean,
+    testTag: String? = null,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable { onCheckedChange(!checked) },
+            .clickable { onCheckedChange(!checked) }
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -431,6 +480,7 @@ private fun AlignmentChip(
     selected: Boolean,
     accent: Color,
     onClick: () -> Unit,
+    testTag: String? = null,
 ) {
     val isDark = LocalIsDarkTheme.current
     val unselectedColor = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
@@ -448,7 +498,8 @@ private fun AlignmentChip(
                 RoundedCornerShape(12.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 12.dp)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {

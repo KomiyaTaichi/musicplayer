@@ -68,6 +68,13 @@ data class LyricLine(
         get() = segments.size > 1 && segments.any { it.startMs != startMs || it.endMs != endMs }
 
     val durationMs: Long get() = (endMs - startMs).coerceAtLeast(1L)
+
+    /** Returns [translation] unless it is blank or identical to [plainText]. */
+    val distinctTranslation: String?
+        get() {
+            val trimmedTranslation = translation?.trim().takeIf { !it.isNullOrEmpty() } ?: return null
+            return if (trimmedTranslation == plainText.trim()) null else translation
+        }
 }
 
 @Immutable
@@ -245,6 +252,8 @@ data class LyricStyleConfig(
     val fontSizeSp: Float = 26f,
     val fontWeight: Int = 600,
     val rubySizeRatio: Float = 0.44f,
+    val rubySpacingDp: Float = 0f,
+    val rubyPosition: RubyPosition = RubyPosition.OVER,
     val lineSpacingDp: Float = 26f,
     val showRuby: Boolean = true,
     val showTranslation: Boolean = true,
@@ -252,6 +261,7 @@ data class LyricStyleConfig(
     val showSongPart: Boolean = true,
     val karaokeSweepEnabled: Boolean = true,
     val blurInactiveLines: Boolean = true,
+    val keepScreenOnOnLyrics: Boolean = false,
     val glowIntensity: Float = 0.72f,
     val alignment: LyricAlignment = LyricAlignment.START,
     val preset: LyricPresetId = LyricPresetId.COVER_DYNAMIC,
