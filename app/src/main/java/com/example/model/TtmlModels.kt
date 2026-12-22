@@ -248,6 +248,57 @@ enum class ThemeMode {
 }
 
 @Immutable
+data class LyricVisualStyle(
+    val fontSizeSp: Float = 26f,
+    val fontWeight: Int = 600,
+    val rubySizeRatio: Float = 0.44f,
+    val rubySpacingDp: Float = 0f,
+    val rubyPosition: RubyPosition = RubyPosition.OVER,
+    val lineSpacingDp: Float = 26f,
+    val showRuby: Boolean = true,
+    val showTranslation: Boolean = true,
+    val showRomanization: Boolean = false,
+    val showSongPart: Boolean = true,
+    val karaokeSweepEnabled: Boolean = true,
+    val blurInactiveLines: Boolean = true,
+    val glowIntensity: Float = 0.72f,
+    val alignment: LyricAlignment = LyricAlignment.START,
+    val preset: LyricPresetId = LyricPresetId.COVER_DYNAMIC,
+    val lyricOffsetMs: Long = 0L,
+    val activeLinePositionFraction: Float = DEFAULT_ACTIVE_LINE_POS,
+) {
+    companion object {
+        const val MIN_FONT_SIZE_SP = 18f
+        const val MIN_MINI_FONT_SIZE_SP = 12f
+        const val MAX_FONT_SIZE_SP = 75f
+        const val MIN_FONT_WEIGHT = 100
+        const val MAX_FONT_WEIGHT = 900
+        const val MIN_RUBY_RATIO = 0.25f
+        const val MAX_RUBY_RATIO = 1.0f
+        const val MIN_RUBY_SPACING_DP = -15f
+        const val MAX_RUBY_SPACING_DP = 35f
+        const val MIN_LINE_SPACING_DP = 0f
+        const val MAX_LINE_SPACING_DP = 75f
+        const val MIN_GLOW_INTENSITY = 0f
+        const val MAX_GLOW_INTENSITY = 2.0f
+        const val MIN_ACTIVE_LINE_POS = 0.05f
+        const val MAX_ACTIVE_LINE_POS = 0.75f
+        const val DEFAULT_ACTIVE_LINE_POS = 0.34f
+        const val DEFAULT_MINI_ACTIVE_LINE_POS = 0.26f
+        const val MIN_OFFSET_MS = -5000L
+        const val MAX_OFFSET_MS = 5000L
+
+        fun defaultMini(): LyricVisualStyle = LyricVisualStyle(
+            fontSizeSp = 19f,
+            lineSpacingDp = 12f,
+            showSongPart = false,
+            blurInactiveLines = false,
+            activeLinePositionFraction = DEFAULT_MINI_ACTIVE_LINE_POS,
+        )
+    }
+}
+
+@Immutable
 data class LyricStyleConfig(
     val fontSizeSp: Float = 26f,
     val fontWeight: Int = 600,
@@ -262,6 +313,8 @@ data class LyricStyleConfig(
     val karaokeSweepEnabled: Boolean = true,
     val blurInactiveLines: Boolean = true,
     val keepScreenOnOnLyrics: Boolean = false,
+    val playButtonSolidColor: Boolean = false,
+    val loadOriginalCover: Boolean = false,
     val glowIntensity: Float = 0.72f,
     val alignment: LyricAlignment = LyricAlignment.START,
     val preset: LyricPresetId = LyricPresetId.COVER_DYNAMIC,
@@ -270,7 +323,56 @@ data class LyricStyleConfig(
     val lyriconPushTranslation: Boolean = true,
     val lyriconWordByWord: Boolean = true,
     val lyricOffsetMs: Long = 0L,
-)
+    val activeLinePositionFraction: Float = LyricVisualStyle.DEFAULT_ACTIVE_LINE_POS,
+    val miniFollowFullStyle: Boolean = true,
+    val miniStyle: LyricVisualStyle = LyricVisualStyle.defaultMini(),
+) {
+    fun extractFullVisualStyle(): LyricVisualStyle = LyricVisualStyle(
+        fontSizeSp = fontSizeSp,
+        fontWeight = fontWeight,
+        rubySizeRatio = rubySizeRatio,
+        rubySpacingDp = rubySpacingDp,
+        rubyPosition = rubyPosition,
+        lineSpacingDp = lineSpacingDp,
+        showRuby = showRuby,
+        showTranslation = showTranslation,
+        showRomanization = showRomanization,
+        showSongPart = showSongPart,
+        karaokeSweepEnabled = karaokeSweepEnabled,
+        blurInactiveLines = blurInactiveLines,
+        glowIntensity = glowIntensity,
+        alignment = alignment,
+        preset = preset,
+        lyricOffsetMs = lyricOffsetMs,
+        activeLinePositionFraction = activeLinePositionFraction,
+    )
+
+    fun withFullVisualStyle(style: LyricVisualStyle): LyricStyleConfig = copy(
+        fontSizeSp = style.fontSizeSp,
+        fontWeight = style.fontWeight,
+        rubySizeRatio = style.rubySizeRatio,
+        rubySpacingDp = style.rubySpacingDp,
+        rubyPosition = style.rubyPosition,
+        lineSpacingDp = style.lineSpacingDp,
+        showRuby = style.showRuby,
+        showTranslation = style.showTranslation,
+        showRomanization = style.showRomanization,
+        showSongPart = style.showSongPart,
+        karaokeSweepEnabled = style.karaokeSweepEnabled,
+        blurInactiveLines = style.blurInactiveLines,
+        glowIntensity = style.glowIntensity,
+        alignment = style.alignment,
+        preset = style.preset,
+        lyricOffsetMs = style.lyricOffsetMs,
+        activeLinePositionFraction = style.activeLinePositionFraction,
+    )
+
+    fun effectiveMiniStyleConfig(): LyricStyleConfig = if (miniFollowFullStyle) {
+        this
+    } else {
+        withFullVisualStyle(miniStyle)
+    }
+}
 
 @Immutable
 data class TrackItem(

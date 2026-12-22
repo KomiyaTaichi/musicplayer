@@ -6,6 +6,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -47,8 +49,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +95,7 @@ fun NowPlayingScreen(
     onImportAudio: () -> Unit,
     modifier: Modifier = Modifier,
     resolvedPalette: LyricThemePalette? = null,
+    miniResolvedPalette: LyricThemePalette? = null,
     playbackMode: PlaybackMode = PlaybackMode.LIST_LOOP,
     onSelectPlaybackMode: (PlaybackMode) -> Unit = {},
 ) {
@@ -163,6 +169,7 @@ fun NowPlayingScreen(
                         secondaryAccent = secondaryColor,
                         showingLyrics = true,
                         showViewToggle = false,
+                        useSolidPlayButton = styleConfig.playButtonSolidColor,
                         playbackMode = playbackMode,
                         onSelectPlaybackMode = onSelectPlaybackMode,
                         onSeek = onSeek,
@@ -249,14 +256,41 @@ fun NowPlayingScreen(
                             resolvedPalette = palette,
                         )
                     } else {
+                        val hasLyrics = document != null && document.lines.isNotEmpty()
+                        var renderedDocument by remember { mutableStateOf(document) }
+                        if (hasLyrics) {
+                            renderedDocument = document
+                        }
+                        val animDuration = 440
+                        val topFraction by animateFloatAsState(
+                            targetValue = if (hasLyrics) 0f else 0.5f,
+                            animationSpec = tween(durationMillis = animDuration, easing = FastOutSlowInEasing),
+                            label = "cover_center_top_fraction",
+                        )
+                        val coverTopPadding by animateDpAsState(
+                            targetValue = if (hasLyrics) 20.dp else 8.dp,
+                            animationSpec = tween(durationMillis = animDuration, easing = FastOutSlowInEasing),
+                            label = "cover_top_padding",
+                        )
+                        val lyricsGapHeight by animateDpAsState(
+                            targetValue = if (hasLyrics) 14.dp else 0.dp,
+                            animationSpec = tween(durationMillis = animDuration, easing = FastOutSlowInEasing),
+                            label = "cover_lyrics_gap",
+                        )
+                        val bottomWeight = (1f - topFraction).coerceAtLeast(0.001f)
+
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = 24.dp)
-                                .padding(top = 20.dp, bottom = 8.dp),
+                                .padding(top = coverTopPadding, bottom = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Top,
                         ) {
+                            if (topFraction > 0.001f) {
+                                Spacer(modifier = Modifier.weight(topFraction))
+                            }
+
                             HeroCoverStage(
                                 track = track,
                                 isPlaying = isPlaying,
@@ -272,27 +306,42 @@ fun NowPlayingScreen(
                                 onOpenTtmlInspector = onOpenTtmlInspector,
                             )
 
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(lyricsGapHeight))
 
                             // Fixed transparent multi-line lyrics area spanning metadata header down to playback bar
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .weight(1f)
+                                    .weight(bottomWeight)
                                     .background(Color.Transparent),
                             ) {
-                                DynamicLyricsView(
-                                    document = document,
-                                    positionMs = positionMs,
-                                    styleConfig = styleConfig,
-                                    onSeekToLine = onSeek,
-                                    onOpenImporter = onOpenTtmlInspector,
-                                    resolvedPalette = palette,
-                                    compactMode = true,
-                                    showEmptyState = false,
-                                    onTapLineOverride = { onToggleView() },
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = hasLyrics,
+                                    enter = fadeIn(tween(durationMillis = animDuration, easing = FastOutSlowInEasing)) +
+                                        slideInVertically(tween(durationMillis = animDuration, easing = FastOutSlowInEasing)) { it / 4 },
+                                    exit = fadeOut(tween(durationMillis = 320, easing = FastOutSlowInEasing)) +
+                                        slideOutVertically(tween(durationMillis = 320, easing = FastOutSlowInEasing)) { it / 4 },
                                     modifier = Modifier.fillMaxSize(),
-                                )
+                                ) {
+                                    val miniConfig = styleConfig.effectiveMiniStyleConfig()
+                                    val miniPalette = if (styleConfig.miniFollowFullStyle) {
+                                        palette
+                                    } else {
+                                        miniResolvedPalette ?: LyricStylePresets.byId(miniConfig.preset)
+                                    }
+                                    DynamicLyricsView(
+                                        document = renderedDocument,
+                                        positionMs = positionMs,
+                                        styleConfig = miniConfig,
+                                        onSeekToLine = onSeek,
+                                        onOpenImporter = onOpenTtmlInspector,
+                                        resolvedPalette = miniPalette,
+                                        compactMode = true,
+                                        showEmptyState = false,
+                                        onTapLineOverride = { onToggleView() },
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
                             }
                         }
                     }
@@ -308,6 +357,7 @@ fun NowPlayingScreen(
                     secondaryAccent = secondaryColor,
                     showingLyrics = showingLyrics,
                     showViewToggle = true,
+                    useSolidPlayButton = styleConfig.playButtonSolidColor,
                     playbackMode = playbackMode,
                     onSelectPlaybackMode = onSelectPlaybackMode,
                     onSeek = onSeek,
@@ -396,15 +446,22 @@ private fun CompactTrackHeader(
     ) {
         Box(
             modifier = Modifier
-                .size(50.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(68.dp)
+                .clip(RoundedCornerShape(14.dp))
                 .clickable(onClick = onCoverClick)
                 .testTag("compact_cover_thumbnail"),
         ) {
-            TrackCoverImage(track = track, contentDescription = "切換至封面視圖")
+            TrackCoverImage(
+                track = track,
+                contentDescription = "切換至封面視圖",
+                allowOriginalSize = true,
+            )
         }
 
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
                 text = track.title,
                 style = MaterialTheme.typography.titleMedium,
@@ -436,6 +493,13 @@ private fun CompactTrackHeader(
                     )
                 }
             }
+            Text(
+                text = track.album.ifBlank { "未知專輯" },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
 
         IconButton(

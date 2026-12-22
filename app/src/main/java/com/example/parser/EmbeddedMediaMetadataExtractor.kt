@@ -107,6 +107,51 @@ object EmbeddedMediaMetadataExtractor {
         )
     }
 
+    /**
+     * Extracts and caches raw embedded cover artwork bytes without downsampling or re-encoding,
+     * used when the user enables original-resolution cover loading on MediaStore tracks.
+     */
+    fun extractOriginalCover(context: Context, uri: Uri, trackId: String): String? {
+        val dir = File(context.filesDir, "covers").apply { mkdirs() }
+        val safeKey = "orig_${trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_")}"
+        for (ext in listOf("png", "jpg")) {
+            val cached = File(dir, "$safeKey.$ext")
+            if (cached.exists() && cached.length() > 0L) {
+                return Uri.fromFile(cached).toString()
+            }
+        }
+
+        val retriever = MediaMetadataRetriever()
+        var coverBytes: ByteArray? = null
+        runCatching {
+            retriever.setDataSource(context, uri)
+            coverBytes = retriever.embeddedPicture
+        }
+        runCatching { retriever.release() }
+
+        if (coverBytes == null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val header = readUpTo(stream, MAX_SCAN_BYTES)
+                    coverBytes = when {
+                        header.startsWithAscii("ID3") -> parseId3v2(header).coverBytes
+                        header.startsWithAscii("fLaC") -> parseFlac(header).coverBytes
+                        header.size >= 12 &&
+                            header[4] == 'f'.code.toByte() &&
+                            header[5] == 't'.code.toByte() &&
+                            header[6] == 'y'.code.toByte() &&
+                            header[7] == 'p'.code.toByte() -> {
+                            parseMp4Atoms(header).coverBytes ?: parseMp4FromFileDescriptor(context, uri)?.coverBytes
+                        }
+                        else -> null
+                    }
+                }
+            }
+        }
+
+        return coverBytes?.let { saveCoverToFiles(context, safeKey, it) }
+    }
+
     private data class TagParseResult(
         val lyrics: String? = null,
         val coverBytes: ByteArray? = null,

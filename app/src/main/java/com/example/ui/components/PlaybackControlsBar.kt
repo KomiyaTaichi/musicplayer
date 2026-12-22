@@ -15,11 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FormatListNumbered
-import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -48,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -64,6 +63,7 @@ fun PlaybackControlsBar(
     secondaryAccent: Color,
     showingLyrics: Boolean,
     showViewToggle: Boolean,
+    useSolidPlayButton: Boolean = false,
     playbackMode: PlaybackMode = PlaybackMode.LIST_LOOP,
     onSelectPlaybackMode: (PlaybackMode) -> Unit = {},
     onSeek: (Long) -> Unit,
@@ -143,6 +143,20 @@ fun PlaybackControlsBar(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
+            Text(
+                text = TtmlTimeParser.formatTimestamp(safeDuration),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Box {
                 IconButton(
                     onClick = { showModeMenu = true },
@@ -152,7 +166,7 @@ fun PlaybackControlsBar(
                         imageVector = modeIcon,
                         contentDescription = "${stringResource(R.string.cd_playback_mode)}: $modeLabel",
                         tint = accentColor,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
                 DropdownMenu(
@@ -192,36 +206,6 @@ fun PlaybackControlsBar(
                 }
             }
 
-            Text(
-                text = TtmlTimeParser.formatTimestamp(safeDuration),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(2.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (showViewToggle) {
-                IconButton(
-                    onClick = onToggleView,
-                    modifier = Modifier.testTag("toggle_cover_lyrics_button"),
-                ) {
-                    Icon(
-                        imageVector = if (showingLyrics) Icons.Rounded.Album else Icons.Rounded.Lyrics,
-                        contentDescription = if (showingLyrics) stringResource(R.string.action_show_cover) else stringResource(R.string.action_show_lyrics),
-                        tint = if (showingLyrics) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            } else {
-                Spacer(modifier = Modifier.size(48.dp))
-            }
-
             IconButton(
                 onClick = onPrevious,
                 modifier = Modifier.testTag("prev_track_button"),
@@ -243,19 +227,29 @@ fun PlaybackControlsBar(
                     .scale(playScale)
                     .testTag("play_pause_button"),
             ) {
+                val buttonModifier = if (useSolidPlayButton) {
+                    Modifier.background(accentColor, CircleShape)
+                } else {
+                    Modifier.background(
+                        Brush.linearGradient(listOf(accentColor, secondaryAccent)),
+                        CircleShape,
+                    )
+                }
+                val averageLuminance = if (useSolidPlayButton) {
+                    accentColor.luminance()
+                } else {
+                    (accentColor.luminance() + secondaryAccent.luminance()) * 0.5f
+                }
+                val playIconTint = if (averageLuminance < 0.35f) Color.White else Color(0xFF07090F)
                 Box(
-                    modifier = Modifier
-                        .background(
-                            Brush.linearGradient(listOf(accentColor, secondaryAccent)),
-                            CircleShape,
-                        )
+                    modifier = buttonModifier
                         .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (isPlaying) stringResource(R.string.action_pause) else stringResource(R.string.action_play),
-                        tint = Color(0xFF07090F),
+                        tint = playIconTint,
                         modifier = Modifier.size(36.dp),
                     )
                 }

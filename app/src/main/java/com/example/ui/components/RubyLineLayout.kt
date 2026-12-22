@@ -14,7 +14,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -338,7 +337,7 @@ fun RubyLyricLineContent(
     val fontWeight = FontWeight(if (isActive) activeWeightValue else inactiveWeightValue)
     val density = LocalDensity.current
     val maxLiftPx = remember(density) { with(density) { 3.0.dp.toPx() } }
-    val rubySpacing = styleConfig.rubySpacingDp.coerceIn(0f, 35f).dp
+    val rubySpacing = styleConfig.rubySpacingDp.coerceIn(-15f, 35f).dp
     val effectiveRubyPosition = styleConfig.rubyPosition
 
     Column(
@@ -614,7 +613,7 @@ private fun BaseTextToken(
         textAlign = TextAlign.Center,
         maxLines = 1,
         softWrap = false,
-        modifier = modifier.drawWithContent { drawContent() },
+        modifier = modifier,
     )
 }
 
@@ -706,9 +705,7 @@ private fun RubyAnnotationText(
         textAlign = TextAlign.Center,
         maxLines = 1,
         softWrap = false,
-        modifier = Modifier
-            .padding(horizontal = 1.dp)
-            .drawWithContent { drawContent() },
+        modifier = Modifier.padding(horizontal = 1.dp),
     )
 }
 

@@ -436,4 +436,76 @@ class PlayerFeaturesTest {
         assertEquals(PlaybackMode.entries.first(), visited.last())
         assertEquals(PlaybackMode.entries.size, visited.dropLast(1).toSet().size)
     }
+
+    @Test
+    fun miniLyricStyle_followsFullOrUsesIndependentConfig() {
+        val customMini = com.example.model.LyricVisualStyle(
+            fontSizeSp = 15f,
+            fontWeight = 500,
+            rubySizeRatio = 0.35f,
+            rubySpacingDp = -4f,
+            lineSpacingDp = 8f,
+            showSongPart = false,
+            showRuby = false,
+            blurInactiveLines = true,
+            activeLinePositionFraction = 0.50f,
+            preset = com.example.model.LyricPresetId.WARM_VINYL,
+            lyricOffsetMs = -200L,
+        )
+        val followConfig = LyricStyleConfig(
+            fontSizeSp = 32f,
+            activeLinePositionFraction = 0.42f,
+            miniFollowFullStyle = true,
+            miniStyle = customMini,
+        )
+        val effectiveFollow = followConfig.effectiveMiniStyleConfig()
+        assertEquals(32f, effectiveFollow.fontSizeSp, 0.001f)
+        assertEquals(0.42f, effectiveFollow.activeLinePositionFraction, 0.001f)
+        assertEquals(com.example.model.LyricPresetId.COVER_DYNAMIC, effectiveFollow.preset)
+
+        val independentConfig = followConfig.copy(miniFollowFullStyle = false)
+        val effectiveMini = independentConfig.effectiveMiniStyleConfig()
+        assertEquals(15f, effectiveMini.fontSizeSp, 0.001f)
+        assertEquals(500, effectiveMini.fontWeight)
+        assertEquals(-4f, effectiveMini.rubySpacingDp, 0.001f)
+        assertEquals(0.50f, effectiveMini.activeLinePositionFraction, 0.001f)
+        assertEquals(com.example.model.LyricPresetId.WARM_VINYL, effectiveMini.preset)
+        assertEquals(-200L, effectiveMini.lyricOffsetMs)
+        assertEquals(false, effectiveMini.showRuby)
+        assertEquals(true, effectiveMini.blurInactiveLines)
+    }
+
+    @Test
+    fun lyriconBridge_pushRuby_appliesDirectlyToMainTextAndWords() {
+        val doc = com.example.model.TtmlDocument(
+            metadata = com.example.model.TtmlMetadata(),
+            lines = listOf(
+                com.example.model.LyricLine(
+                    index = 0,
+                    startMs = 0L,
+                    endMs = 3000L,
+                    segments = listOf(
+                        com.example.model.LyricSegment(text = "夜", startMs = 0L, endMs = 1500L, ruby = "よる"),
+                        com.example.model.LyricSegment(text = "空", startMs = 1500L, endMs = 3000L, ruby = "ぞら"),
+                    ),
+                    romanization = "yoruzora",
+                )
+            ),
+        )
+        val withRuby = LyriconBridge.buildRichLyricLinesWithCountdowns(
+            document = doc,
+            config = LyricStyleConfig(lyriconPushRuby = true, lyriconWordByWord = true, showRomanization = false),
+        )
+        assertEquals(1, withRuby.size)
+        assertEquals("夜(よる)空(ぞら)", withRuby[0].text)
+        assertEquals(listOf("夜(よる)", "空(ぞら)"), withRuby[0].words?.map { it.text })
+        assertNull(withRuby[0].roma)
+
+        val withRubyAndRoma = LyriconBridge.buildRichLyricLinesWithCountdowns(
+            document = doc,
+            config = LyricStyleConfig(lyriconPushRuby = true, lyriconWordByWord = true, showRomanization = true),
+        )
+        assertEquals("夜(よる)空(ぞら)", withRubyAndRoma[0].text)
+        assertEquals("yoruzora", withRubyAndRoma[0].roma)
+    }
 }

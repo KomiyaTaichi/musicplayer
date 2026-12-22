@@ -23,7 +23,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Contrast
-import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Wifi
@@ -38,11 +38,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
@@ -162,6 +165,58 @@ fun LyriconHubScreen(
                     checked = styleConfig.keepScreenOnOnLyrics,
                     onCheckedChange = { onUpdateConfig(styleConfig.copy(keepScreenOnOnLyrics = it)) },
                     testTag = "settings_switch_keep_screen_on_lyrics",
+                )
+                HorizontalDivider(color = dividerColor)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val previewBg = if (styleConfig.playButtonSolidColor) {
+                        Modifier.background(palette.activeStart, CircleShape)
+                    } else {
+                        Modifier.background(Brush.linearGradient(listOf(palette.activeStart, palette.activeEnd)), CircleShape)
+                    }
+                    val previewLum = if (styleConfig.playButtonSolidColor) {
+                        palette.activeStart.luminance()
+                    } else {
+                        (palette.activeStart.luminance() + palette.activeEnd.luminance()) * 0.5f
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .then(previewBg)
+                            .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = if (previewLum < 0.35f) Color.White else Color(0xFF07090F),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        LyriconToggleRow(
+                            title = "播放/暫停按鈕純色",
+                            subtitle = if (styleConfig.playButtonSolidColor) {
+                                "使用單一主題色填充按鈕背景"
+                            } else {
+                                "使用雙色漸層填充按鈕背景"
+                            },
+                            checked = styleConfig.playButtonSolidColor,
+                            onCheckedChange = { onUpdateConfig(styleConfig.copy(playButtonSolidColor = it)) },
+                            testTag = "settings_switch_play_button_solid_color",
+                        )
+                    }
+                }
+                HorizontalDivider(color = dividerColor)
+                LyriconToggleRow(
+                    title = "封面圖加載原圖",
+                    subtitle = "播放頁與歌詞頁以原始解析度載入封面（並優先讀取內嵌原圖），關閉可節省記憶體",
+                    checked = styleConfig.loadOriginalCover,
+                    onCheckedChange = { onUpdateConfig(styleConfig.copy(loadOriginalCover = it)) },
+                    testTag = "settings_switch_load_original_cover",
                 )
             }
         }
@@ -309,8 +364,8 @@ fun LyriconHubScreen(
                 )
                 HorizontalDivider(color = dividerColor)
                 LyriconToggleRow(
-                    title = "附帶注音於副音軌 (Roma)",
-                    subtitle = "保留逐字時間軸與翻譯，同時以 roma 軌道推送注音",
+                    title = "主歌詞附帶注音",
+                    subtitle = "直接將注音套用至詞幕主歌詞中（整行與逐字皆同步顯示）",
                     checked = styleConfig.lyriconPushRuby,
                     onCheckedChange = { onUpdateConfig(styleConfig.copy(lyriconPushRuby = it)) },
                     testTag = "switch_lyricon_ruby",
@@ -355,22 +410,6 @@ fun LyriconHubScreen(
                 InfoRow("SDK 套件", "io.github.proify.lyricon:provider:0.1.70")
                 InfoRow(stringResource(R.string.about_package_label), "com.komiya.music")
                 InfoRow("能力標籤", "\$syllable, \$translation, \$ruby")
-                Row(
-                    modifier = Modifier
-                        .padding(top = 4.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(accent.copy(alpha = 0.10f))
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Icon(Icons.Rounded.Info, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = stringResource(R.string.lyricon_tip),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = onSurface.copy(alpha = 0.85f),
-                    )
-                }
             }
         }
 
@@ -387,6 +426,7 @@ fun LyriconHubScreen(
             ) {
                 Text(stringResource(R.string.about_title), style = MaterialTheme.typography.titleMedium, color = onSurface)
                 Text(stringResource(R.string.app_name), style = MaterialTheme.typography.bodyLarge, color = accent)
+                InfoRow("版本", BuildConfig.VERSION_NAME)
                 Text(
                     stringResource(R.string.app_tagline),
                     style = MaterialTheme.typography.bodyMedium,

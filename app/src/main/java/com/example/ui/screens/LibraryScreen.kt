@@ -54,6 +54,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -119,6 +120,7 @@ fun LibraryScreen(
         if (currentTrackId == null) -1 else tracks.indexOfFirst { it.id == currentTrackId }
     }
     var didAutoLocateOnEntry by remember { mutableStateOf(false) }
+    var handledScrollToTopToken by remember { mutableIntStateOf(scrollToTopToken) }
 
     LaunchedEffect(currentTrackIndex) {
         if (!didAutoLocateOnEntry && currentTrackIndex >= 0 && !showTrashScreen) {
@@ -128,8 +130,11 @@ fun LibraryScreen(
     }
 
     LaunchedEffect(scrollToTopToken) {
-        if (scrollToTopToken > 0 && !showTrashScreen) {
-            listState.animateScrollToItem(0)
+        if (scrollToTopToken > handledScrollToTopToken) {
+            handledScrollToTopToken = scrollToTopToken
+            if (!showTrashScreen) {
+                listState.animateScrollToItem(0)
+            }
         }
     }
 

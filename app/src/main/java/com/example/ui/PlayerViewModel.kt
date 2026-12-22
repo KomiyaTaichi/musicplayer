@@ -37,6 +37,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -45,6 +46,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -129,11 +131,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = ThemeMode.SYSTEM,
     )
 
-    val styleConfig: StateFlow<LyricStyleConfig> = styleRepository.styleConfigFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = LyricStyleConfig(),
-    )
+    private val _styleConfig = MutableStateFlow(LyricStyleConfig())
+    val styleConfig: StateFlow<LyricStyleConfig> = _styleConfig.asStateFlow()
+    private var styleSaveJob: Job? = null
 
     val authorizedFolderUris: StateFlow<Set<String>> = styleRepository.authorizedFolderUrisFlow.stateIn(
         scope = viewModelScope,
@@ -188,15 +188,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             trackRepository.clearLegacyDemoTracks()
         }
-        if (launchRecovery.mode != RecoveryMode.NORMAL_RESUME) {
-            viewModelScope.launch {
+        viewModelScope.launch {
+            if (launchRecovery.mode != RecoveryMode.NORMAL_RESUME) {
                 val restoredStyle = if (launchRecovery.mode == RecoveryMode.SAFE_RESET) {
                     LyricStyleConfig()
                 } else {
                     val persistedBase = styleRepository.styleConfigFlow.first()
                     initialCheckpoint.applyStyleOverrides(persistedBase)
                 }
+                _styleConfig.value = restoredStyle
                 styleRepository.save(restoredStyle)
+            } else {
+                val persisted = styleRepository.styleConfigFlow.first()
+                _styleConfig.value = persisted
             }
         }
         viewModelScope.launch {
@@ -267,14 +271,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
-        // Observe style config for Lyricon initialization & song re-sync
+        // Observe only Lyricon-relevant config fields so dragging visual sliders never triggers IPC churn
         viewModelScope.launch {
-            styleConfig.collect { cfg ->
-                lyriconBridge.initialize(cfg.lyriconEnabled)
-                currentTrack.value?.let { track ->
-                    lyriconBridge.syncSong(track, _currentDocument.value, cfg)
+            styleConfig
+                .distinctUntilChangedBy { cfg ->
+                    listOf(
+                        cfg.lyriconEnabled,
+                        cfg.lyriconPushRuby,
+                        cfg.lyriconPushTranslation,
+                        cfg.lyriconWordByWord,
+                        cfg.showRomanization,
+                    )
                 }
-            }
+                .collect { cfg ->
+                    lyriconBridge.initialize(cfg.lyriconEnabled)
+                    currentTrack.value?.let { track ->
+                        lyriconBridge.syncSong(track, _currentDocument.value, cfg)
+                    }
+                }
         }
 
         // Observe playback position & state to push live Lyricon updates (including 5s+ gap countdown)
@@ -364,14 +378,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun seekTo(targetMs: Long) {
         playbackController.seekTo(targetMs)
         lyriconBridge.onSeek(targetMs)
-        saveCheckpointSync(positionOverrideMs = targetMs)
+        saveCheckpointAsync(positionOverrideMs = targetMs)
     }
 
     fun updateNavigationState(destination: AppDestination, showingLyrics: Boolean) {
         if (lastDestinationName == destination.name && lastShowingLyrics == showingLyrics) return
         lastDestinationName = destination.name
         lastShowingLyrics = showingLyrics
-        saveCheckpointSync()
+        saveCheckpointAsync()
     }
 
     fun consumeRecoveryNotice() {
@@ -383,11 +397,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun saveCheckpointOnBackground() {
+        flushStyleConfig()
         checkpointStore.markCleanExitSync(buildCurrentCheckpoint())
     }
 
     fun recordCrashSync(throwable: Throwable) {
         checkpointStore.markCrashedSync(throwable)
+    }
+
+    private fun saveCheckpointAsync(
+        trackIdOverride: String? = currentTrack.value?.id ?: _currentTrackId.value,
+        positionOverrideMs: Long = positionMs.value,
+    ) {
+        checkpointStore.saveCurrentCheckpointAsync(
+            buildCurrentCheckpoint(
+                trackIdOverride = trackIdOverride,
+                positionOverrideMs = positionOverrideMs,
+            )
+        )
     }
 
     private fun saveCheckpointSync(
@@ -486,13 +513,29 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateStyleConfig(newConfig: LyricStyleConfig) {
-        viewModelScope.launch {
+        _styleConfig.value = newConfig
+        styleSaveJob?.cancel()
+        styleSaveJob = viewModelScope.launch {
+            delay(180L)
             styleRepository.save(newConfig)
         }
     }
 
+    fun flushStyleConfig() {
+        styleSaveJob?.cancel()
+        val snapshot = _styleConfig.value
+        styleSaveJob = viewModelScope.launch {
+            styleRepository.save(snapshot)
+        }
+    }
+
     fun resetStyleConfig() {
-        updateStyleConfig(LyricStyleConfig())
+        val defaults = LyricStyleConfig()
+        _styleConfig.value = defaults
+        styleSaveJob?.cancel()
+        styleSaveJob = viewModelScope.launch {
+            styleRepository.save(defaults)
+        }
         _toastMessage.tryEmit("已恢復預設歌詞樣式")
     }
 

@@ -16,6 +16,7 @@ import com.example.model.LibrarySortOption
 import com.example.model.LyricAlignment
 import com.example.model.LyricPresetId
 import com.example.model.LyricStyleConfig
+import com.example.model.LyricVisualStyle
 import com.example.model.PlaybackMode
 import com.example.model.RubyPosition
 import com.example.model.SortDirection
@@ -41,14 +42,37 @@ class StylePreferencesRepository(private val context: Context) {
         val KARAOKE_SWEEP = booleanPreferencesKey("karaoke_sweep")
         val BLUR_INACTIVE = booleanPreferencesKey("blur_inactive")
         val KEEP_SCREEN_ON_LYRICS = booleanPreferencesKey("keep_screen_on_lyrics")
+        val PLAY_BUTTON_SOLID_COLOR = booleanPreferencesKey("play_button_solid_color")
+        val LOAD_ORIGINAL_COVER = booleanPreferencesKey("load_original_cover")
         val GLOW_INTENSITY = floatPreferencesKey("glow_intensity")
         val ALIGNMENT = stringPreferencesKey("alignment")
         val PRESET = stringPreferencesKey("preset")
+        val ACTIVE_LINE_POS = floatPreferencesKey("active_line_pos")
         val LYRICON_ENABLED = booleanPreferencesKey("lyricon_enabled")
         val LYRICON_PUSH_RUBY = booleanPreferencesKey("lyricon_push_ruby")
         val LYRICON_PUSH_TRANSLATION = booleanPreferencesKey("lyricon_push_translation")
         val LYRICON_WORD_BY_WORD = booleanPreferencesKey("lyricon_word_by_word")
         val LYRIC_OFFSET_MS = longPreferencesKey("lyric_offset_ms")
+
+        val MINI_FOLLOW_FULL = booleanPreferencesKey("mini_follow_full")
+        val MINI_FONT_SIZE_SP = floatPreferencesKey("mini_font_size_sp")
+        val MINI_FONT_WEIGHT = intPreferencesKey("mini_font_weight")
+        val MINI_RUBY_SIZE_RATIO = floatPreferencesKey("mini_ruby_size_ratio")
+        val MINI_RUBY_SPACING_DP = floatPreferencesKey("mini_ruby_spacing_dp")
+        val MINI_RUBY_POSITION = stringPreferencesKey("mini_ruby_position")
+        val MINI_LINE_SPACING_DP = floatPreferencesKey("mini_line_spacing_dp")
+        val MINI_SHOW_RUBY = booleanPreferencesKey("mini_show_ruby")
+        val MINI_SHOW_TRANSLATION = booleanPreferencesKey("mini_show_translation")
+        val MINI_SHOW_ROMANIZATION = booleanPreferencesKey("mini_show_romanization")
+        val MINI_SHOW_SONG_PART = booleanPreferencesKey("mini_show_song_part")
+        val MINI_KARAOKE_SWEEP = booleanPreferencesKey("mini_karaoke_sweep")
+        val MINI_BLUR_INACTIVE = booleanPreferencesKey("mini_blur_inactive")
+        val MINI_GLOW_INTENSITY = floatPreferencesKey("mini_glow_intensity")
+        val MINI_ALIGNMENT = stringPreferencesKey("mini_alignment")
+        val MINI_PRESET = stringPreferencesKey("mini_preset")
+        val MINI_LYRIC_OFFSET_MS = longPreferencesKey("mini_lyric_offset_ms")
+        val MINI_ACTIVE_LINE_POS = floatPreferencesKey("mini_active_line_pos")
+
         val AUTHORIZED_FOLDER_URIS = stringSetPreferencesKey("authorized_folder_uris")
         val SORT_FIELD = stringPreferencesKey("library_sort_field")
         val SORT_DIRECTION = stringPreferencesKey("library_sort_direction")
@@ -57,15 +81,16 @@ class StylePreferencesRepository(private val context: Context) {
     }
 
     val styleConfigFlow: Flow<LyricStyleConfig> = context.styleDataStore.data.map { prefs ->
+        val defaultMini = LyricVisualStyle.defaultMini()
         LyricStyleConfig(
-            fontSizeSp = (prefs[Keys.FONT_SIZE_SP] ?: 26f).coerceIn(18f, 75f),
-            fontWeight = (prefs[Keys.FONT_WEIGHT] ?: 600).coerceIn(100, 900),
-            rubySizeRatio = (prefs[Keys.RUBY_SIZE_RATIO] ?: 0.44f).coerceIn(0.25f, 1.0f),
-            rubySpacingDp = (prefs[Keys.RUBY_SPACING_DP] ?: 0f).coerceIn(0f, 35f),
+            fontSizeSp = (prefs[Keys.FONT_SIZE_SP] ?: 26f).coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            fontWeight = (prefs[Keys.FONT_WEIGHT] ?: 600).coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
+            rubySizeRatio = (prefs[Keys.RUBY_SIZE_RATIO] ?: 0.44f).coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
+            rubySpacingDp = (prefs[Keys.RUBY_SPACING_DP] ?: 0f).coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
             rubyPosition = runCatching {
                 RubyPosition.valueOf(prefs[Keys.RUBY_POSITION] ?: RubyPosition.OVER.name)
             }.getOrDefault(RubyPosition.OVER),
-            lineSpacingDp = (prefs[Keys.LINE_SPACING_DP] ?: 26f).coerceIn(0f, 75f),
+            lineSpacingDp = (prefs[Keys.LINE_SPACING_DP] ?: 26f).coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP),
             showRuby = prefs[Keys.SHOW_RUBY] ?: true,
             showTranslation = prefs[Keys.SHOW_TRANSLATION] ?: true,
             showRomanization = prefs[Keys.SHOW_ROMANIZATION] ?: false,
@@ -73,7 +98,9 @@ class StylePreferencesRepository(private val context: Context) {
             karaokeSweepEnabled = prefs[Keys.KARAOKE_SWEEP] ?: true,
             blurInactiveLines = prefs[Keys.BLUR_INACTIVE] ?: true,
             keepScreenOnOnLyrics = prefs[Keys.KEEP_SCREEN_ON_LYRICS] ?: false,
-            glowIntensity = (prefs[Keys.GLOW_INTENSITY] ?: 0.72f).coerceIn(0f, 2.0f),
+            playButtonSolidColor = prefs[Keys.PLAY_BUTTON_SOLID_COLOR] ?: false,
+            loadOriginalCover = prefs[Keys.LOAD_ORIGINAL_COVER] ?: false,
+            glowIntensity = (prefs[Keys.GLOW_INTENSITY] ?: 0.72f).coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
             alignment = runCatching {
                 LyricAlignment.valueOf(prefs[Keys.ALIGNMENT] ?: LyricAlignment.START.name)
             }.getOrDefault(LyricAlignment.START),
@@ -84,18 +111,55 @@ class StylePreferencesRepository(private val context: Context) {
             lyriconPushRuby = prefs[Keys.LYRICON_PUSH_RUBY] ?: false,
             lyriconPushTranslation = prefs[Keys.LYRICON_PUSH_TRANSLATION] ?: true,
             lyriconWordByWord = prefs[Keys.LYRICON_WORD_BY_WORD] ?: true,
-            lyricOffsetMs = prefs[Keys.LYRIC_OFFSET_MS] ?: 0L,
+            lyricOffsetMs = (prefs[Keys.LYRIC_OFFSET_MS] ?: 0L).coerceIn(LyricVisualStyle.MIN_OFFSET_MS, LyricVisualStyle.MAX_OFFSET_MS),
+            activeLinePositionFraction = (prefs[Keys.ACTIVE_LINE_POS] ?: LyricVisualStyle.DEFAULT_ACTIVE_LINE_POS)
+                .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
+            miniFollowFullStyle = prefs[Keys.MINI_FOLLOW_FULL] ?: true,
+            miniStyle = LyricVisualStyle(
+                fontSizeSp = (prefs[Keys.MINI_FONT_SIZE_SP] ?: defaultMini.fontSizeSp)
+                    .coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+                fontWeight = (prefs[Keys.MINI_FONT_WEIGHT] ?: defaultMini.fontWeight)
+                    .coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
+                rubySizeRatio = (prefs[Keys.MINI_RUBY_SIZE_RATIO] ?: defaultMini.rubySizeRatio)
+                    .coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
+                rubySpacingDp = (prefs[Keys.MINI_RUBY_SPACING_DP] ?: defaultMini.rubySpacingDp)
+                    .coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
+                rubyPosition = runCatching {
+                    RubyPosition.valueOf(prefs[Keys.MINI_RUBY_POSITION] ?: defaultMini.rubyPosition.name)
+                }.getOrDefault(defaultMini.rubyPosition),
+                lineSpacingDp = (prefs[Keys.MINI_LINE_SPACING_DP] ?: defaultMini.lineSpacingDp)
+                    .coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP),
+                showRuby = prefs[Keys.MINI_SHOW_RUBY] ?: defaultMini.showRuby,
+                showTranslation = prefs[Keys.MINI_SHOW_TRANSLATION] ?: defaultMini.showTranslation,
+                showRomanization = prefs[Keys.MINI_SHOW_ROMANIZATION] ?: defaultMini.showRomanization,
+                showSongPart = prefs[Keys.MINI_SHOW_SONG_PART] ?: defaultMini.showSongPart,
+                karaokeSweepEnabled = prefs[Keys.MINI_KARAOKE_SWEEP] ?: defaultMini.karaokeSweepEnabled,
+                blurInactiveLines = prefs[Keys.MINI_BLUR_INACTIVE] ?: defaultMini.blurInactiveLines,
+                glowIntensity = (prefs[Keys.MINI_GLOW_INTENSITY] ?: defaultMini.glowIntensity)
+                    .coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
+                alignment = runCatching {
+                    LyricAlignment.valueOf(prefs[Keys.MINI_ALIGNMENT] ?: defaultMini.alignment.name)
+                }.getOrDefault(defaultMini.alignment),
+                preset = runCatching {
+                    LyricPresetId.valueOf(prefs[Keys.MINI_PRESET] ?: defaultMini.preset.name)
+                }.getOrDefault(defaultMini.preset),
+                lyricOffsetMs = (prefs[Keys.MINI_LYRIC_OFFSET_MS] ?: defaultMini.lyricOffsetMs)
+                    .coerceIn(LyricVisualStyle.MIN_OFFSET_MS, LyricVisualStyle.MAX_OFFSET_MS),
+                activeLinePositionFraction = (prefs[Keys.MINI_ACTIVE_LINE_POS] ?: defaultMini.activeLinePositionFraction)
+                    .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
+            ),
         )
     }
 
     suspend fun save(config: LyricStyleConfig) {
+        val mini = config.miniStyle
         context.styleDataStore.edit { prefs ->
-            prefs[Keys.FONT_SIZE_SP] = config.fontSizeSp.coerceIn(18f, 75f)
-            prefs[Keys.FONT_WEIGHT] = config.fontWeight.coerceIn(100, 900)
-            prefs[Keys.RUBY_SIZE_RATIO] = config.rubySizeRatio.coerceIn(0.25f, 1.0f)
-            prefs[Keys.RUBY_SPACING_DP] = config.rubySpacingDp.coerceIn(0f, 35f)
+            prefs[Keys.FONT_SIZE_SP] = config.fontSizeSp.coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP)
+            prefs[Keys.FONT_WEIGHT] = config.fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT)
+            prefs[Keys.RUBY_SIZE_RATIO] = config.rubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO)
+            prefs[Keys.RUBY_SPACING_DP] = config.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP)
             prefs[Keys.RUBY_POSITION] = config.rubyPosition.name
-            prefs[Keys.LINE_SPACING_DP] = config.lineSpacingDp.coerceIn(0f, 75f)
+            prefs[Keys.LINE_SPACING_DP] = config.lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP)
             prefs[Keys.SHOW_RUBY] = config.showRuby
             prefs[Keys.SHOW_TRANSLATION] = config.showTranslation
             prefs[Keys.SHOW_ROMANIZATION] = config.showRomanization
@@ -103,14 +167,38 @@ class StylePreferencesRepository(private val context: Context) {
             prefs[Keys.KARAOKE_SWEEP] = config.karaokeSweepEnabled
             prefs[Keys.BLUR_INACTIVE] = config.blurInactiveLines
             prefs[Keys.KEEP_SCREEN_ON_LYRICS] = config.keepScreenOnOnLyrics
-            prefs[Keys.GLOW_INTENSITY] = config.glowIntensity.coerceIn(0f, 2.0f)
+            prefs[Keys.PLAY_BUTTON_SOLID_COLOR] = config.playButtonSolidColor
+            prefs[Keys.LOAD_ORIGINAL_COVER] = config.loadOriginalCover
+            prefs[Keys.GLOW_INTENSITY] = config.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY)
             prefs[Keys.ALIGNMENT] = config.alignment.name
             prefs[Keys.PRESET] = config.preset.name
             prefs[Keys.LYRICON_ENABLED] = config.lyriconEnabled
             prefs[Keys.LYRICON_PUSH_RUBY] = config.lyriconPushRuby
             prefs[Keys.LYRICON_PUSH_TRANSLATION] = config.lyriconPushTranslation
             prefs[Keys.LYRICON_WORD_BY_WORD] = config.lyriconWordByWord
-            prefs[Keys.LYRIC_OFFSET_MS] = config.lyricOffsetMs
+            prefs[Keys.LYRIC_OFFSET_MS] = config.lyricOffsetMs.coerceIn(LyricVisualStyle.MIN_OFFSET_MS, LyricVisualStyle.MAX_OFFSET_MS)
+            prefs[Keys.ACTIVE_LINE_POS] = config.activeLinePositionFraction
+                .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS)
+
+            prefs[Keys.MINI_FOLLOW_FULL] = config.miniFollowFullStyle
+            prefs[Keys.MINI_FONT_SIZE_SP] = mini.fontSizeSp.coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP)
+            prefs[Keys.MINI_FONT_WEIGHT] = mini.fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT)
+            prefs[Keys.MINI_RUBY_SIZE_RATIO] = mini.rubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO)
+            prefs[Keys.MINI_RUBY_SPACING_DP] = mini.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP)
+            prefs[Keys.MINI_RUBY_POSITION] = mini.rubyPosition.name
+            prefs[Keys.MINI_LINE_SPACING_DP] = mini.lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP)
+            prefs[Keys.MINI_SHOW_RUBY] = mini.showRuby
+            prefs[Keys.MINI_SHOW_TRANSLATION] = mini.showTranslation
+            prefs[Keys.MINI_SHOW_ROMANIZATION] = mini.showRomanization
+            prefs[Keys.MINI_SHOW_SONG_PART] = mini.showSongPart
+            prefs[Keys.MINI_KARAOKE_SWEEP] = mini.karaokeSweepEnabled
+            prefs[Keys.MINI_BLUR_INACTIVE] = mini.blurInactiveLines
+            prefs[Keys.MINI_GLOW_INTENSITY] = mini.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY)
+            prefs[Keys.MINI_ALIGNMENT] = mini.alignment.name
+            prefs[Keys.MINI_PRESET] = mini.preset.name
+            prefs[Keys.MINI_LYRIC_OFFSET_MS] = mini.lyricOffsetMs.coerceIn(LyricVisualStyle.MIN_OFFSET_MS, LyricVisualStyle.MAX_OFFSET_MS)
+            prefs[Keys.MINI_ACTIVE_LINE_POS] = mini.activeLinePositionFraction
+                .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS)
         }
     }
 

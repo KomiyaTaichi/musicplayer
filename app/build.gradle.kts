@@ -1,4 +1,7 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 plugins {
   alias(libs.plugins.android.application)
@@ -13,11 +16,26 @@ android {
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
+    val versionMajor = 1
+    val versionMinor = 0
+    val buildLocalDate = LocalDate.now(ZoneId.systemDefault())
+    val buildDate = buildLocalDate.format(DateTimeFormatter.BASIC_ISO_DATE)
+    val buildNumber = (
+      providers.environmentVariable("BUILD_NUMBER").orNull?.toIntOrNull()
+        ?: providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()
+        ?: providers.gradleProperty("buildNumber").orNull?.toIntOrNull()
+        ?: 1
+    ).coerceIn(1, 99)
+    val formattedBuildNumber = buildNumber.toString().padStart(2, '0')
+
     applicationId = "com.komiya.music"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = ((buildLocalDate.year - 2000) * 1_000_000) +
+      (buildLocalDate.monthValue * 10_000) +
+      (buildLocalDate.dayOfMonth * 100) +
+      buildNumber
+    versionName = "$versionMajor.$versionMinor.$buildDate.$formattedBuildNumber"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

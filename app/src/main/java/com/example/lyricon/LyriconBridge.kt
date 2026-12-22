@@ -154,7 +154,7 @@ class LyriconBridge(private val context: Context) {
             target.player.apply {
                 setPositionUpdateInterval(60)
                 setDisplayTranslation(cfg.lyriconPushTranslation)
-                setDisplayRoma(cfg.showRomanization || cfg.lyriconPushRuby)
+                setDisplayRoma(cfg.showRomanization)
                 if (lastPlaying) {
                     lastSong?.let {
                         setSong(it)
@@ -179,7 +179,7 @@ class LyriconBridge(private val context: Context) {
             target.player.apply {
                 setPositionUpdateInterval(60)
                 setDisplayTranslation(config.lyriconPushTranslation)
-                setDisplayRoma(config.showRomanization || config.lyriconPushRuby)
+                setDisplayRoma(config.showRomanization)
                 setSong(song)
             }
             needsSongPush = false
@@ -197,7 +197,7 @@ class LyriconBridge(private val context: Context) {
             song = song,
             positionMs = positionMs,
             displayTranslation = config.lyriconPushTranslation,
-            displayRoma = config.showRomanization || config.lyriconPushRuby,
+            displayRoma = config.showRomanization,
         )
         if (restored && song != null) {
             needsSongPush = false
@@ -318,7 +318,11 @@ class LyriconBridge(private val context: Context) {
             lastCountdownSecond = -1
         }
 
-        val previewText = activeLine?.plainText.orEmpty()
+        val previewText = if (config.lyriconPushRuby && (activeLine?.rubyCount ?: 0) > 0) {
+            activeLine?.rubyAnnotatedText.orEmpty()
+        } else {
+            activeLine?.plainText.orEmpty()
+        }
         val previewTranslation = if (config.lyriconPushTranslation) {
             activeLine?.distinctTranslation.orEmpty()
         } else {
@@ -502,12 +506,17 @@ class LyriconBridge(private val context: Context) {
                     appendCountdownLines(prevMaxEnd, line.startMs, line.isRightAligned)
                 }
 
-                val wordList = buildLyricWordsForLine(line, config.lyriconWordByWord)
-                val romaText = when {
-                    config.lyriconPushRuby && line.rubyCount > 0 -> line.rubyAnnotatedText
-                    config.showRomanization -> line.romanization
-                    else -> null
+                val wordList = buildLyricWordsForLine(
+                    line = line,
+                    wordByWordEnabled = config.lyriconWordByWord,
+                    includeRuby = config.lyriconPushRuby,
+                )
+                val mainText = if (config.lyriconPushRuby && line.rubyCount > 0) {
+                    line.rubyAnnotatedText
+                } else {
+                    line.plainText
                 }
+                val romaText = if (config.showRomanization) line.romanization else null
 
                 result.add(
                     RichLyricLine(
@@ -516,7 +525,7 @@ class LyriconBridge(private val context: Context) {
                         duration = (line.endMs - line.startMs).coerceAtLeast(1L),
                         isAlignedRight = line.isRightAligned,
                         metadata = null,
-                        text = line.plainText,
+                        text = mainText,
                         words = wordList,
                         secondary = null,
                         secondaryWords = emptyList(),
@@ -564,9 +573,10 @@ class LyriconBridge(private val context: Context) {
         internal fun buildLyricWordsForLine(
             line: LyricLine,
             wordByWordEnabled: Boolean,
+            includeRuby: Boolean = false,
         ): List<LyricWord> {
             return if (wordByWordEnabled && line.hasWordTiming) {
-                buildMonotonicLyricWords(line)
+                buildMonotonicLyricWords(line, includeRuby)
             } else {
                 emptyList()
             }
@@ -577,14 +587,18 @@ class LyriconBridge(private val context: Context) {
          * segments onto adjacent words so Lyricon's `.normalize()` sort never bunches spaces
          * after the first word.
          */
-        internal fun buildMonotonicLyricWords(line: LyricLine): List<LyricWord> {
-            return buildMonotonicLyricWords(line.segments, line.startMs, line.endMs)
+        internal fun buildMonotonicLyricWords(
+            line: LyricLine,
+            includeRuby: Boolean = false,
+        ): List<LyricWord> {
+            return buildMonotonicLyricWords(line.segments, line.startMs, line.endMs, includeRuby)
         }
 
         internal fun buildMonotonicLyricWords(
             segments: List<LyricSegment>,
             lineStartMs: Long,
             lineEndMs: Long,
+            includeRuby: Boolean = false,
         ): List<LyricWord> {
             data class DraftWord(var text: String, val startMs: Long, val endMs: Long)
 
@@ -607,7 +621,8 @@ class LyriconBridge(private val context: Context) {
                     } else {
                         ""
                     }
-                    drafts.add(DraftWord(text = prefix + seg.text, startMs = start, endMs = end))
+                    val renderedText = if (includeRuby && seg.hasRuby) "${seg.text}(${seg.ruby})" else seg.text
+                    drafts.add(DraftWord(text = prefix + renderedText, startMs = start, endMs = end))
                 }
             }
 

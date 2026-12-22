@@ -41,13 +41,25 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import android.net.Uri
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateOf
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Size
 import com.example.model.TrackItem
+import com.example.parser.EmbeddedMediaMetadataExtractor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+val LocalLoadOriginalCover = compositionLocalOf { false }
 
 private data class CoverRenderKey(
     val trackId: String,
     val coverUri: String?,
+    val loadOriginal: Boolean,
     val accentHex: Long,
     val secondaryAccentHex: Long,
     val title: String,
@@ -59,12 +71,40 @@ fun TrackCoverImage(
     contentDescription: String,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    allowOriginalSize: Boolean = false,
     onIntrinsicAspectRatio: ((Float) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val loadOriginal = LocalLoadOriginalCover.current && allowOriginalSize
+
+    var resolvedCoverUri by remember(track.id, track.coverUri, track.audioUri, loadOriginal) {
+        mutableStateOf(track.coverUri)
+    }
+
+    LaunchedEffect(track.id, track.coverUri, track.audioUri, loadOriginal) {
+        if (loadOriginal &&
+            !track.audioUri.isNullOrBlank() &&
+            track.coverUri?.startsWith("content://media/external/audio/albumart") == true
+        ) {
+            val extracted = withContext(Dispatchers.IO) {
+                EmbeddedMediaMetadataExtractor.extractOriginalCover(
+                    context = context,
+                    uri = Uri.parse(track.audioUri),
+                    trackId = track.id,
+                )
+            }
+            if (!extracted.isNullOrBlank()) {
+                resolvedCoverUri = extracted
+            }
+        } else {
+            resolvedCoverUri = track.coverUri
+        }
+    }
+
     val coverKey = CoverRenderKey(
         trackId = track.id,
-        coverUri = track.coverUri,
+        coverUri = resolvedCoverUri,
+        loadOriginal = loadOriginal,
         accentHex = track.accentHex,
         secondaryAccentHex = track.secondaryAccentHex,
         title = track.title,
@@ -77,10 +117,16 @@ fun TrackCoverImage(
         modifier = modifier.fillMaxSize(),
     ) { target ->
         if (!target.coverUri.isNullOrBlank()) {
-            val imageRequest = remember(context, target.coverUri) {
+            val imageRequest = remember(context, target.coverUri, target.loadOriginal) {
                 ImageRequest.Builder(context)
                     .data(target.coverUri)
                     .crossfade(420)
+                    .apply {
+                        if (target.loadOriginal) {
+                            size(Size.ORIGINAL)
+                            precision(Precision.EXACT)
+                        }
+                    }
                     .build()
             }
             AsyncImage(
@@ -213,6 +259,7 @@ fun HeroCoverStage(
                 track = track,
                 contentDescription = "專輯封面：${track.title}",
                 contentScale = ContentScale.Crop,
+                allowOriginalSize = true,
                 onIntrinsicAspectRatio = { ratio ->
                     coverAspectRatio = ratio
                 },

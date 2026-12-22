@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,45 +19,48 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FormatAlignCenter
 import androidx.compose.material.icons.rounded.FormatAlignLeft
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.VerticalAlignBottom
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.LyricAlignment
-import com.example.model.LyricPresetId
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
+import com.example.model.LyricVisualStyle
 import com.example.model.RubyPosition
 import com.example.ui.theme.LocalIsDarkTheme
 import kotlin.math.roundToInt
+
+private enum class StyleSheetTab {
+    FULL_LYRICS,
+    MINI_LYRICS,
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,14 +70,26 @@ fun LyricStyleSheet(
     onReset: () -> Unit,
     onDismiss: () -> Unit,
     resolvedPalette: LyricThemePalette? = null,
+    miniResolvedPalette: LyricThemePalette? = null,
+    initialMiniTab: Boolean = false,
+    onCommitStyle: () -> Unit = {},
 ) {
     val isDark = LocalIsDarkTheme.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val palette = resolvedPalette ?: LyricStylePresets.byId(config.preset)
-    val accent = if (isDark) palette.activeStart else MaterialTheme.colorScheme.primary
+    var activeTab by remember { mutableStateOf(if (initialMiniTab) StyleSheetTab.MINI_LYRICS else StyleSheetTab.FULL_LYRICS) }
+
+    val activePalette = when (activeTab) {
+        StyleSheetTab.FULL_LYRICS -> resolvedPalette ?: LyricStylePresets.byId(config.preset)
+        StyleSheetTab.MINI_LYRICS -> {
+            if (config.miniFollowFullStyle) {
+                resolvedPalette ?: LyricStylePresets.byId(config.preset)
+            } else {
+                miniResolvedPalette ?: LyricStylePresets.byId(config.miniStyle.preset)
+            }
+        }
+    }
+    val accent = if (isDark) activePalette.activeStart else MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
-    val cardUnselectedBg = if (isDark) Color.White.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.04f)
-    val cardUnselectedBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.10f)
     val dividerColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
 
     ModalBottomSheet(
@@ -92,309 +112,162 @@ fun LyricStyleSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text("歌詞樣式調節", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "即時預覽動態歌詞、注音與光暈效果",
-                        style = MaterialTheme.typography.bodyMedium,
+                        "點擊任何數值即可手動輸入，確認後立即生效",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 TextButton(
-                    onClick = onReset,
+                    onClick = {
+                        if (activeTab == StyleSheetTab.MINI_LYRICS) {
+                            onUpdate(
+                                config.copy(
+                                    miniFollowFullStyle = true,
+                                    miniStyle = LyricVisualStyle.defaultMini(),
+                                )
+                            )
+                            onCommitStyle()
+                        } else {
+                            onReset()
+                        }
+                    },
                     modifier = Modifier.testTag("reset_style_button"),
                 ) {
-                    Text("重置")
+                    Text(if (activeTab == StyleSheetTab.MINI_LYRICS) "重置迷你" else "重置")
                 }
             }
 
-            // Color theme preset selector: featured dynamic cover-color card + 4 fixed presets
-            Text("流光配色主題", style = MaterialTheme.typography.labelLarge)
-            val dynamicPreset = LyricStylePresets.byId(LyricPresetId.COVER_DYNAMIC)
-            val dynamicPreview = if (config.preset == LyricPresetId.COVER_DYNAMIC && resolvedPalette != null) {
-                resolvedPalette
-            } else {
-                dynamicPreset
-            }
-            val dynamicSelected = config.preset == LyricPresetId.COVER_DYNAMIC
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (dynamicSelected) dynamicPreview.activeStart.copy(alpha = 0.14f)
-                        else cardUnselectedBg
+            // Segmented tab selector: Lyrics Page vs Mini Lyrics (Cover Page)
+            StyleTabSelector(
+                activeTab = activeTab,
+                accent = accent,
+                onSelectTab = { activeTab = it },
+            )
+
+            when (activeTab) {
+                StyleSheetTab.FULL_LYRICS -> {
+                    LyricVisualStyleEditor(
+                        style = config.extractFullVisualStyle(),
+                        minFontSizeSp = LyricVisualStyle.MIN_FONT_SIZE_SP,
+                        accent = accent,
+                        dividerColor = dividerColor,
+                        resolvedDynamicPalette = resolvedPalette,
+                        testTagPrefix = "full_",
+                        positionHint = "控制當前行在歌詞頁的高度位置",
+                        onUpdateStyle = { updated ->
+                            onUpdate(config.withFullVisualStyle(updated))
+                        },
+                        onCommitStyle = onCommitStyle,
                     )
-                    .border(
-                        width = if (dynamicSelected) 1.5.dp else 1.dp,
-                        color = if (dynamicSelected) dynamicPreview.activeStart else cardUnselectedBorder,
-                        shape = RoundedCornerShape(14.dp),
-                    )
-                    .clickable { onUpdate(config.copy(preset = LyricPresetId.COVER_DYNAMIC)) }
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .testTag("preset_cover_dynamic"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(dynamicPreview.activeStart, dynamicPreview.activeEnd)
-                            )
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (dynamicSelected) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = "已選擇",
-                            tint = Color(0xFF0A0D14),
-                            modifier = Modifier.size(16.dp),
-                        )
+
+                    HorizontalDivider(color = dividerColor)
+
+                    StyleSwitchRow(
+                        label = "歌詞頁常亮顯示",
+                        checked = config.keepScreenOnOnLyrics,
+                        testTag = "switch_keep_screen_on_lyrics",
+                    ) {
+                        onUpdate(config.copy(keepScreenOnOnLyrics = it))
+                        onCommitStyle()
+                    }
+                    StyleSwitchRow(
+                        label = "播放/暫停按鈕使用純色",
+                        checked = config.playButtonSolidColor,
+                        testTag = "switch_play_button_solid_color",
+                    ) {
+                        onUpdate(config.copy(playButtonSolidColor = it))
+                        onCommitStyle()
+                    }
+                    StyleSwitchRow(
+                        label = "封面圖加載原圖",
+                        checked = config.loadOriginalCover,
+                        testTag = "switch_load_original_cover",
+                    ) {
+                        onUpdate(config.copy(loadOriginalCover = it))
+                        onCommitStyle()
                     }
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "封面流光（自適應）",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (dynamicSelected) onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "依封面取色並自動壓暗防晃眼，確保走字清晰可讀",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-            }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                LyricStylePresets.all.filter { it.id != LyricPresetId.COVER_DYNAMIC }.forEach { preset ->
-                    val selected = preset.id == config.preset
+                StyleSheetTab.MINI_LYRICS -> {
                     Column(
                         modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
                             .background(
-                                if (selected) preset.activeStart.copy(alpha = 0.14f)
-                                else cardUnselectedBg
+                                if (isDark) Color.White.copy(alpha = 0.04f)
+                                else Color.Black.copy(alpha = 0.03f)
                             )
                             .border(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) preset.activeStart else cardUnselectedBorder,
-                                shape = RoundedCornerShape(14.dp),
+                                1.dp,
+                                if (config.miniFollowFullStyle) accent.copy(alpha = 0.45f) else dividerColor,
+                                RoundedCornerShape(16.dp),
                             )
-                            .clickable { onUpdate(config.copy(preset = preset.id)) }
-                            .padding(vertical = 10.dp)
-                            .testTag("preset_${preset.id.name.lowercase()}"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(Brush.linearGradient(listOf(preset.activeStart, preset.activeEnd))),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = "已選擇",
-                                    tint = Color(0xFF0A0D14),
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
+                        StyleSwitchRow(
+                            label = "完全跟隨歌詞頁",
+                            checked = config.miniFollowFullStyle,
+                            testTag = "switch_mini_follow_full_style",
+                        ) { follow ->
+                            onUpdate(config.copy(miniFollowFullStyle = follow))
+                            onCommitStyle()
                         }
                         Text(
-                            text = preset.labelZh,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (selected) onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            text = if (config.miniFollowFullStyle) {
+                                "迷你歌詞目前完全同步歌詞頁的所有字體、配色、位置與動畫設定"
+                            } else {
+                                "已切換為獨立設定，下方所有參數僅影響封面頁迷你歌詞"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 8.dp),
                         )
                     }
-                }
-            }
 
-            HorizontalDivider(color = dividerColor)
-
-            // Font size slider (18 - 75 sp)
-            StyleSliderRow(
-                label = "主歌詞字級",
-                valueLabel = "${config.fontSizeSp.roundToInt()} sp",
-                value = config.fontSizeSp.coerceIn(18f, 75f),
-                range = 18f..75f,
-                accent = accent,
-                onValueChange = { onUpdate(config.copy(fontSizeSp = it)) },
-            )
-
-            // Font weight slider (100 - 900)
-            StyleSliderRow(
-                label = "字體粗細",
-                valueLabel = formatFontWeightLabel(config.fontWeight),
-                value = config.fontWeight.coerceIn(100, 900).toFloat(),
-                range = 100f..900f,
-                steps = 7,
-                accent = accent,
-                onValueChange = {
-                    val snapped = ((it / 100f).roundToInt() * 100).coerceIn(100, 900)
-                    onUpdate(config.copy(fontWeight = snapped))
-                },
-            )
-
-            // Ruby size ratio slider (25% - 100%)
-            StyleSliderRow(
-                label = "注音（Ruby）比例",
-                valueLabel = "${(config.rubySizeRatio * 100).roundToInt()}%",
-                value = config.rubySizeRatio.coerceIn(0.25f, 1.0f),
-                range = 0.25f..1.0f,
-                accent = accent,
-                onValueChange = { onUpdate(config.copy(rubySizeRatio = it)) },
-            )
-
-            // Ruby spacing slider (0 - 35 dp)
-            StyleSliderRow(
-                label = "注音與原文間距",
-                valueLabel = "${config.rubySpacingDp.roundToInt()} dp",
-                value = config.rubySpacingDp.coerceIn(0f, 35f),
-                range = 0f..35f,
-                accent = accent,
-                onValueChange = { onUpdate(config.copy(rubySpacingDp = it)) },
-            )
-
-            // Ruby position toggle (above / below)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("注音位置", style = MaterialTheme.typography.bodyLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AlignmentChip(
-                        label = "上方",
-                        icon = Icons.Rounded.VerticalAlignTop,
-                        selected = config.rubyPosition == RubyPosition.OVER,
-                        accent = accent,
-                        onClick = { onUpdate(config.copy(rubyPosition = RubyPosition.OVER)) },
-                        testTag = "ruby_position_over",
-                    )
-                    AlignmentChip(
-                        label = "下方",
-                        icon = Icons.Rounded.VerticalAlignBottom,
-                        selected = config.rubyPosition == RubyPosition.UNDER,
-                        accent = accent,
-                        onClick = { onUpdate(config.copy(rubyPosition = RubyPosition.UNDER)) },
-                        testTag = "ruby_position_under",
-                    )
-                }
-            }
-
-            // Line spacing slider (0 - 75 dp)
-            StyleSliderRow(
-                label = "行距留白",
-                valueLabel = "${config.lineSpacingDp.roundToInt()} dp",
-                value = config.lineSpacingDp.coerceIn(0f, 75f),
-                range = 0f..75f,
-                accent = accent,
-                onValueChange = { onUpdate(config.copy(lineSpacingDp = it)) },
-            )
-
-            // Glow intensity slider (0% - 200%)
-            StyleSliderRow(
-                label = "流光暈染強度",
-                valueLabel = "${(config.glowIntensity * 100).roundToInt()}%",
-                value = config.glowIntensity.coerceIn(0f, 2f),
-                range = 0f..2f,
-                accent = accent,
-                onValueChange = { onUpdate(config.copy(glowIntensity = it)) },
-            )
-
-            // Alignment toggle
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("歌詞對齊方式", style = MaterialTheme.typography.bodyLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AlignmentChip(
-                        label = "靠左",
-                        icon = Icons.Rounded.FormatAlignLeft,
-                        selected = config.alignment == LyricAlignment.START,
-                        accent = accent,
-                        onClick = { onUpdate(config.copy(alignment = LyricAlignment.START)) },
-                    )
-                    AlignmentChip(
-                        label = "置中",
-                        icon = Icons.Rounded.FormatAlignCenter,
-                        selected = config.alignment == LyricAlignment.CENTER,
-                        accent = accent,
-                        onClick = { onUpdate(config.copy(alignment = LyricAlignment.CENTER)) },
-                    )
-                }
-            }
-
-            // Lyric time offset stepper
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Text("時間軸微調偏移", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        text = "${if (config.lyricOffsetMs >= 0) "+" else ""}${config.lyricOffsetMs} ms",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = accent,
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = { onUpdate(config.copy(lyricOffsetMs = (config.lyricOffsetMs - 100L).coerceAtLeast(-5000L))) },
+                    AnimatedVisibility(
+                        visible = !config.miniFollowFullStyle,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
                     ) {
-                        Icon(Icons.Rounded.Remove, contentDescription = "歌詞延後 100ms")
-                    }
-                    IconButton(
-                        onClick = { onUpdate(config.copy(lyricOffsetMs = (config.lyricOffsetMs + 100L).coerceAtMost(5000L))) },
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "歌詞提前 100ms")
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    onUpdate(config.copy(miniStyle = config.extractFullVisualStyle()))
+                                    onCommitStyle()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("copy_full_style_to_mini_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text("從歌詞頁複製目前參數作為起點")
+                            }
+
+                            LyricVisualStyleEditor(
+                                style = config.miniStyle,
+                                minFontSizeSp = LyricVisualStyle.MIN_MINI_FONT_SIZE_SP,
+                                accent = accent,
+                                dividerColor = dividerColor,
+                                resolvedDynamicPalette = miniResolvedPalette,
+                                testTagPrefix = "mini_",
+                                positionHint = "控制當前行在迷你歌詞區域的高度位置",
+                                onUpdateStyle = { updated ->
+                                    onUpdate(config.copy(miniStyle = updated))
+                                },
+                                onCommitStyle = onCommitStyle,
+                            )
+                        }
                     }
                 }
-            }
-
-            HorizontalDivider(color = dividerColor)
-
-            StyleSwitchRow("顯示 TTML 段落注釋", config.showSongPart) {
-                onUpdate(config.copy(showSongPart = it))
-            }
-            StyleSwitchRow("顯示 TTML 注音（Ruby）", config.showRuby) {
-                onUpdate(config.copy(showRuby = it))
-            }
-            StyleSwitchRow("顯示翻譯行", config.showTranslation) {
-                onUpdate(config.copy(showTranslation = it))
-            }
-            StyleSwitchRow("顯示羅馬字 / 拼音副行", config.showRomanization) {
-                onUpdate(config.copy(showRomanization = it))
-            }
-            StyleSwitchRow("逐字卡拉 OK 掃光動畫", config.karaokeSweepEnabled) {
-                onUpdate(config.copy(karaokeSweepEnabled = it))
-            }
-            StyleSwitchRow("非當前行景深模糊", config.blurInactiveLines) {
-                onUpdate(config.copy(blurInactiveLines = it))
-            }
-            StyleSwitchRow(
-                label = "歌詞頁常亮顯示",
-                checked = config.keepScreenOnOnLyrics,
-                testTag = "switch_keep_screen_on_lyrics",
-            ) {
-                onUpdate(config.copy(keepScreenOnOnLyrics = it))
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -402,108 +275,372 @@ fun LyricStyleSheet(
     }
 }
 
-private fun formatFontWeightLabel(weight: Int): String {
-    val safe = weight.coerceIn(100, 900)
-    val name = when (safe) {
-        100 -> "Thin"
-        200 -> "ExtraLight"
-        300 -> "Light"
-        400 -> "Regular"
-        500 -> "Medium"
-        600 -> "SemiBold"
-        700 -> "Bold"
-        800 -> "ExtraBold"
-        900 -> "Black"
-        else -> ""
-    }
-    return if (name.isNotEmpty()) "$safe · $name" else safe.toString()
-}
-
 @Composable
-private fun StyleSliderRow(
-    label: String,
-    valueLabel: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
+private fun StyleTabSelector(
+    activeTab: StyleSheetTab,
     accent: Color,
-    steps: Int = 0,
-    onValueChange: (Float) -> Unit,
+    onSelectTab: (StyleSheetTab) -> Unit,
 ) {
     val isDark = LocalIsDarkTheme.current
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(label, style = MaterialTheme.typography.bodyLarge)
-            Text(valueLabel, style = MaterialTheme.typography.labelMedium, color = accent)
-        }
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = range,
-            steps = steps,
-            colors = SliderDefaults.colors(
-                thumbColor = if (isDark) Color.White else accent,
-                activeTrackColor = accent,
-                inactiveTrackColor = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f),
-            ),
+    val containerBg = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.06f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(containerBg)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        StyleTabChip(
+            label = "歌詞頁",
+            selected = activeTab == StyleSheetTab.FULL_LYRICS,
+            accent = accent,
+            testTag = "style_tab_full_lyrics",
+            onClick = { onSelectTab(StyleSheetTab.FULL_LYRICS) },
+            modifier = Modifier.weight(1f),
+        )
+        StyleTabChip(
+            label = "迷你歌詞",
+            selected = activeTab == StyleSheetTab.MINI_LYRICS,
+            accent = accent,
+            testTag = "style_tab_mini_lyrics",
+            onClick = { onSelectTab(StyleSheetTab.MINI_LYRICS) },
+            modifier = Modifier.weight(1f),
         )
     }
 }
 
 @Composable
-private fun StyleSwitchRow(
+private fun StyleTabChip(
     label: String,
-    checked: Boolean,
-    testTag: String? = null,
-    onCheckedChange: (Boolean) -> Unit,
+    selected: Boolean,
+    accent: Color,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
+    val isDark = LocalIsDarkTheme.current
+    Box(
+        modifier = modifier
             .heightIn(min = 48.dp)
-            .clickable { onCheckedChange(!checked) }
-            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (selected) {
+                    if (isDark) accent.copy(alpha = 0.20f) else MaterialTheme.colorScheme.surface
+                } else {
+                    Color.Transparent
+                }
+            )
+            .border(
+                width = if (selected) 1.dp else 0.dp,
+                color = if (selected) accent.copy(alpha = 0.55f) else Color.Transparent,
+                shape = RoundedCornerShape(10.dp),
+            )
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
 @Composable
-private fun AlignmentChip(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    selected: Boolean,
+private fun LyricVisualStyleEditor(
+    style: LyricVisualStyle,
+    minFontSizeSp: Float,
     accent: Color,
-    onClick: () -> Unit,
-    testTag: String? = null,
+    dividerColor: Color,
+    resolvedDynamicPalette: LyricThemePalette?,
+    testTagPrefix: String,
+    positionHint: String,
+    onUpdateStyle: (LyricVisualStyle) -> Unit,
+    onCommitStyle: () -> Unit,
 ) {
-    val isDark = LocalIsDarkTheme.current
-    val unselectedColor = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
-    Row(
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (selected) accent.copy(alpha = 0.18f)
-                else if (isDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.05f)
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        PresetSelectorSection(
+            selectedPreset = style.preset,
+            resolvedDynamicPalette = resolvedDynamicPalette,
+            testTagPrefix = testTagPrefix,
+            onSelectPreset = { preset ->
+                onUpdateStyle(style.copy(preset = preset))
+                onCommitStyle()
+            },
+        )
+
+        HorizontalDivider(color = dividerColor)
+
+        // Active line vertical position slider (5% - 75%)
+        val posPercent = (style.activeLinePositionFraction * 100f).roundToInt()
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            StyleSliderRow(
+                label = "當前行位置",
+                valueLabel = "$posPercent%",
+                value = style.activeLinePositionFraction.coerceIn(
+                    LyricVisualStyle.MIN_ACTIVE_LINE_POS,
+                    LyricVisualStyle.MAX_ACTIVE_LINE_POS,
+                ),
+                range = LyricVisualStyle.MIN_ACTIVE_LINE_POS..LyricVisualStyle.MAX_ACTIVE_LINE_POS,
+                accent = accent,
+                testTag = "${testTagPrefix}slider_active_line_pos",
+                inputSpec = NumericInputSpec(
+                    displayValue = posPercent.toString(),
+                    minDisplay = (LyricVisualStyle.MIN_ACTIVE_LINE_POS * 100f).roundToInt().toFloat(),
+                    maxDisplay = (LyricVisualStyle.MAX_ACTIVE_LINE_POS * 100f).roundToInt().toFloat(),
+                    unit = "%",
+                    isInteger = true,
+                    parseAndApply = { it / 100f },
+                ),
+                onValueChange = { onUpdateStyle(style.copy(activeLinePositionFraction = it)) },
+                onValueChangeFinished = onCommitStyle,
             )
-            .border(
-                1.dp,
-                if (selected) accent else if (isDark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.12f),
-                RoundedCornerShape(12.dp),
+            Text(
+                text = positionHint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp)
-            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(icon, contentDescription = label, tint = if (selected) accent else unselectedColor, modifier = Modifier.size(18.dp))
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = if (selected) accent else unselectedColor)
+        }
+
+        // Font size slider
+        val fontSizeInt = style.fontSizeSp.roundToInt()
+        StyleSliderRow(
+            label = "主歌詞字級",
+            valueLabel = "$fontSizeInt sp",
+            value = style.fontSizeSp.coerceIn(minFontSizeSp, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            range = minFontSizeSp..LyricVisualStyle.MAX_FONT_SIZE_SP,
+            accent = accent,
+            testTag = "${testTagPrefix}slider_font_size",
+            inputSpec = NumericInputSpec(
+                displayValue = fontSizeInt.toString(),
+                minDisplay = minFontSizeSp,
+                maxDisplay = LyricVisualStyle.MAX_FONT_SIZE_SP,
+                unit = "sp",
+                isInteger = true,
+                parseAndApply = { it },
+            ),
+            onValueChange = { onUpdateStyle(style.copy(fontSizeSp = it)) },
+            onValueChangeFinished = onCommitStyle,
+        )
+
+        // Font weight slider (100 - 900)
+        StyleSliderRow(
+            label = "字體粗細",
+            valueLabel = formatFontWeightLabel(style.fontWeight),
+            value = style.fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT).toFloat(),
+            range = LyricVisualStyle.MIN_FONT_WEIGHT.toFloat()..LyricVisualStyle.MAX_FONT_WEIGHT.toFloat(),
+            steps = 7,
+            accent = accent,
+            testTag = "${testTagPrefix}slider_font_weight",
+            inputSpec = NumericInputSpec(
+                displayValue = style.fontWeight.toString(),
+                minDisplay = LyricVisualStyle.MIN_FONT_WEIGHT.toFloat(),
+                maxDisplay = LyricVisualStyle.MAX_FONT_WEIGHT.toFloat(),
+                unit = "",
+                isInteger = true,
+                stepSnap = 100,
+                parseAndApply = { it },
+            ),
+            onValueChange = {
+                val snapped = ((it / 100f).roundToInt() * 100).coerceIn(
+                    LyricVisualStyle.MIN_FONT_WEIGHT,
+                    LyricVisualStyle.MAX_FONT_WEIGHT,
+                )
+                onUpdateStyle(style.copy(fontWeight = snapped))
+            },
+            onValueChangeFinished = onCommitStyle,
+        )
+
+        // Ruby size ratio slider (25% - 100%)
+        val rubyRatioPct = (style.rubySizeRatio * 100f).roundToInt()
+        StyleSliderRow(
+            label = "注音（Ruby）比例",
+            valueLabel = "$rubyRatioPct%",
+            value = style.rubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
+            range = LyricVisualStyle.MIN_RUBY_RATIO..LyricVisualStyle.MAX_RUBY_RATIO,
+            accent = accent,
+            testTag = "${testTagPrefix}slider_ruby_ratio",
+            inputSpec = NumericInputSpec(
+                displayValue = rubyRatioPct.toString(),
+                minDisplay = (LyricVisualStyle.MIN_RUBY_RATIO * 100f).roundToInt().toFloat(),
+                maxDisplay = (LyricVisualStyle.MAX_RUBY_RATIO * 100f).roundToInt().toFloat(),
+                unit = "%",
+                isInteger = true,
+                parseAndApply = { it / 100f },
+            ),
+            onValueChange = { onUpdateStyle(style.copy(rubySizeRatio = it)) },
+            onValueChangeFinished = onCommitStyle,
+        )
+
+        // Ruby spacing slider (-15 - 35 dp)
+        val rubySpacingInt = style.rubySpacingDp.roundToInt()
+        StyleSliderRow(
+            label = "注音與原文間距",
+            valueLabel = "$rubySpacingInt dp",
+            value = style.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
+            range = LyricVisualStyle.MIN_RUBY_SPACING_DP..LyricVisualStyle.MAX_RUBY_SPACING_DP,
+            accent = accent,
+            testTag = "${testTagPrefix}slider_ruby_spacing",
+            inputSpec = NumericInputSpec(
+                displayValue = rubySpacingInt.toString(),
+                minDisplay = LyricVisualStyle.MIN_RUBY_SPACING_DP,
+                maxDisplay = LyricVisualStyle.MAX_RUBY_SPACING_DP,
+                unit = "dp",
+                isInteger = true,
+                parseAndApply = { it },
+            ),
+            onValueChange = { onUpdateStyle(style.copy(rubySpacingDp = it)) },
+            onValueChangeFinished = onCommitStyle,
+        )
+
+        // Ruby position toggle (above / below)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("注音位置", style = MaterialTheme.typography.bodyLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AlignmentChip(
+                    label = "上方",
+                    icon = Icons.Rounded.VerticalAlignTop,
+                    selected = style.rubyPosition == RubyPosition.OVER,
+                    accent = accent,
+                    onClick = {
+                        onUpdateStyle(style.copy(rubyPosition = RubyPosition.OVER))
+                        onCommitStyle()
+                    },
+                    testTag = if (testTagPrefix == "full_") "ruby_position_over" else "${testTagPrefix}ruby_position_over",
+                )
+                AlignmentChip(
+                    label = "下方",
+                    icon = Icons.Rounded.VerticalAlignBottom,
+                    selected = style.rubyPosition == RubyPosition.UNDER,
+                    accent = accent,
+                    onClick = {
+                        onUpdateStyle(style.copy(rubyPosition = RubyPosition.UNDER))
+                        onCommitStyle()
+                    },
+                    testTag = if (testTagPrefix == "full_") "ruby_position_under" else "${testTagPrefix}ruby_position_under",
+                )
+            }
+        }
+
+        // Line spacing slider (0 - 75 dp)
+        val lineSpacingInt = style.lineSpacingDp.roundToInt()
+        StyleSliderRow(
+            label = "行距留白",
+            valueLabel = "$lineSpacingInt dp",
+            value = style.lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP),
+            range = LyricVisualStyle.MIN_LINE_SPACING_DP..LyricVisualStyle.MAX_LINE_SPACING_DP,
+            accent = accent,
+            testTag = "${testTagPrefix}slider_line_spacing",
+            inputSpec = NumericInputSpec(
+                displayValue = lineSpacingInt.toString(),
+                minDisplay = LyricVisualStyle.MIN_LINE_SPACING_DP,
+                maxDisplay = LyricVisualStyle.MAX_LINE_SPACING_DP,
+                unit = "dp",
+                isInteger = true,
+                parseAndApply = { it },
+            ),
+            onValueChange = { onUpdateStyle(style.copy(lineSpacingDp = it)) },
+            onValueChangeFinished = onCommitStyle,
+        )
+
+        // Glow intensity slider (0% - 200%)
+        val glowPct = (style.glowIntensity * 100f).roundToInt()
+        StyleSliderRow(
+            label = "流光暈染強度",
+            valueLabel = "$glowPct%",
+            value = style.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
+            range = LyricVisualStyle.MIN_GLOW_INTENSITY..LyricVisualStyle.MAX_GLOW_INTENSITY,
+            accent = accent,
+            testTag = "${testTagPrefix}slider_glow_intensity",
+            inputSpec = NumericInputSpec(
+                displayValue = glowPct.toString(),
+                minDisplay = (LyricVisualStyle.MIN_GLOW_INTENSITY * 100f).roundToInt().toFloat(),
+                maxDisplay = (LyricVisualStyle.MAX_GLOW_INTENSITY * 100f).roundToInt().toFloat(),
+                unit = "%",
+                isInteger = true,
+                parseAndApply = { it / 100f },
+            ),
+            onValueChange = { onUpdateStyle(style.copy(glowIntensity = it)) },
+            onValueChangeFinished = onCommitStyle,
+        )
+
+        // Alignment toggle
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("歌詞對齊方式", style = MaterialTheme.typography.bodyLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AlignmentChip(
+                    label = "靠左",
+                    icon = Icons.Rounded.FormatAlignLeft,
+                    selected = style.alignment == LyricAlignment.START,
+                    accent = accent,
+                    onClick = {
+                        onUpdateStyle(style.copy(alignment = LyricAlignment.START))
+                        onCommitStyle()
+                    },
+                    testTag = "${testTagPrefix}alignment_start",
+                )
+                AlignmentChip(
+                    label = "置中",
+                    icon = Icons.Rounded.FormatAlignCenter,
+                    selected = style.alignment == LyricAlignment.CENTER,
+                    accent = accent,
+                    onClick = {
+                        onUpdateStyle(style.copy(alignment = LyricAlignment.CENTER))
+                        onCommitStyle()
+                    },
+                    testTag = "${testTagPrefix}alignment_center",
+                )
+            }
+        }
+
+        // Lyric time offset stepper + manual entry
+        StyleOffsetRow(
+            offsetMs = style.lyricOffsetMs,
+            minOffsetMs = LyricVisualStyle.MIN_OFFSET_MS,
+            maxOffsetMs = LyricVisualStyle.MAX_OFFSET_MS,
+            accent = accent,
+            testTagPrefix = testTagPrefix,
+            onUpdateOffset = { onUpdateStyle(style.copy(lyricOffsetMs = it)) },
+            onCommit = onCommitStyle,
+        )
+
+        HorizontalDivider(color = dividerColor)
+
+        StyleSwitchRow("顯示 TTML 段落注釋", style.showSongPart, testTag = "${testTagPrefix}switch_song_part") {
+            onUpdateStyle(style.copy(showSongPart = it))
+            onCommitStyle()
+        }
+        StyleSwitchRow("顯示 TTML 注音（Ruby）", style.showRuby, testTag = "${testTagPrefix}switch_ruby") {
+            onUpdateStyle(style.copy(showRuby = it))
+            onCommitStyle()
+        }
+        StyleSwitchRow("顯示翻譯行", style.showTranslation, testTag = "${testTagPrefix}switch_translation") {
+            onUpdateStyle(style.copy(showTranslation = it))
+            onCommitStyle()
+        }
+        StyleSwitchRow("顯示羅馬字 / 拼音副行", style.showRomanization, testTag = "${testTagPrefix}switch_romanization") {
+            onUpdateStyle(style.copy(showRomanization = it))
+            onCommitStyle()
+        }
+        StyleSwitchRow("逐字卡拉 OK 掃光動畫", style.karaokeSweepEnabled, testTag = "${testTagPrefix}switch_karaoke_sweep") {
+            onUpdateStyle(style.copy(karaokeSweepEnabled = it))
+            onCommitStyle()
+        }
+        StyleSwitchRow("非當前行景深模糊", style.blurInactiveLines, testTag = "${testTagPrefix}switch_blur_inactive") {
+            onUpdateStyle(style.copy(blurInactiveLines = it))
+            onCommitStyle()
+        }
     }
 }

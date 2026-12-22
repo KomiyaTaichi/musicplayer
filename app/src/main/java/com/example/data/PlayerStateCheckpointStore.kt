@@ -2,7 +2,10 @@ package com.example.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.model.LyricAlignment
+import com.example.model.LyricPresetId
 import com.example.model.LyricStyleConfig
+import com.example.model.LyricVisualStyle
 import com.example.model.RubyPosition
 
 data class PlayerStateCheckpoint(
@@ -24,15 +27,20 @@ data class PlayerStateCheckpoint(
     val karaokeSweepEnabled: Boolean = true,
     val blurInactiveLines: Boolean = true,
     val keepScreenOnOnLyrics: Boolean = false,
+    val playButtonSolidColor: Boolean = false,
+    val loadOriginalCover: Boolean = false,
+    val activeLinePositionFraction: Float = LyricVisualStyle.DEFAULT_ACTIVE_LINE_POS,
+    val miniFollowFullStyle: Boolean = true,
+    val miniStyle: LyricVisualStyle = LyricVisualStyle.defaultMini(),
 ) {
     fun applyStyleOverrides(base: LyricStyleConfig): LyricStyleConfig = base.copy(
-        fontSizeSp = fontSizeSp.coerceIn(18f, 75f),
-        fontWeight = fontWeight.coerceIn(100, 900),
-        rubySizeRatio = rubySizeRatio.coerceIn(0.25f, 1.0f),
-        rubySpacingDp = rubySpacingDp.coerceIn(0f, 35f),
+        fontSizeSp = fontSizeSp.coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+        fontWeight = fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
+        rubySizeRatio = rubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
+        rubySpacingDp = rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
         rubyPosition = runCatching { RubyPosition.valueOf(rubyPosition) }.getOrDefault(RubyPosition.OVER),
-        lineSpacingDp = lineSpacingDp.coerceIn(0f, 75f),
-        glowIntensity = glowIntensity.coerceIn(0f, 2.0f),
+        lineSpacingDp = lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP),
+        glowIntensity = glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
         showSongPart = showSongPart,
         showRuby = showRuby,
         showTranslation = showTranslation,
@@ -40,6 +48,22 @@ data class PlayerStateCheckpoint(
         karaokeSweepEnabled = karaokeSweepEnabled,
         blurInactiveLines = blurInactiveLines,
         keepScreenOnOnLyrics = keepScreenOnOnLyrics,
+        playButtonSolidColor = playButtonSolidColor,
+        loadOriginalCover = loadOriginalCover,
+        activeLinePositionFraction = activeLinePositionFraction
+            .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
+        miniFollowFullStyle = miniFollowFullStyle,
+        miniStyle = miniStyle.copy(
+            fontSizeSp = miniStyle.fontSizeSp.coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            fontWeight = miniStyle.fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
+            rubySizeRatio = miniStyle.rubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
+            rubySpacingDp = miniStyle.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
+            lineSpacingDp = miniStyle.lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP),
+            glowIntensity = miniStyle.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
+            lyricOffsetMs = miniStyle.lyricOffsetMs.coerceIn(LyricVisualStyle.MIN_OFFSET_MS, LyricVisualStyle.MAX_OFFSET_MS),
+            activeLinePositionFraction = miniStyle.activeLinePositionFraction
+                .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
+        ),
     )
 
     companion object {
@@ -54,13 +78,13 @@ data class PlayerStateCheckpoint(
             positionMs = positionMs.coerceAtLeast(0L),
             destination = destination,
             showingLyrics = showingLyrics,
-            fontSizeSp = style.fontSizeSp.coerceIn(18f, 75f),
-            fontWeight = style.fontWeight.coerceIn(100, 900),
-            rubySizeRatio = style.rubySizeRatio.coerceIn(0.25f, 1.0f),
-            rubySpacingDp = style.rubySpacingDp.coerceIn(0f, 35f),
+            fontSizeSp = style.fontSizeSp.coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            fontWeight = style.fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
+            rubySizeRatio = style.rubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
+            rubySpacingDp = style.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
             rubyPosition = style.rubyPosition.name,
-            lineSpacingDp = style.lineSpacingDp.coerceIn(0f, 75f),
-            glowIntensity = style.glowIntensity.coerceIn(0f, 2.0f),
+            lineSpacingDp = style.lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP),
+            glowIntensity = style.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
             showSongPart = style.showSongPart,
             showRuby = style.showRuby,
             showTranslation = style.showTranslation,
@@ -68,6 +92,12 @@ data class PlayerStateCheckpoint(
             karaokeSweepEnabled = style.karaokeSweepEnabled,
             blurInactiveLines = style.blurInactiveLines,
             keepScreenOnOnLyrics = style.keepScreenOnOnLyrics,
+            playButtonSolidColor = style.playButtonSolidColor,
+            loadOriginalCover = style.loadOriginalCover,
+            activeLinePositionFraction = style.activeLinePositionFraction
+                .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
+            miniFollowFullStyle = style.miniFollowFullStyle,
+            miniStyle = style.miniStyle,
         )
     }
 }
@@ -197,18 +227,19 @@ class PlayerStateCheckpointStore(context: Context) {
     }
 
     private fun writeCheckpoint(editor: SharedPreferences.Editor, prefix: String, cp: PlayerStateCheckpoint) {
+        val mini = cp.miniStyle
         editor.putBoolean(prefix + KEY_EXISTS, true)
         editor.putString(prefix + KEY_TRACK_ID, cp.trackId)
         editor.putLong(prefix + KEY_POSITION_MS, cp.positionMs.coerceAtLeast(0L))
         editor.putString(prefix + KEY_DESTINATION, cp.destination)
         editor.putBoolean(prefix + KEY_SHOWING_LYRICS, cp.showingLyrics)
-        editor.putFloat(prefix + KEY_FONT_SIZE_SP, cp.fontSizeSp.coerceIn(18f, 75f))
-        editor.putInt(prefix + KEY_FONT_WEIGHT, cp.fontWeight.coerceIn(100, 900))
-        editor.putFloat(prefix + KEY_RUBY_RATIO, cp.rubySizeRatio.coerceIn(0.25f, 1.0f))
-        editor.putFloat(prefix + KEY_RUBY_SPACING_DP, cp.rubySpacingDp.coerceIn(0f, 35f))
+        editor.putFloat(prefix + KEY_FONT_SIZE_SP, cp.fontSizeSp.coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP))
+        editor.putInt(prefix + KEY_FONT_WEIGHT, cp.fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT))
+        editor.putFloat(prefix + KEY_RUBY_RATIO, cp.rubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO))
+        editor.putFloat(prefix + KEY_RUBY_SPACING_DP, cp.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP))
         editor.putString(prefix + KEY_RUBY_POSITION, cp.rubyPosition)
-        editor.putFloat(prefix + KEY_LINE_SPACING_DP, cp.lineSpacingDp.coerceIn(0f, 75f))
-        editor.putFloat(prefix + KEY_GLOW_INTENSITY, cp.glowIntensity.coerceIn(0f, 2.0f))
+        editor.putFloat(prefix + KEY_LINE_SPACING_DP, cp.lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP))
+        editor.putFloat(prefix + KEY_GLOW_INTENSITY, cp.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY))
         editor.putBoolean(prefix + KEY_SHOW_SONG_PART, cp.showSongPart)
         editor.putBoolean(prefix + KEY_SHOW_RUBY, cp.showRuby)
         editor.putBoolean(prefix + KEY_SHOW_TRANSLATION, cp.showTranslation)
@@ -216,24 +247,52 @@ class PlayerStateCheckpointStore(context: Context) {
         editor.putBoolean(prefix + KEY_KARAOKE_SWEEP, cp.karaokeSweepEnabled)
         editor.putBoolean(prefix + KEY_BLUR_INACTIVE, cp.blurInactiveLines)
         editor.putBoolean(prefix + KEY_KEEP_SCREEN_ON_LYRICS, cp.keepScreenOnOnLyrics)
+        editor.putBoolean(prefix + KEY_PLAY_BUTTON_SOLID_COLOR, cp.playButtonSolidColor)
+        editor.putBoolean(prefix + KEY_LOAD_ORIGINAL_COVER, cp.loadOriginalCover)
+        editor.putFloat(
+            prefix + KEY_ACTIVE_LINE_POS,
+            cp.activeLinePositionFraction.coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
+        )
+        editor.putBoolean(prefix + KEY_MINI_FOLLOW_FULL, cp.miniFollowFullStyle)
+        editor.putFloat(prefix + KEY_MINI_FONT_SIZE_SP, mini.fontSizeSp.coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP))
+        editor.putInt(prefix + KEY_MINI_FONT_WEIGHT, mini.fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT))
+        editor.putFloat(prefix + KEY_MINI_RUBY_RATIO, mini.rubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO))
+        editor.putFloat(prefix + KEY_MINI_RUBY_SPACING_DP, mini.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP))
+        editor.putString(prefix + KEY_MINI_RUBY_POSITION, mini.rubyPosition.name)
+        editor.putFloat(prefix + KEY_MINI_LINE_SPACING_DP, mini.lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP))
+        editor.putFloat(prefix + KEY_MINI_GLOW_INTENSITY, mini.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY))
+        editor.putBoolean(prefix + KEY_MINI_SHOW_SONG_PART, mini.showSongPart)
+        editor.putBoolean(prefix + KEY_MINI_SHOW_RUBY, mini.showRuby)
+        editor.putBoolean(prefix + KEY_MINI_SHOW_TRANSLATION, mini.showTranslation)
+        editor.putBoolean(prefix + KEY_MINI_SHOW_ROMANIZATION, mini.showRomanization)
+        editor.putBoolean(prefix + KEY_MINI_KARAOKE_SWEEP, mini.karaokeSweepEnabled)
+        editor.putBoolean(prefix + KEY_MINI_BLUR_INACTIVE, mini.blurInactiveLines)
+        editor.putString(prefix + KEY_MINI_ALIGNMENT, mini.alignment.name)
+        editor.putString(prefix + KEY_MINI_PRESET, mini.preset.name)
+        editor.putLong(prefix + KEY_MINI_LYRIC_OFFSET_MS, mini.lyricOffsetMs.coerceIn(LyricVisualStyle.MIN_OFFSET_MS, LyricVisualStyle.MAX_OFFSET_MS))
+        editor.putFloat(
+            prefix + KEY_MINI_ACTIVE_LINE_POS,
+            mini.activeLinePositionFraction.coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
+        )
     }
 
     private fun readCheckpoint(prefix: String): PlayerStateCheckpoint {
         if (!prefs.getBoolean(prefix + KEY_EXISTS, false)) {
             return PlayerStateCheckpoint()
         }
+        val defaultMini = LyricVisualStyle.defaultMini()
         return PlayerStateCheckpoint(
             trackId = prefs.getString(prefix + KEY_TRACK_ID, null)?.takeIf { it.isNotBlank() },
             positionMs = prefs.getLong(prefix + KEY_POSITION_MS, 0L).coerceAtLeast(0L),
             destination = prefs.getString(prefix + KEY_DESTINATION, "PLAYER") ?: "PLAYER",
             showingLyrics = prefs.getBoolean(prefix + KEY_SHOWING_LYRICS, true),
-            fontSizeSp = prefs.getFloat(prefix + KEY_FONT_SIZE_SP, 26f).coerceIn(18f, 75f),
-            fontWeight = prefs.getInt(prefix + KEY_FONT_WEIGHT, 600).coerceIn(100, 900),
-            rubySizeRatio = prefs.getFloat(prefix + KEY_RUBY_RATIO, 0.44f).coerceIn(0.25f, 1.0f),
-            rubySpacingDp = prefs.getFloat(prefix + KEY_RUBY_SPACING_DP, 0f).coerceIn(0f, 35f),
+            fontSizeSp = prefs.getFloat(prefix + KEY_FONT_SIZE_SP, 26f).coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            fontWeight = prefs.getInt(prefix + KEY_FONT_WEIGHT, 600).coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
+            rubySizeRatio = prefs.getFloat(prefix + KEY_RUBY_RATIO, 0.44f).coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
+            rubySpacingDp = prefs.getFloat(prefix + KEY_RUBY_SPACING_DP, 0f).coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
             rubyPosition = prefs.getString(prefix + KEY_RUBY_POSITION, RubyPosition.OVER.name) ?: RubyPosition.OVER.name,
-            lineSpacingDp = prefs.getFloat(prefix + KEY_LINE_SPACING_DP, 26f).coerceIn(0f, 75f),
-            glowIntensity = prefs.getFloat(prefix + KEY_GLOW_INTENSITY, 0.72f).coerceIn(0f, 2.0f),
+            lineSpacingDp = prefs.getFloat(prefix + KEY_LINE_SPACING_DP, 26f).coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP),
+            glowIntensity = prefs.getFloat(prefix + KEY_GLOW_INTENSITY, 0.72f).coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
             showSongPart = prefs.getBoolean(prefix + KEY_SHOW_SONG_PART, true),
             showRuby = prefs.getBoolean(prefix + KEY_SHOW_RUBY, true),
             showTranslation = prefs.getBoolean(prefix + KEY_SHOW_TRANSLATION, true),
@@ -241,6 +300,44 @@ class PlayerStateCheckpointStore(context: Context) {
             karaokeSweepEnabled = prefs.getBoolean(prefix + KEY_KARAOKE_SWEEP, true),
             blurInactiveLines = prefs.getBoolean(prefix + KEY_BLUR_INACTIVE, true),
             keepScreenOnOnLyrics = prefs.getBoolean(prefix + KEY_KEEP_SCREEN_ON_LYRICS, false),
+            playButtonSolidColor = prefs.getBoolean(prefix + KEY_PLAY_BUTTON_SOLID_COLOR, false),
+            loadOriginalCover = prefs.getBoolean(prefix + KEY_LOAD_ORIGINAL_COVER, false),
+            activeLinePositionFraction = prefs.getFloat(prefix + KEY_ACTIVE_LINE_POS, LyricVisualStyle.DEFAULT_ACTIVE_LINE_POS)
+                .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
+            miniFollowFullStyle = prefs.getBoolean(prefix + KEY_MINI_FOLLOW_FULL, true),
+            miniStyle = LyricVisualStyle(
+                fontSizeSp = prefs.getFloat(prefix + KEY_MINI_FONT_SIZE_SP, defaultMini.fontSizeSp)
+                    .coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+                fontWeight = prefs.getInt(prefix + KEY_MINI_FONT_WEIGHT, defaultMini.fontWeight)
+                    .coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
+                rubySizeRatio = prefs.getFloat(prefix + KEY_MINI_RUBY_RATIO, defaultMini.rubySizeRatio)
+                    .coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
+                rubySpacingDp = prefs.getFloat(prefix + KEY_MINI_RUBY_SPACING_DP, defaultMini.rubySpacingDp)
+                    .coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
+                rubyPosition = runCatching {
+                    RubyPosition.valueOf(prefs.getString(prefix + KEY_MINI_RUBY_POSITION, defaultMini.rubyPosition.name) ?: defaultMini.rubyPosition.name)
+                }.getOrDefault(defaultMini.rubyPosition),
+                lineSpacingDp = prefs.getFloat(prefix + KEY_MINI_LINE_SPACING_DP, defaultMini.lineSpacingDp)
+                    .coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP),
+                glowIntensity = prefs.getFloat(prefix + KEY_MINI_GLOW_INTENSITY, defaultMini.glowIntensity)
+                    .coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
+                showSongPart = prefs.getBoolean(prefix + KEY_MINI_SHOW_SONG_PART, defaultMini.showSongPart),
+                showRuby = prefs.getBoolean(prefix + KEY_MINI_SHOW_RUBY, defaultMini.showRuby),
+                showTranslation = prefs.getBoolean(prefix + KEY_MINI_SHOW_TRANSLATION, defaultMini.showTranslation),
+                showRomanization = prefs.getBoolean(prefix + KEY_MINI_SHOW_ROMANIZATION, defaultMini.showRomanization),
+                karaokeSweepEnabled = prefs.getBoolean(prefix + KEY_MINI_KARAOKE_SWEEP, defaultMini.karaokeSweepEnabled),
+                blurInactiveLines = prefs.getBoolean(prefix + KEY_MINI_BLUR_INACTIVE, defaultMini.blurInactiveLines),
+                alignment = runCatching {
+                    LyricAlignment.valueOf(prefs.getString(prefix + KEY_MINI_ALIGNMENT, defaultMini.alignment.name) ?: defaultMini.alignment.name)
+                }.getOrDefault(defaultMini.alignment),
+                preset = runCatching {
+                    LyricPresetId.valueOf(prefs.getString(prefix + KEY_MINI_PRESET, defaultMini.preset.name) ?: defaultMini.preset.name)
+                }.getOrDefault(defaultMini.preset),
+                lyricOffsetMs = prefs.getLong(prefix + KEY_MINI_LYRIC_OFFSET_MS, defaultMini.lyricOffsetMs)
+                    .coerceIn(LyricVisualStyle.MIN_OFFSET_MS, LyricVisualStyle.MAX_OFFSET_MS),
+                activeLinePositionFraction = prefs.getFloat(prefix + KEY_MINI_ACTIVE_LINE_POS, defaultMini.activeLinePositionFraction)
+                    .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
+            ),
         )
     }
 
@@ -268,6 +365,28 @@ class PlayerStateCheckpointStore(context: Context) {
         private const val KEY_KARAOKE_SWEEP = "karaoke_sweep"
         private const val KEY_BLUR_INACTIVE = "blur_inactive"
         private const val KEY_KEEP_SCREEN_ON_LYRICS = "keep_screen_on_lyrics"
+        private const val KEY_PLAY_BUTTON_SOLID_COLOR = "play_button_solid_color"
+        private const val KEY_LOAD_ORIGINAL_COVER = "load_original_cover"
+        private const val KEY_ACTIVE_LINE_POS = "active_line_pos"
+
+        private const val KEY_MINI_FOLLOW_FULL = "mini_follow_full"
+        private const val KEY_MINI_FONT_SIZE_SP = "mini_font_size_sp"
+        private const val KEY_MINI_FONT_WEIGHT = "mini_font_weight"
+        private const val KEY_MINI_RUBY_RATIO = "mini_ruby_ratio"
+        private const val KEY_MINI_RUBY_SPACING_DP = "mini_ruby_spacing_dp"
+        private const val KEY_MINI_RUBY_POSITION = "mini_ruby_position"
+        private const val KEY_MINI_LINE_SPACING_DP = "mini_line_spacing_dp"
+        private const val KEY_MINI_GLOW_INTENSITY = "mini_glow_intensity"
+        private const val KEY_MINI_SHOW_SONG_PART = "mini_show_song_part"
+        private const val KEY_MINI_SHOW_RUBY = "mini_show_ruby"
+        private const val KEY_MINI_SHOW_TRANSLATION = "mini_show_translation"
+        private const val KEY_MINI_SHOW_ROMANIZATION = "mini_show_romanization"
+        private const val KEY_MINI_KARAOKE_SWEEP = "mini_karaoke_sweep"
+        private const val KEY_MINI_BLUR_INACTIVE = "mini_blur_inactive"
+        private const val KEY_MINI_ALIGNMENT = "mini_alignment"
+        private const val KEY_MINI_PRESET = "mini_preset"
+        private const val KEY_MINI_LYRIC_OFFSET_MS = "mini_lyric_offset_ms"
+        private const val KEY_MINI_ACTIVE_LINE_POS = "mini_active_line_pos"
 
         private const val KEY_CRASHED = "crashed"
         private const val KEY_UNCLEAN_LAUNCH_COUNT = "unclean_launch_count"

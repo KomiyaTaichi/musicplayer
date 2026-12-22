@@ -44,6 +44,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,6 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.LyricStylePresets
 import com.example.ui.components.AmbientAuraBackground
+import com.example.ui.components.LocalLoadOriginalCover
 import com.example.ui.components.LyricStyleSheet
 import com.example.ui.components.TtmlInspectorDialog
 import com.example.ui.screens.LibraryScreen
@@ -248,6 +250,13 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     val palette = remember(styleConfig.preset, coverColors) {
         LyricStylePresets.resolve(styleConfig.preset, coverColors)
     }
+    val miniPalette = remember(styleConfig.miniFollowFullStyle, styleConfig.preset, styleConfig.miniStyle.preset, coverColors) {
+        if (styleConfig.miniFollowFullStyle) {
+            palette
+        } else {
+            LyricStylePresets.resolve(styleConfig.miniStyle.preset, coverColors)
+        }
+    }
     val useCoverAura = styleConfig.preset == com.example.model.LyricPresetId.COVER_DYNAMIC
     val auraPrimary = when {
         useCoverAura && coverColors != null -> coverColors.auraPrimary
@@ -274,14 +283,15 @@ fun YunmuApp(viewModel: PlayerViewModel) {
         val idx = doc.findActiveLineIndex(adjustedPreviewPos)
         if (idx >= 0) doc.lines.getOrNull(idx) else null
     }
-    val previewLineText = if (activeGap != null) {
-        com.example.lyricon.LyriconBridge.formatCountdownLabel(activeGap.remainingSeconds(adjustedPreviewPos))
-    } else {
-        activeLine?.plainText.orEmpty()
+    val previewLineText = when {
+        activeGap != null -> com.example.lyricon.LyriconBridge.formatCountdownLabel(activeGap.remainingSeconds(adjustedPreviewPos))
+        styleConfig.lyriconPushRuby && (activeLine?.rubyCount ?: 0) > 0 -> activeLine?.rubyAnnotatedText.orEmpty()
+        else -> activeLine?.plainText.orEmpty()
     }
     val previewTranslation = if (activeGap != null) "" else activeLine?.distinctTranslation.orEmpty()
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalLoadOriginalCover provides styleConfig.loadOriginalCover) {
+        Box(modifier = Modifier.fillMaxSize()) {
         AmbientAuraBackground(
             primaryAccent = auraPrimary,
             secondaryAccent = auraSecondary,
@@ -354,6 +364,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                         audioPicker.launch(arrayOf("audio/*"))
                                     },
                                     resolvedPalette = palette,
+                                    miniResolvedPalette = miniPalette,
                                     playbackMode = playbackMode,
                                     onSelectPlaybackMode = viewModel::updatePlaybackMode,
                                 )
@@ -421,8 +432,14 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                 config = styleConfig,
                 onUpdate = viewModel::updateStyleConfig,
                 onReset = viewModel::resetStyleConfig,
-                onDismiss = { showStyleSheet = false },
+                onDismiss = {
+                    viewModel.flushStyleConfig()
+                    showStyleSheet = false
+                },
                 resolvedPalette = palette,
+                miniResolvedPalette = miniPalette,
+                initialMiniTab = !showingLyrics,
+                onCommitStyle = viewModel::flushStyleConfig,
             )
         }
 
@@ -442,6 +459,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                 onDismiss = { showTtmlInspector = false },
             )
         }
+    }
     }
 }
 
