@@ -989,9 +989,9 @@ fun MvUpcomingLinePreview(
                             modifier = Modifier.breakSpace(true),
                         )
                     } else {
-                        val previewRubySpacing = rubySpacingDp.coerceIn(
-                            LyricVisualStyle.MIN_RUBY_SPACING_DP,
-                            LyricVisualStyle.MAX_RUBY_SPACING_DP,
+                        val previewRubySpacing = LyricVisualStyle.computeScaledRubySpacingDp(
+                            rubySpacingDp = rubySpacingDp,
+                            effectiveFontSizeSp = effectiveSp,
                         ).dp
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1463,9 +1463,9 @@ private fun MvRubyAtom(
     // which otherwise clips tall kana/dakuten and scaled ruby glyphs inside the Text layout box.
     val baseLineHeight = (baseFontSize.value * 1.20f).sp
     val rubyLineHeight = (rubyFontSize.value * 1.42f).sp
-    val rubySpacing = rubySpacingDp.coerceIn(
-        LyricVisualStyle.MIN_RUBY_SPACING_DP,
-        LyricVisualStyle.MAX_RUBY_SPACING_DP,
+    val rubySpacing = LyricVisualStyle.computeScaledRubySpacingDp(
+        rubySpacingDp = rubySpacingDp,
+        effectiveFontSizeSp = baseFontSize.value,
     ).dp
     val cjkSafePlatformStyle = remember { PlatformTextStyle(includeFontPadding = true) }
     val unclippedLineHeightStyle = remember {

@@ -539,7 +539,7 @@ private fun LyricVisualStyleEditor(
             onValueChangeFinished = onCommitStyle,
         )
 
-        // Ruby spacing slider (-15 - 35 dp)
+        // Ruby spacing slider (-20 - 20 dp)
         val rubySpacingInt = style.rubySpacingDp.roundToInt()
         StyleSliderRow(
             label = "注音與原文間距",

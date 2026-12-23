@@ -187,7 +187,13 @@ fun DynamicLyricsView(
         }
 
         val estimatedLineHeightDp = effectiveConfig.fontSizeSp * 1.35f +
-            (if (effectiveConfig.showRuby) effectiveConfig.fontSizeSp * effectiveConfig.rubySizeRatio * 1.2f + effectiveConfig.rubySpacingDp else 0f) +
+            (if (effectiveConfig.showRuby) {
+                effectiveConfig.fontSizeSp * effectiveConfig.rubySizeRatio * 1.2f +
+                    com.example.model.LyricVisualStyle.computeScaledRubySpacingDp(
+                        rubySpacingDp = effectiveConfig.rubySpacingDp,
+                        effectiveFontSizeSp = effectiveConfig.fontSizeSp,
+                    )
+            } else 0f) +
             (if (effectiveConfig.showTranslation) effectiveConfig.fontSizeSp * 0.65f else 0f) +
             effectiveConfig.lineSpacingDp
 

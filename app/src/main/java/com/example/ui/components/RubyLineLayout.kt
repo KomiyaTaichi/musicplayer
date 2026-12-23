@@ -38,6 +38,7 @@ import com.example.model.LyricSegment
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
+import com.example.model.LyricVisualStyle
 import com.example.model.RubyPosition
 import com.example.ui.theme.LocalIsDarkTheme
 
@@ -505,7 +506,6 @@ fun RubyLyricLineContent(
     val fontWeight = FontWeight(if (isActive) activeWeightValue else inactiveWeightValue)
     val density = LocalDensity.current
     val maxLiftPx = remember(density) { with(density) { 3.0.dp.toPx() } }
-    val rubySpacing = styleConfig.rubySpacingDp.coerceIn(-15f, 35f).dp
     val effectiveRubyPosition = styleConfig.rubyPosition
     val hasSecondaryLine = line.backgroundSegments.isNotEmpty() ||
         (styleConfig.showTranslation && line.distinctTranslation != null) ||
@@ -541,6 +541,10 @@ fun RubyLyricLineContent(
         val rubyFontSp = (effectiveFontSizeSp * styleConfig.rubySizeRatio)
             .coerceIn(10f, effectiveFontSizeSp.coerceAtLeast(10f))
             .sp
+        val rubySpacing = LyricVisualStyle.computeScaledRubySpacingDp(
+            rubySpacingDp = styleConfig.rubySpacingDp,
+            effectiveFontSizeSp = effectiveFontSizeSp,
+        ).dp
 
     Column(
         modifier = Modifier.fillMaxWidth(),

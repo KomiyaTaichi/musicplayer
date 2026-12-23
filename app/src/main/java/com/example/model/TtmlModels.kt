@@ -301,9 +301,25 @@ data class LyricVisualStyle(
         const val MAX_FONT_WEIGHT = 900
         const val MIN_RUBY_RATIO = 0.25f
         const val MAX_RUBY_RATIO = 1.0f
-        const val MIN_RUBY_SPACING_DP = -15f
-        const val MAX_RUBY_SPACING_DP = 35f
+        const val MIN_RUBY_SPACING_DP = -20f
+        const val MAX_RUBY_SPACING_DP = 20f
+        const val RUBY_SPACING_REFERENCE_FONT_SIZE_SP = 26f
         const val MIN_LINE_SPACING_DP = 0f
+
+        /**
+         * Scales the stored ruby-to-base spacing value proportionally with the rendered lyric font size
+         * relative to [RUBY_SPACING_REFERENCE_FONT_SIZE_SP] (26 sp), while keeping the user-visible
+         * setting value unchanged.
+         */
+        fun computeScaledRubySpacingDp(
+            rubySpacingDp: Float,
+            effectiveFontSizeSp: Float,
+        ): Float {
+            val clamped = rubySpacingDp.coerceIn(MIN_RUBY_SPACING_DP, MAX_RUBY_SPACING_DP)
+            val fontScale = (effectiveFontSizeSp / RUBY_SPACING_REFERENCE_FONT_SIZE_SP)
+                .coerceAtLeast(0.1f)
+            return clamped * fontScale
+        }
         const val MAX_LINE_SPACING_DP = 75f
         const val MIN_GLOW_INTENSITY = 0f
         const val MAX_GLOW_INTENSITY = 2.0f

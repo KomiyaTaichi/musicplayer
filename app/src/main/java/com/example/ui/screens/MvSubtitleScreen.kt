@@ -1763,7 +1763,7 @@ private fun MvSettingsCard(
                 )
             }
 
-            // Ruby-to-base spacing slider (-15..35 dp, matching playback page)
+            // Ruby-to-base spacing slider (-20..20 dp, matching playback page)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
