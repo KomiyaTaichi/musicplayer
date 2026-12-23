@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -30,11 +32,28 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.model.LyricLine
 import com.example.model.LyricThemePalette
 import com.example.model.RubyPosition
 import kotlin.math.pow
 import kotlin.math.sin
+
+enum class MvLyricEffectStyle(@StringRes val labelRes: Int) {
+    LUMINOUS_UNFOLD(R.string.mv_effect_luminous),
+    AURORA_SWEEP(R.string.mv_effect_aurora),
+    NEON_PULSE(R.string.mv_effect_neon),
+    TYPEWRITER_FOCUS(R.string.mv_effect_focus),
+    GOLD_CINEMA(R.string.mv_effect_gold),
+    PRISM_WAVE(R.string.mv_effect_prism),
+    ;
+
+    companion object {
+        fun fromId(id: String?): MvLyricEffectStyle {
+            return entries.firstOrNull { it.name.equals(id, ignoreCase = true) } ?: LUMINOUS_UNFOLD
+        }
+    }
+}
 
 internal fun computeMvOverlapScale(activeLineCount: Int): Float = when {
     activeLineCount <= 1 -> 1.0f
@@ -92,6 +111,8 @@ fun MvKineticLyricLine(
     palette: LyricThemePalette,
     fontWeight: Int = 600,
     isDarkTheme: Boolean = true,
+    effectStyle: MvLyricEffectStyle = MvLyricEffectStyle.LUMINOUS_UNFOLD,
+    followCoverColor: Boolean = true,
     isFadingBetweenLines: Boolean = false,
     isSecondaryOverlap: Boolean = false,
     rubyPosition: RubyPosition = RubyPosition.OVER,
@@ -132,40 +153,89 @@ fun MvKineticLyricLine(
     val activeRubyWeight = FontWeight((clampedWeight - 100).coerceIn(100, 800))
     val settledRubyWeight = FontWeight((clampedWeight - 200).coerceIn(100, 800))
 
-    val softTint = remember(palette.activeStart, palette.activeEnd, isDarkTheme) {
-        val mixed = lerp(palette.activeStart, palette.activeEnd, 0.35f)
+    // High-contrast ink colors guaranteed readable against both dark & bright backgrounds
+    val baseAccentStart = if (followCoverColor) {
+        palette.activeStart
+    } else if (isDarkTheme) {
+        Color(0xFFE4E9F5)
+    } else {
+        Color(0xFF28344E)
+    }
+    val baseAccentEnd = if (followCoverColor) {
+        palette.activeEnd
+    } else if (isDarkTheme) {
+        Color(0xFFC9D4EA)
+    } else {
+        Color(0xFF3E4C6C)
+    }
+    val baseGlow = if (followCoverColor) {
+        palette.glowColor
+    } else if (isDarkTheme) {
+        Color(0xFFFFFFFF)
+    } else {
+        Color(0xFF33415C)
+    }
+
+    val softTint = remember(baseAccentStart, baseAccentEnd, isDarkTheme) {
+        val mixed = lerp(baseAccentStart, baseAccentEnd, 0.35f)
         if (isDarkTheme) {
-            lerp(mixed, Color(0xFFFFFFFF), 0.66f)
+            // Keep bright enough for strong contrast on dark stage (>= ~0.62 luminance)
+            val lifted = lerp(mixed, Color(0xFFFFFFFF), 0.66f)
+            if (lifted.luminance() < 0.55f) lerp(lifted, Color.White, 0.45f) else lifted
         } else {
-            lerp(mixed, Color(0xFF141928), 0.48f)
+            // Keep dark enough for crisp contrast on light stage (<= ~0.22 luminance)
+            val deepened = lerp(mixed, Color(0xFF141928), 0.50f)
+            if (deepened.luminance() > 0.28f) lerp(deepened, Color(0xFF0E1320), 0.45f) else deepened
         }
     }
-    val bloomTint = remember(palette.glowColor, palette.activeStart, isDarkTheme) {
-        if (isDarkTheme) {
-            lerp(palette.glowColor, Color(0xFFF5F7FF), 0.50f)
-        } else {
-            lerp(palette.activeStart, Color(0xFF1C2438), 0.25f)
+    val bloomTint = remember(baseGlow, baseAccentStart, isDarkTheme, effectStyle) {
+        when (effectStyle) {
+            MvLyricEffectStyle.GOLD_CINEMA -> if (isDarkTheme) Color(0xFFFFD87A) else Color(0xFFB57A16)
+            MvLyricEffectStyle.AURORA_SWEEP -> if (isDarkTheme) Color(0xFF7AF5E8) else Color(0xFF0F7D8A)
+            MvLyricEffectStyle.NEON_PULSE -> if (isDarkTheme) lerp(baseGlow, Color(0xFFFF66E8), 0.40f) else lerp(baseAccentStart, Color(0xFFB01E98), 0.40f)
+            MvLyricEffectStyle.PRISM_WAVE -> if (isDarkTheme) Color(0xFF8FB8FF) else Color(0xFF3456B8)
+            else -> if (isDarkTheme) {
+                lerp(baseGlow, Color(0xFFF5F7FF), 0.50f)
+            } else {
+                lerp(baseAccentStart, Color(0xFF1C2438), 0.25f)
+            }
+        }
+    }
+    val secondaryHighlightTint = remember(baseAccentEnd, isDarkTheme, effectStyle) {
+        when (effectStyle) {
+            MvLyricEffectStyle.AURORA_SWEEP -> if (isDarkTheme) Color(0xFFC194FF) else Color(0xFF6B3EC4)
+            MvLyricEffectStyle.GOLD_CINEMA -> if (isDarkTheme) Color(0xFFFFF1C1) else Color(0xFF8A5908)
+            MvLyricEffectStyle.NEON_PULSE -> if (isDarkTheme) Color(0xFF5AF0FF) else Color(0xFF0E6C88)
+            MvLyricEffectStyle.PRISM_WAVE -> if (isDarkTheme) Color(0xFFFF9EC7) else Color(0xFFB23A6F)
+            else -> softTint
         }
     }
     val unplayedInk = if (isDarkTheme) {
-        Color(0xFFEEF1F8).copy(alpha = 0.24f)
+        Color(0xFFEEF1F8).copy(alpha = 0.28f)
     } else {
-        Color(0xFF1E263A).copy(alpha = 0.24f)
+        Color(0xFF182034).copy(alpha = 0.28f)
     }
     val settledInk = if (isDarkTheme) {
-        Color(0xFFF7F8FC).copy(alpha = 0.96f)
+        Color(0xFFF8F9FD).copy(alpha = 0.97f)
     } else {
-        Color(0xFF121726).copy(alpha = 0.94f)
+        Color(0xFF101624).copy(alpha = 0.95f)
     }
-    val peakInk = if (isDarkTheme) {
-        lerp(Color(0xFFFFFFFF), softTint, 0.38f)
-    } else {
-        lerp(Color(0xFF0A0F1E), softTint, 0.56f)
+    val peakInk = when (effectStyle) {
+        MvLyricEffectStyle.GOLD_CINEMA -> if (isDarkTheme) Color(0xFFFFE59E) else Color(0xFF9C660C)
+        MvLyricEffectStyle.AURORA_SWEEP -> if (isDarkTheme) Color(0xFF9CFFF4) else Color(0xFF0E6E7A)
+        MvLyricEffectStyle.NEON_PULSE -> if (isDarkTheme) lerp(Color.White, bloomTint, 0.52f) else lerp(Color(0xFF0E1320), bloomTint, 0.70f)
+        MvLyricEffectStyle.TYPEWRITER_FOCUS -> if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF090D18)
+        MvLyricEffectStyle.PRISM_WAVE -> if (isDarkTheme) lerp(Color.White, bloomTint, 0.48f) else lerp(Color(0xFF0D1426), bloomTint, 0.68f)
+        MvLyricEffectStyle.LUMINOUS_UNFOLD -> if (isDarkTheme) {
+            lerp(Color(0xFFFFFFFF), softTint, 0.38f)
+        } else {
+            lerp(Color(0xFF0A0F1E), softTint, 0.56f)
+        }
     }
     val dropShadowColor = if (isDarkTheme) {
-        Color.Black.copy(alpha = 0.54f)
+        Color.Black.copy(alpha = 0.68f)
     } else {
-        Color.White.copy(alpha = 0.58f)
+        Color.White.copy(alpha = 0.72f)
     }
 
     val useWordTiming = line.hasWordTiming && !isFadingBetweenLines
@@ -277,9 +347,12 @@ fun MvKineticLyricLine(
                         peakInk = peakInk,
                         settledInk = settledInk,
                         bloomTint = bloomTint,
+                        secondaryTint = secondaryHighlightTint,
                         dropShadowColor = dropShadowColor,
                         maxRisePx = maxRisePx,
                         isFadingOut = isFadingBetweenLines,
+                        effectStyle = effectStyle,
+                        unitOrdinal = line.segments.indexOf(segment),
                     )
                 } else {
                     val units = remember(segment.text) { splitIntoFloatUnits(segment.text) }
@@ -325,9 +398,12 @@ fun MvKineticLyricLine(
                                 peakInk = peakInk,
                                 settledInk = settledInk,
                                 bloomTint = bloomTint,
+                                secondaryTint = secondaryHighlightTint,
                                 dropShadowColor = dropShadowColor,
                                 maxRisePx = maxRisePx,
                                 isFadingOut = isFadingBetweenLines,
+                                effectStyle = effectStyle,
+                                unitOrdinal = units.indexOf(unit),
                             )
                         }
                     }
@@ -574,14 +650,16 @@ private fun MvRubyAtom(
     peakInk: Color,
     settledInk: Color,
     bloomTint: Color,
+    secondaryTint: Color,
     dropShadowColor: Color,
     maxRisePx: Float,
     isFadingOut: Boolean,
+    effectStyle: MvLyricEffectStyle,
+    unitOrdinal: Int,
 ) {
     val isActive = useWordTiming && !isFadingOut && progress in 0.004f..0.996f
     val isSung = isFadingOut || !useWordTiming || progress >= 0.996f
 
-    // Smooth optical focus energy shared identically by both base text and ruby
     val bloomEnergy = if (isActive) {
         sin(progress * Math.PI).toFloat().coerceIn(0f, 1f).pow(0.8f)
     } else if (!useWordTiming && !isFadingOut) {
@@ -593,66 +671,184 @@ private fun MvRubyAtom(
     val risePx = if (!useWordTiming || isFadingOut) {
         0f
     } else {
-        val emerge = easeOutCubic((progress / 0.55f).coerceIn(0f, 1f))
-        val floatArc = sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
-        val heldBonus = if (unitDurationMs >= 650L) 0.35f else 0.14f
-        (1f - emerge) * maxRisePx - floatArc * maxRisePx * heldBonus
+        when (effectStyle) {
+            MvLyricEffectStyle.PRISM_WAVE -> {
+                val wave = sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
+                val dir = if (unitOrdinal % 2 == 0) 1f else 0.78f
+                -wave * maxRisePx * 1.95f * dir
+            }
+            MvLyricEffectStyle.NEON_PULSE -> {
+                val snap = easeOutCubic((progress / 0.35f).coerceIn(0f, 1f))
+                val pulse = sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
+                (1f - snap) * maxRisePx * 0.65f - pulse * maxRisePx * 0.55f
+            }
+            MvLyricEffectStyle.TYPEWRITER_FOCUS -> 0f
+            MvLyricEffectStyle.GOLD_CINEMA -> {
+                val glide = easeOutCubic((progress / 0.70f).coerceIn(0f, 1f))
+                (1f - glide) * maxRisePx * 0.72f
+            }
+            else -> {
+                val emerge = easeOutCubic((progress / 0.55f).coerceIn(0f, 1f))
+                val floatArc = sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
+                val heldBonus = if (unitDurationMs >= 650L) 0.35f else 0.14f
+                (1f - emerge) * maxRisePx - floatArc * maxRisePx * heldBonus
+            }
+        }
     }
 
     val scale = if (!useWordTiming || isFadingOut) {
         1f
     } else {
-        val emerge = easeOutCubic((progress / 0.45f).coerceIn(0f, 1f))
-        val breathe = sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
-        val maxSwell = if (unitDurationMs >= 900L) {
-            ((unitDurationMs - 700L) / 2600f).coerceIn(0.055f, 0.095f)
-        } else {
-            0.040f
+        when (effectStyle) {
+            MvLyricEffectStyle.TYPEWRITER_FOCUS -> {
+                val settle = easeOutCubic((progress / 0.55f).coerceIn(0f, 1f))
+                1.12f - 0.12f * settle
+            }
+            MvLyricEffectStyle.NEON_PULSE -> {
+                val beat = sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
+                1.0f + beat * 0.11f
+            }
+            MvLyricEffectStyle.PRISM_WAVE -> {
+                val bounce = sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
+                0.96f + bounce * 0.13f
+            }
+            MvLyricEffectStyle.GOLD_CINEMA -> {
+                val swell = sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
+                0.985f + 0.015f * easeOutCubic(progress) + swell * 0.045f
+            }
+            else -> {
+                val emerge = easeOutCubic((progress / 0.45f).coerceIn(0f, 1f))
+                val breathe = sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
+                val maxSwell = if (unitDurationMs >= 900L) {
+                    ((unitDurationMs - 700L) / 2600f).coerceIn(0.055f, 0.095f)
+                } else {
+                    0.040f
+                }
+                0.955f + 0.045f * emerge + breathe * maxSwell
+            }
         }
-        0.955f + 0.045f * emerge + breathe * maxSwell
     }
 
-    // SINGLE unified transition shared identically between main text AND ruby:
-    // - Multi-char units: silky feathered horizontal veil (same brush instance on both!)
-    // - Single-char units: smooth opacity & tint dissolve (same solid color on both!)
+    val activeTint = if (effectStyle == MvLyricEffectStyle.PRISM_WAVE && unitOrdinal % 2 == 1) {
+        secondaryTint
+    } else {
+        peakInk
+    }
+
+    // SINGLE unified transition shared identically between main text AND ruby
     val sharedBrush: Brush? = if (isActive && text.length > 1) {
         val head = (progress * 1.18f).coerceIn(0.0f, 1.0f)
-        val leadStart = (head - 0.34f).coerceAtLeast(0f)
-        val leadEnd = (head + 0.24f).coerceAtMost(1f)
-        val midColor = lerp(settledInk, peakInk, bloomEnergy)
-        Brush.horizontalGradient(
-            0f to settledInk,
-            leadStart to midColor,
-            head to peakInk,
-            leadEnd to unplayedInk,
-            1f to unplayedInk,
-        )
+        when (effectStyle) {
+            MvLyricEffectStyle.AURORA_SWEEP -> {
+                val s0 = (head - 0.40f).coerceAtLeast(0f)
+                val s1 = (head - 0.14f).coerceAtLeast(0f)
+                val s2 = (head + 0.22f).coerceAtMost(1f)
+                Brush.horizontalGradient(
+                    0f to settledInk,
+                    s0 to secondaryTint,
+                    s1 to bloomTint,
+                    head to activeTint,
+                    s2 to unplayedInk,
+                    1f to unplayedInk,
+                )
+            }
+            MvLyricEffectStyle.GOLD_CINEMA -> {
+                val s0 = (head - 0.30f).coerceAtLeast(0f)
+                val s1 = (head + 0.16f).coerceAtMost(1f)
+                Brush.horizontalGradient(
+                    0f to settledInk,
+                    s0 to bloomTint,
+                    head to secondaryTint,
+                    s1 to unplayedInk,
+                    1f to unplayedInk,
+                )
+            }
+            MvLyricEffectStyle.TYPEWRITER_FOCUS -> {
+                val edge = progress.coerceIn(0.02f, 0.98f)
+                Brush.horizontalGradient(
+                    0f to activeTint,
+                    edge to activeTint,
+                    (edge + 0.05f).coerceAtMost(1f) to unplayedInk,
+                    1f to unplayedInk,
+                )
+            }
+            else -> {
+                val leadStart = (head - 0.34f).coerceAtLeast(0f)
+                val leadEnd = (head + 0.24f).coerceAtMost(1f)
+                val midColor = lerp(settledInk, activeTint, bloomEnergy)
+                Brush.horizontalGradient(
+                    0f to settledInk,
+                    leadStart to midColor,
+                    head to activeTint,
+                    leadEnd to unplayedInk,
+                    1f to unplayedInk,
+                )
+            }
+        }
     } else {
         null
     }
 
     val sharedColor: Color = when {
-        isActive -> {
-            val dissolve = smoothStep(0f, 0.72f, progress)
-            val litTone = lerp(settledInk, peakInk, bloomEnergy)
-            lerp(unplayedInk, litTone, dissolve)
+        isActive -> when (effectStyle) {
+            MvLyricEffectStyle.TYPEWRITER_FOCUS -> {
+                val sharp = smoothStep(0f, 0.38f, progress)
+                lerp(unplayedInk, activeTint, sharp)
+            }
+            MvLyricEffectStyle.AURORA_SWEEP -> {
+                val mix = smoothStep(0f, 0.72f, progress)
+                val auroraTone = lerp(secondaryTint, bloomTint, sin(progress * Math.PI).toFloat().coerceIn(0f, 1f))
+                lerp(unplayedInk, lerp(settledInk, auroraTone, bloomEnergy * 0.92f), mix)
+            }
+            else -> {
+                val dissolve = smoothStep(0f, 0.72f, progress)
+                val litTone = lerp(settledInk, activeTint, bloomEnergy)
+                lerp(unplayedInk, litTone, dissolve)
+            }
         }
-        isSung && !useWordTiming && !isFadingOut -> lerp(settledInk, peakInk, bloomEnergy * 0.75f)
+        isSung && !useWordTiming && !isFadingOut -> lerp(settledInk, activeTint, bloomEnergy * 0.75f)
         isSung -> settledInk
         else -> unplayedInk
     }
 
     val sharedShadow = if (!isFadingOut && (isActive || (!useWordTiming && bloomEnergy > 0.05f))) {
-        Shadow(
-            color = bloomTint.copy(alpha = (0.18f + 0.34f * bloomEnergy).coerceIn(0f, 0.56f)),
-            offset = Offset.Zero,
-            blurRadius = 14f + 14f * bloomEnergy,
-        )
+        when (effectStyle) {
+            MvLyricEffectStyle.NEON_PULSE -> Shadow(
+                color = bloomTint.copy(alpha = (0.42f + 0.46f * bloomEnergy).coerceIn(0f, 0.90f)),
+                offset = Offset.Zero,
+                blurRadius = 22f + 22f * bloomEnergy,
+            )
+            MvLyricEffectStyle.GOLD_CINEMA -> Shadow(
+                color = bloomTint.copy(alpha = (0.28f + 0.36f * bloomEnergy).coerceIn(0f, 0.68f)),
+                offset = Offset.Zero,
+                blurRadius = 16f + 16f * bloomEnergy,
+            )
+            MvLyricEffectStyle.AURORA_SWEEP -> Shadow(
+                color = lerp(bloomTint, secondaryTint, 0.45f).copy(alpha = (0.30f + 0.38f * bloomEnergy).coerceIn(0f, 0.72f)),
+                offset = Offset.Zero,
+                blurRadius = 18f + 18f * bloomEnergy,
+            )
+            MvLyricEffectStyle.TYPEWRITER_FOCUS -> Shadow(
+                color = dropShadowColor,
+                offset = Offset(0f, 2f),
+                blurRadius = 10f,
+            )
+            MvLyricEffectStyle.PRISM_WAVE -> Shadow(
+                color = activeTint.copy(alpha = (0.32f + 0.36f * bloomEnergy).coerceIn(0f, 0.72f)),
+                offset = Offset.Zero,
+                blurRadius = 16f + 16f * bloomEnergy,
+            )
+            MvLyricEffectStyle.LUMINOUS_UNFOLD -> Shadow(
+                color = bloomTint.copy(alpha = (0.18f + 0.34f * bloomEnergy).coerceIn(0f, 0.56f)),
+                offset = Offset.Zero,
+                blurRadius = 14f + 14f * bloomEnergy,
+            )
+        }
     } else {
         Shadow(
             color = dropShadowColor,
             offset = Offset(0f, 2f),
-            blurRadius = if (isSung) 10f else 6f,
+            blurRadius = if (isSung) 12f else 7f,
         )
     }
 

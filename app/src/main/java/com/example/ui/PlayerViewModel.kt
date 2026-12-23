@@ -269,6 +269,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = true,
     )
 
+    val mvTrackInfoScale: StateFlow<Float> = styleRepository.mvTrackInfoScaleFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_TRACK_INFO_SCALE,
+    )
+
+    val mvLyricEffectStyle: StateFlow<String> = styleRepository.mvLyricEffectStyleFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_LYRIC_EFFECT_STYLE,
+    )
+
+    val mvFollowCoverColor: StateFlow<Boolean> = styleRepository.mvFollowCoverColorFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = true,
+    )
+
     val toastFontSizeSp: StateFlow<Float> = styleRepository.toastFontSizeSpFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -1186,6 +1204,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateMvUseCoverAsBg(enabled: Boolean) {
         viewModelScope.launch {
             styleRepository.saveMvUseCoverAsBg(enabled)
+        }
+    }
+
+    fun updateMvTrackInfoScale(scale: Float) {
+        viewModelScope.launch {
+            styleRepository.saveMvTrackInfoScale(scale)
+        }
+    }
+
+    fun updateMvLyricEffectStyle(styleId: String) {
+        viewModelScope.launch {
+            styleRepository.saveMvLyricEffectStyle(styleId)
+        }
+    }
+
+    fun updateMvFollowCoverColor(enabled: Boolean) {
+        viewModelScope.launch {
+            styleRepository.saveMvFollowCoverColor(enabled)
         }
     }
 

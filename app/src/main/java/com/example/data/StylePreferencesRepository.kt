@@ -102,6 +102,9 @@ class StylePreferencesRepository(private val context: Context) {
         val MV_FONT_WEIGHT = intPreferencesKey("mv_font_weight")
         val MV_BACKGROUND_STYLE = stringPreferencesKey("mv_background_style")
         val MV_USE_COVER_BG = booleanPreferencesKey("mv_use_cover_bg")
+        val MV_TRACK_INFO_SCALE = floatPreferencesKey("mv_track_info_scale")
+        val MV_LYRIC_EFFECT_STYLE = stringPreferencesKey("mv_lyric_effect_style")
+        val MV_FOLLOW_COVER_COLOR = booleanPreferencesKey("mv_follow_cover_color")
     }
 
     val styleConfigFlow: Flow<LyricStyleConfig> = context.styleDataStore.data.map { prefs ->
@@ -462,6 +465,38 @@ class StylePreferencesRepository(private val context: Context) {
         }
     }
 
+    val mvTrackInfoScaleFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_TRACK_INFO_SCALE] ?: DEFAULT_MV_TRACK_INFO_SCALE)
+            .coerceIn(MIN_MV_TRACK_INFO_SCALE, MAX_MV_TRACK_INFO_SCALE)
+    }
+
+    suspend fun saveMvTrackInfoScale(scale: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_TRACK_INFO_SCALE] = scale
+                .coerceIn(MIN_MV_TRACK_INFO_SCALE, MAX_MV_TRACK_INFO_SCALE)
+        }
+    }
+
+    val mvLyricEffectStyleFlow: Flow<String> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.MV_LYRIC_EFFECT_STYLE] ?: DEFAULT_MV_LYRIC_EFFECT_STYLE
+    }
+
+    suspend fun saveMvLyricEffectStyle(styleId: String) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_LYRIC_EFFECT_STYLE] = styleId
+        }
+    }
+
+    val mvFollowCoverColorFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.MV_FOLLOW_COVER_COLOR] ?: true
+    }
+
+    suspend fun saveMvFollowCoverColor(enabled: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_FOLLOW_COVER_COLOR] = enabled
+        }
+    }
+
     suspend fun exportAllToJson(): JSONObject {
         val prefs = context.styleDataStore.data.first()
         val entries = JSONObject()
@@ -547,5 +582,9 @@ class StylePreferencesRepository(private val context: Context) {
         const val MAX_MV_FONT_WEIGHT = 900
         const val DEFAULT_MV_FONT_WEIGHT = 600
         const val DEFAULT_MV_BACKGROUND_STYLE = "AURORA_RIBBONS"
+        const val MIN_MV_TRACK_INFO_SCALE = 1.0f
+        const val MAX_MV_TRACK_INFO_SCALE = 3.0f
+        const val DEFAULT_MV_TRACK_INFO_SCALE = 1.0f
+        const val DEFAULT_MV_LYRIC_EFFECT_STYLE = "LUMINOUS_UNFOLD"
     }
 }

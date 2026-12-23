@@ -191,6 +191,7 @@ private fun CoverImageContent(
         AsyncImage(
             model = imageRequest,
             contentDescription = contentDescription,
+            alignment = Alignment.Center,
             contentScale = contentScale,
             onSuccess = if (onIntrinsicAspectRatio != null) {
                 { state ->

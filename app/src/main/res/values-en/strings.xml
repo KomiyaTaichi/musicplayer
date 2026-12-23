@@ -113,6 +113,17 @@
     <string name="mv_bg_fireflies">Firefly Drift</string>
     <string name="mv_bg_cover_glow">Cover Glow</string>
     <string name="mv_bg_geometric">Geometric</string>
+    <string name="mv_setting_track_info_scale">Track badge size</string>
+    <string name="mv_setting_track_info_scale_value">%1$.1f×</string>
+    <string name="mv_setting_follow_cover_color">Follow cover colors</string>
+    <string name="mv_setting_follow_cover_color_desc">Adapt stage &amp; accent colors with high-contrast legibility</string>
+    <string name="mv_setting_lyric_effect">Lyric highlight style</string>
+    <string name="mv_effect_luminous">Luminous Unfold</string>
+    <string name="mv_effect_aurora">Aurora Sweep</string>
+    <string name="mv_effect_neon">Neon Pulse</string>
+    <string name="mv_effect_focus">Focus Reveal</string>
+    <string name="mv_effect_gold">Gilded Cinema</string>
+    <string name="mv_effect_prism">Prism Bounce</string>
     <string name="mv_no_lyrics">No lyrics loaded for this track</string>
     <string name="cd_mv_settings">Open MV subtitle settings</string>
 </resources>

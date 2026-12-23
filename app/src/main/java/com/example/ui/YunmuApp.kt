@@ -93,6 +93,7 @@ import com.example.ui.components.AmbientAuraBackground
 import com.example.ui.components.LocalLoadOriginalCover
 import com.example.ui.components.LyricStyleSheet
 import com.example.ui.components.MvBackgroundStyle
+import com.example.ui.components.MvLyricEffectStyle
 import com.example.ui.components.PlaybackQueueSheet
 import com.example.ui.components.TtmlInspectorDialog
 import com.example.ui.screens.LibraryScreen
@@ -131,6 +132,9 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     val mvUseCoverAsBg by viewModel.mvUseCoverAsBg.collectAsStateWithLifecycle()
     val mvFontSizeSp by viewModel.mvFontSizeSp.collectAsStateWithLifecycle()
     val mvFontWeight by viewModel.mvFontWeight.collectAsStateWithLifecycle()
+    val mvTrackInfoScale by viewModel.mvTrackInfoScale.collectAsStateWithLifecycle()
+    val mvLyricEffectStyleId by viewModel.mvLyricEffectStyle.collectAsStateWithLifecycle()
+    val mvFollowCoverColor by viewModel.mvFollowCoverColor.collectAsStateWithLifecycle()
     val mvControlsAlwaysVisible by viewModel.mvControlsAlwaysVisible.collectAsStateWithLifecycle()
     val mvControlsTimeoutSec by viewModel.mvControlsTimeoutSec.collectAsStateWithLifecycle()
     val toastFontSizeSp by viewModel.toastFontSizeSp.collectAsStateWithLifecycle()
@@ -752,6 +756,9 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                     useCoverAsBg = mvUseCoverAsBg,
                     mvFontSizeSp = mvFontSizeSp,
                     mvFontWeight = mvFontWeight,
+                    trackInfoScale = mvTrackInfoScale,
+                    lyricEffectStyle = MvLyricEffectStyle.fromId(mvLyricEffectStyleId),
+                    followCoverColor = mvFollowCoverColor,
                     controlsAlwaysVisible = mvControlsAlwaysVisible,
                     controlsTimeoutSec = mvControlsTimeoutSec,
                     onToggleShowRuby = viewModel::updateMvShowRuby,
@@ -761,6 +768,9 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                     onToggleUseCoverAsBg = viewModel::updateMvUseCoverAsBg,
                     onUpdateMvFontSizeSp = viewModel::updateMvFontSizeSp,
                     onUpdateMvFontWeight = viewModel::updateMvFontWeight,
+                    onUpdateTrackInfoScale = viewModel::updateMvTrackInfoScale,
+                    onSelectLyricEffectStyle = { viewModel.updateMvLyricEffectStyle(it.name) },
+                    onToggleFollowCoverColor = viewModel::updateMvFollowCoverColor,
                     onToggleControlsAlwaysVisible = viewModel::updateMvControlsAlwaysVisible,
                     onUpdateControlsTimeoutSec = viewModel::updateMvControlsTimeoutSec,
                     onSeek = viewModel::seekTo,

@@ -113,6 +113,17 @@
     <string name="mv_bg_fireflies">流萤星海</string>
     <string name="mv_bg_cover_glow">封面模糊发光</string>
     <string name="mv_bg_geometric">几何图形</string>
+    <string name="mv_setting_track_info_scale">左上角歌曲信息大小</string>
+    <string name="mv_setting_track_info_scale_value">%1$.1f×</string>
+    <string name="mv_setting_follow_cover_color">跟随封面取色</string>
+    <string name="mv_setting_follow_cover_color_desc">自动提取封面配色并保持高对比显示</string>
+    <string name="mv_setting_lyric_effect">歌词走字效果</string>
+    <string name="mv_effect_luminous">光晕浮现</string>
+    <string name="mv_effect_aurora">极光流光</string>
+    <string name="mv_effect_neon">霓虹脉动</string>
+    <string name="mv_effect_focus">聚焦显影</string>
+    <string name="mv_effect_gold">鎏金电影</string>
+    <string name="mv_effect_prism">棱镜跃动</string>
     <string name="mv_no_lyrics">当前曲目尚未加载歌词</string>
     <string name="cd_mv_settings">打开 MV 字幕设置</string>
 </resources>
