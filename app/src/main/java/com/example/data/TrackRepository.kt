@@ -75,4 +75,10 @@ class TrackRepository(private val trackDao: TrackDao) {
             trackDao.deleteByIds(chunk)
         }
     }
+
+    suspend fun applyMerge(upserts: List<TrackItem>, idsToDelete: List<String>) {
+        if (upserts.isEmpty() && idsToDelete.isEmpty()) return
+        val entities = upserts.map { TrackEntity.fromTrackItem(it.copy(isDemo = false)).copy(isRemoved = false) }
+        trackDao.applyMerge(entities, idsToDelete)
+    }
 }

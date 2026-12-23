@@ -488,7 +488,7 @@ private fun CompactTrackHeader(
 ) {
     val displayArtist = track.artist.trim().ifEmpty { "未知藝術家" }
     val displayAlbum = track.album.trim().ifEmpty { "未知專輯" }
-    var coverAspectRatio by remember(track.id, track.coverUri) { mutableFloatStateOf(1f) }
+    var coverAspectRatio by remember(track.coverUri) { mutableFloatStateOf(1f) }
     val animatedAspectRatio by animateFloatAsState(
         targetValue = coverAspectRatio.coerceIn(0.45f, 2.2f),
         animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),

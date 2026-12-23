@@ -156,6 +156,7 @@ object MediaStoreAudioScanner {
                             audioUri = contentUri.toString(),
                             coverUri = coverUri,
                             ttmlXml = siblingLyric,
+                            lyricsSource = if (!siblingLyric.isNullOrBlank()) TrackItem.LYRICS_SOURCE_EXTERNAL else "",
                             isDemo = false,
                             accentHex = 0xFF5CE1E6,
                             secondaryAccentHex = 0xFF9F7AEA,

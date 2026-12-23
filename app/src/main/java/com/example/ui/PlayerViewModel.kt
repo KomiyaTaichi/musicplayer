@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
@@ -245,9 +246,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val lyriconStatus: StateFlow<LyriconStatus> = lyriconBridge.status
 
     private val _currentTrackId = MutableStateFlow<String?>(initialCheckpoint.trackId)
+    @Volatile
+    private var lastResolvedCurrentTrack: TrackItem? = null
     val currentTrack: StateFlow<TrackItem?> = combine(tracks, _currentTrackId) { list, id ->
-        if (id != null) list.firstOrNull { it.id == id } else null
-    }.stateIn(
+        val resolved = if (id == null) {
+            null
+        } else {
+            list.firstOrNull { it.id == id }
+                ?: lastResolvedCurrentTrack?.let { prev ->
+                    val prevPath = TrackDeduplicator.canonicalPathOf(prev)
+                    if (prevPath != null) {
+                        list.firstOrNull { TrackDeduplicator.canonicalPathOf(it) == prevPath }
+                    } else {
+                        null
+                    }
+                }
+                ?: lastResolvedCurrentTrack?.takeIf { it.id == id }
+        }
+        lastResolvedCurrentTrack = resolved
+        resolved
+    }.distinctUntilChanged().stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = null,
@@ -315,12 +333,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         val mergeResult = withContext(Dispatchers.Default) {
                             TrackDeduplicator.deduplicateAndMerge(list)
                         }
-                        if (mergeResult.updatedTracks.isNotEmpty()) {
-                            trackRepository.addTracks(mergeResult.updatedTracks)
-                        }
-                        if (mergeResult.idsToDelete.isNotEmpty()) {
-                            remapCurrentTrackAfterMerge(mergeResult, list)
-                            trackRepository.deleteTracks(mergeResult.idsToDelete)
+                        if (mergeResult.updatedTracks.isNotEmpty() || mergeResult.idsToDelete.isNotEmpty()) {
+                            trackRepository.applyMerge(mergeResult.updatedTracks, mergeResult.idsToDelete)
+                            if (mergeResult.idsToDelete.isNotEmpty()) {
+                                remapCurrentTrackAfterMerge(mergeResult, list)
+                            }
                         }
                     }
                     if (list.any { needsFolderMetadataBackfill(it) }) {
@@ -466,13 +483,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun parseAndPublishTtml(rawXml: String?, fallbackDurationMs: Long = currentTrack.value?.durationMs ?: 0L) {
         if (rawXml.isNullOrBlank()) {
-            _currentDocument.value = null
+            if (_currentDocument.value != null) {
+                _currentDocument.value = null
+            }
             return
         }
         when (val result = LyricFormatParser.parse(rawXml, fallbackDurationMs)) {
-            is TtmlParseResult.Success -> _currentDocument.value = result.document
+            is TtmlParseResult.Success -> {
+                if (_currentDocument.value != result.document) {
+                    _currentDocument.value = result.document
+                }
+            }
             is TtmlParseResult.Error -> {
-                _currentDocument.value = null
+                if (_currentDocument.value != null) {
+                    _currentDocument.value = null
+                }
                 _toastMessage.tryEmit(result.message)
             }
         }
@@ -1066,12 +1091,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     val dedup = withContext(Dispatchers.Default) {
                         TrackDeduplicator.deduplicateAndMerge(currentList)
                     }
-                    if (dedup.updatedTracks.isNotEmpty()) {
-                        trackRepository.addTracks(dedup.updatedTracks)
-                    }
-                    if (dedup.idsToDelete.isNotEmpty()) {
-                        remapCurrentTrackAfterMerge(dedup, currentList)
-                        trackRepository.deleteTracks(dedup.idsToDelete)
+                    if (dedup.updatedTracks.isNotEmpty() || dedup.idsToDelete.isNotEmpty()) {
+                        trackRepository.applyMerge(dedup.updatedTracks, dedup.idsToDelete)
+                        if (dedup.idsToDelete.isNotEmpty()) {
+                            remapCurrentTrackAfterMerge(dedup, currentList)
+                        }
                     }
                 }
 
@@ -1152,23 +1176,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val newTracks = mergeResult.mergedTracks.filter { it.id !in existingIds }
         val toUpsert = (newTracks + mergeResult.updatedTracks).distinctBy { it.id }
 
-                if (mergeResult.idsToDelete.isNotEmpty()) {
-                    remapCurrentTrackAfterMerge(mergeResult, existingSnapshot + filteredScanned)
-                    trackRepository.deleteTracks(mergeResult.idsToDelete)
+                if (toUpsert.isNotEmpty() || mergeResult.idsToDelete.isNotEmpty()) {
+                    trackRepository.applyMerge(toUpsert, mergeResult.idsToDelete)
+                    if (mergeResult.idsToDelete.isNotEmpty()) {
+                        remapCurrentTrackAfterMerge(mergeResult, existingSnapshot + filteredScanned)
+                    }
+                    _folderScanProgress.value = FolderScanProgress(
+                        isScanning = true,
+                        folderLabel = "MediaStore",
+                        foundAudio = scanned.size,
+                        addedTracks = newTracks.size,
+                    )
                 }
                 if (toUpsert.isNotEmpty()) {
-                    var addedCount = 0
-                    val hadActiveTrack = currentTrack.value != null || playbackController.hasLoadedMediaItem() || isPlaying.value
-                    for (chunk in toUpsert.chunked(200)) {
-                        trackRepository.addTracks(chunk)
-                        addedCount += chunk.size
-                        _folderScanProgress.value = FolderScanProgress(
-                            isScanning = true,
-                            folderLabel = "MediaStore",
-                            foundAudio = scanned.size,
-                            addedTracks = minOf(addedCount, newTracks.size),
-                        )
-                    }
                     // Never change or auto-select the current track when a scan finishes
                     val mergedCount = mergeResult.idsToDelete.size
                     val msg = buildString {
@@ -1269,12 +1289,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     val genuinelyNew = mergeResult.mergedTracks.filter { it.id !in existingIds }
                     val toUpsert = (genuinelyNew + mergeResult.updatedTracks).distinctBy { it.id }
 
-                    if (mergeResult.idsToDelete.isNotEmpty()) {
-                        remapCurrentTrackAfterMerge(mergeResult, existingSnapshot + notRemovedBatch)
-                        trackRepository.deleteTracks(mergeResult.idsToDelete)
-                    }
-                    if (toUpsert.isNotEmpty()) {
-                        trackRepository.addTracks(toUpsert)
+                    if (toUpsert.isNotEmpty() || mergeResult.idsToDelete.isNotEmpty()) {
+                        trackRepository.applyMerge(toUpsert, mergeResult.idsToDelete)
+                        if (mergeResult.idsToDelete.isNotEmpty()) {
+                            remapCurrentTrackAfterMerge(mergeResult, existingSnapshot + notRemovedBatch)
+                        }
                     }
                     preparedBatch.forEach { it.audioUri?.let(existingUris::add) }
                     // Never change or auto-select the current track when a scan finishes
@@ -1380,7 +1399,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             trackRepository.updateTtml(track.id, matched.content, TrackItem.LYRICS_SOURCE_EXTERNAL)
             if (_currentTrackId.value == track.id) {
                 loadedTrackKey = "${track.id}|${matched.content.hashCode()}"
-                _currentDocument.value = parsed.document
+                if (_currentDocument.value != parsed.document) {
+                    _currentDocument.value = parsed.document
+                }
                 lyriconBridge.syncSong(
                     track.copy(ttmlXml = matched.content, lyricsSource = TrackItem.LYRICS_SOURCE_EXTERNAL),
                     parsed.document,
@@ -1418,7 +1439,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             matchedCount++
             if (currentTrack.value?.id == track.id) {
                 loadedTrackKey = "${track.id}|${matched.content.hashCode()}"
-                _currentDocument.value = parsed.document
+                if (_currentDocument.value != parsed.document) {
+                    _currentDocument.value = parsed.document
+                }
                 lyriconBridge.syncSong(
                     track.copy(ttmlXml = matched.content, lyricsSource = TrackItem.LYRICS_SOURCE_EXTERNAL),
                     parsed.document,
@@ -1589,7 +1612,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                                 val parsed = LyricFormatParser.parse(active.ttmlXml, active.durationMs)
                                 if (parsed is TtmlParseResult.Success) {
                                     loadedTrackKey = "${active.id}|${active.ttmlXml.hashCode()}"
-                                    _currentDocument.value = parsed.document
+                                    if (_currentDocument.value != parsed.document) {
+                                        _currentDocument.value = parsed.document
+                                    }
                                     lyriconBridge.syncSong(active, parsed.document, styleConfig.value)
                                 }
                             }
@@ -1696,7 +1721,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val parsed = LyricFormatParser.parse(newLyrics, enriched.durationMs)
                 if (parsed is TtmlParseResult.Success && _currentTrackId.value == track.id) {
                     loadedTrackKey = "${track.id}|${newLyrics.hashCode()}"
-                    _currentDocument.value = parsed.document
+                    if (_currentDocument.value != parsed.document) {
+                        _currentDocument.value = parsed.document
+                    }
                     lyriconBridge.syncSong(enriched, parsed.document, styleConfig.value)
                 }
             }

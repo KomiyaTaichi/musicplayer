@@ -103,7 +103,6 @@ import com.example.ui.theme.rememberCoverColors
 @Composable
 fun YunmuApp(viewModel: PlayerViewModel) {
     val context = LocalContext.current
-    val tracks by viewModel.tracks.collectAsStateWithLifecycle()
     val playbackQueue by viewModel.playbackQueue.collectAsStateWithLifecycle()
     val hasRemovedQueueItems by viewModel.hasRemovedQueueItems.collectAsStateWithLifecycle()
     val removedTracks by viewModel.removedTracks.collectAsStateWithLifecycle()
@@ -116,7 +115,6 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     val durationMs by viewModel.durationMs.collectAsStateWithLifecycle()
     val styleConfig by viewModel.styleConfig.collectAsStateWithLifecycle()
     val authorizedFolderUris by viewModel.authorizedFolderUris.collectAsStateWithLifecycle()
-    val folderScanProgress by viewModel.folderScanProgress.collectAsStateWithLifecycle()
     val lyriconStatus by viewModel.lyriconStatus.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val audioDecoderMode by viewModel.audioDecoderMode.collectAsStateWithLifecycle()
@@ -510,12 +508,12 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                 )
                             }
                             AppDestination.LIBRARY -> {
-                                LibraryScreen(
-                                    tracks = tracks,
+                                LibraryScreenHost(
+                                    tracksFlow = viewModel.tracks,
+                                    scanProgressFlow = viewModel.folderScanProgress,
                                     currentTrackId = currentTrack?.id,
                                     isPlaying = isPlaying,
                                     authorizedFolderUris = authorizedFolderUris,
-                                    scanProgress = folderScanProgress,
                                     sortOption = sortOption,
                                     onUpdateSortOption = viewModel::updateSortOption,
                                     onScanSystemMediaStore = triggerMediaStoreScan,
@@ -891,6 +889,76 @@ private fun LyriconHubPreviewHost(
         backupBusy = backupBusy,
         onExportBackup = onExportBackup,
         onImportBackup = onImportBackup,
+    )
+}
+
+@Composable
+private fun LibraryScreenHost(
+    tracksFlow: kotlinx.coroutines.flow.StateFlow<List<com.example.model.TrackItem>>,
+    scanProgressFlow: kotlinx.coroutines.flow.StateFlow<FolderScanProgress>,
+    currentTrackId: String?,
+    isPlaying: Boolean,
+    authorizedFolderUris: Set<String>,
+    sortOption: com.example.model.LibrarySortOption,
+    onUpdateSortOption: (com.example.model.LibrarySortOption) -> Unit,
+    onScanSystemMediaStore: () -> Unit,
+    onRefreshLibrary: () -> Unit,
+    onSelectTrack: (com.example.model.TrackItem) -> Unit,
+    onImportAudio: () -> Unit,
+    onImportTtmlForCurrent: () -> Unit,
+    onPickCoverForCurrent: () -> Unit,
+    onOpenTtmlEditor: () -> Unit,
+    onAuthorizeLyricsFolder: () -> Unit,
+    onRescanSameFolderTtml: () -> Unit,
+    onClearAuthorizedFolders: () -> Unit,
+    onPlayNext: (com.example.model.TrackItem) -> Unit,
+    onPlayAlbum: (com.example.model.AlbumGroup) -> Unit,
+    onDeleteTrack: (String) -> Unit,
+    removedTracks: List<com.example.model.TrackItem>,
+    hasUnseenTrash: Boolean,
+    onOpenTrash: () -> Unit,
+    onRestoreTrack: (String) -> Unit,
+    onRestoreAllRemoved: () -> Unit,
+    scrollToTopToken: Int,
+    navRequest: LibraryNavRequest?,
+    onConsumeNavRequest: () -> Unit,
+    styleConfig: com.example.model.LyricStyleConfig,
+    onShowMessage: (String) -> Unit,
+) {
+    val tracks by tracksFlow.collectAsStateWithLifecycle()
+    val scanProgress by scanProgressFlow.collectAsStateWithLifecycle()
+
+    LibraryScreen(
+        tracks = tracks,
+        currentTrackId = currentTrackId,
+        isPlaying = isPlaying,
+        authorizedFolderUris = authorizedFolderUris,
+        scanProgress = scanProgress,
+        sortOption = sortOption,
+        onUpdateSortOption = onUpdateSortOption,
+        onScanSystemMediaStore = onScanSystemMediaStore,
+        onRefreshLibrary = onRefreshLibrary,
+        onSelectTrack = onSelectTrack,
+        onImportAudio = onImportAudio,
+        onImportTtmlForCurrent = onImportTtmlForCurrent,
+        onPickCoverForCurrent = onPickCoverForCurrent,
+        onOpenTtmlEditor = onOpenTtmlEditor,
+        onAuthorizeLyricsFolder = onAuthorizeLyricsFolder,
+        onRescanSameFolderTtml = onRescanSameFolderTtml,
+        onClearAuthorizedFolders = onClearAuthorizedFolders,
+        onPlayNext = onPlayNext,
+        onPlayAlbum = onPlayAlbum,
+        onDeleteTrack = onDeleteTrack,
+        removedTracks = removedTracks,
+        hasUnseenTrash = hasUnseenTrash,
+        onOpenTrash = onOpenTrash,
+        onRestoreTrack = onRestoreTrack,
+        onRestoreAllRemoved = onRestoreAllRemoved,
+        scrollToTopToken = scrollToTopToken,
+        navRequest = navRequest,
+        onConsumeNavRequest = onConsumeNavRequest,
+        styleConfig = styleConfig,
+        onShowMessage = onShowMessage,
     )
 }
 

@@ -85,11 +85,12 @@ fun TrackCoverImage(
         with(density) { thumbnailSizeDp.roundToPx() }.coerceIn(64, 512)
     }
 
-    var resolvedCoverUri by remember(track.id, track.coverUri, track.audioUri, loadOriginal) {
+    val stableTrackKey = if (track.coverUri.isNullOrBlank()) track.id else track.coverUri
+    var resolvedCoverUri by remember(stableTrackKey, track.audioUri, loadOriginal) {
         mutableStateOf(track.coverUri)
     }
 
-    LaunchedEffect(track.id, track.coverUri, track.audioUri, loadOriginal) {
+    LaunchedEffect(stableTrackKey, track.audioUri, loadOriginal) {
         if (loadOriginal &&
             !track.audioUri.isNullOrBlank() &&
             track.coverUri?.startsWith("content://media/external/audio/albumart") == true
@@ -109,8 +110,9 @@ fun TrackCoverImage(
         }
     }
 
+    val renderTrackKey = if (resolvedCoverUri.isNullOrBlank()) track.id else ""
     val coverKey = remember(
-        track.id,
+        renderTrackKey,
         resolvedCoverUri,
         loadOriginal,
         track.accentHex,
@@ -118,7 +120,7 @@ fun TrackCoverImage(
         track.title,
     ) {
         CoverRenderKey(
-            trackId = track.id,
+            trackId = renderTrackKey,
             coverUri = resolvedCoverUri,
             loadOriginal = loadOriginal,
             accentHex = track.accentHex,
@@ -290,7 +292,7 @@ fun HeroCoverStage(
     }
 
     val accent = remember(track.accentHex) { Color(track.accentHex) }
-    var coverAspectRatio by remember(track.id, track.coverUri) { mutableFloatStateOf(1f) }
+    var coverAspectRatio by remember(track.coverUri) { mutableFloatStateOf(1f) }
     val animatedAspectRatio by animateFloatAsState(
         targetValue = if (track.coverUri.isNullOrBlank()) 1f else coverAspectRatio,
         animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),

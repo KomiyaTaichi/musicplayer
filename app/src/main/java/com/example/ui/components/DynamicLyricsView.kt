@@ -183,7 +183,7 @@ fun DynamicLyricsView(
             val targetOffsetDp = (maxHeight * positionFraction).coerceAtLeast(12.dp)
 
             LaunchedEffect(document, readyAnchorIndex, targetOffsetDp, compactMode, isUserScrolling) {
-                if (lastPositionedDocument !== document) {
+                if (lastPositionedDocument != document) {
                     lastPositionedDocument = document
                     isUserScrolling = false
                     listState.scrollToItem(

@@ -62,4 +62,18 @@ interface TrackDao {
             }
         }
     }
+
+    @androidx.room.Transaction
+    suspend fun applyMerge(upserts: List<TrackEntity>, idsToDelete: List<String>) {
+        if (upserts.isNotEmpty()) {
+            for (chunk in upserts.chunked(200)) {
+                upsertAll(chunk)
+            }
+        }
+        if (idsToDelete.isNotEmpty()) {
+            for (chunk in idsToDelete.chunked(500)) {
+                deleteByIds(chunk)
+            }
+        }
+    }
 }
