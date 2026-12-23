@@ -82,4 +82,17 @@
     <string name="backup_restart_later">Later</string>
     <string name="settings_auto_refresh_on_start_title">Auto-Refresh Library on Launch</string>
     <string name="settings_auto_refresh_on_start_desc">Automatically scan MediaStore for new tracks on startup; turn off to refresh manually only</string>
+    <string name="cd_open_queue_or_mv">Open queue (long-press for fullscreen MV)</string>
+    <string name="mv_exit_double_back_hint">Press Back again to exit fullscreen MV</string>
+    <string name="mv_settings_title">MV Subtitle Settings</string>
+    <string name="mv_setting_ruby">Ruby</string>
+    <string name="mv_setting_ruby_desc">Show furigana/zhuyin/pinyin above lyrics</string>
+    <string name="mv_setting_translation">Translation</string>
+    <string name="mv_setting_translation_desc">Show translation below the lyric line</string>
+    <string name="mv_setting_controls_always">Always show controls</string>
+    <string name="mv_setting_controls_always_desc">When off, fades out after inactivity; tap screen to show</string>
+    <string name="mv_setting_controls_timeout">Display duration</string>
+    <string name="mv_setting_controls_timeout_value">%1$d s</string>
+    <string name="mv_no_lyrics">No lyrics loaded for this track</string>
+    <string name="cd_mv_settings">Open MV subtitle settings</string>
 </resources>

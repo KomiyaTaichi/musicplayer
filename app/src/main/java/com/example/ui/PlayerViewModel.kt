@@ -215,6 +215,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = true,
     )
 
+    val mvShowRuby: StateFlow<Boolean> = styleRepository.mvShowRubyFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = true,
+    )
+
+    val mvShowTranslation: StateFlow<Boolean> = styleRepository.mvShowTranslationFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = true,
+    )
+
+    val mvControlsAlwaysVisible: StateFlow<Boolean> = styleRepository.mvControlsAlwaysVisibleFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = true,
+    )
+
+    val mvControlsTimeoutSec: StateFlow<Int> = styleRepository.mvControlsTimeoutSecFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_CONTROLS_TIMEOUT_SEC,
+    )
+
     val toastFontSizeSp: StateFlow<Float> = styleRepository.toastFontSizeSpFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -1078,6 +1102,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateAutoRefreshLibraryOnStart(enabled: Boolean) {
         viewModelScope.launch {
             styleRepository.saveAutoRefreshLibraryOnStart(enabled)
+        }
+    }
+
+    fun updateMvShowRuby(enabled: Boolean) {
+        viewModelScope.launch {
+            styleRepository.saveMvShowRuby(enabled)
+        }
+    }
+
+    fun updateMvShowTranslation(enabled: Boolean) {
+        viewModelScope.launch {
+            styleRepository.saveMvShowTranslation(enabled)
+        }
+    }
+
+    fun updateMvControlsAlwaysVisible(enabled: Boolean) {
+        viewModelScope.launch {
+            styleRepository.saveMvControlsAlwaysVisible(enabled)
+        }
+    }
+
+    fun updateMvControlsTimeoutSec(seconds: Int) {
+        viewModelScope.launch {
+            styleRepository.saveMvControlsTimeoutSec(seconds)
         }
     }
 

@@ -82,4 +82,17 @@
     <string name="backup_restart_later">稍后再说</string>
     <string name="settings_auto_refresh_on_start_title">启动时自动刷新曲库</string>
     <string name="settings_auto_refresh_on_start_desc">打开播放器时自动扫描媒体库以同步新增歌曲；关闭后仅通过手动扫描或下拉刷新更新</string>
+    <string name="cd_open_queue_or_mv">打开播放队列（长按进入全屏 MV）</string>
+    <string name="mv_exit_double_back_hint">再按一次返回退出全屏 MV</string>
+    <string name="mv_settings_title">MV 字幕设置</string>
+    <string name="mv_setting_ruby">注音</string>
+    <string name="mv_setting_ruby_desc">在歌词上方显示注音／假名／拼音</string>
+    <string name="mv_setting_translation">翻译</string>
+    <string name="mv_setting_translation_desc">在原文下方显示译文</string>
+    <string name="mv_setting_controls_always">播放控制常显</string>
+    <string name="mv_setting_controls_always_desc">关闭后无操作自动淡出，轻点画面唤出</string>
+    <string name="mv_setting_controls_timeout">显示时间</string>
+    <string name="mv_setting_controls_timeout_value">%1$d 秒</string>
+    <string name="mv_no_lyrics">当前曲目尚未加载歌词</string>
+    <string name="cd_mv_settings">打开 MV 字幕设置</string>
 </resources>

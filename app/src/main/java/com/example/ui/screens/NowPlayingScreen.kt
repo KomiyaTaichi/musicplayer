@@ -16,10 +16,12 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -65,8 +68,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
@@ -116,6 +121,7 @@ fun NowPlayingScreen(
     onOpenArtist: (String) -> Unit = {},
     onOpenAlbum: (String, String?) -> Unit = { _, _ -> },
     onOpenQueue: () -> Unit = {},
+    onEnterMvMode: () -> Unit = {},
     onShowMessage: (String) -> Unit = {},
     positionMsFlow: StateFlow<Long>? = null,
     replayGainEnabled: Boolean = false,
@@ -199,6 +205,7 @@ fun NowPlayingScreen(
                         rubyCount = document?.totalRubyAnnotations ?: 0,
                         accentColor = accentColor,
                         onOpenQueue = onOpenQueue,
+                        onEnterMvMode = onEnterMvMode,
                         onOpenArtist = onOpenArtist,
                         onOpenAlbum = onOpenAlbum,
                     )
@@ -354,6 +361,7 @@ fun NowPlayingScreen(
                                 rubyCount = document?.totalRubyAnnotations ?: 0,
                                 accentColor = accentColor,
                                 onOpenQueue = onOpenQueue,
+                                onEnterMvMode = onEnterMvMode,
                                 onOpenArtist = onOpenArtist,
                                 onOpenAlbum = onOpenAlbum,
                             )
@@ -634,15 +642,18 @@ private fun CompactTrackHeader(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TrackMetadataHeader(
     track: TrackItem,
     rubyCount: Int,
     accentColor: Color,
     onOpenQueue: () -> Unit,
+    onEnterMvMode: () -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String, String?) -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
     val displayArtist = track.artist.trim().ifEmpty { "未知藝術家" }
     val displayAlbum = track.album.trim().ifEmpty { "未知專輯" }
     val audioQuality = rememberAudioQuality(track)
@@ -697,14 +708,25 @@ private fun TrackMetadataHeader(
                 }
             }
         }
-        IconButton(
-            onClick = onOpenQueue,
-            modifier = Modifier.testTag("cover_open_queue_button"),
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    onClick = onOpenQueue,
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onEnterMvMode()
+                    },
+                )
+                .testTag("cover_open_queue_button"),
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                contentDescription = stringResource(R.string.cd_open_queue),
+                contentDescription = stringResource(R.string.cd_open_queue_or_mv),
                 tint = accentColor,
+                modifier = Modifier.size(24.dp),
             )
         }
     }

@@ -94,6 +94,7 @@ import com.example.ui.components.PlaybackQueueSheet
 import com.example.ui.components.TtmlInspectorDialog
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LyriconHubScreen
+import com.example.ui.screens.MvSubtitleScreen
 import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.theme.CoverPaletteExtractor
 import com.example.ui.theme.LocalIsDarkTheme
@@ -120,6 +121,10 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     val audioDecoderMode by viewModel.audioDecoderMode.collectAsStateWithLifecycle()
     val replayGainEnabled by viewModel.replayGainEnabled.collectAsStateWithLifecycle()
     val autoRefreshLibraryOnStart by viewModel.autoRefreshLibraryOnStart.collectAsStateWithLifecycle()
+    val mvShowRuby by viewModel.mvShowRuby.collectAsStateWithLifecycle()
+    val mvShowTranslation by viewModel.mvShowTranslation.collectAsStateWithLifecycle()
+    val mvControlsAlwaysVisible by viewModel.mvControlsAlwaysVisible.collectAsStateWithLifecycle()
+    val mvControlsTimeoutSec by viewModel.mvControlsTimeoutSec.collectAsStateWithLifecycle()
     val toastFontSizeSp by viewModel.toastFontSizeSp.collectAsStateWithLifecycle()
     val toastDurationSec by viewModel.toastDurationSec.collectAsStateWithLifecycle()
     val crashRecoveryEnabled by viewModel.crashRecoveryEnabled.collectAsStateWithLifecycle()
@@ -137,6 +142,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     var showStyleSheet by rememberSaveable { mutableStateOf(false) }
     var showTtmlInspector by rememberSaveable { mutableStateOf(false) }
     var showQueueSheet by rememberSaveable { mutableStateOf(false) }
+    var showMvMode by rememberSaveable { mutableStateOf(false) }
     var lastLibraryTapMs by remember { mutableLongStateOf(0L) }
     var libraryScrollToTopToken by remember { mutableIntStateOf(0) }
     var libraryNavToken by remember { mutableIntStateOf(0) }
@@ -270,7 +276,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
         viewModel.markSessionHealthy()
     }
 
-    BackHandler(enabled = destination != AppDestination.PLAYER) {
+    BackHandler(enabled = !showMvMode && destination != AppDestination.PLAYER) {
         destination = AppDestination.PLAYER
     }
 
@@ -379,57 +385,30 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
                 },
                 snackbarHost = {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (useRail) {
-                                    Modifier.windowInsetsPadding(
-                                        WindowInsets.safeDrawing.only(
-                                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                    if (!showMvMode) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (useRail) {
+                                        Modifier.windowInsetsPadding(
+                                            WindowInsets.safeDrawing.only(
+                                                WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                                            )
                                         )
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .padding(bottom = 8.dp),
-                        contentAlignment = Alignment.BottomCenter,
-                    ) {
-                        AnimatedVisibility(
-                            visible = activeToastText != null,
-                            enter = fadeIn(
-                                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-                            ),
-                            exit = fadeOut(
-                                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-                            ),
-                        ) {
-                            val bg = if (isDarkTheme) {
-                                Color(0xE61C2230)
-                            } else {
-                                Color(0xEB222836)
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = bg,
-                                contentColor = Color.White,
-                                border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f)),
-                                shadowElevation = 4.dp,
-                                modifier = Modifier
-                                    .padding(horizontal = 24.dp, vertical = 4.dp)
-                                    .widthIn(max = 360.dp)
-                                    .testTag("app_toast_banner"),
-                            ) {
-                                Text(
-                                    text = lastToastText,
-                                    fontSize = toastFontSizeSp.coerceIn(10f, 16f).sp,
-                                    lineHeight = (toastFontSizeSp.coerceIn(10f, 16f) + 4f).sp,
-                                    textAlign = TextAlign.Center,
-                                    color = Color.White.copy(alpha = 0.96f),
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    } else {
+                                        Modifier
+                                    }
                                 )
-                            }
+                                .padding(bottom = 8.dp),
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            CompactToastBanner(
+                                visible = activeToastText != null,
+                                text = lastToastText,
+                                fontSizeSp = toastFontSizeSp,
+                                isDarkTheme = isDarkTheme,
+                            )
                         }
                     }
                 },
@@ -528,6 +507,11 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     onOpenArtist = openArtistInLibrary,
                                     onOpenAlbum = openAlbumInLibrary,
                                     onOpenQueue = { showQueueSheet = true },
+                                    onEnterMvMode = {
+                                        if (currentTrack != null) {
+                                            showMvMode = true
+                                        }
+                                    },
                                     onShowMessage = showFeedback,
                                     replayGainEnabled = replayGainEnabled,
                                 )
@@ -731,7 +715,103 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                 },
             )
         }
+
+        AnimatedVisibility(
+            visible = showMvMode && currentTrack != null,
+            enter = fadeIn(animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            currentTrack?.let { track ->
+                MvSubtitleScreen(
+                    track = track,
+                    document = document,
+                    positionMsFlow = viewModel.positionMs,
+                    durationMs = durationMs,
+                    isPlaying = isPlaying,
+                    lyricOffsetMs = styleConfig.lyricOffsetMs,
+                    rubyPosition = styleConfig.rubyPosition,
+                    palette = palette,
+                    glowIntensity = styleConfig.glowIntensity,
+                    showRuby = mvShowRuby,
+                    showTranslation = mvShowTranslation,
+                    controlsAlwaysVisible = mvControlsAlwaysVisible,
+                    controlsTimeoutSec = mvControlsTimeoutSec,
+                    onToggleShowRuby = viewModel::updateMvShowRuby,
+                    onToggleShowTranslation = viewModel::updateMvShowTranslation,
+                    onToggleControlsAlwaysVisible = viewModel::updateMvControlsAlwaysVisible,
+                    onUpdateControlsTimeoutSec = viewModel::updateMvControlsTimeoutSec,
+                    onSeek = viewModel::seekTo,
+                    onPlayPause = viewModel::togglePlayPause,
+                    onPrevious = viewModel::skipPrevious,
+                    onNext = viewModel::skipNext,
+                    onExit = { showMvMode = false },
+                    onShowMessage = showFeedback,
+                )
+            }
+        }
+
+        if (showMvMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(bottom = 24.dp),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                CompactToastBanner(
+                    visible = activeToastText != null,
+                    text = lastToastText,
+                    fontSizeSp = toastFontSizeSp,
+                    isDarkTheme = true,
+                )
+            }
+        }
     }
+    }
+}
+
+@Composable
+private fun CompactToastBanner(
+    visible: Boolean,
+    text: String,
+    fontSizeSp: Float,
+    isDarkTheme: Boolean,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(
+            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        ),
+        exit = fadeOut(
+            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        ),
+    ) {
+        val bg = if (isDarkTheme) {
+            Color(0xE61C2230)
+        } else {
+            Color(0xEB222836)
+        }
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = bg,
+            contentColor = Color.White,
+            border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f)),
+            shadowElevation = 4.dp,
+            modifier = Modifier
+                .padding(horizontal = 24.dp, vertical = 4.dp)
+                .widthIn(max = 360.dp)
+                .testTag("app_toast_banner"),
+        ) {
+            Text(
+                text = text,
+                fontSize = fontSizeSp.coerceIn(10f, 16f).sp,
+                lineHeight = (fontSizeSp.coerceIn(10f, 16f) + 4f).sp,
+                textAlign = TextAlign.Center,
+                color = Color.White.copy(alpha = 0.96f),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
     }
 }
 

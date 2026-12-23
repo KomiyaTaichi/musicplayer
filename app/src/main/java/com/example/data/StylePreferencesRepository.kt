@@ -93,6 +93,10 @@ class StylePreferencesRepository(private val context: Context) {
         val TOAST_DURATION_SEC = intPreferencesKey("toast_duration_sec")
         val CRASH_RECOVERY_ENABLED = booleanPreferencesKey("crash_recovery_enabled")
         val AUTO_REFRESH_LIBRARY_ON_START = booleanPreferencesKey("auto_refresh_library_on_start")
+        val MV_SHOW_RUBY = booleanPreferencesKey("mv_show_ruby")
+        val MV_SHOW_TRANSLATION = booleanPreferencesKey("mv_show_translation")
+        val MV_CONTROLS_ALWAYS_VISIBLE = booleanPreferencesKey("mv_controls_always_visible")
+        val MV_CONTROLS_TIMEOUT_SEC = intPreferencesKey("mv_controls_timeout_sec")
     }
 
     val styleConfigFlow: Flow<LyricStyleConfig> = context.styleDataStore.data.map { prefs ->
@@ -357,6 +361,48 @@ class StylePreferencesRepository(private val context: Context) {
         }
     }
 
+    val mvShowRubyFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.MV_SHOW_RUBY] ?: true
+    }
+
+    suspend fun saveMvShowRuby(enabled: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_SHOW_RUBY] = enabled
+        }
+    }
+
+    val mvShowTranslationFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.MV_SHOW_TRANSLATION] ?: true
+    }
+
+    suspend fun saveMvShowTranslation(enabled: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_SHOW_TRANSLATION] = enabled
+        }
+    }
+
+    val mvControlsAlwaysVisibleFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.MV_CONTROLS_ALWAYS_VISIBLE] ?: true
+    }
+
+    suspend fun saveMvControlsAlwaysVisible(enabled: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_CONTROLS_ALWAYS_VISIBLE] = enabled
+        }
+    }
+
+    val mvControlsTimeoutSecFlow: Flow<Int> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_CONTROLS_TIMEOUT_SEC] ?: DEFAULT_MV_CONTROLS_TIMEOUT_SEC)
+            .coerceIn(MIN_MV_CONTROLS_TIMEOUT_SEC, MAX_MV_CONTROLS_TIMEOUT_SEC)
+    }
+
+    suspend fun saveMvControlsTimeoutSec(seconds: Int) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_CONTROLS_TIMEOUT_SEC] = seconds
+                .coerceIn(MIN_MV_CONTROLS_TIMEOUT_SEC, MAX_MV_CONTROLS_TIMEOUT_SEC)
+        }
+    }
+
     suspend fun exportAllToJson(): JSONObject {
         val prefs = context.styleDataStore.data.first()
         val entries = JSONObject()
@@ -432,5 +478,8 @@ class StylePreferencesRepository(private val context: Context) {
         const val MIN_TOAST_DURATION_SEC = 1
         const val MAX_TOAST_DURATION_SEC = 5
         const val DEFAULT_TOAST_DURATION_SEC = 2
+        const val MIN_MV_CONTROLS_TIMEOUT_SEC = 3
+        const val MAX_MV_CONTROLS_TIMEOUT_SEC = 10
+        const val DEFAULT_MV_CONTROLS_TIMEOUT_SEC = 4
     }
 }

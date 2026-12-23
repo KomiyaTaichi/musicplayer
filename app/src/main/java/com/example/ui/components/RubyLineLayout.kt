@@ -140,7 +140,7 @@ private class BreakSpaceModifier(val isBreakSpace: Boolean) : ParentDataModifier
     }
 }
 
-private fun Modifier.breakSpace(isSpace: Boolean): Modifier {
+internal fun Modifier.breakSpace(isSpace: Boolean): Modifier {
     return if (isSpace) this.then(BreakSpaceModifier(true)) else this
 }
 
@@ -235,7 +235,7 @@ internal fun packIntoSpacePreferredRows(
 }
 
 @Composable
-private fun SpacePreferredWrapLayout(
+internal fun SpacePreferredWrapLayout(
     horizontalAlignment: Alignment.Horizontal,
     rowSpacing: Dp,
     alignTop: Boolean = false,
