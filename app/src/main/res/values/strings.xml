@@ -165,6 +165,12 @@
     <string name="mv_effect_starburst">星爆閃耀</string>
     <string name="mv_effect_float">微風浮光</string>
     <string name="mv_effect_flame">熾焰升騰</string>
+    <string name="mv_effect_ripple">水波蕩漾</string>
+    <string name="mv_effect_stardust">星塵飄散</string>
+    <string name="mv_effect_crystal">琉璃折光</string>
+    <string name="mv_effect_ember">暮光餘燼</string>
+    <string name="mv_effect_ink">水墨暈染</string>
+    <string name="mv_effect_heartbeat">心跳律動</string>
     <string name="mv_no_lyrics">目前曲目尚未載入歌詞</string>
     <string name="cd_mv_settings">開啟 MV 字幕設定</string>
 </resources>

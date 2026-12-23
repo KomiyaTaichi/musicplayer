@@ -39,6 +39,7 @@ fun AmbientAuraBackground(
     modifier: Modifier = Modifier,
     tertiaryAccent: Color = secondaryAccent,
     dimForDarkMode: Boolean = true,
+    showVignette: Boolean = true,
 ) {
     val animPrimary by animateColorAsState(
         targetValue = primaryAccent,
@@ -81,8 +82,12 @@ fun AmbientAuraBackground(
             .drawWithCache {
                 val w = size.width
                 val h = size.height
-                val baseWashMid = baseBg.copy(alpha = 0.35f)
-                val scrimColor = if (dimForDarkMode) baseBg.copy(alpha = 0.34f) else baseBg.copy(alpha = 0.56f)
+                val baseWashMid = baseBg.copy(alpha = if (showVignette) 0.35f else 0.16f)
+                val scrimColor = if (showVignette) {
+                    if (dimForDarkMode) baseBg.copy(alpha = 0.34f) else baseBg.copy(alpha = 0.56f)
+                } else {
+                    if (dimForDarkMode) baseBg.copy(alpha = 0.14f) else baseBg.copy(alpha = 0.24f)
+                }
                 val vignetteBrush = if (dimForDarkMode) {
                     Brush.verticalGradient(
                         0.0f to baseBg.copy(alpha = 0.32f),
@@ -191,7 +196,9 @@ fun AmbientAuraBackground(
                     )
 
                     drawRect(color = scrimColor)
-                    drawRect(brush = vignetteBrush)
+                    if (showVignette) {
+                        drawRect(brush = vignetteBrush)
+                    }
                 }
             },
     )

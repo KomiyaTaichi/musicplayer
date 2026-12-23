@@ -181,16 +181,14 @@ private data class GeoShapeSpec(
 )
 
 private val MvGeoShapes = listOf(
-    GeoShapeSpec(0.14f, 0.24f, 0.17f, 6, 1, 0.035f, 0.030f, 0.2f, false, 0),
-    GeoShapeSpec(0.84f, 0.22f, 0.14f, 3, -2, 0.030f, 0.035f, 1.1f, true, 1),
-    GeoShapeSpec(0.22f, 0.78f, 0.16f, 4, 1, 0.040f, 0.025f, 2.0f, true, 2),
-    GeoShapeSpec(0.80f, 0.74f, 0.20f, 6, -1, 0.030f, 0.035f, 2.8f, false, 1),
-    GeoShapeSpec(0.52f, 0.18f, 0.10f, 0, 1, 0.045f, 0.025f, 0.8f, false, 2),
-    GeoShapeSpec(0.46f, 0.84f, 0.12f, 5, 2, 0.035f, 0.030f, 3.6f, false, 0),
-    GeoShapeSpec(0.08f, 0.56f, 0.09f, 4, -2, 0.025f, 0.040f, 4.4f, true, 0),
-    GeoShapeSpec(0.92f, 0.48f, 0.10f, 0, -1, 0.025f, 0.035f, 5.1f, true, 2),
-    GeoShapeSpec(0.36f, 0.44f, 0.07f, 6, 3, 0.040f, 0.035f, 1.9f, false, 1),
-    GeoShapeSpec(0.67f, 0.54f, 0.08f, 3, -2, 0.035f, 0.030f, 3.1f, false, 0),
+    GeoShapeSpec(0.12f, 0.22f, 0.14f, 6, 1, 0.030f, 0.025f, 0.2f, false, 0),
+    GeoShapeSpec(0.86f, 0.20f, 0.12f, 3, -2, 0.025f, 0.030f, 1.1f, true, 1),
+    GeoShapeSpec(0.16f, 0.80f, 0.13f, 4, 1, 0.030f, 0.025f, 2.0f, true, 2),
+    GeoShapeSpec(0.84f, 0.78f, 0.15f, 6, -1, 0.028f, 0.030f, 2.8f, false, 1),
+    GeoShapeSpec(0.50f, 0.14f, 0.085f, 0, 1, 0.038f, 0.020f, 0.8f, false, 2),
+    GeoShapeSpec(0.48f, 0.88f, 0.10f, 5, 2, 0.030f, 0.022f, 3.6f, false, 0),
+    GeoShapeSpec(0.06f, 0.52f, 0.08f, 4, -2, 0.020f, 0.035f, 4.4f, false, 0),
+    GeoShapeSpec(0.94f, 0.50f, 0.085f, 0, -1, 0.020f, 0.030f, 5.1f, false, 2),
 )
 
 @Composable
@@ -592,41 +590,25 @@ private fun DrawScope.drawPrismBeams(
         blendMode = mode,
     )
 
-    // Radiant central prism rings + refraction halo
-    val center = Offset(w * 0.5f, h * 0.48f)
-    val maxR = maxOf(w, h) * 0.54f
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                spark.copy(alpha = (0.18f * baseMul).coerceIn(0f, 1f)),
-                cyan.copy(alpha = (0.14f * baseMul).coerceIn(0f, 1f)),
-                magenta.copy(alpha = (0.08f * baseMul).coerceIn(0f, 1f)),
-                Color.Transparent,
-            ),
-            center = center,
-            radius = maxR,
-        ),
-        radius = maxR,
-        center = center,
-        blendMode = mode,
-    )
+    // Open outer prism halo rings (removed bright central glare blob behind lyrics)
+    val center = Offset(w * 0.5f, h * 0.5f)
     repeat(3) { idx ->
-        val r = minOf(w, h) * (0.26f + idx * 0.12f + 0.025f * sin(p * (idx + 1) + idx))
+        val r = minOf(w, h) * (0.34f + idx * 0.14f + 0.025f * sin(p * (idx + 1) + idx))
         val c = when (idx) {
             0 -> cyan
             1 -> magenta
             else -> amber
         }
         drawCircle(
-            color = c.copy(alpha = ((0.26f - idx * 0.05f) * baseMul).coerceIn(0f, 1f)),
+            color = c.copy(alpha = ((0.18f - idx * 0.03f) * baseMul).coerceIn(0f, 1f)),
             radius = r,
             center = center,
-            style = Stroke(width = (1.8f - idx * 0.3f).dp.toPx()),
+            style = Stroke(width = (1.5f - idx * 0.25f).dp.toPx()),
             blendMode = mode,
         )
     }
 
-    drawBokehOrbs(p, cyan, magenta, amber, alphaMul = 1.0f, isDarkTheme = isDarkTheme)
+    drawBokehOrbs(p, cyan, magenta, amber, alphaMul = 0.85f, isDarkTheme = isDarkTheme)
     drawFloatingDust(p, cyan, amber, spark, count = 34, driftUp = true, isDarkTheme = isDarkTheme)
 }
 
@@ -644,32 +626,32 @@ private fun DrawScope.drawStarfieldNebula(
     val norm = mvPhaseNorm(p)
     val baseMul = if (isDarkTheme) 1f else 0.58f
 
-    // Lush layered cosmic nebula clouds
-    val n1 = Offset(w * (0.24f + 0.12f * sin(p)), h * (0.34f + 0.09f * cos(p)))
-    val n2 = Offset(w * (0.76f - 0.13f * cos(p)), h * (0.62f - 0.10f * sin(p)))
-    val n3 = Offset(w * (0.50f + 0.10f * sin(p * 2f)), h * (0.24f + 0.07f * cos(p * 2f)))
-    val n4 = Offset(w * (0.38f + 0.12f * cos(p + 1.2f)), h * (0.76f - 0.08f * sin(p)))
-    val bigR = maxOf(w, h) * 0.50f
+    // Perimeter-balanced cosmic nebula wisps (prevents muddy center stacking)
+    val n1 = Offset(w * (0.14f + 0.09f * sin(p)), h * (0.22f + 0.08f * cos(p)))
+    val n2 = Offset(w * (0.86f - 0.10f * cos(p)), h * (0.76f - 0.08f * sin(p)))
+    val n3 = Offset(w * (0.80f + 0.07f * sin(p * 2f)), h * (0.20f + 0.06f * cos(p * 2f)))
+    val n4 = Offset(w * (0.20f + 0.08f * cos(p + 1.2f)), h * (0.80f - 0.07f * sin(p)))
+    val bigR = maxOf(w, h) * 0.44f
     drawCircle(
-        brush = Brush.radialGradient(listOf(primary.copy(alpha = (0.34f * baseMul).coerceIn(0f, 1f)), Color.Transparent), n1, bigR),
+        brush = Brush.radialGradient(listOf(primary.copy(alpha = (0.22f * baseMul).coerceIn(0f, 1f)), Color.Transparent), n1, bigR),
         radius = bigR,
         center = n1,
         blendMode = mode,
     )
     drawCircle(
-        brush = Brush.radialGradient(listOf(secondary.copy(alpha = (0.32f * baseMul).coerceIn(0f, 1f)), Color.Transparent), n2, bigR * 0.94f),
+        brush = Brush.radialGradient(listOf(secondary.copy(alpha = (0.20f * baseMul).coerceIn(0f, 1f)), Color.Transparent), n2, bigR * 0.94f),
         radius = bigR * 0.94f,
         center = n2,
         blendMode = mode,
     )
     drawCircle(
-        brush = Brush.radialGradient(listOf(glow.copy(alpha = (0.26f * baseMul).coerceIn(0f, 1f)), Color.Transparent), n3, bigR * 0.80f),
+        brush = Brush.radialGradient(listOf(glow.copy(alpha = (0.16f * baseMul).coerceIn(0f, 1f)), Color.Transparent), n3, bigR * 0.80f),
         radius = bigR * 0.80f,
         center = n3,
         blendMode = mode,
     )
     drawCircle(
-        brush = Brush.radialGradient(listOf(lerp(primary, secondary, 0.5f).copy(alpha = (0.22f * baseMul).coerceIn(0f, 1f)), Color.Transparent), n4, bigR * 0.72f),
+        brush = Brush.radialGradient(listOf(lerp(primary, secondary, 0.5f).copy(alpha = (0.15f * baseMul).coerceIn(0f, 1f)), Color.Transparent), n4, bigR * 0.72f),
         radius = bigR * 0.72f,
         center = n4,
         blendMode = mode,
@@ -744,24 +726,24 @@ private fun DrawScope.drawVinylOrbit(
     val h = size.height
     val center = Offset(w * 0.5f, h * 0.5f)
     val minDim = minOf(w, h)
-    val baseR = minDim * 0.18f
+    val baseR = minDim * 0.28f
     val mode = mvGlowBlend(isDarkTheme)
     val norm = mvPhaseNorm(p)
     val baseMul = if (isDarkTheme) 1f else 0.62f
 
-    // Warm radiant disc core glow
+    // Subtle open halo ring around the center (no heavy central glowing disc)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                glow.copy(alpha = ((0.30f + 0.08f * sin(p * 2f)) * baseMul).coerceIn(0f, 1f)),
-                primary.copy(alpha = (0.20f * baseMul).coerceIn(0f, 1f)),
-                secondary.copy(alpha = (0.10f * baseMul).coerceIn(0f, 1f)),
+                Color.Transparent,
+                primary.copy(alpha = ((0.10f + 0.03f * sin(p * 2f)) * baseMul).coerceIn(0f, 1f)),
+                secondary.copy(alpha = (0.06f * baseMul).coerceIn(0f, 1f)),
                 Color.Transparent,
             ),
             center = center,
-            radius = maxOf(w, h) * 0.52f,
+            radius = maxOf(w, h) * 0.54f,
         ),
-        radius = maxOf(w, h) * 0.52f,
+        radius = maxOf(w, h) * 0.54f,
         center = center,
         blendMode = mode,
     )
@@ -1009,90 +991,61 @@ private fun DrawScope.drawSunsetHorizon(
     val h = size.height
     val mode = mvGlowBlend(isDarkTheme)
     val norm = mvPhaseNorm(p)
-    val horizonY = h * 0.60f
-    val sunCenter = Offset(w * 0.5f, horizonY - h * 0.05f)
-    val sunRadius = minOf(w, h) * (0.26f + 0.018f * sin(p * 2f))
-    val floorTop = if (isDarkTheme) Color(0xCC090616) else Color(0x99ECEFF9)
-    val floorBottom = if (isDarkTheme) Color(0xCC03040A) else primary.copy(alpha = 0.22f)
+    val horizonY = h * 0.68f
+    val sunCenter = Offset(w * 0.5f, horizonY)
+    val sunRadius = minOf(w, h) * (0.24f + 0.015f * sin(p * 2f))
+    val floorTop = if (isDarkTheme) primary.copy(alpha = 0.12f) else Color(0x44ECEFF9)
+    val floorBottom = if (isDarkTheme) secondary.copy(alpha = 0.10f) else primary.copy(alpha = 0.16f)
     val sunTopCol = if (isDarkTheme) Color(0xFFFFF3B0) else glow
-    val sunMidCol = lerp(glow, Color(0xFFFF6B6B), 0.32f)
-    val sunBotCol = lerp(primary, Color(0xFFC77DFF), 0.35f)
+    val sunMidCol = lerp(glow, Color(0xFFFF6B6B), 0.35f)
+    val sunBotCol = lerp(primary, Color(0xFFC77DFF), 0.38f)
 
-    // Wide dramatic sunset atmospheric haze
+    // Smooth open twilight sunset sky wash (no dark opaque bands)
     drawRect(
         brush = Brush.verticalGradient(
             colors = listOf(
-                secondary.copy(alpha = if (isDarkTheme) 0.16f else 0.10f),
-                sunBotCol.copy(alpha = if (isDarkTheme) 0.28f else 0.16f),
-                sunMidCol.copy(alpha = if (isDarkTheme) 0.36f else 0.20f),
-                floorTop,
+                secondary.copy(alpha = if (isDarkTheme) 0.14f else 0.08f),
+                sunBotCol.copy(alpha = if (isDarkTheme) 0.22f else 0.13f),
+                sunMidCol.copy(alpha = if (isDarkTheme) 0.26f else 0.16f),
+                Color.Transparent,
             ),
             startY = 0f,
-            endY = horizonY + h * 0.08f,
+            endY = horizonY + h * 0.06f,
         ),
     )
 
-    // Radiant breathing corona halo
+    // Soft diffused sunset horizon aurora arch (removed bulky opaque sun disc & black scan-bars)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                sunTopCol.copy(alpha = if (isDarkTheme) 0.45f else 0.28f),
-                sunMidCol.copy(alpha = if (isDarkTheme) 0.34f else 0.20f),
-                sunBotCol.copy(alpha = if (isDarkTheme) 0.16f else 0.10f),
+                sunTopCol.copy(alpha = if (isDarkTheme) 0.26f else 0.18f),
+                sunMidCol.copy(alpha = if (isDarkTheme) 0.20f else 0.14f),
+                sunBotCol.copy(alpha = if (isDarkTheme) 0.10f else 0.06f),
                 Color.Transparent,
             ),
             center = sunCenter,
-            radius = sunRadius * 2.5f,
+            radius = sunRadius * 2.6f,
         ),
-        radius = sunRadius * 2.5f,
+        radius = sunRadius * 2.6f,
         center = sunCenter,
         blendMode = mode,
     )
-
-    // Synthwave glowing sun disc
-    drawCircle(
-        brush = Brush.verticalGradient(
-            colors = listOf(
-                sunTopCol.copy(alpha = if (isDarkTheme) 0.72f else 0.50f),
-                sunMidCol.copy(alpha = if (isDarkTheme) 0.62f else 0.42f),
-                sunBotCol.copy(alpha = if (isDarkTheme) 0.40f else 0.28f),
-            ),
-            startY = sunCenter.y - sunRadius,
-            endY = horizonY,
+    drawArc(
+        brush = Brush.horizontalGradient(
+            colors = listOf(Color.Transparent, sunMidCol.copy(alpha = 0.34f), sunTopCol.copy(alpha = 0.48f), sunMidCol.copy(alpha = 0.34f), Color.Transparent),
+            startX = sunCenter.x - sunRadius,
+            endX = sunCenter.x + sunRadius,
         ),
-        radius = sunRadius,
-        center = sunCenter,
+        startAngle = 180f,
+        sweepAngle = 180f,
+        useCenter = false,
+        topLeft = Offset(sunCenter.x - sunRadius, sunCenter.y - sunRadius),
+        size = Size(sunRadius * 2f, sunRadius * 2f),
+        style = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round),
+        blendMode = mode,
     )
 
-    // Retro scan-bar slices across lower half of sun
-    val sliceBg = if (isDarkTheme) Color(0xFF0A0618) else Color(0xFFEBEFF8)
-    for (s in 0..4) {
-        val sy = sunCenter.y + sunRadius * (0.14f + s * 0.16f)
-        val sliceH = (3.5f + s * 2.8f).dp.toPx()
-        drawRect(
-            color = sliceBg.copy(alpha = 0.68f),
-            topLeft = Offset(sunCenter.x - sunRadius * 1.1f, sy),
-            size = Size(sunRadius * 2.2f, sliceH),
-        )
-    }
-
-    // Distant mountain silhouette ridge on horizon
-    val ridge = Path().apply {
-        moveTo(0f, horizonY)
-        lineTo(w * 0.12f, horizonY - h * 0.06f)
-        lineTo(w * 0.24f, horizonY - h * 0.02f)
-        lineTo(w * 0.36f, horizonY - h * 0.075f)
-        lineTo(w * 0.48f, horizonY - h * 0.01f)
-        lineTo(w * 0.62f, horizonY - h * 0.065f)
-        lineTo(w * 0.76f, horizonY - h * 0.03f)
-        lineTo(w * 0.90f, horizonY - h * 0.08f)
-        lineTo(w, horizonY - h * 0.025f)
-        lineTo(w, horizonY)
-        close()
-    }
-    drawPath(ridge, color = if (isDarkTheme) Color(0xAA0C071A) else primary.copy(alpha = 0.18f))
-
-    // Perspective neon grid reflection floor
+    // Translucent neon perspective grid reflection floor (bright and clean all the way to edges)
     drawRect(
         brush = Brush.verticalGradient(
             colors = listOf(floorTop, floorBottom),
@@ -1176,24 +1129,24 @@ private fun DrawScope.drawLiquidSilk(
     val mode = mvGlowBlend(isDarkTheme)
     val baseMul = if (isDarkTheme) 1f else 0.58f
 
-    // 6 richly luminous fluid mesh pools moving on exact integer Lissajous curves
+    // Perimeter-balanced silky color pools (eliminates bright muddy mound dead center)
     val centers = listOf(
-        Offset(w * (0.24f + 0.19f * sin(p)), h * (0.34f + 0.17f * cos(p))),
-        Offset(w * (0.76f - 0.18f * cos(p)), h * (0.64f - 0.16f * sin(p * 2f))),
-        Offset(w * (0.50f + 0.22f * sin(p + 1.4f)), h * (0.50f + 0.18f * sin(p * 2f))),
-        Offset(w * (0.20f + 0.17f * cos(p * 2f)), h * (0.78f - 0.14f * sin(p))),
-        Offset(w * (0.82f - 0.17f * sin(p)), h * (0.24f + 0.15f * cos(p * 2f))),
-        Offset(w * (0.52f + 0.16f * cos(p + 2.8f)), h * (0.84f - 0.12f * cos(p))),
+        Offset(w * (0.14f + 0.12f * sin(p)), h * (0.20f + 0.10f * cos(p))),
+        Offset(w * (0.86f - 0.12f * cos(p)), h * (0.78f - 0.10f * sin(p * 2f))),
+        Offset(w * (0.84f - 0.10f * sin(p + 1.4f)), h * (0.18f + 0.10f * sin(p * 2f))),
+        Offset(w * (0.16f + 0.10f * cos(p * 2f)), h * (0.82f - 0.10f * sin(p))),
+        Offset(w * (0.50f + 0.22f * sin(p)), h * (0.06f + 0.06f * cos(p * 2f))),
+        Offset(w * (0.50f + 0.20f * cos(p + 2.8f)), h * (0.94f - 0.06f * cos(p))),
     )
     val colors = listOf(primary, secondary, glow, lerp(primary, glow, 0.5f), lerp(secondary, glow, 0.5f), primary)
-    val radii = listOf(0.50f, 0.48f, 0.44f, 0.40f, 0.38f, 0.36f)
+    val radii = listOf(0.46f, 0.44f, 0.40f, 0.38f, 0.36f, 0.36f)
     centers.forEachIndexed { idx, c ->
-        val r = maxDim * radii[idx] * (0.90f + 0.12f * sin(p * 2f + idx * 1.1f))
+        val r = maxDim * radii[idx] * (0.92f + 0.10f * sin(p * 2f + idx * 1.1f))
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    colors[idx].copy(alpha = (0.38f * baseMul).coerceIn(0f, 1f)),
-                    colors[idx].copy(alpha = (0.16f * baseMul).coerceIn(0f, 1f)),
+                    colors[idx].copy(alpha = (0.22f * baseMul).coerceIn(0f, 1f)),
+                    colors[idx].copy(alpha = (0.09f * baseMul).coerceIn(0f, 1f)),
                     Color.Transparent,
                 ),
                 center = c,
@@ -1253,24 +1206,7 @@ private fun DrawScope.drawKaleidoscope(
     val mode = mvGlowBlend(isDarkTheme)
     val baseMul = if (isDarkTheme) 1f else 0.60f
 
-    // Radiant central prism bloom
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                glow.copy(alpha = (0.34f * baseMul).coerceIn(0f, 1f)),
-                primary.copy(alpha = (0.20f * baseMul).coerceIn(0f, 1f)),
-                secondary.copy(alpha = (0.10f * baseMul).coerceIn(0f, 1f)),
-                Color.Transparent,
-            ),
-            center = center,
-            radius = maxR,
-        ),
-        radius = maxR,
-        center = center,
-        blendMode = mode,
-    )
-
-    // 3 counter-rotating crystal petal rings (exact integer rotations!)
+    // Delicate open crystal kaleidoscope framing the lyrics (no solid center glare blob or center star)
     repeat(3) { ring ->
         val petals = 12 - ring * 2
         val rotCycles = when (ring) {
@@ -1278,9 +1214,9 @@ private fun DrawScope.drawKaleidoscope(
             1 -> -1
             else -> 2
         }
-        val rInner = minDim * (0.11f + ring * 0.11f)
-        val rOuter = minDim * (0.38f + ring * 0.15f + 0.03f * sin(p * 2f + ring))
-        val halfAngle = (MV_PI / petals) * (0.58f - ring * 0.06f)
+        val rInner = minDim * (0.24f + ring * 0.10f)
+        val rOuter = minDim * (0.44f + ring * 0.13f + 0.025f * sin(p * 2f + ring))
+        val halfAngle = (MV_PI / petals) * (0.54f - ring * 0.05f)
         val baseColor = when (ring) {
             0 -> glow
             1 -> primary
@@ -1300,13 +1236,13 @@ private fun DrawScope.drawKaleidoscope(
                 lineTo(right.x, right.y)
                 close()
             }
-            val shimmer = (0.12f + 0.08f * sin(p * 2f + i * 0.8f + ring)) * baseMul
+            val shimmer = (0.09f + 0.06f * sin(p * 2f + i * 0.8f + ring)) * baseMul
             drawPath(
                 path = diamond,
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        baseColor.copy(alpha = (shimmer * 1.55f).coerceIn(0f, 0.55f)),
-                        lerp(baseColor, secondary, 0.4f).copy(alpha = (shimmer * 0.45f).coerceIn(0f, 0.35f)),
+                        baseColor.copy(alpha = (shimmer * 0.72f).coerceIn(0f, 0.28f)),
+                        lerp(baseColor, secondary, 0.4f).copy(alpha = (shimmer * 0.25f).coerceIn(0f, 0.14f)),
                     ),
                     center = base,
                     radius = rOuter - rInner,
@@ -1315,13 +1251,12 @@ private fun DrawScope.drawKaleidoscope(
             )
             drawPath(
                 path = diamond,
-                color = lerp(baseColor, spark, 0.45f).copy(alpha = (shimmer * 1.9f).coerceIn(0f, 0.65f)),
+                color = lerp(baseColor, spark, 0.45f).copy(alpha = (shimmer * 2.1f).coerceIn(0f, 0.58f)),
                 style = Stroke(width = 1.2.dp.toPx()),
                 blendMode = mode,
             )
         }
     }
-    drawSparkStar(center, 6.dp.toPx(), spark, 0.65f * baseMul, mode)
     drawFloatingDust(p, primary, secondary, spark, count = 26, driftUp = false, isDarkTheme = isDarkTheme)
 }
 
@@ -1478,22 +1413,7 @@ private fun DrawScope.drawCoverGlowAura(
         blendMode = mode,
     )
 
-    // Luminous breathing viewport frame rim
-    val pulse = 0.85f + 0.15f * sin(p * 2f)
-    val strokeW = (maxDim * 0.05f).coerceIn(20f, 56f)
-    drawRect(
-        brush = Brush.linearGradient(
-            colors = listOf(
-                glow.copy(alpha = (if (isDarkTheme) 0.28f else 0.16f) * pulse),
-                primary.copy(alpha = (if (isDarkTheme) 0.16f else 0.09f) * pulse),
-                secondary.copy(alpha = (if (isDarkTheme) 0.26f else 0.14f) * pulse),
-            ),
-            start = Offset.Zero,
-            end = Offset(w, h),
-        ),
-        style = Stroke(width = strokeW),
-        blendMode = mode,
-    )
+    // Soft organic corner aurora halos breathing smoothly with zero hard border stroke
     drawFloatingDust(p, glow, secondary, spark, count = 20, driftUp = true, isDarkTheme = isDarkTheme)
 }
 
@@ -1510,8 +1430,8 @@ private fun DrawScope.drawGeometricShapes(
     val minDim = minOf(w, h)
     val mode = mvGlowBlend(isDarkTheme)
     val paletteColors = listOf(primary, secondary, glow)
-    val fillBase = if (isDarkTheme) 0.18f else 0.15f
-    val strokeBase = if (isDarkTheme) 0.42f else 0.28f
+    val fillBase = if (isDarkTheme) 0.08f else 0.07f
+    val strokeBase = if (isDarkTheme) 0.36f else 0.24f
 
     val centers = MvGeoShapes.map { spec ->
         Offset(

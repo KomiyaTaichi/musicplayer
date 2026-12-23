@@ -39,19 +39,18 @@ internal fun DrawScope.drawHyperWarp(
     val baseMul = if (isDarkTheme) 1f else 0.58f
     val palette = arrayOf(primary, secondary, glow, spark)
 
-    // Glowing hyperspace core bloom
+    // Subtle, compact vanishing-point glow (avoids harsh white glare behind center lyrics)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                spark.copy(alpha = (0.30f * baseMul).coerceIn(0f, 1f)),
-                glow.copy(alpha = (0.28f * baseMul).coerceIn(0f, 1f)),
-                primary.copy(alpha = (0.14f * baseMul).coerceIn(0f, 1f)),
+                glow.copy(alpha = (0.14f * baseMul).coerceIn(0f, 1f)),
+                primary.copy(alpha = (0.07f * baseMul).coerceIn(0f, 1f)),
                 Color.Transparent,
             ),
             center = Offset(cx, cy),
-            radius = maxR * 0.56f,
+            radius = maxR * 0.24f,
         ),
-        radius = maxR * 0.56f,
+        radius = maxR * 0.24f,
         center = Offset(cx, cy),
         blendMode = mode,
     )
@@ -132,18 +131,18 @@ internal fun DrawScope.drawCyberTunnel(
     val vx = cx + w * 0.045f * sin(p)
     val vy = cy + h * 0.035f * cos(p * 2f)
 
-    // Atmospheric neon core fog
+    // Light airy horizon mist without a heavy central neon lump
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                pink.copy(alpha = (0.30f * baseMul).coerceIn(0f, 1f)),
-                cyan.copy(alpha = (0.18f * baseMul).coerceIn(0f, 1f)),
+                pink.copy(alpha = (0.12f * baseMul).coerceIn(0f, 1f)),
+                cyan.copy(alpha = (0.08f * baseMul).coerceIn(0f, 1f)),
                 Color.Transparent,
             ),
             center = Offset(vx, vy),
-            radius = maxDim * 0.46f,
+            radius = maxDim * 0.30f,
         ),
-        radius = maxDim * 0.46f,
+        radius = maxDim * 0.30f,
         center = Offset(vx, vy),
         blendMode = mode,
     )
@@ -156,23 +155,23 @@ internal fun DrawScope.drawCyberTunnel(
         val railCol = if (v % 2 == 0) cyan else pink
         drawLine(
             brush = Brush.linearGradient(
-                colors = listOf(Color.Transparent, railCol.copy(alpha = (0.34f * baseMul).coerceIn(0f, 1f)), spark.copy(alpha = (0.48f * baseMul).coerceIn(0f, 1f))),
+                colors = listOf(Color.Transparent, railCol.copy(alpha = (0.24f * baseMul).coerceIn(0f, 1f)), spark.copy(alpha = (0.38f * baseMul).coerceIn(0f, 1f))),
                 start = Offset(vx, vy),
                 end = Offset(endX, endY),
             ),
             start = Offset(vx, vy),
             end = Offset(endX, endY),
-            strokeWidth = 1.6.dp.toPx(),
+            strokeWidth = 1.5.dp.toPx(),
             blendMode = mode,
         )
     }
 
-    // 14 rushing octagonal neon tunnel rings (exact integer 3 cycles per loop!)
+    // 14 rushing octagonal neon tunnel rings with an open center stage (exact integer 3 cycles per loop!)
     val ringCount = 14
     for (i in 0 until ringCount) {
         val t = (norm * 3f + i / ringCount.toFloat()) % 1f
         val depth = t.pow(2.2f)
-        val radius = maxDim * (0.03f + depth * 0.96f)
+        val radius = maxDim * (0.14f + depth * 0.90f)
         val ringCenter = Offset(
             vx + (cx - vx) * depth,
             vy + (cy - vy) * depth,
@@ -421,35 +420,35 @@ internal fun DrawScope.drawAudioMandala(
     val mode = mvGlowBlend(isDarkTheme)
     val baseMul = if (isDarkTheme) 1f else 0.62f
 
-    // Warm radiant sacred center bloom
+    // Faint expansive ambient halo so the center behind lyrics stays completely clean
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                glow.copy(alpha = ((0.36f + 0.10f * sin(p * 2f)) * baseMul).coerceIn(0f, 1f)),
-                primary.copy(alpha = (0.20f * baseMul).coerceIn(0f, 1f)),
-                secondary.copy(alpha = (0.10f * baseMul).coerceIn(0f, 1f)),
+                Color.Transparent,
+                primary.copy(alpha = ((0.10f + 0.04f * sin(p * 2f)) * baseMul).coerceIn(0f, 1f)),
+                secondary.copy(alpha = (0.08f * baseMul).coerceIn(0f, 1f)),
                 Color.Transparent,
             ),
             center = center,
-            radius = minDim * 0.62f,
+            radius = maxOf(w, h) * 0.56f,
         ),
-        radius = minDim * 0.62f,
+        radius = maxOf(w, h) * 0.56f,
         center = center,
         blendMode = mode,
     )
 
-    // Outer rotating 16-petal luminous lotus mandala
+    // Outer rotating 16-petal delicate hollow lotus halo framing the lyrics
     val lotusCount = 16
-    val lotusBase = minDim * 0.25f
+    val lotusBase = minDim * 0.36f
     for (i in 0 until lotusCount) {
         val a = p + i * (MV_TWO_PI / lotusCount)
         val wave = (sin(p * 3f + i * (MV_TWO_PI / 4f)) + 1f) * 0.5f
-        val tipR = lotusBase + minDim * (0.18f + 0.08f * wave)
-        val sideSpan = (MV_TWO_PI / lotusCount) * 0.44f
-        val base = Offset(center.x + cos(a) * (lotusBase * 0.72f), center.y + sin(a) * (lotusBase * 0.72f))
+        val tipR = lotusBase + minDim * (0.14f + 0.07f * wave)
+        val sideSpan = (MV_TWO_PI / lotusCount) * 0.40f
+        val base = Offset(center.x + cos(a) * (lotusBase * 0.86f), center.y + sin(a) * (lotusBase * 0.86f))
         val tip = Offset(center.x + cos(a) * tipR, center.y + sin(a) * tipR)
-        val ctrl1 = Offset(center.x + cos(a - sideSpan) * (lotusBase + minDim * 0.09f), center.y + sin(a - sideSpan) * (lotusBase + minDim * 0.09f))
-        val ctrl2 = Offset(center.x + cos(a + sideSpan) * (lotusBase + minDim * 0.09f), center.y + sin(a + sideSpan) * (lotusBase + minDim * 0.09f))
+        val ctrl1 = Offset(center.x + cos(a - sideSpan) * (lotusBase + minDim * 0.07f), center.y + sin(a - sideSpan) * (lotusBase + minDim * 0.07f))
+        val ctrl2 = Offset(center.x + cos(a + sideSpan) * (lotusBase + minDim * 0.07f), center.y + sin(a + sideSpan) * (lotusBase + minDim * 0.07f))
         val petal = Path().apply {
             moveTo(base.x, base.y)
             quadraticTo(ctrl1.x, ctrl1.y, tip.x, tip.y)
@@ -459,20 +458,20 @@ internal fun DrawScope.drawAudioMandala(
         val pc = if (i % 2 == 0) primary else secondary
         drawPath(
             path = petal,
-            color = pc.copy(alpha = ((0.14f + 0.12f * wave) * baseMul).coerceIn(0f, 0.5f)),
+            color = pc.copy(alpha = ((0.04f + 0.04f * wave) * baseMul).coerceIn(0f, 0.25f)),
             blendMode = mode,
         )
         drawPath(
             path = petal,
-            color = lerp(pc, spark, 0.4f).copy(alpha = ((0.30f + 0.25f * wave) * baseMul).coerceIn(0f, 0.75f)),
-            style = Stroke(width = 1.3.dp.toPx()),
+            color = lerp(pc, spark, 0.4f).copy(alpha = ((0.22f + 0.20f * wave) * baseMul).coerceIn(0f, 0.60f)),
+            style = Stroke(width = 1.2.dp.toPx()),
             blendMode = mode,
         )
     }
 
-    // 48-bar radial animated spectrum ring (exact integer rotation & beat!)
+    // 48-bar wide radial spectrum ring around the perimeter (leaves center clear for lyrics)
     val barCount = 48
-    val innerR = minDim * 0.20f
+    val innerR = minDim * 0.31f
     for (i in 0 until barCount) {
         val u = i / barCount.toFloat()
         val angle = -p + u * MV_TWO_PI
@@ -482,47 +481,30 @@ internal fun DrawScope.drawAudioMandala(
                 sin(p * 4f + u * MV_TWO_PI * 2f) * 0.20f +
                 1f
             ) * 0.5f
-        val barLen = minDim * (0.045f + energy * 0.18f)
+        val barLen = minDim * (0.035f + energy * 0.14f)
         val p1 = Offset(center.x + cos(angle) * innerR, center.y + sin(angle) * innerR)
         val p2 = Offset(center.x + cos(angle) * (innerR + barLen), center.y + sin(angle) * (innerR + barLen))
         val c = lerp(primary, secondary, ((sin(u * MV_TWO_PI) + 1f) * 0.5f))
         drawLine(
             brush = Brush.linearGradient(
-                colors = listOf(c.copy(alpha = (0.35f * baseMul).coerceIn(0f, 1f)), spark.copy(alpha = ((0.55f + 0.35f * energy) * baseMul).coerceIn(0f, 1f))),
+                colors = listOf(c.copy(alpha = (0.28f * baseMul).coerceIn(0f, 1f)), spark.copy(alpha = ((0.44f + 0.32f * energy) * baseMul).coerceIn(0f, 1f))),
                 start = p1,
                 end = p2,
             ),
             start = p1,
             end = p2,
-            strokeWidth = (2.6f + energy * 1.4f).dp.toPx(),
+            strokeWidth = (2.2f + energy * 1.2f).dp.toPx(),
             cap = StrokeCap.Round,
             blendMode = mode,
         )
     }
 
-    // Counter-rotating sacred inner hexagram ring
-    repeat(2) { tri ->
-        val path = Path()
-        val triR = innerR * 0.88f
-        for (v in 0 until 3) {
-            val theta = p * 2f + tri * (MV_PI / 3f) + v * (MV_TWO_PI / 3f)
-            val px = center.x + cos(theta) * triR
-            val py = center.y + sin(theta) * triR
-            if (v == 0) path.moveTo(px, py) else path.lineTo(px, py)
-        }
-        path.close()
-        drawPath(
-            path = path,
-            color = glow.copy(alpha = (0.34f * baseMul).coerceIn(0f, 1f)),
-            style = Stroke(width = 1.6.dp.toPx()),
-            blendMode = mode,
-        )
-    }
+    // Crisp hollow outer circle frame (removed crowded inner triangles behind text)
     drawCircle(
-        color = spark.copy(alpha = (0.32f * baseMul).coerceIn(0f, 1f)),
-        radius = innerR * 0.92f,
+        color = glow.copy(alpha = (0.22f * baseMul).coerceIn(0f, 1f)),
+        radius = innerR * 0.96f,
         center = center,
-        style = Stroke(width = 1.2.dp.toPx()),
+        style = Stroke(width = 1.1.dp.toPx()),
         blendMode = mode,
     )
     drawFloatingDust(p, primary, secondary, glow, count = 24, driftUp = false, isDarkTheme = isDarkTheme)
@@ -544,18 +526,18 @@ internal fun DrawScope.drawPlasmaStorm(
     val electricViolet = if (isDarkTheme) lerp(secondary, Color(0xFFBB00FF), 0.45f) else secondary
     val electricPink = if (isDarkTheme) lerp(glow, Color(0xFFFF2E88), 0.35f) else glow
 
-    // Pulsing charged energy aura clouds
-    val c1 = Offset(w * (0.28f + 0.16f * sin(p)), h * (0.30f + 0.14f * cos(p * 2f)))
-    val c2 = Offset(w * (0.72f - 0.16f * cos(p)), h * (0.70f - 0.14f * sin(p * 2f)))
-    val rMax = maxOf(w, h) * 0.52f
+    // Soft corner-anchored charged energy aura clouds (no overlapping center glare)
+    val c1 = Offset(w * (0.14f + 0.10f * sin(p)), h * (0.18f + 0.10f * cos(p * 2f)))
+    val c2 = Offset(w * (0.86f - 0.10f * cos(p)), h * (0.82f - 0.10f * sin(p * 2f)))
+    val rMax = maxOf(w, h) * 0.44f
     drawCircle(
-        brush = Brush.radialGradient(listOf(electricViolet.copy(alpha = (0.34f * baseMul).coerceIn(0f, 1f)), Color.Transparent), c1, rMax),
+        brush = Brush.radialGradient(listOf(electricViolet.copy(alpha = (0.18f * baseMul).coerceIn(0f, 1f)), Color.Transparent), c1, rMax),
         radius = rMax,
         center = c1,
         blendMode = mode,
     )
     drawCircle(
-        brush = Brush.radialGradient(listOf(electricCyan.copy(alpha = (0.32f * baseMul).coerceIn(0f, 1f)), Color.Transparent), c2, rMax),
+        brush = Brush.radialGradient(listOf(electricCyan.copy(alpha = (0.17f * baseMul).coerceIn(0f, 1f)), Color.Transparent), c2, rMax),
         radius = rMax,
         center = c2,
         blendMode = mode,

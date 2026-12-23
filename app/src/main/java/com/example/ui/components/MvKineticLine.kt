@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -59,6 +60,12 @@ enum class MvLyricEffectStyle(@StringRes val labelRes: Int) {
     STARBURST_BLOOM(R.string.mv_effect_starburst),
     FLOAT_DREAM(R.string.mv_effect_float),
     FLAME_RISE(R.string.mv_effect_flame),
+    WATER_RIPPLE(R.string.mv_effect_ripple),
+    STARDUST_DRIFT(R.string.mv_effect_stardust),
+    CRYSTAL_SHATTER(R.string.mv_effect_crystal),
+    SUNSET_EMBER(R.string.mv_effect_ember),
+    INK_BLOOM(R.string.mv_effect_ink),
+    HEARTBEAT_RHYTHM(R.string.mv_effect_heartbeat),
     ;
 
     companion object {
@@ -274,11 +281,79 @@ private fun computeAtomMotion(
                 rotationZ = flicker * 3.2f,
             )
         }
+        MvLyricEffectStyle.WATER_RIPPLE -> {
+            val wave = sin(p * PI * 2f + unitOrdinal * 0.7f).toFloat() * sin(p * PI).toFloat()
+            val buoy = sin(p * PI).toFloat().coerceIn(0f, 1f)
+            val s = 0.95f + buoy * 0.11f
+            AtomMotion(
+                translationY = -wave * maxRisePx * 1.35f - buoy * maxRisePx * 0.45f,
+                scaleX = (s + wave * 0.05f).coerceIn(0.90f, 1.15f),
+                scaleY = (s - wave * 0.04f).coerceIn(0.90f, 1.14f),
+                rotationZ = wave * 4.2f,
+            )
+        }
+        MvLyricEffectStyle.STARDUST_DRIFT -> {
+            val arc = sin(p * PI).toFloat().coerceIn(0f, 1f)
+            val ease = easeOutCubic((p / 0.58f).coerceIn(0f, 1f))
+            val s = 0.92f + 0.08f * ease + arc * 0.10f
+            AtomMotion(
+                translationX = (1f - ease) * maxRisePx * 0.95f * dir,
+                translationY = (1f - ease) * maxRisePx * 1.30f - arc * maxRisePx * 0.95f,
+                scaleX = s.coerceAtMost(1.16f),
+                scaleY = s.coerceAtMost(1.16f),
+                rotationZ = (1f - ease) * 5.2f * dir,
+            )
+        }
+        MvLyricEffectStyle.CRYSTAL_SHATTER -> {
+            val snap = easeOutBack((p / 0.36f).coerceIn(0f, 1f))
+            val tiltDecay = (1f - easeOutCubic((p / 0.55f).coerceIn(0f, 1f)))
+            val s = (0.82f + 0.18f * snap + piWave * 0.09f).coerceIn(0.80f, 1.18f)
+            AtomMotion(
+                translationX = tiltDecay * maxRisePx * 0.72f * dir,
+                translationY = -tiltDecay * maxRisePx * 0.55f * (if (unitOrdinal % 3 == 0) 1f else -0.6f),
+                scaleX = s,
+                scaleY = s,
+                rotationZ = tiltDecay * 9.5f * dir,
+            )
+        }
+        MvLyricEffectStyle.SUNSET_EMBER -> {
+            val lift = easeOutCubic((p / 0.68f).coerceIn(0f, 1f))
+            val sway = sin(p * PI * 2.5f + unitOrdinal * 0.9f).toFloat() * (1f - p * 0.4f)
+            val s = 0.96f + piWave * 0.10f
+            AtomMotion(
+                translationX = sway * maxRisePx * 0.38f,
+                translationY = (1f - lift) * maxRisePx * 1.65f - piWave * maxRisePx * 0.90f,
+                scaleX = s,
+                scaleY = (s + piWave * 0.04f).coerceAtMost(1.16f),
+                rotationZ = sway * 2.8f,
+            )
+        }
+        MvLyricEffectStyle.INK_BLOOM -> {
+            val bloom = easeOutCubic((p / 0.62f).coerceIn(0f, 1f))
+            val s = (0.88f + 0.12f * bloom + piWave * 0.08f).coerceIn(0.88f, 1.14f)
+            AtomMotion(
+                translationY = (1f - bloom) * maxRisePx * 0.72f - piWave * maxRisePx * 0.25f,
+                scaleX = s,
+                scaleY = s,
+            )
+        }
+        MvLyricEffectStyle.HEARTBEAT_RHYTHM -> {
+            val beat1 = exp(-((p - 0.18f) * (p - 0.18f)) / 0.0045f)
+            val beat2 = exp(-((p - 0.44f) * (p - 0.44f)) / 0.0065f) * 0.78f
+            val thump = (beat1 + beat2).coerceIn(0f, 1.0f)
+            val s = (0.94f + 0.06f * easeOutCubic(p) + thump * 0.18f).coerceIn(0.92f, 1.18f)
+            AtomMotion(
+                translationY = -thump * maxRisePx * 0.95f,
+                scaleX = s,
+                scaleY = s,
+                rotationZ = (beat1 - beat2) * 3.0f * dir,
+            )
+        }
     }
 }
 
 /**
- * Bold, expressive cinema-grade MV subtitle renderer with 12 distinct kinetic effects.
+ * Bold, expressive cinema-grade MV subtitle renderer with 18 distinct kinetic effects.
  * Ruby annotations share the EXACT same color, brush, shadow, and transform as their base text.
  */
 @Composable
@@ -378,6 +453,12 @@ fun MvKineticLyricLine(
             MvLyricEffectStyle.STARBURST_BLOOM -> if (isDarkTheme) Color(0xFFFFF0A8) else Color(0xFFB5890A)
             MvLyricEffectStyle.FLOAT_DREAM -> if (isDarkTheme) Color(0xFFCBB2FF) else Color(0xFF6B3EC4)
             MvLyricEffectStyle.FLAME_RISE -> if (isDarkTheme) Color(0xFFFF7A2F) else Color(0xFFC93B00)
+            MvLyricEffectStyle.WATER_RIPPLE -> if (isDarkTheme) Color(0xFF6CE5FF) else Color(0xFF0A7EA3)
+            MvLyricEffectStyle.STARDUST_DRIFT -> if (isDarkTheme) Color(0xFFD9C8FF) else Color(0xFF5D46A8)
+            MvLyricEffectStyle.CRYSTAL_SHATTER -> if (isDarkTheme) Color(0xFF9CF6FF) else Color(0xFF147D8C)
+            MvLyricEffectStyle.SUNSET_EMBER -> if (isDarkTheme) Color(0xFFFFB074) else Color(0xFFBA511E)
+            MvLyricEffectStyle.INK_BLOOM -> if (isDarkTheme) Color(0xFFB8E6DC) else Color(0xFF1E524E)
+            MvLyricEffectStyle.HEARTBEAT_RHYTHM -> if (isDarkTheme) Color(0xFFFF5C8A) else Color(0xFFC21E52)
             else -> if (isDarkTheme) {
                 lerp(baseGlow, Color(0xFFF5F7FF), 0.35f)
             } else {
@@ -397,6 +478,12 @@ fun MvKineticLyricLine(
             MvLyricEffectStyle.STARBURST_BLOOM -> if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF7D5800)
             MvLyricEffectStyle.FLOAT_DREAM -> if (isDarkTheme) Color(0xFFFFBCE3) else Color(0xFFA83E7D)
             MvLyricEffectStyle.FLAME_RISE -> if (isDarkTheme) Color(0xFFFFE566) else Color(0xFFB56E00)
+            MvLyricEffectStyle.WATER_RIPPLE -> if (isDarkTheme) Color(0xFFD2F8FF) else Color(0xFF195F8C)
+            MvLyricEffectStyle.STARDUST_DRIFT -> if (isDarkTheme) Color(0xFFFFF1BA) else Color(0xFF8A6708)
+            MvLyricEffectStyle.CRYSTAL_SHATTER -> if (isDarkTheme) Color(0xFFFFE1F0) else Color(0xFF9C3869)
+            MvLyricEffectStyle.SUNSET_EMBER -> if (isDarkTheme) Color(0xFFFF85A2) else Color(0xFFA82C50)
+            MvLyricEffectStyle.INK_BLOOM -> if (isDarkTheme) Color(0xFFEFF8F6) else Color(0xFF283A42)
+            MvLyricEffectStyle.HEARTBEAT_RHYTHM -> if (isDarkTheme) Color(0xFFFFC1D3) else Color(0xFF9E1740)
             else -> softTint
         }
     }
@@ -422,6 +509,12 @@ fun MvKineticLyricLine(
         MvLyricEffectStyle.STARBURST_BLOOM -> if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF9A6F00)
         MvLyricEffectStyle.FLOAT_DREAM -> if (isDarkTheme) Color(0xFFE0D1FF) else Color(0xFF5D34B0)
         MvLyricEffectStyle.FLAME_RISE -> if (isDarkTheme) Color(0xFFFFB24D) else Color(0xFFBD3700)
+        MvLyricEffectStyle.WATER_RIPPLE -> if (isDarkTheme) Color(0xFFB3F3FF) else Color(0xFF096E8E)
+        MvLyricEffectStyle.STARDUST_DRIFT -> if (isDarkTheme) Color(0xFFF6EEFF) else Color(0xFF563FA1)
+        MvLyricEffectStyle.CRYSTAL_SHATTER -> if (isDarkTheme) Color(0xFFFFFFFF) else Color(0xFF0F6B7A)
+        MvLyricEffectStyle.SUNSET_EMBER -> if (isDarkTheme) Color(0xFFFFD09C) else Color(0xFFA64112)
+        MvLyricEffectStyle.INK_BLOOM -> if (isDarkTheme) Color(0xFFD9F3EE) else Color(0xFF173F3B)
+        MvLyricEffectStyle.HEARTBEAT_RHYTHM -> if (isDarkTheme) Color(0xFFFF88AA) else Color(0xFFB01746)
         MvLyricEffectStyle.LUMINOUS_UNFOLD -> if (isDarkTheme) {
             lerp(Color(0xFFFFFFFF), softTint, 0.35f)
         } else {
@@ -508,6 +601,54 @@ fun MvKineticLyricLine(
                         scaleY = 0.95f + 0.04f * wholeLineReveal + 0.03f * wholeLineBreath,
                     )
                 }
+                MvLyricEffectStyle.WATER_RIPPLE -> {
+                    val ripple = sin(lineProgress * PI * 3f).toFloat() * (1f - lineProgress * 0.45f)
+                    AtomMotion(
+                        translationY = ripple * maxRisePx * 0.85f,
+                        scaleX = 0.96f + 0.03f * wholeLineReveal + ripple * 0.015f,
+                        scaleY = 0.96f + 0.03f * wholeLineReveal - ripple * 0.012f,
+                        rotationZ = ripple * 1.1f,
+                    )
+                }
+                MvLyricEffectStyle.STARDUST_DRIFT -> {
+                    AtomMotion(
+                        translationX = (1f - wholeLineReveal) * maxRisePx * 1.5f,
+                        translationY = (1f - wholeLineReveal) * maxRisePx * 1.2f - wholeLineBreath * maxRisePx * 0.6f,
+                        scaleX = 0.93f + 0.06f * wholeLineReveal + 0.02f * wholeLineBreath,
+                        scaleY = 0.93f + 0.06f * wholeLineReveal + 0.02f * wholeLineBreath,
+                    )
+                }
+                MvLyricEffectStyle.CRYSTAL_SHATTER -> {
+                    val snap = easeOutBack((lineProgress / 0.28f).coerceIn(0f, 1f))
+                    val s = (0.86f + 0.14f * snap).coerceIn(0.84f, 1.06f)
+                    AtomMotion(
+                        rotationZ = (1f - wholeLineReveal) * 2.4f,
+                        scaleX = s,
+                        scaleY = s,
+                    )
+                }
+                MvLyricEffectStyle.SUNSET_EMBER -> {
+                    AtomMotion(
+                        translationY = (1f - wholeLineReveal) * maxRisePx * 1.7f - wholeLineBreath * maxRisePx * 0.55f,
+                        scaleX = 0.96f + 0.035f * wholeLineReveal + 0.015f * wholeLineBreath,
+                        scaleY = 0.96f + 0.035f * wholeLineReveal + 0.02f * wholeLineBreath,
+                    )
+                }
+                MvLyricEffectStyle.INK_BLOOM -> {
+                    val s = 0.90f + 0.09f * wholeLineReveal + 0.02f * wholeLineBreath
+                    AtomMotion(
+                        translationY = (1f - wholeLineReveal) * maxRisePx * 0.8f,
+                        scaleX = s,
+                        scaleY = s,
+                    )
+                }
+                MvLyricEffectStyle.HEARTBEAT_RHYTHM -> {
+                    val b1 = exp(-((lineProgress - 0.16f) * (lineProgress - 0.16f)) / 0.0045f)
+                    val b2 = exp(-((lineProgress - 0.34f) * (lineProgress - 0.34f)) / 0.006f) * 0.72f
+                    val pulse = (b1 + b2).coerceIn(0f, 1f)
+                    val s = (0.95f + 0.04f * wholeLineReveal + pulse * 0.065f).coerceIn(0.94f, 1.07f)
+                    AtomMotion(scaleX = s, scaleY = s)
+                }
                 else -> {
                     val s = 0.94f + 0.05f * wholeLineReveal + 0.025f * wholeLineBreath
                     AtomMotion(
@@ -560,6 +701,12 @@ fun MvKineticLyricLine(
         val baseFontSize = effectiveBaseSp.sp
         val rubyFontSize = (effectiveBaseSp * 0.39f).coerceIn(10f, effectiveBaseSp.coerceAtLeast(10f)).sp
 
+        val lineTransformOrigin = when (horizontalAlignment) {
+            Alignment.Start -> TransformOrigin(0f, 0.5f)
+            Alignment.End -> TransformOrigin(1f, 0.5f)
+            else -> TransformOrigin.Center
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -575,6 +722,7 @@ fun MvKineticLyricLine(
                     .padding(vertical = 14.dp)
                     .graphicsLayer {
                         clip = false
+                        transformOrigin = lineTransformOrigin
                         if (!useWordTiming && !isFadingBetweenLines) {
                             translationX = lineMotion.translationX
                             translationY = lineMotion.translationY
@@ -984,6 +1132,8 @@ private fun MvRubyAtom(
             if ((step + unitOrdinal) % 2 == 0) bloomTint else secondaryTint
         }
         MvLyricEffectStyle.NEON_PULSE -> if (unitOrdinal % 2 == 0) bloomTint else secondaryTint
+        MvLyricEffectStyle.CRYSTAL_SHATTER -> if (unitOrdinal % 2 == 0) bloomTint else secondaryTint
+        MvLyricEffectStyle.HEARTBEAT_RHYTHM -> bloomTint
         else -> peakInk
     }
 
@@ -1062,6 +1212,35 @@ private fun MvRubyAtom(
                     1f to unplayedInk,
                 )
             }
+            MvLyricEffectStyle.WATER_RIPPLE -> {
+                val s0 = (head - 0.32f).coerceIn(0.02f, head - 0.02f)
+                val s1 = (head + 0.20f).coerceIn(head + 0.02f, 0.98f)
+                Brush.horizontalGradient(
+                    0f to secondaryTint,
+                    s0 to bloomTint,
+                    head to activeTint,
+                    s1 to unplayedInk,
+                    1f to unplayedInk,
+                )
+            }
+            MvLyricEffectStyle.SUNSET_EMBER -> {
+                Brush.verticalGradient(
+                    0f to bloomTint,
+                    0.55f to secondaryTint,
+                    1f to lerp(bloomTint, Color(0xFFCC3B2E), 0.38f),
+                )
+            }
+            MvLyricEffectStyle.CRYSTAL_SHATTER -> {
+                val s0 = (head - 0.16f).coerceIn(0.02f, head - 0.02f)
+                val s1 = (head + 0.18f).coerceIn(head + 0.02f, 0.98f)
+                Brush.horizontalGradient(
+                    0f to bloomTint,
+                    s0 to lerp(activeTint, Color.White, 0.4f),
+                    head to secondaryTint,
+                    s1 to unplayedInk,
+                    1f to unplayedInk,
+                )
+            }
             else -> {
                 val leadStart = (head - 0.30f).coerceIn(0.02f, head - 0.02f)
                 val leadEnd = (head + 0.22f).coerceIn(head + 0.02f, 0.98f)
@@ -1107,6 +1286,30 @@ private fun MvRubyAtom(
             MvLyricEffectStyle.FLAME_RISE -> {
                 val mix = smoothStep(0f, 0.55f, progress)
                 lerp(unplayedInk, lerp(bloomTint, secondaryTint, bloomEnergy * 0.8f), mix)
+            }
+            MvLyricEffectStyle.WATER_RIPPLE -> {
+                val mix = smoothStep(0f, 0.52f, progress)
+                lerp(unplayedInk, lerp(bloomTint, secondaryTint, (sin(progress * PI * 2f).toFloat() * 0.5f + 0.5f)), mix)
+            }
+            MvLyricEffectStyle.STARDUST_DRIFT -> {
+                val mix = smoothStep(0f, 0.58f, progress)
+                lerp(unplayedInk, lerp(bloomTint, secondaryTint, bloomEnergy * 0.9f), mix)
+            }
+            MvLyricEffectStyle.CRYSTAL_SHATTER -> {
+                val snap = smoothStep(0f, 0.26f, progress)
+                lerp(unplayedInk, lerp(activeTint, settledInk, 0.2f * progress), snap)
+            }
+            MvLyricEffectStyle.SUNSET_EMBER -> {
+                val mix = smoothStep(0f, 0.62f, progress)
+                lerp(unplayedInk, lerp(bloomTint, secondaryTint, bloomEnergy * 0.72f), mix)
+            }
+            MvLyricEffectStyle.INK_BLOOM -> {
+                val mix = smoothStep(0f, 0.70f, progress)
+                lerp(unplayedInk, lerp(settledInk, bloomTint, bloomEnergy * 0.65f), mix)
+            }
+            MvLyricEffectStyle.HEARTBEAT_RHYTHM -> {
+                val mix = smoothStep(0f, 0.34f, progress)
+                lerp(unplayedInk, lerp(bloomTint, secondaryTint, bloomEnergy), mix)
             }
             else -> {
                 val dissolve = smoothStep(0f, 0.58f, progress)
@@ -1178,6 +1381,36 @@ private fun MvRubyAtom(
                 color = bloomTint.copy(alpha = (0.58f + 0.38f * bloomEnergy).coerceIn(0f, 0.96f)),
                 offset = Offset(0f, -6f * bloomEnergy),
                 blurRadius = 22f + 26f * bloomEnergy,
+            )
+            MvLyricEffectStyle.WATER_RIPPLE -> Shadow(
+                color = bloomTint.copy(alpha = (0.44f + 0.38f * bloomEnergy).coerceIn(0f, 0.88f)),
+                offset = Offset(0f, 3f),
+                blurRadius = 20f + 20f * bloomEnergy,
+            )
+            MvLyricEffectStyle.STARDUST_DRIFT -> Shadow(
+                color = lerp(bloomTint, secondaryTint, 0.45f).copy(alpha = (0.48f + 0.42f * bloomEnergy).coerceIn(0f, 0.92f)),
+                offset = Offset(0f, -2f),
+                blurRadius = 22f + 26f * bloomEnergy,
+            )
+            MvLyricEffectStyle.CRYSTAL_SHATTER -> Shadow(
+                color = secondaryTint.copy(alpha = (0.52f + 0.40f * bloomEnergy).coerceIn(0f, 0.94f)),
+                offset = Offset(3f * (if (unitOrdinal % 2 == 0) 1f else -1f), 1f),
+                blurRadius = 14f + 16f * bloomEnergy,
+            )
+            MvLyricEffectStyle.SUNSET_EMBER -> Shadow(
+                color = bloomTint.copy(alpha = (0.46f + 0.40f * bloomEnergy).coerceIn(0f, 0.90f)),
+                offset = Offset(0f, -4f * bloomEnergy),
+                blurRadius = 22f + 22f * bloomEnergy,
+            )
+            MvLyricEffectStyle.INK_BLOOM -> Shadow(
+                color = bloomTint.copy(alpha = (0.34f + 0.36f * bloomEnergy).coerceIn(0f, 0.74f)),
+                offset = Offset.Zero,
+                blurRadius = 18f + 24f * bloomEnergy,
+            )
+            MvLyricEffectStyle.HEARTBEAT_RHYTHM -> Shadow(
+                color = bloomTint.copy(alpha = (0.56f + 0.40f * bloomEnergy).coerceIn(0f, 0.96f)),
+                offset = Offset.Zero,
+                blurRadius = 24f + 30f * bloomEnergy,
             )
             MvLyricEffectStyle.LUMINOUS_UNFOLD -> Shadow(
                 color = bloomTint.copy(alpha = (0.30f + 0.44f * bloomEnergy).coerceIn(0f, 0.78f)),

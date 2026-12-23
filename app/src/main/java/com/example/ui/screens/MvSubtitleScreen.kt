@@ -94,6 +94,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
@@ -438,6 +439,7 @@ fun MvSubtitleScreen(
                 glowIntensity = (glowIntensity * (if (isDarkTheme) 1.25f else 0.92f)).coerceIn(0.55f, 1.85f),
                 isPlaying = bgMotionActive,
                 dimForDarkMode = isDarkTheme,
+                showVignette = false,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -454,35 +456,7 @@ fun MvSubtitleScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Soft theme-matched edge vignette (extra gentle in COVER_GLOW so full artwork shines through)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    when {
-                        showFullscreenCover && isDarkTheme -> Brush.radialGradient(
-                            0.0f to Color.Transparent,
-                            0.72f to Color(0x18030408),
-                            1.0f to Color(0x52030408),
-                        )
-                        showFullscreenCover && !isDarkTheme -> Brush.radialGradient(
-                            0.0f to Color.Transparent,
-                            0.72f to Color(0x14F6F8FC),
-                            1.0f to Color(0x40E4EAF6),
-                        )
-                        isDarkTheme -> Brush.radialGradient(
-                            0.0f to Color.Transparent,
-                            0.64f to Color(0x34030408),
-                            1.0f to Color(0xB8030408),
-                        )
-                        else -> Brush.radialGradient(
-                            0.0f to Color.Transparent,
-                            0.62f to Color(0x28F6F8FC),
-                            1.0f to Color(0x88E4EAF6),
-                        )
-                    }
-                ),
-        )
+        // Full-bleed clean stage with zero edge darkening/vignette across all 18 MV backgrounds
 
         // Live lyric stage (collects positionMs locally so parent stays untouched at 30fps)
         MvLiveLyricStage(
@@ -1139,14 +1113,14 @@ private fun MvLiveLyricStage(
         renderedSlots.forEach { slot ->
             key(slot.key) {
                 val baseSlotCenterX = if (slot.slotCount <= 1) {
-                    when {
-                        slot.line.isCentered -> 0f
-                        hasMultipleSoloArtists && slot.line.isRightAligned -> stageWidthPx * 0.045f
-                        hasMultipleSoloArtists -> -stageWidthPx * 0.045f
-                        else -> 0f
-                    }
+                    0f
                 } else {
                     (slot.slotIndex - (slot.slotCount - 1) * 0.5f) * (stageWidthPx / slot.slotCount.toFloat())
+                }
+                val slotHorizontalAlignment = if (slot.slotCount <= 1) {
+                    horizontalAlignmentFor(slot.line)
+                } else {
+                    Alignment.CenterHorizontally
                 }
                 val baseOverlapScale = computeMvOverlapScale(slot.slotCount)
                 val targetSlotScale = computeSafeMvSlotScale(
@@ -1173,6 +1147,7 @@ private fun MvLiveLyricStage(
                     effectStyle = effectStyle,
                     followCoverColor = followCoverColor,
                     rubyPosition = rubyPosition,
+                    horizontalAlignment = slotHorizontalAlignment,
                     availableHeightDp = singleLineHeightBudgetDp,
                     onExitFinished = { finishedKey ->
                         val current = stageSlots[finishedKey]
@@ -1236,6 +1211,7 @@ private fun MvStageAnimatedLineSlot(
     effectStyle: MvLyricEffectStyle,
     followCoverColor: Boolean,
     rubyPosition: RubyPosition,
+    horizontalAlignment: Alignment.Horizontal,
     availableHeightDp: Float,
     onExitFinished: (String) -> Unit,
 ) {
@@ -1272,12 +1248,19 @@ private fun MvStageAnimatedLineSlot(
         }
     }
 
+    val slotTransformOrigin = when (horizontalAlignment) {
+        Alignment.Start -> TransformOrigin(0f, 0.5f)
+        Alignment.End -> TransformOrigin(1f, 0.5f)
+        else -> TransformOrigin.Center
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 24.dp)
             .graphicsLayer {
                 clip = false
+                transformOrigin = slotTransformOrigin
                 translationX = offsetX.value
                 translationY = driftY.value
                 val s = slotScale.value * depthScale.value
@@ -1285,7 +1268,11 @@ private fun MvStageAnimatedLineSlot(
                 scaleY = s
                 alpha = visibility.value.coerceIn(0f, 1f)
             },
-        contentAlignment = Alignment.Center,
+        contentAlignment = when (horizontalAlignment) {
+            Alignment.Start -> Alignment.CenterStart
+            Alignment.End -> Alignment.CenterEnd
+            else -> Alignment.Center
+        },
     ) {
         MvKineticLyricLine(
             line = slot.line,
@@ -1300,7 +1287,7 @@ private fun MvStageAnimatedLineSlot(
             isFadingBetweenLines = slot.isHolding || !slot.isActive,
             isSecondaryOverlap = slot.isSecondary,
             rubyPosition = rubyPosition,
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalAlignment = horizontalAlignment,
             availableHeightDp = availableHeightDp,
             effectStyle = effectStyle,
             followCoverColor = followCoverColor,
