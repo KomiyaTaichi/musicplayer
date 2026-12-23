@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -52,9 +54,6 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,14 +65,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -177,21 +175,18 @@ fun YunmuApp(viewModel: PlayerViewModel) {
         }
     }
 
-    val snackbarHostState = remember { SnackbarHostState() }
-    val appScope = rememberCoroutineScope()
+    var activeToastText by remember { mutableStateOf<String?>(null) }
+    var lastToastText by remember { mutableStateOf("") }
+    var toastSeq by remember { mutableLongStateOf(0L) }
     val showFeedback: (String) -> Unit = { message ->
-        appScope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(
-                message = message,
-                duration = SnackbarDuration.Indefinite,
-            )
-        }
+        lastToastText = message
+        activeToastText = message
+        toastSeq += 1L
     }
-    LaunchedEffect(snackbarHostState.currentSnackbarData, toastDurationSec) {
-        val currentData = snackbarHostState.currentSnackbarData ?: return@LaunchedEffect
+    LaunchedEffect(toastSeq, toastDurationSec) {
+        if (activeToastText == null) return@LaunchedEffect
         delay(toastDurationSec.coerceIn(1, 5) * 1000L)
-        currentData.dismiss()
+        activeToastText = null
     }
 
     val audioReadPermission = remember {
@@ -257,11 +252,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
 
     LaunchedEffect(Unit) {
         viewModel.toastMessage.collect { msg ->
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(
-                message = msg,
-                duration = SnackbarDuration.Indefinite,
-            )
+            showFeedback(msg)
         }
     }
 
@@ -271,11 +262,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
 
     LaunchedEffect(recoveryNotice) {
         val msg = recoveryNotice ?: return@LaunchedEffect
-        snackbarHostState.currentSnackbarData?.dismiss()
-        snackbarHostState.showSnackbar(
-            message = msg,
-            duration = SnackbarDuration.Indefinite,
-        )
+        showFeedback(msg)
         viewModel.consumeRecoveryNotice()
     }
 
@@ -389,31 +376,46 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                 snackbarHost = {
-                    SnackbarHost(hostState = snackbarHostState) { data ->
-                        val bg = if (isDarkTheme) {
-                            Color(0xE61C2230)
-                        } else {
-                            Color(0xEB222836)
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = bg,
-                            contentColor = Color.White,
-                            border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f)),
-                            shadowElevation = 4.dp,
-                            modifier = Modifier
-                                .padding(horizontal = 24.dp, vertical = 8.dp)
-                                .widthIn(max = 360.dp)
-                                .testTag("app_toast_banner"),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        AnimatedVisibility(
+                            visible = activeToastText != null,
+                            enter = fadeIn(
+                                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                            ),
+                            exit = fadeOut(
+                                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                            ),
                         ) {
-                            Text(
-                                text = data.visuals.message,
-                                fontSize = toastFontSizeSp.coerceIn(10f, 16f).sp,
-                                lineHeight = (toastFontSizeSp.coerceIn(10f, 16f) + 4f).sp,
-                                textAlign = TextAlign.Center,
-                                color = Color.White.copy(alpha = 0.96f),
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            )
+                            val bg = if (isDarkTheme) {
+                                Color(0xE61C2230)
+                            } else {
+                                Color(0xEB222836)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = bg,
+                                contentColor = Color.White,
+                                border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f)),
+                                shadowElevation = 4.dp,
+                                modifier = Modifier
+                                    .padding(horizontal = 24.dp, vertical = 4.dp)
+                                    .widthIn(max = 360.dp)
+                                    .testTag("app_toast_banner"),
+                            ) {
+                                Text(
+                                    text = lastToastText,
+                                    fontSize = toastFontSizeSp.coerceIn(10f, 16f).sp,
+                                    lineHeight = (toastFontSizeSp.coerceIn(10f, 16f) + 4f).sp,
+                                    textAlign = TextAlign.Center,
+                                    color = Color.White.copy(alpha = 0.96f),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                )
+                            }
                         }
                     }
                 },
