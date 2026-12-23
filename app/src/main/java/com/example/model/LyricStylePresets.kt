@@ -99,4 +99,12 @@ object LyricStylePresets {
         }
         return byId(id)
     }
+
+    /**
+     * Keeps dark-mode translation colors untouched while ensuring crisp, high-contrast
+     * dark text for lyric translations in light mode.
+     */
+    fun resolveTranslationColor(baseColor: Color, isDark: Boolean): Color {
+        return if (isDark) baseColor else Color(0xFF1F2636)
+    }
 }

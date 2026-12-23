@@ -66,4 +66,18 @@
     <string name="decoder_software_desc">优先使用 FFmpeg 软件解码，提升特殊格式与兼容性问题音频的播放稳定度</string>
     <string name="settings_replay_gain_title">回放增益 (ReplayGain)</string>
     <string name="settings_replay_gain_desc">依音频内嵌增益与峰值标签自动平衡音量，避免不同歌曲响度落差过大与爆音</string>
+    <string name="settings_toast_title">提示弹窗样式</string>
+    <string name="settings_toast_font_size">提示文字大小</string>
+    <string name="settings_toast_duration">显示时间</string>
+    <string name="settings_toast_duration_value">%1$d 秒</string>
+    <string name="settings_backup_title">启动保护与备份恢复</string>
+    <string name="settings_crash_recovery_title">启动失败自动回溯</string>
+    <string name="settings_crash_recovery_desc">仅在播放器无法正常启动时回溯至上次正常状态，不影响正常退出后的续播</string>
+    <string name="settings_backup_desc">备份或恢复所有设置、播放记录与进度、曲库及已移除曲目。恢复后需重启播放器才会生效。</string>
+    <string name="settings_backup_export">导出备份</string>
+    <string name="settings_backup_restore">导入恢复</string>
+    <string name="backup_restore_success_title">恢复完成</string>
+    <string name="backup_restore_success_message">已恢复 %1$d 首曲目与 %2$d 项设置。请重启播放器以应用所有更改。</string>
+    <string name="backup_restart_now">立即重启播放器</string>
+    <string name="backup_restart_later">稍后再说</string>
 </resources>

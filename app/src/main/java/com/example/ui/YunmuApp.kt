@@ -15,6 +15,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import android.app.Activity
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,10 +25,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.MusicNote
@@ -34,8 +39,11 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
@@ -44,9 +52,12 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -58,16 +69,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.AppBackupManager
 import com.example.model.LibraryDetailTarget
 import com.example.model.LibraryNavRequest
 import com.example.model.LyricStylePresets
@@ -105,6 +123,11 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val audioDecoderMode by viewModel.audioDecoderMode.collectAsStateWithLifecycle()
     val replayGainEnabled by viewModel.replayGainEnabled.collectAsStateWithLifecycle()
+    val toastFontSizeSp by viewModel.toastFontSizeSp.collectAsStateWithLifecycle()
+    val toastDurationSec by viewModel.toastDurationSec.collectAsStateWithLifecycle()
+    val crashRecoveryEnabled by viewModel.crashRecoveryEnabled.collectAsStateWithLifecycle()
+    val backupBusy by viewModel.backupBusy.collectAsStateWithLifecycle()
+    val restoreSuccessSummary by viewModel.restoreSuccessSummary.collectAsStateWithLifecycle()
     val recoveryNotice by viewModel.recoveryNotice.collectAsStateWithLifecycle()
     val isDarkTheme = LocalIsDarkTheme.current
 
@@ -157,7 +180,18 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     val snackbarHostState = remember { SnackbarHostState() }
     val appScope = rememberCoroutineScope()
     val showFeedback: (String) -> Unit = { message ->
-        appScope.launch { snackbarHostState.showSnackbar(message) }
+        appScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(
+                message = message,
+                duration = SnackbarDuration.Indefinite,
+            )
+        }
+    }
+    LaunchedEffect(snackbarHostState.currentSnackbarData, toastDurationSec) {
+        val currentData = snackbarHostState.currentSnackbarData ?: return@LaunchedEffect
+        delay(toastDurationSec.coerceIn(1, 5) * 1000L)
+        currentData.dismiss()
     }
 
     val audioReadPermission = remember {
@@ -223,7 +257,11 @@ fun YunmuApp(viewModel: PlayerViewModel) {
 
     LaunchedEffect(Unit) {
         viewModel.toastMessage.collect { msg ->
-            snackbarHostState.showSnackbar(msg)
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(
+                message = msg,
+                duration = SnackbarDuration.Indefinite,
+            )
         }
     }
 
@@ -233,7 +271,11 @@ fun YunmuApp(viewModel: PlayerViewModel) {
 
     LaunchedEffect(recoveryNotice) {
         val msg = recoveryNotice ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
+        snackbarHostState.currentSnackbarData?.dismiss()
+        snackbarHostState.showSnackbar(
+            message = msg,
+            duration = SnackbarDuration.Indefinite,
+        )
         viewModel.consumeRecoveryNotice()
     }
 
@@ -280,6 +322,22 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     ) { uri ->
         if (uri != null) {
             viewModel.addAndScanMusicFolder(uri)
+        }
+    }
+
+    val backupExportPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportBackupToUri(uri)
+        }
+    }
+
+    val backupImportPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importBackupFromUri(uri)
         }
     }
 
@@ -330,7 +388,35 @@ fun YunmuApp(viewModel: PlayerViewModel) {
             Scaffold(
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                snackbarHost = {
+                    SnackbarHost(hostState = snackbarHostState) { data ->
+                        val bg = if (isDarkTheme) {
+                            Color(0xE61C2230)
+                        } else {
+                            Color(0xEB222836)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = bg,
+                            contentColor = Color.White,
+                            border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f)),
+                            shadowElevation = 4.dp,
+                            modifier = Modifier
+                                .padding(horizontal = 24.dp, vertical = 8.dp)
+                                .widthIn(max = 360.dp)
+                                .testTag("app_toast_banner"),
+                        ) {
+                            Text(
+                                text = data.visuals.message,
+                                fontSize = toastFontSizeSp.coerceIn(10f, 16f).sp,
+                                lineHeight = (toastFontSizeSp.coerceIn(10f, 16f) + 4f).sp,
+                                textAlign = TextAlign.Center,
+                                color = Color.White.copy(alpha = 0.96f),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                },
                 bottomBar = {
                     if (!useRail) {
                         YunmuNavigationBar(
@@ -486,6 +572,20 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     onSelectAudioDecoderMode = viewModel::updateAudioDecoderMode,
                                     replayGainEnabled = replayGainEnabled,
                                     onToggleReplayGain = viewModel::updateReplayGainEnabled,
+                                    toastFontSizeSp = toastFontSizeSp,
+                                    onUpdateToastFontSizeSp = viewModel::updateToastFontSizeSp,
+                                    toastDurationSec = toastDurationSec,
+                                    onUpdateToastDurationSec = viewModel::updateToastDurationSec,
+                                    crashRecoveryEnabled = crashRecoveryEnabled,
+                                    onToggleCrashRecovery = viewModel::updateCrashRecoveryEnabled,
+                                    backupBusy = backupBusy,
+                                    onExportBackup = {
+                                        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                                        backupExportPicker.launch("fox_music_backup_$stamp.json")
+                                    },
+                                    onImportBackup = {
+                                        backupImportPicker.launch(arrayOf("application/json", "*/*"))
+                                    },
                                 )
                             }
                         }
@@ -541,6 +641,47 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                 onRemoveItem = viewModel::removeFromQueue,
                 onRestoreFullQueue = viewModel::restoreFullQueue,
                 onDismiss = { showQueueSheet = false },
+            )
+        }
+
+        restoreSuccessSummary?.let { summary ->
+            AlertDialog(
+                onDismissRequest = viewModel::dismissRestoreSuccessDialog,
+                title = { Text(stringResource(R.string.backup_restore_success_title)) },
+                text = {
+                    Text(
+                        stringResource(
+                            R.string.backup_restore_success_message,
+                            summary.trackCount,
+                            summary.settingsCount,
+                        )
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val activity = context as? Activity
+                            if (activity != null) {
+                                AppBackupManager.restartApp(activity)
+                            } else {
+                                viewModel.dismissRestoreSuccessDialog()
+                            }
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("restore_restart_now_button"),
+                    ) {
+                        Text(stringResource(R.string.backup_restart_now))
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = viewModel::dismissRestoreSuccessDialog,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.backup_restart_later))
+                    }
+                },
             )
         }
     }
@@ -697,6 +838,15 @@ private fun LyriconHubPreviewHost(
     onSelectAudioDecoderMode: (com.example.model.AudioDecoderMode) -> Unit,
     replayGainEnabled: Boolean,
     onToggleReplayGain: (Boolean) -> Unit,
+    toastFontSizeSp: Float,
+    onUpdateToastFontSizeSp: (Float) -> Unit,
+    toastDurationSec: Int,
+    onUpdateToastDurationSec: (Int) -> Unit,
+    crashRecoveryEnabled: Boolean,
+    onToggleCrashRecovery: (Boolean) -> Unit,
+    backupBusy: Boolean,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
 ) {
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
     val adjustedPreviewPos = (positionMs + styleConfig.lyricOffsetMs).coerceAtLeast(0L)
@@ -730,6 +880,15 @@ private fun LyriconHubPreviewHost(
         onSelectAudioDecoderMode = onSelectAudioDecoderMode,
         replayGainEnabled = replayGainEnabled,
         onToggleReplayGain = onToggleReplayGain,
+        toastFontSizeSp = toastFontSizeSp,
+        onUpdateToastFontSizeSp = onUpdateToastFontSizeSp,
+        toastDurationSec = toastDurationSec,
+        onUpdateToastDurationSec = onUpdateToastDurationSec,
+        crashRecoveryEnabled = crashRecoveryEnabled,
+        onToggleCrashRecovery = onToggleCrashRecovery,
+        backupBusy = backupBusy,
+        onExportBackup = onExportBackup,
+        onImportBackup = onImportBackup,
     )
 }
 

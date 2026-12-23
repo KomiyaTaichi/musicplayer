@@ -98,4 +98,60 @@ class LrcParserTest {
         assertEquals("TTML", LyricFormatParser.detectFormatLabel("<?xml version=\"1.0\"?><tt></tt>"))
         assertEquals("無歌詞", LyricFormatParser.detectFormatLabel("   "))
     }
+
+    @Test
+    fun parseEnhancedWordLrc_convertsTrailingBracketTagToAngleEnd() {
+        val elrc = "[00:05.00]<00:05.00>Hello <00:05.50>world[00:06.80]"
+        val result = LyricFormatParser.parse(elrc)
+        assertTrue(result is TtmlParseResult.Success)
+        val line = (result as TtmlParseResult.Success).document.lines.first()
+        assertEquals("Hello world", line.plainText)
+        assertTrue(line.hasWordTiming)
+        assertEquals(6_800L, line.segments.last().endMs)
+        assertEquals(6_800L, line.endMs)
+    }
+
+    @Test
+    fun parseEnhancedWordLrc_singleWordLineKeepsWordTiming() {
+        val elrc = "[00:05.00]<00:05.00>Shine<00:07.50>"
+        val result = LyricFormatParser.parse(elrc)
+        assertTrue(result is TtmlParseResult.Success)
+        val line = (result as TtmlParseResult.Success).document.lines.first()
+        assertEquals("Shine", line.plainText)
+        assertEquals(1, line.segments.size)
+        assertTrue(line.hasWordTiming)
+        assertEquals(5_000L, line.segments[0].startMs)
+        assertEquals(7_500L, line.segments[0].endMs)
+    }
+
+    @Test
+    fun parseStandardLrc_deduplicatesIdenticalOpeningLine() {
+        val lrc = """
+            [00:02.00]Opening line
+            [00:02.00]Opening line
+            [00:06.00]Next line
+        """.trimIndent()
+        val result = LyricFormatParser.parse(lrc)
+        assertTrue(result is TtmlParseResult.Success)
+        val lines = (result as TtmlParseResult.Success).document.lines
+        assertEquals(2, lines.size)
+        assertEquals("Opening line", lines[0].plainText)
+        assertEquals("Next line", lines[1].plainText)
+    }
+
+    @Test
+    fun detectLibraryBadgeLabel_prefixesExternalAndLabelsFormats() {
+        val ttml = "<?xml version=\"1.0\"?><tt><body><div><p begin=\"0s\" end=\"2s\">Hi</p></div></body></tt>"
+        val elrc = "[00:01.00]<00:01.00>Hi <00:01.50>there"
+        val lrc = "[00:01.00]Hi there"
+
+        assertEquals("無歌詞", LyricFormatParser.detectLibraryBadgeLabel(null, ""))
+        assertEquals("無歌詞", LyricFormatParser.detectLibraryBadgeLabel("   ", com.example.model.TrackItem.LYRICS_SOURCE_EXTERNAL))
+        assertEquals("TTML", LyricFormatParser.detectLibraryBadgeLabel(ttml, com.example.model.TrackItem.LYRICS_SOURCE_EMBEDDED))
+        assertEquals("LRC逐字", LyricFormatParser.detectLibraryBadgeLabel(elrc, com.example.model.TrackItem.LYRICS_SOURCE_EMBEDDED))
+        assertEquals("LRC逐行", LyricFormatParser.detectLibraryBadgeLabel(lrc, com.example.model.TrackItem.LYRICS_SOURCE_EMBEDDED))
+        assertEquals("外部·TTML", LyricFormatParser.detectLibraryBadgeLabel(ttml, com.example.model.TrackItem.LYRICS_SOURCE_EXTERNAL))
+        assertEquals("外部·LRC逐字", LyricFormatParser.detectLibraryBadgeLabel(elrc, "external"))
+        assertEquals("外部·LRC逐行", LyricFormatParser.detectLibraryBadgeLabel(lrc, com.example.model.TrackItem.LYRICS_SOURCE_EXTERNAL))
+    }
 }

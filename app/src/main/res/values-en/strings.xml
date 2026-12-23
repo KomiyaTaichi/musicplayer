@@ -66,4 +66,18 @@
     <string name="decoder_software_desc">Prefer FFmpeg software decoding for better compatibility with tricky audio formats</string>
     <string name="settings_replay_gain_title">ReplayGain</string>
     <string name="settings_replay_gain_desc">Automatically balances track volume using embedded gain and peak tags to prevent loudness jumps and clipping</string>
+    <string name="settings_toast_title">Toast Style</string>
+    <string name="settings_toast_font_size">Toast Font Size</string>
+    <string name="settings_toast_duration">Display Duration</string>
+    <string name="settings_toast_duration_value">%1$d s</string>
+    <string name="settings_backup_title">Startup Recovery &amp; Backup</string>
+    <string name="settings_crash_recovery_title">Auto-rollback on startup failure</string>
+    <string name="settings_crash_recovery_desc">Only rolls back if the app fails to start properly, preserving normal resume on exit</string>
+    <string name="settings_backup_desc">Back up or restore all settings, playback progress, library, and removed tracks. Restart the app to apply restored data.</string>
+    <string name="settings_backup_export">Export Backup</string>
+    <string name="settings_backup_restore">Restore Backup</string>
+    <string name="backup_restore_success_title">Restore Complete</string>
+    <string name="backup_restore_success_message">Restored %1$d tracks and %2$d settings. Please restart the player to apply all changes.</string>
+    <string name="backup_restart_now">Restart Now</string>
+    <string name="backup_restart_later">Later</string>
 </resources>

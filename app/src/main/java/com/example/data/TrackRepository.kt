@@ -33,8 +33,20 @@ class TrackRepository(private val trackDao: TrackDao) {
         trackDao.upsertAll(items.map { TrackEntity.fromTrackItem(it.copy(isDemo = false)).copy(isRemoved = false) })
     }
 
-    suspend fun updateTtml(trackId: String, ttmlXml: String) {
-        trackDao.updateTtml(trackId, ttmlXml)
+    suspend fun updateTtml(trackId: String, ttmlXml: String, lyricsSource: String = "") {
+        trackDao.updateTtml(trackId, ttmlXml, lyricsSource)
+    }
+
+    suspend fun updatePreferredDecoder(trackId: String, decoderMode: String?, fingerprint: String?) {
+        trackDao.updatePreferredDecoder(trackId, decoderMode, fingerprint)
+    }
+
+    suspend fun getAllEntitiesIncludingRemoved(): List<TrackEntity> {
+        return trackDao.getAllIncludingRemoved()
+    }
+
+    suspend fun replaceAllFromBackup(entities: List<TrackEntity>) {
+        trackDao.replaceAll(entities)
     }
 
     suspend fun updateCover(trackId: String, coverUri: String) {

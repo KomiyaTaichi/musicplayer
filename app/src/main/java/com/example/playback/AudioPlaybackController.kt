@@ -36,6 +36,7 @@ class AudioPlaybackController(
     private val onSkipNext: () -> Unit = {},
     private val onPlayerClosed: () -> Unit = {},
     private val onDecoderFallbackToSoftware: () -> Unit = {},
+    private val onDecoderFallbackSucceeded: (mediaId: String, decoderMode: String) -> Unit = { _, _ -> },
 ) {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
@@ -74,6 +75,10 @@ class AudioPlaybackController(
 
         override fun onDecoderFallbackToSoftware() {
             this@AudioPlaybackController.onDecoderFallbackToSoftware()
+        }
+
+        override fun onDecoderFallbackSucceeded(mediaId: String, decoderMode: String) {
+            this@AudioPlaybackController.onDecoderFallbackSucceeded(mediaId, decoderMode)
         }
     }
 
@@ -225,6 +230,9 @@ class AudioPlaybackController(
         val extras = Bundle().apply {
             track.replayGainDb?.let { putFloat(EXTRA_REPLAY_GAIN_DB, it) }
             track.replayGainPeak?.let { putFloat(EXTRA_REPLAY_GAIN_PEAK, it) }
+            track.preferredDecoder?.takeIf { it.isNotBlank() }?.let {
+                putString(EXTRA_PREFERRED_DECODER, it)
+            }
         }
         return MediaMetadata.Builder()
             .setTitle(track.title)
@@ -240,12 +248,13 @@ class AudioPlaybackController(
     }
 
     private fun metadataKey(track: TrackItem): String {
-        return "${track.id}|${track.title}|${track.artist}|${track.album}|${track.coverUri.orEmpty()}|${track.replayGainDb}|${track.replayGainPeak}"
+        return "${track.id}|${track.title}|${track.artist}|${track.album}|${track.coverUri.orEmpty()}|${track.replayGainDb}|${track.replayGainPeak}|${track.preferredDecoder.orEmpty()}"
     }
 
     companion object {
         const val EXTRA_REPLAY_GAIN_DB = "com.komiya.music.extra.REPLAY_GAIN_DB"
         const val EXTRA_REPLAY_GAIN_PEAK = "com.komiya.music.extra.REPLAY_GAIN_PEAK"
+        const val EXTRA_PREFERRED_DECODER = "com.komiya.music.extra.PREFERRED_DECODER"
     }
 
     fun pause() {

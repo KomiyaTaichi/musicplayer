@@ -840,9 +840,8 @@ private fun DetailTrackRow(
     val haptics = LocalHapticFeedback.current
     var showTrackMenu by remember(track.id) { mutableStateOf(false) }
     val accent = Color(track.accentHex)
-    val lyricBadge = remember(track.ttmlXml) {
-        if (track.ttmlXml.isNullOrBlank()) null
-        else LyricFormatParser.detectFormatLabel(track.ttmlXml)
+    val lyricBadge = remember(track.ttmlXml, track.lyricsSource) {
+        LyricFormatParser.detectLibraryBadgeLabel(track.ttmlXml, track.lyricsSource)
     }
 
     Box(modifier = Modifier.fillMaxWidth()) {
@@ -979,19 +978,21 @@ private fun DetailTrackRow(
                 if (audioQuality != null) {
                     AudioQualityBadge(quality = audioQuality, compact = true, track = track)
                 }
-                if (lyricBadge != null) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(accent.copy(alpha = 0.14f))
-                            .padding(horizontal = 5.dp, vertical = 1.dp),
-                    ) {
-                        Text(
-                            text = lyricBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accent,
+                val hasLyrics = lyricBadge != "無歌詞"
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(
+                            if (hasLyrics) accent.copy(alpha = 0.14f)
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)
                         )
-                    }
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                ) {
+                    Text(
+                        text = lyricBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (hasLyrics) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

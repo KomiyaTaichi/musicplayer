@@ -18,6 +18,7 @@ object LrcParser {
 
     private val lineTimestampRegex = Regex("""\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?]""")
     private val enhancedWordTagRegex = Regex("""<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>""")
+    private val trailingBracketTagRegex = Regex("""\[(\d{1,2}:\d{2}(?:[.:]\d{1,3})?)]\s*$""")
     private val metaTagRegex = Regex("""^\[([a-zA-Z]+):([^]]*)]$""")
 
     private data class TimedRawLine(
@@ -79,12 +80,18 @@ object LrcParser {
             val content = trimmed.substring(cursor)
 
             // Parse enhanced <mm:ss.xx> or inline [mm:ss.xx] word-by-word LRC tags
+            val hasEnhancedAngleTags = enhancedWordTagRegex.containsMatchIn(content)
+            val normalizedContent = if (hasEnhancedAngleTags) {
+                content.replace(trailingBracketTagRegex) { m -> "<${m.groupValues[1]}>" }
+            } else {
+                content
+            }
             for (lineStart in leadingTimes.distinct()) {
                 val enhancedSegments = when {
-                    enhancedWordTagRegex.containsMatchIn(content) ->
-                        parseEnhancedWordTags(content, enhancedWordTagRegex, lineStart, offsetMs)
-                    lineTimestampRegex.containsMatchIn(content) ->
-                        parseEnhancedWordTags(content, lineTimestampRegex, lineStart, offsetMs)
+                    hasEnhancedAngleTags ->
+                        parseEnhancedWordTags(normalizedContent, enhancedWordTagRegex, lineStart, offsetMs)
+                    lineTimestampRegex.containsMatchIn(normalizedContent) ->
+                        parseEnhancedWordTags(normalizedContent, lineTimestampRegex, lineStart, offsetMs)
                     else -> null
                 }
 
@@ -92,7 +99,7 @@ object LrcParser {
                     TimedRawLine(
                         startMs = lineStart,
                         explicitEndMs = enhancedSegments?.lastOrNull()?.endMs,
-                        rawBody = content.trim(),
+                        rawBody = normalizedContent.trim(),
                         inlineWordSegments = enhancedSegments,
                     )
                 )
@@ -183,6 +190,17 @@ object LrcParser {
         while (i < indexed.size) {
             val current = indexed[i].second
             val next = indexed.getOrNull(i + 1)?.second
+            if (next != null && next.startMs == current.startMs) {
+                val currentText = plainTextOf(current)
+                val nextText = plainTextOf(next)
+                if (currentText.isNotEmpty() && currentText == nextText) {
+                    // Skip exact duplicate timestamp + identical text line (e.g. duplicated opening lyric line)
+                    val preferred = if (current.inlineWordSegments != null) current else next
+                    grouped.add(preferred to null)
+                    i += 2
+                    continue
+                }
+            }
             if (next != null && next.startMs == current.startMs &&
                 current.rawBody.isNotBlank() && next.rawBody.isNotBlank() &&
                 next.inlineWordSegments == null && current.rawBody != next.rawBody
@@ -258,6 +276,7 @@ object LrcParser {
                         endMs = lineEnd,
                         segments = segments,
                         translation = translation?.takeIf { it.isNotBlank() },
+                        isWordTimed = !item.inlineWordSegments.isNullOrEmpty(),
                     )
                 )
             }
@@ -297,6 +316,15 @@ object LrcParser {
                 rawXml = cleaned,
             )
         )
+    }
+
+    private fun plainTextOf(line: TimedRawLine): String {
+        val raw = if (!line.inlineWordSegments.isNullOrEmpty()) {
+            line.inlineWordSegments.joinToString("") { it.text }
+        } else {
+            line.rawBody
+        }
+        return raw.trim()
     }
 
     private fun toMillis(minutes: Long, seconds: Long, frac: String): Long {

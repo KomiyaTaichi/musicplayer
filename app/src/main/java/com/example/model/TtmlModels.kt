@@ -53,6 +53,7 @@ data class LyricLine(
     val isCentered: Boolean = false,
     val isBackground: Boolean = false,
     val backgroundSegments: List<LyricSegment> = emptyList(),
+    val isWordTimed: Boolean = false,
 ) {
     val plainText: String
         get() = segments.joinToString(separator = "") { it.text }
@@ -66,7 +67,7 @@ data class LyricLine(
         get() = segments.count { it.hasRuby } + backgroundSegments.count { it.hasRuby }
 
     val hasWordTiming: Boolean
-        get() = segments.size > 1 && segments.any { it.startMs != startMs || it.endMs != endMs }
+        get() = isWordTimed || (segments.size > 1 && segments.any { it.startMs != startMs || it.endMs != endMs })
 
     val durationMs: Long get() = (endMs - startMs).coerceAtLeast(1L)
 
@@ -412,7 +413,31 @@ data class TrackItem(
     val discNumber: Int = 0,
     val replayGainDb: Float? = null,
     val replayGainPeak: Float? = null,
-)
+    val lyricsSource: String = "",
+    val preferredDecoder: String? = null,
+    val decoderFingerprint: String? = null,
+) {
+    fun computeDecoderFingerprint(): String {
+        val raw = listOf(
+            filePath,
+            fileSizeBytes.toString(),
+            modifiedAtMs.toString(),
+            audioFormat,
+            bitrateKbps.toString(),
+            sampleRateHz.toString(),
+            bitDepth.toString(),
+            title,
+            artist,
+            album,
+        ).joinToString("|")
+        return raw.hashCode().toUInt().toString(16) + "_" + raw.length
+    }
+
+    companion object {
+        const val LYRICS_SOURCE_EMBEDDED = "EMBEDDED"
+        const val LYRICS_SOURCE_EXTERNAL = "EXTERNAL"
+    }
+}
 
 enum class LyriconConnectionState {
     CONNECTED,

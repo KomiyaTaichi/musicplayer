@@ -1,8 +1,14 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -97,9 +103,16 @@ fun PlaybackControlsBar(
         label = "play_btn_scale",
     )
 
+    val hasReplayGain = replayGainDb != null && replayGainDb.isFinite()
+    val showReplayGain = replayGainEnabled && hasReplayGain
+    var lastReplayGainText by remember { mutableStateOf("") }
+    if (showReplayGain) {
+        lastReplayGainText = ReplayGainCalculator.formatCompactStatus(replayGainDb, replayGainPeak)
+    }
+
     val controlsTopGap by animateDpAsState(
-        targetValue = if (replayGainEnabled) 14.dp else 6.dp,
-        animationSpec = spring(dampingRatio = 0.85f),
+        targetValue = if (showReplayGain) 16.dp else 6.dp,
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = 360f),
         label = "progress_bar_rg_lift",
     )
 
@@ -159,13 +172,17 @@ fun PlaybackControlsBar(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
-                if (replayGainEnabled) {
-                    val hasGain = replayGainDb != null && replayGainDb.isFinite()
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showReplayGain,
+                    enter = fadeIn(animationSpec = tween(220)) +
+                        slideInVertically(animationSpec = tween(220)) { it / 2 },
+                    exit = fadeOut(animationSpec = tween(180)) +
+                        slideOutVertically(animationSpec = tween(180)) { it / 2 },
+                ) {
                     Text(
-                        text = ReplayGainCalculator.formatCompactStatus(replayGainDb, replayGainPeak),
+                        text = lastReplayGainText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (hasGain) accentColor.copy(alpha = 0.9f)
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        color = accentColor.copy(alpha = 0.9f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("playback_replay_gain_info"),

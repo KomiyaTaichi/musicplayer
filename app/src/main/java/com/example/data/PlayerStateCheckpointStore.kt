@@ -7,6 +7,7 @@ import com.example.model.LyricPresetId
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricVisualStyle
 import com.example.model.RubyPosition
+import org.json.JSONObject
 
 data class PlayerStateCheckpoint(
     val trackId: String? = null,
@@ -123,12 +124,12 @@ class PlayerStateCheckpointStore(context: Context) {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     /**
-     * Evaluates startup health, increments the unclean-launch counter synchronously,
-     * and returns the checkpoint to resume or roll back to.
+     * Evaluates startup health: ONLY triggers rollback if crash recovery is enabled AND the
+     * previous launch crashed/failed before finishing startup initialization.
      */
     fun beginLaunchAndEvaluateRecovery(): LaunchRecoveryResult {
-        val lastCrashed = prefs.getBoolean(KEY_CRASHED, false)
-        val uncleanCount = prefs.getInt(KEY_UNCLEAN_LAUNCH_COUNT, 0)
+        val recoveryEnabled = prefs.getBoolean(KEY_CRASH_RECOVERY_ENABLED, true)
+        val startupFailed = prefs.getBoolean(KEY_STARTUP_IN_PROGRESS, false)
         val consecutiveRollbacks = prefs.getInt(KEY_CONSECUTIVE_ROLLBACKS, 0)
 
         val currentCheckpoint = readCheckpoint(PREFIX_CURRENT)
@@ -136,8 +137,8 @@ class PlayerStateCheckpointStore(context: Context) {
         val hasLastGood = prefs.getBoolean(PREFIX_LAST_GOOD + KEY_EXISTS, false)
 
         val decision = resolveRecoveryMode(
-            lastCrashed = lastCrashed,
-            uncleanLaunchCount = uncleanCount,
+            startupFailed = startupFailed,
+            recoveryEnabled = recoveryEnabled,
             consecutiveRollbacks = consecutiveRollbacks,
             hasLastGood = hasLastGood,
         )
@@ -149,8 +150,9 @@ class PlayerStateCheckpointStore(context: Context) {
         }
 
         prefs.edit().apply {
-            putInt(KEY_UNCLEAN_LAUNCH_COUNT, uncleanCount + 1)
+            putBoolean(KEY_STARTUP_IN_PROGRESS, true)
             putBoolean(KEY_CRASHED, false)
+            putInt(KEY_UNCLEAN_LAUNCH_COUNT, 0)
             if (decision == RecoveryMode.NORMAL_RESUME) {
                 putInt(KEY_CONSECUTIVE_ROLLBACKS, 0)
             } else {
@@ -164,6 +166,33 @@ class PlayerStateCheckpointStore(context: Context) {
             mode = decision,
             checkpoint = resolvedCheckpoint,
         )
+    }
+
+    fun isCrashRecoveryEnabled(): Boolean = prefs.getBoolean(KEY_CRASH_RECOVERY_ENABLED, true)
+
+    fun setCrashRecoveryEnabled(enabled: Boolean) {
+        prefs.edit().apply {
+            putBoolean(KEY_CRASH_RECOVERY_ENABLED, enabled)
+            if (!enabled) {
+                putBoolean(KEY_STARTUP_IN_PROGRESS, false)
+                putInt(KEY_CONSECUTIVE_ROLLBACKS, 0)
+            }
+            commit()
+        }
+    }
+
+    /**
+     * Clears the startup-in-progress guard once the UI has successfully mounted.
+     * Any exit/kill after this point will always resume the exact last song and position.
+     */
+    fun markStartupComplete() {
+        prefs.edit().apply {
+            putBoolean(KEY_STARTUP_IN_PROGRESS, false)
+            putBoolean(KEY_CRASHED, false)
+            putInt(KEY_UNCLEAN_LAUNCH_COUNT, 0)
+            putInt(KEY_CONSECUTIVE_ROLLBACKS, 0)
+            commit()
+        }
     }
 
     /**
@@ -193,6 +222,7 @@ class PlayerStateCheckpointStore(context: Context) {
      */
     fun markSessionHealthy(checkpoint: PlayerStateCheckpoint) {
         prefs.edit().apply {
+            putBoolean(KEY_STARTUP_IN_PROGRESS, false)
             putBoolean(KEY_CRASHED, false)
             putInt(KEY_UNCLEAN_LAUNCH_COUNT, 0)
             putInt(KEY_CONSECUTIVE_ROLLBACKS, 0)
@@ -204,6 +234,8 @@ class PlayerStateCheckpointStore(context: Context) {
 
     /**
      * Records an abnormal crash synchronously before delegating to the default handler.
+     * Note: KEY_STARTUP_IN_PROGRESS is intentionally left untouched so rollback only
+     * triggers if the crash happened during startup itself.
      */
     fun markCrashedSync(throwable: Throwable) {
         prefs.edit().apply {
@@ -215,15 +247,159 @@ class PlayerStateCheckpointStore(context: Context) {
     }
 
     /**
-     * Clears crash flags on normal clean exit so next launch resumes smoothly.
+     * Clears startup/crash flags on normal clean exit so next launch resumes smoothly.
      */
     fun markCleanExitSync(checkpoint: PlayerStateCheckpoint) {
         prefs.edit().apply {
+            putBoolean(KEY_STARTUP_IN_PROGRESS, false)
             putBoolean(KEY_CRASHED, false)
             putInt(KEY_UNCLEAN_LAUNCH_COUNT, 0)
             writeCheckpoint(this, PREFIX_CURRENT, checkpoint)
             commit()
         }
+    }
+
+    fun exportToJson(): JSONObject {
+        val out = JSONObject()
+        out.put("crashRecoveryEnabled", prefs.getBoolean(KEY_CRASH_RECOVERY_ENABLED, true))
+        out.put("current", checkpointToJson(readCheckpoint(PREFIX_CURRENT)))
+        if (prefs.getBoolean(PREFIX_LAST_GOOD + KEY_EXISTS, false)) {
+            out.put("lastGood", checkpointToJson(readCheckpoint(PREFIX_LAST_GOOD)))
+        }
+        return out
+    }
+
+    fun importFromJson(json: JSONObject) {
+        val recoveryEnabled = json.optBoolean("crashRecoveryEnabled", true)
+        val currentJson = json.optJSONObject("current")
+        val lastGoodJson = json.optJSONObject("lastGood")
+        prefs.edit().apply {
+            putBoolean(KEY_CRASH_RECOVERY_ENABLED, recoveryEnabled)
+            putBoolean(KEY_STARTUP_IN_PROGRESS, false)
+            putBoolean(KEY_CRASHED, false)
+            putInt(KEY_UNCLEAN_LAUNCH_COUNT, 0)
+            putInt(KEY_CONSECUTIVE_ROLLBACKS, 0)
+            if (currentJson != null) {
+                writeCheckpoint(this, PREFIX_CURRENT, checkpointFromJson(currentJson))
+            }
+            if (lastGoodJson != null) {
+                writeCheckpoint(this, PREFIX_LAST_GOOD, checkpointFromJson(lastGoodJson))
+            }
+            commit()
+        }
+    }
+
+    private fun checkpointToJson(cp: PlayerStateCheckpoint): JSONObject {
+        val mini = cp.miniStyle
+        val miniJson = JSONObject().apply {
+            put("fontSizeSp", mini.fontSizeSp.toDouble())
+            put("fontWeight", mini.fontWeight)
+            put("rubySizeRatio", mini.rubySizeRatio.toDouble())
+            put("rubySpacingDp", mini.rubySpacingDp.toDouble())
+            put("rubyPosition", mini.rubyPosition.name)
+            put("lineSpacingDp", mini.lineSpacingDp.toDouble())
+            put("glowIntensity", mini.glowIntensity.toDouble())
+            put("showSongPart", mini.showSongPart)
+            put("showRuby", mini.showRuby)
+            put("showTranslation", mini.showTranslation)
+            put("showRomanization", mini.showRomanization)
+            put("karaokeSweepEnabled", mini.karaokeSweepEnabled)
+            put("blurInactiveLines", mini.blurInactiveLines)
+            put("alignment", mini.alignment.name)
+            put("preset", mini.preset.name)
+            put("lyricOffsetMs", mini.lyricOffsetMs)
+            put("activeLinePositionFraction", mini.activeLinePositionFraction.toDouble())
+        }
+        return JSONObject().apply {
+            if (!cp.trackId.isNullOrBlank()) put("trackId", cp.trackId)
+            put("positionMs", cp.positionMs.coerceAtLeast(0L))
+            put("destination", cp.destination)
+            put("showingLyrics", cp.showingLyrics)
+            put("fontSizeSp", cp.fontSizeSp.toDouble())
+            put("fontWeight", cp.fontWeight)
+            put("rubySizeRatio", cp.rubySizeRatio.toDouble())
+            put("rubySpacingDp", cp.rubySpacingDp.toDouble())
+            put("rubyPosition", cp.rubyPosition)
+            put("lineSpacingDp", cp.lineSpacingDp.toDouble())
+            put("glowIntensity", cp.glowIntensity.toDouble())
+            put("showSongPart", cp.showSongPart)
+            put("showRuby", cp.showRuby)
+            put("showTranslation", cp.showTranslation)
+            put("showRomanization", cp.showRomanization)
+            put("karaokeSweepEnabled", cp.karaokeSweepEnabled)
+            put("blurInactiveLines", cp.blurInactiveLines)
+            put("keepScreenOnOnLyrics", cp.keepScreenOnOnLyrics)
+            put("playButtonSolidColor", cp.playButtonSolidColor)
+            put("loadOriginalCover", cp.loadOriginalCover)
+            put("activeLinePositionFraction", cp.activeLinePositionFraction.toDouble())
+            put("miniFollowFullStyle", cp.miniFollowFullStyle)
+            put("miniStyle", miniJson)
+        }
+    }
+
+    private fun checkpointFromJson(obj: JSONObject): PlayerStateCheckpoint {
+        val defaultMini = LyricVisualStyle.defaultMini()
+        val miniObj = obj.optJSONObject("miniStyle")
+        val mini = if (miniObj != null) {
+            LyricVisualStyle(
+                fontSizeSp = miniObj.optDouble("fontSizeSp", defaultMini.fontSizeSp.toDouble()).toFloat(),
+                fontWeight = miniObj.optInt("fontWeight", defaultMini.fontWeight),
+                rubySizeRatio = miniObj.optDouble("rubySizeRatio", defaultMini.rubySizeRatio.toDouble()).toFloat(),
+                rubySpacingDp = miniObj.optDouble("rubySpacingDp", defaultMini.rubySpacingDp.toDouble()).toFloat(),
+                rubyPosition = runCatching {
+                    RubyPosition.valueOf(miniObj.optString("rubyPosition", defaultMini.rubyPosition.name))
+                }.getOrDefault(defaultMini.rubyPosition),
+                lineSpacingDp = miniObj.optDouble("lineSpacingDp", defaultMini.lineSpacingDp.toDouble()).toFloat(),
+                glowIntensity = miniObj.optDouble("glowIntensity", defaultMini.glowIntensity.toDouble()).toFloat(),
+                showSongPart = miniObj.optBoolean("showSongPart", defaultMini.showSongPart),
+                showRuby = miniObj.optBoolean("showRuby", defaultMini.showRuby),
+                showTranslation = miniObj.optBoolean("showTranslation", defaultMini.showTranslation),
+                showRomanization = miniObj.optBoolean("showRomanization", defaultMini.showRomanization),
+                karaokeSweepEnabled = miniObj.optBoolean("karaokeSweepEnabled", defaultMini.karaokeSweepEnabled),
+                blurInactiveLines = miniObj.optBoolean("blurInactiveLines", defaultMini.blurInactiveLines),
+                alignment = runCatching {
+                    LyricAlignment.valueOf(miniObj.optString("alignment", defaultMini.alignment.name))
+                }.getOrDefault(defaultMini.alignment),
+                preset = runCatching {
+                    LyricPresetId.valueOf(miniObj.optString("preset", defaultMini.preset.name))
+                }.getOrDefault(defaultMini.preset),
+                lyricOffsetMs = miniObj.optLong("lyricOffsetMs", defaultMini.lyricOffsetMs),
+                activeLinePositionFraction = miniObj.optDouble(
+                    "activeLinePositionFraction",
+                    defaultMini.activeLinePositionFraction.toDouble(),
+                ).toFloat(),
+            )
+        } else {
+            defaultMini
+        }
+        return PlayerStateCheckpoint(
+            trackId = obj.optString("trackId", "").takeIf { it.isNotBlank() },
+            positionMs = obj.optLong("positionMs", 0L).coerceAtLeast(0L),
+            destination = obj.optString("destination", "PLAYER").ifBlank { "PLAYER" },
+            showingLyrics = obj.optBoolean("showingLyrics", true),
+            fontSizeSp = obj.optDouble("fontSizeSp", 26.0).toFloat(),
+            fontWeight = obj.optInt("fontWeight", 600),
+            rubySizeRatio = obj.optDouble("rubySizeRatio", 0.44).toFloat(),
+            rubySpacingDp = obj.optDouble("rubySpacingDp", 0.0).toFloat(),
+            rubyPosition = obj.optString("rubyPosition", RubyPosition.OVER.name).ifBlank { RubyPosition.OVER.name },
+            lineSpacingDp = obj.optDouble("lineSpacingDp", 26.0).toFloat(),
+            glowIntensity = obj.optDouble("glowIntensity", 0.72).toFloat(),
+            showSongPart = obj.optBoolean("showSongPart", true),
+            showRuby = obj.optBoolean("showRuby", true),
+            showTranslation = obj.optBoolean("showTranslation", true),
+            showRomanization = obj.optBoolean("showRomanization", false),
+            karaokeSweepEnabled = obj.optBoolean("karaokeSweepEnabled", true),
+            blurInactiveLines = obj.optBoolean("blurInactiveLines", true),
+            keepScreenOnOnLyrics = obj.optBoolean("keepScreenOnOnLyrics", false),
+            playButtonSolidColor = obj.optBoolean("playButtonSolidColor", false),
+            loadOriginalCover = obj.optBoolean("loadOriginalCover", false),
+            activeLinePositionFraction = obj.optDouble(
+                "activeLinePositionFraction",
+                LyricVisualStyle.DEFAULT_ACTIVE_LINE_POS.toDouble(),
+            ).toFloat(),
+            miniFollowFullStyle = obj.optBoolean("miniFollowFullStyle", true),
+            miniStyle = mini,
+        )
     }
 
     private fun writeCheckpoint(editor: SharedPreferences.Editor, prefix: String, cp: PlayerStateCheckpoint) {
@@ -389,19 +565,20 @@ class PlayerStateCheckpointStore(context: Context) {
         private const val KEY_MINI_ACTIVE_LINE_POS = "mini_active_line_pos"
 
         private const val KEY_CRASHED = "crashed"
+        private const val KEY_STARTUP_IN_PROGRESS = "startup_in_progress"
+        private const val KEY_CRASH_RECOVERY_ENABLED = "crash_recovery_enabled"
         private const val KEY_UNCLEAN_LAUNCH_COUNT = "unclean_launch_count"
         private const val KEY_CONSECUTIVE_ROLLBACKS = "consecutive_rollbacks"
         private const val KEY_LAST_CRASH_TIME_MS = "last_crash_time_ms"
         private const val KEY_LAST_CRASH_REASON = "last_crash_reason"
 
         internal fun resolveRecoveryMode(
-            lastCrashed: Boolean,
-            uncleanLaunchCount: Int,
+            startupFailed: Boolean,
+            recoveryEnabled: Boolean,
             consecutiveRollbacks: Int,
             hasLastGood: Boolean,
         ): RecoveryMode {
-            val isAbnormal = lastCrashed || uncleanLaunchCount >= 2
-            if (!isAbnormal) return RecoveryMode.NORMAL_RESUME
+            if (!recoveryEnabled || !startupFailed) return RecoveryMode.NORMAL_RESUME
             if (consecutiveRollbacks >= 1 || !hasLastGood) return RecoveryMode.SAFE_RESET
             return RecoveryMode.ROLLBACK_TO_LAST_GOOD
         }

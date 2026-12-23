@@ -23,7 +23,10 @@ import com.example.model.RubyPosition
 import com.example.model.SortDirection
 import com.example.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Context.styleDataStore: DataStore<Preferences> by preferencesDataStore(name = "yunmu_style_prefs")
 
@@ -86,6 +89,9 @@ class StylePreferencesRepository(private val context: Context) {
         val SHOW_EXTERNAL_MUSIC_TAG = booleanPreferencesKey("show_external_music_tag")
         val SHOW_EXTERNAL_SALT_ANALYZER = booleanPreferencesKey("show_external_salt_analyzer")
         val SHOW_EXTERNAL_HEARUSY_SPECTRUM = booleanPreferencesKey("show_external_hearusy_spectrum")
+        val TOAST_FONT_SIZE_SP = floatPreferencesKey("toast_font_size_sp")
+        val TOAST_DURATION_SEC = intPreferencesKey("toast_duration_sec")
+        val CRASH_RECOVERY_ENABLED = booleanPreferencesKey("crash_recovery_enabled")
     }
 
     val styleConfigFlow: Flow<LyricStyleConfig> = context.styleDataStore.data.map { prefs ->
@@ -306,5 +312,114 @@ class StylePreferencesRepository(private val context: Context) {
         context.styleDataStore.edit { prefs ->
             prefs[Keys.HAS_UNSEEN_TRASH] = unseen
         }
+    }
+
+    val toastFontSizeSpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.TOAST_FONT_SIZE_SP] ?: DEFAULT_TOAST_FONT_SIZE_SP)
+            .coerceIn(MIN_TOAST_FONT_SIZE_SP, MAX_TOAST_FONT_SIZE_SP)
+    }
+
+    suspend fun saveToastFontSizeSp(sp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.TOAST_FONT_SIZE_SP] = sp.coerceIn(MIN_TOAST_FONT_SIZE_SP, MAX_TOAST_FONT_SIZE_SP)
+        }
+    }
+
+    val toastDurationSecFlow: Flow<Int> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.TOAST_DURATION_SEC] ?: DEFAULT_TOAST_DURATION_SEC)
+            .coerceIn(MIN_TOAST_DURATION_SEC, MAX_TOAST_DURATION_SEC)
+    }
+
+    suspend fun saveToastDurationSec(seconds: Int) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.TOAST_DURATION_SEC] = seconds.coerceIn(MIN_TOAST_DURATION_SEC, MAX_TOAST_DURATION_SEC)
+        }
+    }
+
+    val crashRecoveryEnabledFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.CRASH_RECOVERY_ENABLED] ?: true
+    }
+
+    suspend fun saveCrashRecoveryEnabled(enabled: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.CRASH_RECOVERY_ENABLED] = enabled
+        }
+    }
+
+    suspend fun exportAllToJson(): JSONObject {
+        val prefs = context.styleDataStore.data.first()
+        val entries = JSONObject()
+        prefs.asMap().forEach { (key, value) ->
+            val entry = JSONObject()
+            when (value) {
+                is Boolean -> {
+                    entry.put("type", "boolean")
+                    entry.put("value", value)
+                }
+                is Int -> {
+                    entry.put("type", "int")
+                    entry.put("value", value)
+                }
+                is Long -> {
+                    entry.put("type", "long")
+                    entry.put("value", value)
+                }
+                is Float -> {
+                    entry.put("type", "float")
+                    entry.put("value", value.toDouble())
+                }
+                is String -> {
+                    entry.put("type", "string")
+                    entry.put("value", value)
+                }
+                is Set<*> -> {
+                    entry.put("type", "string_set")
+                    val arr = JSONArray()
+                    value.forEach { item ->
+                        if (item is String) arr.put(item)
+                    }
+                    entry.put("value", arr)
+                }
+                else -> return@forEach
+            }
+            entries.put(key.name, entry)
+        }
+        return entries
+    }
+
+    suspend fun importAllFromJson(json: JSONObject) {
+        context.styleDataStore.edit { prefs ->
+            val names = json.keys()
+            while (names.hasNext()) {
+                val keyName = names.next()
+                val entry = json.optJSONObject(keyName) ?: continue
+                when (entry.optString("type")) {
+                    "boolean" -> prefs[booleanPreferencesKey(keyName)] = entry.optBoolean("value")
+                    "int" -> prefs[intPreferencesKey(keyName)] = entry.optInt("value")
+                    "long" -> prefs[longPreferencesKey(keyName)] = entry.optLong("value")
+                    "float" -> prefs[floatPreferencesKey(keyName)] = entry.optDouble("value").toFloat()
+                    "string" -> prefs[stringPreferencesKey(keyName)] = entry.optString("value")
+                    "string_set" -> {
+                        val arr = entry.optJSONArray("value") ?: JSONArray()
+                        val set = buildSet {
+                            for (i in 0 until arr.length()) {
+                                val s = arr.optString(i)
+                                if (s.isNotEmpty()) add(s)
+                            }
+                        }
+                        prefs[stringSetPreferencesKey(keyName)] = set
+                    }
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val MIN_TOAST_FONT_SIZE_SP = 10f
+        const val MAX_TOAST_FONT_SIZE_SP = 16f
+        const val DEFAULT_TOAST_FONT_SIZE_SP = 12f
+        const val MIN_TOAST_DURATION_SEC = 1
+        const val MAX_TOAST_DURATION_SEC = 5
+        const val DEFAULT_TOAST_DURATION_SEC = 2
     }
 }

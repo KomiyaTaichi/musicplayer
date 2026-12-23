@@ -44,4 +44,30 @@ object LyricFormatParser {
             else -> "無歌詞"
         }
     }
+
+    /**
+     * Compact badge label for library lists and detail rows:
+     * - No lyrics -> "無歌詞"
+     * - Embedded: "TTML", "LRC逐字", "LRC逐行" (or "純文字")
+     * - External: prefixes "外部·" (e.g. "外部·TTML", "外部·LRC逐字", "外部·LRC逐行")
+     */
+    fun detectLibraryBadgeLabel(rawContent: String?, lyricsSource: String): String {
+        val trimmed = rawContent?.removePrefix("\uFEFF")?.trim().orEmpty()
+        if (trimmed.isEmpty()) return "無歌詞"
+        val base = when {
+            trimmed.startsWith("<?xml", ignoreCase = true) ||
+                trimmed.startsWith("<tt", ignoreCase = true) ||
+                trimmed.contains("<tt ", ignoreCase = true) ||
+                trimmed.contains("<tt>", ignoreCase = true) -> "TTML"
+            Regex("""<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>""").containsMatchIn(trimmed) -> "LRC逐字"
+            Regex("""\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?][^\]\r\n]+\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?]""").containsMatchIn(trimmed) -> "LRC逐字"
+            LrcParser.looksLikeLrc(trimmed) -> "LRC逐行"
+            else -> "純文字"
+        }
+        return if (lyricsSource.equals(com.example.model.TrackItem.LYRICS_SOURCE_EXTERNAL, ignoreCase = true)) {
+            "外部·$base"
+        } else {
+            base
+        }
+    }
 }

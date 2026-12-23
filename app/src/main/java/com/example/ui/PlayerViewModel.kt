@@ -6,7 +6,9 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AppBackupManager
 import com.example.data.AppDatabase
+import com.example.data.BackupSummary
 import com.example.data.LaunchRecoveryResult
 import com.example.data.PlayerStateCheckpoint
 import com.example.data.PlayerStateCheckpointStore
@@ -97,6 +99,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         },
         onDecoderFallbackToSoftware = {
             _toastMessage.tryEmit("硬體解碼無法播放此音檔，已自動切換為 FFmpeg 軟體解碼")
+        },
+        onDecoderFallbackSucceeded = { mediaId, decoderMode ->
+            handleDecoderFallbackSucceeded(mediaId, decoderMode)
         },
     )
 
@@ -203,6 +208,27 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = false,
     )
 
+    val toastFontSizeSp: StateFlow<Float> = styleRepository.toastFontSizeSpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_TOAST_FONT_SIZE_SP,
+    )
+
+    val toastDurationSec: StateFlow<Int> = styleRepository.toastDurationSecFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_TOAST_DURATION_SEC,
+    )
+
+    private val _crashRecoveryEnabled = MutableStateFlow(checkpointStore.isCrashRecoveryEnabled())
+    val crashRecoveryEnabled: StateFlow<Boolean> = _crashRecoveryEnabled.asStateFlow()
+
+    private val _backupBusy = MutableStateFlow(false)
+    val backupBusy: StateFlow<Boolean> = _backupBusy.asStateFlow()
+
+    private val _restoreSuccessSummary = MutableStateFlow<BackupSummary?>(null)
+    val restoreSuccessSummary: StateFlow<BackupSummary?> = _restoreSuccessSummary.asStateFlow()
+
     private val _styleConfig = MutableStateFlow(LyricStyleConfig())
     val styleConfig: StateFlow<LyricStyleConfig> = _styleConfig.asStateFlow()
     private var styleSaveJob: Job? = null
@@ -220,7 +246,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _currentTrackId = MutableStateFlow<String?>(initialCheckpoint.trackId)
     val currentTrack: StateFlow<TrackItem?> = combine(tracks, _currentTrackId) { list, id ->
-        list.firstOrNull { it.id == id } ?: list.firstOrNull()
+        if (id != null) list.firstOrNull { it.id == id } else null
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -236,8 +262,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _recoveryNotice = MutableStateFlow<String?>(
         when (launchRecovery.mode) {
             RecoveryMode.NORMAL_RESUME -> null
-            RecoveryMode.ROLLBACK_TO_LAST_GOOD -> "偵測到上次異常退出，已自動回溯至上次正常狀態"
-            RecoveryMode.SAFE_RESET -> "連續發生異常退出，已自動重設播放狀態並恢復安全預設值"
+            RecoveryMode.ROLLBACK_TO_LAST_GOOD -> "偵測到上次啟動失敗，已自動回溯至上次正常狀態"
+            RecoveryMode.SAFE_RESET -> "連續發生啟動失敗，已自動重設播放狀態並恢復安全預設值"
         }
     )
     val recoveryNotice: StateFlow<String?> = _recoveryNotice.asStateFlow()
@@ -347,15 +373,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     loadedTrackKey = trackKey
                     loadedTrackCanonicalPath = newPath
                     _currentTrackId.value = track.id
-                    parseAndPublishTtml(track.ttmlXml, track.durationMs)
+                    val playbackTrack = effectiveTrackForPlayback(track)
+                    parseAndPublishTtml(playbackTrack.ttmlXml, playbackTrack.durationMs)
                     playbackController.loadTrack(
-                        track = track,
+                        track = playbackTrack,
                         autoPlay = false,
                         initialPositionMs = restorePos,
                     )
-                    lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
-                    tryLazyExtractReplayGain(track)
-                    tryAutoLoadSameFolderTtml(track, force = false)
+                    lyriconBridge.syncSong(playbackTrack, _currentDocument.value, styleConfig.value)
+                    tryLazyExtractReplayGain(playbackTrack)
+                    tryAutoLoadSameFolderTtml(playbackTrack, force = false)
                 } else if (loadedTrackKey != trackKey) {
                     loadedTrackKey = trackKey
                     loadedTrackCanonicalPath = newPath
@@ -467,13 +494,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             _currentTrackId.value = track.id
             loadedTrackKey = "${track.id}|${track.ttmlXml.hashCode()}"
             loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(track)
-            parseAndPublishTtml(track.ttmlXml, track.durationMs)
-            playbackController.loadTrack(track, autoPlay = autoPlay)
-            lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
-            saveCheckpointSync(trackIdOverride = track.id, positionOverrideMs = 0L)
-            tryLazyEnrichTrackMetadata(track)
-            tryLazyExtractReplayGain(track)
-            tryAutoLoadSameFolderTtml(track, force = false)
+            val playbackTrack = effectiveTrackForPlayback(track)
+            parseAndPublishTtml(playbackTrack.ttmlXml, playbackTrack.durationMs)
+            playbackController.loadTrack(playbackTrack, autoPlay = autoPlay)
+            lyriconBridge.syncSong(playbackTrack, _currentDocument.value, styleConfig.value)
+            saveCheckpointSync(trackIdOverride = playbackTrack.id, positionOverrideMs = 0L)
+            tryLazyEnrichTrackMetadata(playbackTrack)
+            tryLazyExtractReplayGain(playbackTrack)
+            tryAutoLoadSameFolderTtml(playbackTrack, force = false)
         }
     }
 
@@ -513,6 +541,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _recoveryNotice.value = null
     }
 
+    fun markStartupComplete() {
+        checkpointStore.markStartupComplete()
+    }
+
     fun markSessionHealthy() {
         checkpointStore.markSessionHealthy(buildCurrentCheckpoint())
     }
@@ -524,6 +556,110 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun recordCrashSync(throwable: Throwable) {
         checkpointStore.markCrashedSync(throwable)
+    }
+
+    fun updateCrashRecoveryEnabled(enabled: Boolean) {
+        _crashRecoveryEnabled.value = enabled
+        checkpointStore.setCrashRecoveryEnabled(enabled)
+        viewModelScope.launch {
+            styleRepository.saveCrashRecoveryEnabled(enabled)
+        }
+        _toastMessage.tryEmit(
+            if (enabled) "已開啟啟動失敗回溯保護" else "已關閉啟動失敗回溯保護"
+        )
+    }
+
+    fun updateToastFontSizeSp(sp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveToastFontSizeSp(sp)
+        }
+    }
+
+    fun updateToastDurationSec(seconds: Int) {
+        viewModelScope.launch {
+            styleRepository.saveToastDurationSec(seconds)
+        }
+    }
+
+    fun exportBackupToUri(uri: Uri) {
+        if (_backupBusy.value) return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            _backupBusy.value = true
+            try {
+                flushStyleConfig()
+                styleSaveJob?.join()
+                checkpointStore.saveCurrentCheckpoint(buildCurrentCheckpoint())
+                val result = AppBackupManager.exportBackup(
+                    context = app,
+                    uri = uri,
+                    styleRepository = styleRepository,
+                    checkpointStore = checkpointStore,
+                    trackRepository = trackRepository,
+                )
+                result.onSuccess { summary ->
+                    _toastMessage.tryEmit("備份完成：${summary.trackCount} 首歌曲、${summary.settingsCount} 項設定")
+                }.onFailure { err ->
+                    _toastMessage.tryEmit("備份失敗：${err.message ?: "未知錯誤"}")
+                }
+            } finally {
+                _backupBusy.value = false
+            }
+        }
+    }
+
+    fun importBackupFromUri(uri: Uri) {
+        if (_backupBusy.value) return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            _backupBusy.value = true
+            try {
+                val result = AppBackupManager.importBackup(
+                    context = app,
+                    uri = uri,
+                    styleRepository = styleRepository,
+                    checkpointStore = checkpointStore,
+                    trackRepository = trackRepository,
+                )
+                result.onSuccess { summary ->
+                    _crashRecoveryEnabled.value = checkpointStore.isCrashRecoveryEnabled()
+                    _restoreSuccessSummary.value = summary
+                }.onFailure { err ->
+                    _toastMessage.tryEmit("恢復失敗：${err.message ?: "檔案格式不正確"}")
+                }
+            } finally {
+                _backupBusy.value = false
+            }
+        }
+    }
+
+    fun dismissRestoreSuccessDialog() {
+        _restoreSuccessSummary.value = null
+    }
+
+    private fun handleDecoderFallbackSucceeded(mediaId: String, decoderMode: String) {
+        val target = rawTracks.value.firstOrNull { it.id == mediaId }
+            ?: currentTrack.value?.takeIf { it.id == mediaId }
+            ?: return
+        val fingerprint = target.computeDecoderFingerprint()
+        viewModelScope.launch {
+            trackRepository.updatePreferredDecoder(target.id, decoderMode, fingerprint)
+            val modeLabel = if (decoderMode == AudioDecoderMode.SOFTWARE.name) "軟體解碼" else "硬體解碼"
+            _toastMessage.tryEmit("已記住「${target.title}」使用$modeLabel")
+        }
+    }
+
+    private fun effectiveTrackForPlayback(track: TrackItem): TrackItem {
+        val savedDecoder = track.preferredDecoder ?: return track
+        val currentFingerprint = track.computeDecoderFingerprint()
+        return if (track.decoderFingerprint != currentFingerprint) {
+            viewModelScope.launch {
+                trackRepository.updatePreferredDecoder(track.id, null, null)
+            }
+            track.copy(preferredDecoder = null, decoderFingerprint = null)
+        } else {
+            track
+        }
     }
 
     private fun saveCheckpointAsync(
@@ -786,10 +922,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         when (val result = LyricFormatParser.parse(rawXml, track.durationMs)) {
             is TtmlParseResult.Success -> {
                 viewModelScope.launch {
-                    trackRepository.updateTtml(track.id, rawXml)
+                    trackRepository.updateTtml(track.id, rawXml, TrackItem.LYRICS_SOURCE_EXTERNAL)
                     _currentDocument.value = result.document
                     loadedTrackKey = "${track.id}|${rawXml.hashCode()}"
-                    lyriconBridge.syncSong(track.copy(ttmlXml = rawXml), result.document, styleConfig.value)
+                    lyriconBridge.syncSong(
+                        track.copy(ttmlXml = rawXml, lyricsSource = TrackItem.LYRICS_SOURCE_EXTERNAL),
+                        result.document,
+                        styleConfig.value,
+                    )
                     val formatLabel = LyricFormatParser.detectFormatLabel(rawXml)
                     val transCount = result.document.lines.count { !it.translation.isNullOrBlank() }
                     val extras = buildList {
@@ -817,7 +957,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             val newTrack = withContext(Dispatchers.IO) {
                 val baseTrack = extractAudioMetadata(uri)
-                val shouldCheckSibling = !SameFolderTtmlFinder.isTtmlContent(baseTrack.ttmlXml)
+                val shouldCheckSibling = baseTrack.ttmlXml.isNullOrBlank()
                 if (shouldCheckSibling) {
                     val matched = SameFolderTtmlFinder.findMatchingTtml(
                         context = app,
@@ -826,7 +966,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         authorizedFolderUris = authorizedFolderUris.value,
                     )
                     if (matched != null && LyricFormatParser.parse(matched.content, baseTrack.durationMs) is TtmlParseResult.Success) {
-                        baseTrack.copy(ttmlXml = matched.content)
+                        baseTrack.copy(
+                            ttmlXml = matched.content,
+                            lyricsSource = TrackItem.LYRICS_SOURCE_EXTERNAL,
+                        )
                     } else {
                         baseTrack
                     }
@@ -1026,17 +1169,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                             addedTracks = minOf(addedCount, newTracks.size),
                         )
                     }
-                    if (!hadActiveTrack && currentTrack.value == null && !isPlaying.value &&
-                        !playbackController.hasLoadedMediaItem() && newTracks.isNotEmpty()
-                    ) {
-                        val first = newTracks.first()
-                        _currentTrackId.value = first.id
-                        loadedTrackKey = "${first.id}|${first.ttmlXml.hashCode()}"
-                        loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(first)
-                        parseAndPublishTtml(first.ttmlXml, first.durationMs)
-                        playbackController.loadTrack(first, autoPlay = false)
-                        lyriconBridge.syncSong(first, _currentDocument.value, styleConfig.value)
-                    }
+                    // Never change or auto-select the current track when a scan finishes
                     val mergedCount = mergeResult.idsToDelete.size
                     val msg = buildString {
                         append("系統媒體庫掃描完成：新增 ${newTracks.size} 首")
@@ -1109,11 +1242,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                                         } else {
                                             base
                                         }
-                                        if (externalLyric != null &&
-                                            (!SameFolderTtmlFinder.isTtmlContent(resolvedTrack.ttmlXml) ||
-                                                entry.matchedLyricName?.endsWith(".ttml", ignoreCase = true) == true)
-                                        ) {
-                                            resolvedTrack.copy(ttmlXml = externalLyric)
+                                        if (externalLyric != null && resolvedTrack.ttmlXml.isNullOrBlank()) {
+                                            resolvedTrack.copy(
+                                                ttmlXml = externalLyric,
+                                                lyricsSource = TrackItem.LYRICS_SOURCE_EXTERNAL,
+                                            )
                                         } else {
                                             resolvedTrack
                                         }
@@ -1136,7 +1269,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     val genuinelyNew = mergeResult.mergedTracks.filter { it.id !in existingIds }
                     val toUpsert = (genuinelyNew + mergeResult.updatedTracks).distinctBy { it.id }
 
-                    val hadActiveTrack = currentTrack.value != null || playbackController.hasLoadedMediaItem() || isPlaying.value
                     if (mergeResult.idsToDelete.isNotEmpty()) {
                         remapCurrentTrackAfterMerge(mergeResult, existingSnapshot + notRemovedBatch)
                         trackRepository.deleteTracks(mergeResult.idsToDelete)
@@ -1145,17 +1277,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         trackRepository.addTracks(toUpsert)
                     }
                     preparedBatch.forEach { it.audioUri?.let(existingUris::add) }
-                    if (!hadActiveTrack && currentTrack.value == null && !isPlaying.value &&
-                        !playbackController.hasLoadedMediaItem() && genuinelyNew.isNotEmpty()
-                    ) {
-                        val first = genuinelyNew.first()
-                        _currentTrackId.value = first.id
-                        loadedTrackKey = "${first.id}|${first.ttmlXml.hashCode()}"
-                        loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(first)
-                        parseAndPublishTtml(first.ttmlXml, first.durationMs)
-                        playbackController.loadTrack(first, autoPlay = false)
-                        lyriconBridge.syncSong(first, _currentDocument.value, styleConfig.value)
-                    }
+                    // Never change or auto-select the current track when a scan finishes
                     totalAdded += genuinelyNew.size
                     _folderScanProgress.value = FolderScanProgress(
                         isScanning = true,
@@ -1234,7 +1356,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun tryAutoLoadSameFolderTtml(track: TrackItem, force: Boolean) {
-        if (!force && SameFolderTtmlFinder.isTtmlContent(track.ttmlXml)) return
+        val hasEmbeddedLyrics = !track.ttmlXml.isNullOrBlank() &&
+            track.lyricsSource == TrackItem.LYRICS_SOURCE_EMBEDDED
+        if (hasEmbeddedLyrics) return
+        if (!force && !track.ttmlXml.isNullOrBlank()) return
         val app = getApplication<Application>()
         val folderUris = authorizedFolderUris.value
         sameFolderLookupJob?.cancel()
@@ -1252,12 +1377,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val parsed = LyricFormatParser.parse(matched.content, track.durationMs)
             if (parsed !is TtmlParseResult.Success) return@launch
 
-            trackRepository.updateTtml(track.id, matched.content)
+            trackRepository.updateTtml(track.id, matched.content, TrackItem.LYRICS_SOURCE_EXTERNAL)
             if (_currentTrackId.value == track.id) {
                 loadedTrackKey = "${track.id}|${matched.content.hashCode()}"
                 _currentDocument.value = parsed.document
                 lyriconBridge.syncSong(
-                    track.copy(ttmlXml = matched.content),
+                    track.copy(ttmlXml = matched.content, lyricsSource = TrackItem.LYRICS_SOURCE_EXTERNAL),
                     parsed.document,
                     styleConfig.value,
                 )
@@ -1273,7 +1398,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
         var matchedCount = 0
         for (track in currentList) {
-            if (!force && SameFolderTtmlFinder.isTtmlContent(track.ttmlXml)) continue
+            val hasEmbeddedLyrics = !track.ttmlXml.isNullOrBlank() &&
+                track.lyricsSource == TrackItem.LYRICS_SOURCE_EMBEDDED
+            if (hasEmbeddedLyrics) continue
+            if (!force && !track.ttmlXml.isNullOrBlank()) continue
             val matched = withContext(Dispatchers.IO) {
                 SameFolderTtmlFinder.findMatchingTtml(
                     context = app,
@@ -1286,13 +1414,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val parsed = LyricFormatParser.parse(matched.content, track.durationMs)
             if (parsed !is TtmlParseResult.Success) continue
 
-            trackRepository.updateTtml(track.id, matched.content)
+            trackRepository.updateTtml(track.id, matched.content, TrackItem.LYRICS_SOURCE_EXTERNAL)
             matchedCount++
             if (currentTrack.value?.id == track.id) {
                 loadedTrackKey = "${track.id}|${matched.content.hashCode()}"
                 _currentDocument.value = parsed.document
                 lyriconBridge.syncSong(
-                    track.copy(ttmlXml = matched.content),
+                    track.copy(ttmlXml = matched.content, lyricsSource = TrackItem.LYRICS_SOURCE_EXTERNAL),
                     parsed.document,
                     styleConfig.value,
                 )
@@ -1502,8 +1630,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             extracted.durationMs
         } else track.durationMs
         val newCover = track.coverUri?.takeIf { it.isNotBlank() } ?: extracted.coverUri
-        val newLyrics = track.ttmlXml?.takeIf { it.isNotBlank() } ?: extracted.embeddedLyrics?.takeIf { raw ->
+        val embeddedValid = extracted.embeddedLyrics?.takeIf { raw ->
             LyricFormatParser.parse(raw, newDuration) is TtmlParseResult.Success
+        }
+        val newLyrics = when {
+            !embeddedValid.isNullOrBlank() && track.lyricsSource != TrackItem.LYRICS_SOURCE_EMBEDDED &&
+                track.ttmlXml.isNullOrBlank() -> embeddedValid
+            !track.ttmlXml.isNullOrBlank() -> track.ttmlXml
+            else -> embeddedValid
+        }
+        val newLyricsSource = when {
+            !track.ttmlXml.isNullOrBlank() -> track.lyricsSource
+            !embeddedValid.isNullOrBlank() -> TrackItem.LYRICS_SOURCE_EMBEDDED
+            else -> ""
         }
         val newPath = track.filePath.takeIf { it.isNotBlank() }
             ?: TrackDeduplicator.resolveCanonicalPathFromUri(audioUriStr).orEmpty()
@@ -1524,6 +1663,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             durationMs = newDuration,
             coverUri = newCover,
             ttmlXml = newLyrics,
+            lyricsSource = newLyricsSource,
             filePath = newPath,
             audioFormat = newFormat,
             bitrateKbps = newBitrate,
@@ -1614,6 +1754,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             audioUri = uri.toString(),
             coverUri = extracted.coverUri,
             ttmlXml = extracted.embeddedLyrics,
+            lyricsSource = if (!extracted.embeddedLyrics.isNullOrBlank()) TrackItem.LYRICS_SOURCE_EMBEDDED else "",
             isDemo = false,
             accentHex = 0xFF5CE1E6,
             secondaryAccentHex = 0xFF9F7AEA,

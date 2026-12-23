@@ -34,6 +34,7 @@ import com.example.model.LyricAlignment
 import com.example.model.LyricLine
 import com.example.model.LyricSegment
 import com.example.model.LyricStyleConfig
+import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
 import com.example.model.RubyPosition
 import com.example.ui.theme.LocalIsDarkTheme
@@ -475,11 +476,21 @@ fun RubyLyricLineContent(
         // Translation line (omitted when identical to the original line text)
         val displayTranslation = line.distinctTranslation
         if (styleConfig.showTranslation && displayTranslation != null) {
+            val isDark = LocalIsDarkTheme.current
+            val resolvedTranslationColor = LyricStylePresets.resolveTranslationColor(
+                baseColor = palette.translationColor,
+                isDark = isDark,
+            )
+            val translationAlpha = if (isDark) {
+                if (isActive) 0.90f else 0.40f
+            } else {
+                if (isActive) 0.92f else 0.72f
+            }
             Spacer(modifier = Modifier.height(5.dp))
             Text(
                 text = displayTranslation,
                 textAlign = textAlign,
-                color = palette.translationColor.copy(alpha = if (isActive) 0.90f else 0.40f),
+                color = resolvedTranslationColor.copy(alpha = translationAlpha),
                 fontSize = (styleConfig.fontSizeSp * 0.58f).coerceIn(12f, 19f).sp,
                 lineHeight = (styleConfig.fontSizeSp * 0.80f).coerceIn(17f, 26f).sp,
                 fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,

@@ -73,9 +73,8 @@ fun TrackDetailsDialog(
     val splitArtists = remember(track.artist, track.title) {
         LibraryCatalog.splitArtists(track.artist, track.title)
     }
-    val lyricLabel = remember(track.ttmlXml) {
-        if (track.ttmlXml.isNullOrBlank()) "無歌詞"
-        else LyricFormatParser.detectFormatLabel(track.ttmlXml)
+    val lyricLabel = remember(track.ttmlXml, track.lyricsSource) {
+        LyricFormatParser.detectLibraryBadgeLabel(track.ttmlXml, track.lyricsSource)
     }
 
     var qualityDetails by remember(track.id, track.audioUri) {

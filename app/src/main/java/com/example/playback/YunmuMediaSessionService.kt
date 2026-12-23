@@ -61,10 +61,16 @@ class YunmuMediaSessionService : MediaSessionService() {
     private var activeRendererMode: AudioDecoderMode = AudioDecoderMode.HARDWARE
 
     @Volatile
-    private var tempSoftwareFallbackMediaId: String? = null
+    private var tempFallbackMediaId: String? = null
 
     @Volatile
     private var lastFailedFallbackMediaId: String? = null
+
+    @Volatile
+    private var pendingFallbackVerifyMediaId: String? = null
+
+    @Volatile
+    private var pendingFallbackTargetMode: AudioDecoderMode? = null
 
     @Volatile
     private var replayGainEnabled: Boolean = false
@@ -75,30 +81,35 @@ class YunmuMediaSessionService : MediaSessionService() {
     private val fallbackPlayerListener = object : Player.Listener {
         override fun onPlayerError(error: PlaybackException) {
             val player = rawPlayer ?: return
-            if (currentDecoderMode != AudioDecoderMode.HARDWARE ||
-                activeRendererMode != AudioDecoderMode.HARDWARE
-            ) {
-                return
-            }
             val mediaItem = player.currentMediaItem ?: return
             val mediaKey = mediaKeyOf(mediaItem)
             if (mediaKey.isEmpty() || mediaKey == lastFailedFallbackMediaId) return
             if (!isRecoverableBySoftwareDecoder(error)) return
 
+            val targetMode = if (activeRendererMode == AudioDecoderMode.HARDWARE) {
+                AudioDecoderMode.SOFTWARE
+            } else {
+                AudioDecoderMode.HARDWARE
+            }
+
             lastFailedFallbackMediaId = mediaKey
-            tempSoftwareFallbackMediaId = mediaKey
+            tempFallbackMediaId = mediaKey
+            pendingFallbackVerifyMediaId = mediaKey
+            pendingFallbackTargetMode = targetMode
             val savedPos = player.currentPosition.coerceAtLeast(0L)
             val resumePlaying = player.playWhenReady
 
             Log.w(
                 "YunmuMediaSession",
-                "Hardware decoder failed (${error.errorCodeName}) for $mediaKey; switching to FFmpeg software decoder",
+                "Decoder $activeRendererMode failed (${error.errorCodeName}) for $mediaKey; switching to $targetMode",
                 error,
             )
-            PlaybackNotificationBridge.notifyDecoderFallbackToSoftware()
+            if (targetMode == AudioDecoderMode.SOFTWARE) {
+                PlaybackNotificationBridge.notifyDecoderFallbackToSoftware()
+            }
             serviceScope.launch {
                 rebuildPlayer(
-                    targetMode = AudioDecoderMode.SOFTWARE,
+                    targetMode = targetMode,
                     overrideMediaItem = mediaItem,
                     overridePosMs = savedPos,
                     overridePlayWhenReady = resumePlaying,
@@ -106,22 +117,62 @@ class YunmuMediaSessionService : MediaSessionService() {
             }
         }
 
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) {
+                val player = rawPlayer ?: return
+                val mediaItem = player.currentMediaItem ?: return
+                val mediaKey = mediaKeyOf(mediaItem)
+                val verifyId = pendingFallbackVerifyMediaId
+                val verifyMode = pendingFallbackTargetMode
+                if (verifyId != null && verifyMode != null &&
+                    mediaKey == verifyId && activeRendererMode == verifyMode
+                ) {
+                    pendingFallbackVerifyMediaId = null
+                    pendingFallbackTargetMode = null
+                    PlaybackNotificationBridge.notifyDecoderFallbackSucceeded(
+                        mediaId = mediaItem.mediaId.ifBlank { mediaKey },
+                        decoderMode = verifyMode.name,
+                    )
+                }
+            }
+        }
+
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             rawPlayer?.let { applyReplayGain(it) }
             if (mediaItem == null) return
-            val fallbackId = tempSoftwareFallbackMediaId ?: return
             val newKey = mediaKeyOf(mediaItem)
-            if (newKey.isNotEmpty() && newKey != fallbackId &&
-                currentDecoderMode == AudioDecoderMode.HARDWARE &&
-                activeRendererMode == AudioDecoderMode.SOFTWARE
-            ) {
-                tempSoftwareFallbackMediaId = null
+            val preferredMode = readPreferredDecoder(mediaItem)
+            val desiredMode = preferredMode ?: currentDecoderMode
+            val fallbackId = tempFallbackMediaId
+
+            // If we are currently rebuilding/playing the exact same item after a fallback error, don't loop
+            if (fallbackId != null && newKey == fallbackId && preferredMode == null) {
+                return
+            }
+
+            if (newKey.isNotEmpty() && newKey != fallbackId) {
+                tempFallbackMediaId = null
                 lastFailedFallbackMediaId = null
+                pendingFallbackVerifyMediaId = null
+                pendingFallbackTargetMode = null
+            }
+
+            if (desiredMode != activeRendererMode) {
+                val player = rawPlayer ?: return
+                val savedPos = player.currentPosition.coerceAtLeast(0L)
+                val resumePlaying = player.playWhenReady
+                if (preferredMode != null) {
+                    tempFallbackMediaId = newKey
+                }
                 serviceScope.launch {
-                    if (currentDecoderMode == AudioDecoderMode.HARDWARE &&
-                        activeRendererMode == AudioDecoderMode.SOFTWARE
-                    ) {
-                        rebuildPlayer(targetMode = AudioDecoderMode.HARDWARE)
+                    val currentActive = rawPlayer?.currentMediaItem?.let { mediaKeyOf(it) }
+                    if (currentActive == newKey && desiredMode != activeRendererMode) {
+                        rebuildPlayer(
+                            targetMode = desiredMode,
+                            overrideMediaItem = mediaItem,
+                            overridePosMs = savedPos,
+                            overridePlayWhenReady = resumePlaying,
+                        )
                     }
                 }
             }
@@ -249,10 +300,14 @@ class YunmuMediaSessionService : MediaSessionService() {
         serviceScope.launch {
             styleRepository.audioDecoderModeFlow.collectLatest { mode ->
                 currentDecoderMode = mode
-                tempSoftwareFallbackMediaId = null
+                tempFallbackMediaId = null
                 lastFailedFallbackMediaId = null
-                if (mode != activeRendererMode) {
-                    rebuildPlayer(targetMode = mode)
+                pendingFallbackVerifyMediaId = null
+                pendingFallbackTargetMode = null
+                val preferredForCurrent = rawPlayer?.currentMediaItem?.let { readPreferredDecoder(it) }
+                val targetMode = preferredForCurrent ?: mode
+                if (targetMode != activeRendererMode) {
+                    rebuildPlayer(targetMode = targetMode)
                 }
             }
         }
@@ -437,6 +492,12 @@ class YunmuMediaSessionService : MediaSessionService() {
 
     private fun mediaKeyOf(item: MediaItem): String =
         item.mediaId.ifBlank { item.localConfiguration?.uri?.toString().orEmpty() }
+
+    private fun readPreferredDecoder(item: MediaItem): AudioDecoderMode? {
+        val raw = item.mediaMetadata.extras?.getString(AudioPlaybackController.EXTRA_PREFERRED_DECODER)
+            ?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching { AudioDecoderMode.valueOf(raw) }.getOrNull()
+    }
 
     @OptIn(UnstableApi::class)
     private fun isRecoverableBySoftwareDecoder(error: PlaybackException): Boolean {

@@ -20,13 +20,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Wifi
@@ -34,10 +37,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +85,15 @@ fun LyriconHubScreen(
     onSelectAudioDecoderMode: (AudioDecoderMode) -> Unit = {},
     replayGainEnabled: Boolean = false,
     onToggleReplayGain: (Boolean) -> Unit = {},
+    toastFontSizeSp: Float = 12f,
+    onUpdateToastFontSizeSp: (Float) -> Unit = {},
+    toastDurationSec: Int = 2,
+    onUpdateToastDurationSec: (Int) -> Unit = {},
+    crashRecoveryEnabled: Boolean = true,
+    onToggleCrashRecovery: (Boolean) -> Unit = {},
+    backupBusy: Boolean = false,
+    onExportBackup: () -> Unit = {},
+    onImportBackup: () -> Unit = {},
 ) {
     val isDark = LocalIsDarkTheme.current
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -306,6 +321,174 @@ fun LyriconHubScreen(
                     onCheckedChange = onToggleReplayGain,
                     testTag = "settings_switch_replay_gain",
                 )
+            }
+        }
+
+        // Toast Notification Settings Card
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(cardBg)
+                    .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.NotificationsActive,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_toast_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = onSurface,
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_toast_font_size),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = onSurface,
+                        )
+                        Text(
+                            text = "${toastFontSizeSp.roundToInt()} sp",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = accent,
+                        )
+                    }
+                    Slider(
+                        value = toastFontSizeSp.coerceIn(10f, 16f),
+                        onValueChange = { value -> onUpdateToastFontSizeSp(value.roundToInt().toFloat()) },
+                        valueRange = 10f..16f,
+                        steps = 5,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_toast_font_size_slider"),
+                    )
+                }
+
+                HorizontalDivider(color = dividerColor)
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_toast_duration),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_toast_duration_value, toastDurationSec.coerceIn(1, 5)),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = accent,
+                        )
+                    }
+                    Slider(
+                        value = toastDurationSec.coerceIn(1, 5).toFloat(),
+                        onValueChange = { value -> onUpdateToastDurationSec(value.roundToInt().coerceIn(1, 5)) },
+                        valueRange = 1f..5f,
+                        steps = 3,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_toast_duration_slider"),
+                    )
+                }
+            }
+        }
+
+        // Crash Recovery & Backup/Restore Card
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(cardBg)
+                    .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.Backup,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_backup_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = onSurface,
+                    )
+                }
+                LyriconToggleRow(
+                    title = stringResource(R.string.settings_crash_recovery_title),
+                    subtitle = stringResource(R.string.settings_crash_recovery_desc),
+                    checked = crashRecoveryEnabled,
+                    onCheckedChange = onToggleCrashRecovery,
+                    testTag = "settings_switch_crash_recovery",
+                )
+                HorizontalDivider(color = dividerColor)
+                Text(
+                    text = stringResource(R.string.settings_backup_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Button(
+                        onClick = onExportBackup,
+                        enabled = !backupBusy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_export_backup_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Backup,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(stringResource(R.string.settings_backup_export), maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onImportBackup,
+                        enabled = !backupBusy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_import_backup_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Restore,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(stringResource(R.string.settings_backup_restore), maxLines = 1)
+                    }
+                }
             }
         }
 

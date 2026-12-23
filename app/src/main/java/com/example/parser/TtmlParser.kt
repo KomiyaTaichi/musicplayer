@@ -525,6 +525,7 @@ object TtmlParser {
             isCentered = isCentered,
             isBackground = isBackgroundLine,
             backgroundSegments = rubyAlignedBg,
+            isWordTimed = inheritedWordTiming,
         )
     }
 
@@ -896,10 +897,29 @@ object TtmlParser {
     private fun normalizeTimelines(lines: List<LyricLine>, docDurationMs: Long?): List<LyricLine> {
         if (lines.isEmpty()) return emptyList()
         val sorted = lines.sortedWith(compareBy({ it.startMs }, { it.index }))
-        return sorted.mapIndexed { idx, line ->
+        val deduped = mutableListOf<LyricLine>()
+        for (line in sorted) {
+            val prev = deduped.lastOrNull()
+            if (prev != null && prev.startMs == line.startMs &&
+                prev.plainText.trim().isNotEmpty() &&
+                prev.plainText.trim() == line.plainText.trim() &&
+                prev.isBackground == line.isBackground &&
+                prev.agentId == line.agentId
+            ) {
+                // Keep the richer duplicate if one has ruby/translation/wordTiming
+                val prevScore = (if (prev.rubyCount > 0) 2 else 0) + (if (!prev.translation.isNullOrBlank()) 1 else 0) + (if (prev.hasWordTiming) 1 else 0)
+                val curScore = (if (line.rubyCount > 0) 2 else 0) + (if (!line.translation.isNullOrBlank()) 1 else 0) + (if (line.hasWordTiming) 1 else 0)
+                if (curScore > prevScore) {
+                    deduped[deduped.lastIndex] = line
+                }
+                continue
+            }
+            deduped.add(line)
+        }
+        return deduped.mapIndexed { idx, line ->
             val safeEnd = when {
                 line.endMs > line.startMs -> line.endMs
-                idx + 1 < sorted.size && sorted[idx + 1].startMs > line.startMs -> sorted[idx + 1].startMs
+                idx + 1 < deduped.size && deduped[idx + 1].startMs > line.startMs -> deduped[idx + 1].startMs
                 docDurationMs != null && docDurationMs > line.startMs -> docDurationMs
                 else -> line.startMs + 4000L
             }

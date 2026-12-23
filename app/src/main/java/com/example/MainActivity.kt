@@ -53,6 +53,10 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            LaunchedEffect(Unit) {
+                playerViewModel.markStartupComplete()
+            }
+
             YunmuTheme(darkTheme = useDarkTheme) {
                 YunmuApp(viewModel = playerViewModel)
             }

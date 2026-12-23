@@ -380,12 +380,21 @@ class PlayerFeaturesTest {
     }
 
     @Test
-    fun checkpointStore_resolveRecoveryMode_handlesNormalRollbackAndSafeReset() {
+    fun checkpointStore_resolveRecoveryMode_onlyRollsBackOnStartupFailureWhenEnabled() {
         assertEquals(
             com.example.data.RecoveryMode.NORMAL_RESUME,
             com.example.data.PlayerStateCheckpointStore.resolveRecoveryMode(
-                lastCrashed = false,
-                uncleanLaunchCount = 0,
+                startupFailed = false,
+                recoveryEnabled = true,
+                consecutiveRollbacks = 0,
+                hasLastGood = true,
+            ),
+        )
+        assertEquals(
+            com.example.data.RecoveryMode.NORMAL_RESUME,
+            com.example.data.PlayerStateCheckpointStore.resolveRecoveryMode(
+                startupFailed = true,
+                recoveryEnabled = false,
                 consecutiveRollbacks = 0,
                 hasLastGood = true,
             ),
@@ -393,17 +402,8 @@ class PlayerFeaturesTest {
         assertEquals(
             com.example.data.RecoveryMode.ROLLBACK_TO_LAST_GOOD,
             com.example.data.PlayerStateCheckpointStore.resolveRecoveryMode(
-                lastCrashed = true,
-                uncleanLaunchCount = 0,
-                consecutiveRollbacks = 0,
-                hasLastGood = true,
-            ),
-        )
-        assertEquals(
-            com.example.data.RecoveryMode.ROLLBACK_TO_LAST_GOOD,
-            com.example.data.PlayerStateCheckpointStore.resolveRecoveryMode(
-                lastCrashed = false,
-                uncleanLaunchCount = 2,
+                startupFailed = true,
+                recoveryEnabled = true,
                 consecutiveRollbacks = 0,
                 hasLastGood = true,
             ),
@@ -411,8 +411,8 @@ class PlayerFeaturesTest {
         assertEquals(
             com.example.data.RecoveryMode.SAFE_RESET,
             com.example.data.PlayerStateCheckpointStore.resolveRecoveryMode(
-                lastCrashed = true,
-                uncleanLaunchCount = 3,
+                startupFailed = true,
+                recoveryEnabled = true,
                 consecutiveRollbacks = 1,
                 hasLastGood = true,
             ),
@@ -420,12 +420,42 @@ class PlayerFeaturesTest {
         assertEquals(
             com.example.data.RecoveryMode.SAFE_RESET,
             com.example.data.PlayerStateCheckpointStore.resolveRecoveryMode(
-                lastCrashed = true,
-                uncleanLaunchCount = 1,
+                startupFailed = true,
+                recoveryEnabled = true,
                 consecutiveRollbacks = 0,
                 hasLastGood = false,
             ),
         )
+    }
+
+    @Test
+    fun trackItem_decoderFingerprint_changesWhenFileOrMetadataChanges() {
+        val base = track(
+            id = "fp1",
+            title = "Song",
+            createdAtMs = 500L,
+            modifiedAtMs = 1_000L,
+            importedAtMs = 1_500L,
+            fileSizeBytes = 10_000L,
+        ).copy(
+            audioFormat = "FLAC",
+            bitrateKbps = 900,
+        )
+        assertEquals(base.computeDecoderFingerprint(), base.copy().computeDecoderFingerprint())
+        assertTrue(base.computeDecoderFingerprint() != base.copy(fileSizeBytes = 12_000L).computeDecoderFingerprint())
+        assertTrue(base.computeDecoderFingerprint() != base.copy(modifiedAtMs = 2_000L).computeDecoderFingerprint())
+        assertTrue(base.computeDecoderFingerprint() != base.copy(title = "Renamed").computeDecoderFingerprint())
+    }
+
+    @Test
+    fun lyricStylePresets_translationColor_keepsDarkModeAndDarkensLightMode() {
+        val darkBase = androidx.compose.ui.graphics.Color(0xFFC8D0E2)
+        assertEquals(
+            darkBase,
+            com.example.model.LyricStylePresets.resolveTranslationColor(darkBase, isDark = true),
+        )
+        val lightResolved = com.example.model.LyricStylePresets.resolveTranslationColor(darkBase, isDark = false)
+        assertTrue(lightResolved.red < 0.25f && lightResolved.green < 0.25f && lightResolved.blue < 0.30f)
     }
 
     @Test

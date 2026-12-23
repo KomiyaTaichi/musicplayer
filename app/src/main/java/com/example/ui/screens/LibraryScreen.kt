@@ -260,10 +260,12 @@ fun LibraryScreen(
         }
     }
 
-    LaunchedEffect(currentTrackIndex, detailStack.isEmpty(), showTrashScreen) {
+    LaunchedEffect(Unit) {
         if (!didAutoLocateOnEntry && currentTrackIndex >= 0 && !showTrashScreen && detailStack.isEmpty() && navRequest == null) {
             didAutoLocateOnEntry = true
             listState.scrollToItem(LIBRARY_HEADER_ITEM_COUNT + currentTrackIndex)
+        } else {
+            didAutoLocateOnEntry = true
         }
     }
 
@@ -942,11 +944,10 @@ fun LibraryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            val lyricBadge = remember(track.ttmlXml) {
-                                if (track.ttmlXml.isNullOrBlank()) null
-                                else LyricFormatParser.detectFormatLabel(track.ttmlXml)
+                            val lyricBadge = remember(track.ttmlXml, track.lyricsSource) {
+                                LyricFormatParser.detectLibraryBadgeLabel(track.ttmlXml, track.lyricsSource)
                             }
-                            if (lyricBadge != null) {
+                            if (lyricBadge != "無歌詞") {
                                 TagPill(lyricBadge, accent)
                             } else {
                                 TagPill("無歌詞", MaterialTheme.colorScheme.onSurfaceVariant)

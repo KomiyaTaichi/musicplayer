@@ -236,4 +236,27 @@ class TtmlParserTest {
         assertTrue(TtmlParser.parse("<tt><body><p>unclosed") is TtmlParseResult.Error)
         assertTrue(TtmlParser.parse("   ") is TtmlParseResult.Error)
     }
+
+    @Test
+    fun parseSingleWordTimedLine_andDuplicateLines_handledCorrectly() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word">
+              <body>
+                <div>
+                  <p begin="00:01.000" end="00:03.000"><span begin="00:01.000" end="00:03.000">夢</span></p>
+                  <p begin="00:01.000" end="00:03.000">夢</p>
+                  <p begin="00:04.000" end="00:06.000"><span begin="00:04.000" end="00:05.000">星</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val result = TtmlParser.parse(xml)
+        assertTrue(result is TtmlParseResult.Success)
+        val lines = (result as TtmlParseResult.Success).document.lines
+        assertEquals(2, lines.size)
+        assertEquals("夢", lines[0].plainText)
+        assertTrue(lines[0].hasWordTiming)
+        assertEquals("星", lines[1].plainText)
+        assertTrue(lines[1].hasWordTiming)
+    }
 }

@@ -176,6 +176,14 @@ object TrackDeduplicator {
         val bestAlbumArtist = pickRichText(primary.albumArtist, secondary.albumArtist, placeholderArtists)
         val bestAlbum = pickRichText(primary.album, secondary.album, placeholderAlbums)
         val bestLyrics = pickBestLyrics(primary.ttmlXml, secondary.ttmlXml)
+        val bestLyricsSource = when {
+            bestLyrics.isNullOrBlank() -> ""
+            bestLyrics == primary.ttmlXml && primary.lyricsSource.isNotBlank() -> primary.lyricsSource
+            bestLyrics == secondary.ttmlXml && secondary.lyricsSource.isNotBlank() -> secondary.lyricsSource
+            else -> primary.lyricsSource.ifBlank { secondary.lyricsSource }
+        }
+        val bestPreferredDecoder = primary.preferredDecoder ?: secondary.preferredDecoder
+        val bestDecoderFingerprint = if (primary.preferredDecoder != null) primary.decoderFingerprint else secondary.decoderFingerprint
         val bestCover = primary.coverUri?.takeIf { it.isNotBlank() }
             ?: secondary.coverUri?.takeIf { it.isNotBlank() }
         val bestDuration = when {
@@ -223,6 +231,9 @@ object TrackDeduplicator {
             discNumber = bestDiscNumber,
             replayGainDb = bestReplayGainDb,
             replayGainPeak = bestReplayGainPeak,
+            lyricsSource = bestLyricsSource,
+            preferredDecoder = bestPreferredDecoder,
+            decoderFingerprint = bestDecoderFingerprint,
         )
     }
 

@@ -23,8 +23,11 @@ interface TrackDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(tracks: List<TrackEntity>)
 
-    @Query("UPDATE tracks SET ttmlXml = :ttmlXml WHERE id = :id")
-    suspend fun updateTtml(id: String, ttmlXml: String)
+    @Query("UPDATE tracks SET ttmlXml = :ttmlXml, lyricsSource = :lyricsSource WHERE id = :id")
+    suspend fun updateTtml(id: String, ttmlXml: String, lyricsSource: String)
+
+    @Query("UPDATE tracks SET preferredDecoder = :preferredDecoder, decoderFingerprint = :fingerprint WHERE id = :id")
+    suspend fun updatePreferredDecoder(id: String, preferredDecoder: String?, fingerprint: String?)
 
     @Query("UPDATE tracks SET coverUri = :coverUri WHERE id = :id")
     suspend fun updateCover(id: String, coverUri: String)
@@ -46,4 +49,17 @@ interface TrackDao {
 
     @Query("DELETE FROM tracks WHERE isDemo = 1")
     suspend fun deleteDemoTracks()
+
+    @Query("DELETE FROM tracks")
+    suspend fun deleteAll()
+
+    @androidx.room.Transaction
+    suspend fun replaceAll(tracks: List<TrackEntity>) {
+        deleteAll()
+        if (tracks.isNotEmpty()) {
+            for (chunk in tracks.chunked(200)) {
+                upsertAll(chunk)
+            }
+        }
+    }
 }
