@@ -122,6 +122,12 @@
     <string name="mv_bg_fireflies">流螢星海</string>
     <string name="mv_bg_cover_glow">封面模糊發光</string>
     <string name="mv_bg_geometric">幾何圖形</string>
+    <string name="mv_bg_hyper_warp">超空間躍遷</string>
+    <string name="mv_bg_cyber_tunnel">霓虹隧道</string>
+    <string name="mv_bg_meteor_shower">流星雨幕</string>
+    <string name="mv_bg_sakura">櫻花飛舞</string>
+    <string name="mv_bg_mandala">聲波曼陀羅</string>
+    <string name="mv_bg_plasma">電漿脈衝</string>
     <string name="mv_setting_track_info_scale">左上角歌曲資訊大小</string>
     <string name="mv_setting_track_info_scale_value">%1$.1f×</string>
     <string name="mv_setting_follow_cover_color">跟隨封面取色</string>
@@ -133,6 +139,12 @@
     <string name="mv_effect_focus">聚焦顯影</string>
     <string name="mv_effect_gold">鎏金電影</string>
     <string name="mv_effect_prism">棱鏡躍動</string>
+    <string name="mv_effect_elastic">彈力躍動</string>
+    <string name="mv_effect_slide">疾影飛入</string>
+    <string name="mv_effect_glitch">賽博故障</string>
+    <string name="mv_effect_starburst">星爆閃耀</string>
+    <string name="mv_effect_float">微風浮光</string>
+    <string name="mv_effect_flame">熾焰升騰</string>
     <string name="mv_no_lyrics">目前曲目尚未載入歌詞</string>
     <string name="cd_mv_settings">開啟 MV 字幕設定</string>
 </resources>

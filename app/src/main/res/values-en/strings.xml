@@ -113,6 +113,12 @@
     <string name="mv_bg_fireflies">Firefly Drift</string>
     <string name="mv_bg_cover_glow">Cover Glow</string>
     <string name="mv_bg_geometric">Geometric</string>
+    <string name="mv_bg_hyper_warp">Hyper Warp</string>
+    <string name="mv_bg_cyber_tunnel">Neon Tunnel</string>
+    <string name="mv_bg_meteor_shower">Meteor Shower</string>
+    <string name="mv_bg_sakura">Sakura Drift</string>
+    <string name="mv_bg_mandala">Sound Mandala</string>
+    <string name="mv_bg_plasma">Plasma Storm</string>
     <string name="mv_setting_track_info_scale">Track badge size</string>
     <string name="mv_setting_track_info_scale_value">%1$.1f×</string>
     <string name="mv_setting_follow_cover_color">Follow cover colors</string>
@@ -124,6 +130,12 @@
     <string name="mv_effect_focus">Focus Reveal</string>
     <string name="mv_effect_gold">Gilded Cinema</string>
     <string name="mv_effect_prism">Prism Bounce</string>
+    <string name="mv_effect_elastic">Elastic Pop</string>
+    <string name="mv_effect_slide">Kinetic Slide</string>
+    <string name="mv_effect_glitch">Cyber Glitch</string>
+    <string name="mv_effect_starburst">Starburst Bloom</string>
+    <string name="mv_effect_float">Dream Float</string>
+    <string name="mv_effect_flame">Flame Rise</string>
     <string name="mv_no_lyrics">No lyrics loaded for this track</string>
     <string name="cd_mv_settings">Open MV subtitle settings</string>
 </resources>

@@ -120,18 +120,18 @@ fun AmbientAuraBackground(
 
                     val orb1Center = Offset(
                         x = w * (0.26f + 0.18f * cosP),
-                        y = h * (0.24f + 0.10f * sin(p * 0.75f)),
+                        y = h * (0.24f + 0.10f * sin(p * 2f)),
                     )
                     val orb2Center = Offset(
                         x = w * (0.76f + 0.14f * sin(p + 1.4f)),
-                        y = h * (0.56f + 0.12f * cos(p * 0.9f)),
+                        y = h * (0.56f + 0.12f * cos(p * 2f + 0.8f)),
                     )
                     val orb3Center = Offset(
-                        x = w * (0.42f + 0.20f * sin(p * 0.6f + 2.6f)),
+                        x = w * (0.42f + 0.20f * sin(p + 2.6f)),
                         y = h * (0.84f + 0.08f * cosP),
                     )
                     val orb4Center = Offset(
-                        x = w * (0.72f + 0.16f * cos(p * 0.8f + 3.8f)),
+                        x = w * (0.72f + 0.16f * cos(p * 2f + 3.8f)),
                         y = h * (0.22f + 0.12f * sin(p + 1.9f)),
                     )
 

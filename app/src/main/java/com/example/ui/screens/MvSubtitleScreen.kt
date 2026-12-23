@@ -10,14 +10,17 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -78,6 +81,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -133,13 +137,19 @@ import com.example.ui.theme.LocalIsDarkTheme
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 private const val MV_DOUBLE_BACK_EXIT_MS = 2_000L
 private const val MV_CONTROLS_FADE_IN_MS = 320
 private const val MV_CONTROLS_FADE_OUT_MS = 420
-private val MvStageEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private const val MV_LINE_EXIT_MS = 460
+private val MvStageEase = CubicBezierEasing(0.16f, 1f, 0.30f, 1f)
+private val MvExitEase = CubicBezierEasing(0.32f, 0f, 0.67f, 1f)
+private val MvSlideSpring = spring<Float>(dampingRatio = 0.88f, stiffness = 200f)
+private val MvScaleSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 230f)
 
 /**
  * Fullscreen landscape live-subtitle MV stage entered by long-pressing the queue button.
@@ -941,22 +951,68 @@ private fun MvLiveLyricStage(
         }
     }
 
-    val stageState = remember(activeGap, displayLines) {
-        when {
-            activeGap != null -> MvStageContent.Interlude(activeGap)
-            displayLines.isNotEmpty() -> MvStageContent.Lyrics(displayLines)
-            else -> MvStageContent.Empty
+    val activeLineKeys = remember(activeGap, displayLines) {
+        if (activeGap != null) emptyList() else displayLines.map { "${it.index}_${it.startMs}" }
+    }
+    val stageSlots = remember(alignedDocument) { mutableStateMapOf<String, MvStageLineSlot>() }
+
+    LaunchedEffect(activeGap, displayLines, isHoldingLastLine) {
+        val now = SystemClock.uptimeMillis()
+        if (activeGap != null || displayLines.isEmpty()) {
+            stageSlots.entries.toList().forEach { (k, slot) ->
+                if (slot.isActive) {
+                    stageSlots[k] = slot.copy(isActive = false, exitingSinceMs = now)
+                }
+            }
+        } else {
+            val count = displayLines.size
+            val incomingKeys = HashSet<String>(count)
+            displayLines.forEachIndexed { idx, line ->
+                val k = "${line.index}_${line.startMs}"
+                incomingKeys.add(k)
+                val existing = stageSlots[k]
+                val isSec = idx > 0 || line.isBackground
+                if (existing != null) {
+                    // Keep the exact same Composable alive so continuing lines glide smoothly!
+                    stageSlots[k] = existing.copy(
+                        line = line,
+                        isActive = true,
+                        isHolding = isHoldingLastLine,
+                        slotIndex = idx,
+                        slotCount = count,
+                        isSecondary = isSec,
+                        exitingSinceMs = null,
+                    )
+                } else {
+                    stageSlots[k] = MvStageLineSlot(
+                        key = k,
+                        line = line,
+                        isActive = true,
+                        isHolding = isHoldingLastLine,
+                        slotIndex = idx,
+                        slotCount = count,
+                        isSecondary = isSec,
+                        exitingSinceMs = null,
+                    )
+                }
+            }
+            stageSlots.entries.toList().forEach { (k, slot) ->
+                if (k !in incomingKeys && slot.isActive) {
+                    stageSlots[k] = slot.copy(isActive = false, isHolding = false, exitingSinceMs = now)
+                }
+            }
         }
     }
+
     val livePos by rememberUpdatedState(adjustedPos)
-    val liveHolding by rememberUpdatedState(isHoldingLastLine)
     val density = LocalDensity.current
-    val lineDriftPx = remember(density) { with(density) { 24.dp.roundToPx() } }
+    val enterDriftPx = remember(density) { with(density) { 40.dp.toPx() } }
+    val exitDriftPx = remember(density) { with(density) { 42.dp.toPx() } }
     val splitDividerColor = remember(palette.activeStart, isDarkTheme) {
         if (isDarkTheme) {
-            softenMvTint(palette.activeStart, whiteMix = 0.58f).copy(alpha = 0.34f)
+            softenMvTint(palette.activeStart, whiteMix = 0.58f).copy(alpha = 0.36f)
         } else {
-            lerp(palette.activeStart, Color(0xFF1D2842), 0.28f).copy(alpha = 0.28f)
+            lerp(palette.activeStart, Color(0xFF1D2842), 0.28f).copy(alpha = 0.30f)
         }
     }
     val heroFontSp = mvFontSizeSp.coerceIn(
@@ -964,215 +1020,291 @@ private fun MvLiveLyricStage(
         StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
     )
 
+    // Keep track of last non-null gap so the interlude card fades out gracefully instead of disappearing instantly
+    var lastGap by remember { mutableStateOf<LyricGap?>(null) }
+    LaunchedEffect(activeGap) {
+        if (activeGap != null) lastGap = activeGap
+    }
+
     BoxWithConstraints(
         modifier = modifier,
         contentAlignment = Alignment.Center,
     ) {
-        val stageMaxHeightDp = if (constraints.hasBoundedHeight) maxHeight.value else null
-        val singleLineHeightBudgetDp = stageMaxHeightDp?.let { (it - 80f).coerceAtLeast(120f) }
-        val previewHeightBudgetDp = stageMaxHeightDp?.let { (it - 140f).coerceAtLeast(88f) }
+        val stageWidthDp = if (constraints.hasBoundedWidth) maxWidth.value else 800f
+        val stageMaxHeightDp = if (constraints.hasBoundedHeight) maxHeight.value else 360f
+        val stageWidthPx = with(density) { maxWidth.toPx() }
+        val singleLineHeightBudgetDp = (stageMaxHeightDp - 80f).coerceAtLeast(120f)
+        val previewHeightBudgetDp = (stageMaxHeightDp - 140f).coerceAtLeast(88f)
+        val activeCount = if (activeGap != null) 0 else displayLines.size
+        val dividerHeightDp = (stageMaxHeightDp * 0.38f).coerceIn(58f, 132f).dp
 
-        AnimatedContent(
-            targetState = stageState,
-            contentKey = { state ->
-                when (state) {
-                    MvStageContent.Empty -> "empty"
-                    is MvStageContent.Interlude -> "gap_${state.gap.startMs}_${state.gap.endMs}"
-                    is MvStageContent.Lyrics -> state.lines.joinToString("|") { "${it.index}_${it.startMs}" }
-                }
-            },
-            transitionSpec = {
-                val sharesLine = initialState is MvStageContent.Lyrics &&
-                    targetState is MvStageContent.Lyrics &&
-                    (initialState as MvStageContent.Lyrics).lines.any { oldLine ->
-                        (targetState as MvStageContent.Lyrics).lines.any { newLine ->
-                            oldLine.index == newLine.index && oldLine.startMs == newLine.startMs
-                        }
-                    }
-
-                val transform = when {
-                    // Single <-> duet overlap transition: soft horizontal/scale settle without vertical jump
-                    sharesLine -> {
-                        (fadeIn(tween(360, easing = MvStageEase)) +
-                            scaleIn(initialScale = 0.96f, animationSpec = tween(380, easing = MvStageEase))) togetherWith
-                            (fadeOut(tween(260, easing = FastOutSlowInEasing)) +
-                                scaleOut(targetScale = 0.97f, animationSpec = tween(260, easing = FastOutSlowInEasing)))
-                    }
-                    // Lyric line -> next lyric line: cinema drift-up dissolve
-                    initialState is MvStageContent.Lyrics && targetState is MvStageContent.Lyrics -> {
-                        (fadeIn(tween(440, delayMillis = 55, easing = MvStageEase)) +
-                            slideInVertically(tween(520, easing = MvStageEase)) { lineDriftPx } +
-                            scaleIn(initialScale = 0.95f, animationSpec = tween(520, easing = MvStageEase))) togetherWith
-                            (fadeOut(tween(310, easing = FastOutSlowInEasing)) +
-                                slideOutVertically(tween(360, easing = FastOutSlowInEasing)) { -lineDriftPx } +
-                                scaleOut(targetScale = 0.96f, animationSpec = tween(360, easing = FastOutSlowInEasing)))
-                    }
-                    // Interlude <-> lyrics: calm atmospheric crossfade
-                    else -> {
-                        (fadeIn(tween(420, easing = MvStageEase)) +
-                            scaleIn(initialScale = 0.96f, animationSpec = tween(440, easing = MvStageEase))) togetherWith
-                            (fadeOut(tween(300, easing = FastOutSlowInEasing)) +
-                                scaleOut(targetScale = 0.97f, animationSpec = tween(300, easing = FastOutSlowInEasing)))
-                    }
-                }
-                transform.using(SizeTransform(clip = false))
-            },
-            label = "mv_stage_line_transition",
+        // Smooth interlude countdown overlay
+        AnimatedVisibility(
+            visible = activeGap != null,
+            enter = fadeIn(tween(460, easing = MvStageEase)) +
+                scaleIn(initialScale = 0.92f, animationSpec = tween(520, easing = MvStageEase)) +
+                slideInVertically(tween(520, easing = MvStageEase)) { (enterDriftPx * 0.65f).roundToInt() },
+            exit = fadeOut(tween(340, easing = MvExitEase)) +
+                scaleOut(targetScale = 0.94f, animationSpec = tween(360, easing = MvExitEase)) +
+                slideOutVertically(tween(360, easing = MvExitEase)) { -(exitDriftPx * 0.55f).roundToInt() },
             modifier = Modifier.fillMaxWidth(),
-        ) { state ->
-            when (state) {
-                MvStageContent.Empty -> {
-                    Spacer(modifier = Modifier.fillMaxWidth().height(1.dp))
+        ) {
+            val gap = activeGap ?: lastGap
+            if (gap != null) {
+                val nextLine = remember(alignedDocument, gap.nextLineIndex) {
+                    alignedDocument.lines.getOrNull(gap.nextLineIndex)
                 }
-                is MvStageContent.Interlude -> {
-                    val nextLine = remember(alignedDocument, state.gap.nextLineIndex) {
-                        alignedDocument.lines.getOrNull(state.gap.nextLineIndex)
-                    }
-                    val interludeAlign = nextLine?.let(::horizontalAlignmentFor) ?: Alignment.CenterHorizontally
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 18.dp),
-                        horizontalAlignment = interludeAlign,
-                        verticalArrangement = Arrangement.spacedBy(22.dp),
-                    ) {
-                        MvInterludeCountdown(
-                            gap = state.gap,
-                            positionMs = livePos,
-                            palette = palette,
+                val interludeAlign = nextLine?.let(::horizontalAlignmentFor) ?: Alignment.CenterHorizontally
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 18.dp),
+                    horizontalAlignment = interludeAlign,
+                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                ) {
+                    MvInterludeCountdown(
+                        gap = gap,
+                        positionMs = livePos,
+                        palette = palette,
+                        isDarkTheme = isDarkTheme,
+                    )
+                    if (nextLine != null) {
+                        MvUpcomingLinePreview(
+                            line = nextLine,
+                            baseFontSizeSp = (heroFontSp * 0.62f).coerceIn(18f, 120f),
+                            fontWeight = mvFontWeight,
+                            showRuby = showRuby,
+                            showTranslation = showTranslation,
+                            remainingSec = gap.remainingSeconds(livePos),
                             isDarkTheme = isDarkTheme,
+                            rubyPosition = rubyPosition,
+                            horizontalAlignment = interludeAlign,
+                            availableHeightDp = previewHeightBudgetDp,
                         )
-                        if (nextLine != null) {
-                            MvUpcomingLinePreview(
-                                line = nextLine,
-                                baseFontSizeSp = (heroFontSp * 0.62f).coerceIn(18f, 120f),
-                                fontWeight = mvFontWeight,
-                                showRuby = showRuby,
-                                showTranslation = showTranslation,
-                                remainingSec = state.gap.remainingSeconds(livePos),
-                                isDarkTheme = isDarkTheme,
-                                rubyPosition = rubyPosition,
-                                horizontalAlignment = interludeAlign,
-                                availableHeightDp = previewHeightBudgetDp,
-                            )
-                        }
-                    }
-                }
-                is MvStageContent.Lyrics -> {
-                    val lines = state.lines
-                    val overlapScale = computeMvOverlapScale(lines.size)
-                    val isCurrentlyActive = lines.any { line ->
-                        displayLines.any { it.index == line.index && it.startMs == line.startMs }
-                    }
-                    val fadingBetween = liveHolding || !isCurrentlyActive
-
-                    if (lines.size == 1) {
-                        val singleLine = lines.first()
-                        val lineAlign = horizontalAlignmentFor(singleLine)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 16.dp),
-                            contentAlignment = when (lineAlign) {
-                                Alignment.Start -> Alignment.CenterStart
-                                Alignment.End -> Alignment.CenterEnd
-                                else -> Alignment.Center
-                            },
-                        ) {
-                            MvKineticLyricLine(
-                                line = singleLine,
-                                positionMs = livePos,
-                                baseFontSizeSp = heroFontSp,
-                                overlapScale = overlapScale,
-                                showRuby = showRuby,
-                                showTranslation = showTranslation,
-                                palette = palette,
-                                fontWeight = mvFontWeight,
-                                isDarkTheme = isDarkTheme,
-                                isFadingBetweenLines = fadingBetween,
-                                isSecondaryOverlap = false,
-                                rubyPosition = rubyPosition,
-                                horizontalAlignment = lineAlign,
-                                availableHeightDp = singleLineHeightBudgetDp,
-                                effectStyle = effectStyle,
-                                followCoverColor = followCoverColor,
-                            )
-                        }
-                    } else {
-                        // Overlapping / duet lyrics arranged side-by-side (left & right)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 16.dp)
-                                .testTag("mv_overlap_lyrics_row"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        ) {
-                            lines.forEachIndexed { idx, line ->
-                                if (idx > 0) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(1.dp)
-                                            .height(72.dp)
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    colors = listOf(
-                                                        Color.Transparent,
-                                                        splitDividerColor,
-                                                        Color.Transparent,
-                                                    ),
-                                                ),
-                                            ),
-                                    )
-                                }
-                                val slotAlign = when {
-                                    line.isCentered -> Alignment.CenterHorizontally
-                                    line.isRightAligned -> Alignment.End
-                                    hasMultipleSoloArtists -> Alignment.Start
-                                    else -> if (idx == 0) Alignment.Start else Alignment.End
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 6.dp),
-                                    contentAlignment = when (slotAlign) {
-                                        Alignment.Start -> Alignment.CenterStart
-                                        Alignment.End -> Alignment.CenterEnd
-                                        else -> Alignment.Center
-                                    },
-                                ) {
-                                    MvKineticLyricLine(
-                                        line = line,
-                                        positionMs = livePos,
-                                        baseFontSizeSp = heroFontSp,
-                                        overlapScale = overlapScale,
-                                        showRuby = showRuby,
-                                        showTranslation = showTranslation,
-                                        palette = palette,
-                                        fontWeight = mvFontWeight,
-                                        isDarkTheme = isDarkTheme,
-                                        isFadingBetweenLines = fadingBetween,
-                                        isSecondaryOverlap = idx > 0 || line.isBackground,
-                                        rubyPosition = rubyPosition,
-                                        horizontalAlignment = slotAlign,
-                                        availableHeightDp = singleLineHeightBudgetDp,
-                                        effectStyle = effectStyle,
-                                        followCoverColor = followCoverColor,
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             }
         }
+
+        // Smooth fading vertical dividers between overlapping duet/trio columns
+        if (activeCount >= 2 || stageSlots.values.any { it.slotCount >= 2 }) {
+            val dividerCount = (activeCount - 1).coerceAtLeast(0)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (activeCount >= 2) Modifier.testTag("mv_overlap_lyrics_row") else Modifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                for (d in 0 until 2) {
+                    val showDiv = d < dividerCount
+                    val divOffsetX = if (activeCount >= 2) {
+                        (((d + 1) - activeCount * 0.5f) * (stageWidthPx / activeCount.toFloat()))
+                    } else {
+                        0f
+                    }
+                    val animDivOffset by animateFloatAsState(
+                        targetValue = divOffsetX,
+                        animationSpec = MvSlideSpring,
+                        label = "mv_divider_x_$d",
+                    )
+                    AnimatedVisibility(
+                        visible = showDiv,
+                        enter = fadeIn(tween(420, delayMillis = 60, easing = MvStageEase)) +
+                            scaleIn(initialScale = 0.4f, animationSpec = tween(460, easing = MvStageEase)),
+                        exit = fadeOut(tween(260, easing = MvExitEase)) +
+                            scaleOut(targetScale = 0.4f, animationSpec = tween(260, easing = MvExitEase)),
+                        modifier = Modifier.graphicsLayer { translationX = animDivOffset },
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(1.2.dp)
+                                .height(dividerHeightDp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            splitDividerColor,
+                                            Color.Transparent,
+                                        ),
+                                    ),
+                                ),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Persistent keyed line slots: continuing lines glide & rescale smoothly without tearing down
+        val renderedSlots = stageSlots.values.toList()
+        renderedSlots.forEach { slot ->
+            key(slot.key) {
+                val baseSlotCenterX = if (slot.slotCount <= 1) {
+                    when {
+                        slot.line.isCentered -> 0f
+                        hasMultipleSoloArtists && slot.line.isRightAligned -> stageWidthPx * 0.08f
+                        hasMultipleSoloArtists -> -stageWidthPx * 0.08f
+                        else -> 0f
+                    }
+                } else {
+                    (slot.slotIndex - (slot.slotCount - 1) * 0.5f) * (stageWidthPx / slot.slotCount.toFloat())
+                }
+                val baseOverlapScale = computeMvOverlapScale(slot.slotCount)
+                val targetSlotScale = computeSafeMvSlotScale(
+                    line = slot.line,
+                    heroFontSp = heroFontSp,
+                    stageWidthDp = stageWidthDp,
+                    slotCount = slot.slotCount,
+                    baseOverlapScale = baseOverlapScale,
+                )
+
+                MvStageAnimatedLineSlot(
+                    slot = slot,
+                    targetOffsetX = baseSlotCenterX,
+                    targetSlotScale = targetSlotScale,
+                    enterDriftPx = enterDriftPx,
+                    exitDriftPx = exitDriftPx,
+                    positionMs = livePos,
+                    heroFontSp = heroFontSp,
+                    showRuby = showRuby,
+                    showTranslation = showTranslation,
+                    palette = palette,
+                    fontWeight = mvFontWeight,
+                    isDarkTheme = isDarkTheme,
+                    effectStyle = effectStyle,
+                    followCoverColor = followCoverColor,
+                    rubyPosition = rubyPosition,
+                    availableHeightDp = singleLineHeightBudgetDp,
+                    onExitFinished = { finishedKey ->
+                        val current = stageSlots[finishedKey]
+                        if (current != null && !current.isActive) {
+                            stageSlots.remove(finishedKey)
+                        }
+                    },
+                )
+            }
+        }
+
+        // Keep testTag visible cleanly if activeCount >= 2 with zero height impact
+        if (activeLineKeys.size >= 2 && stageSlots.values.none { it.slotCount >= 2 }) {
+            Spacer(modifier = Modifier.testTag("mv_overlap_lyrics_row"))
+        }
     }
 }
 
-private sealed interface MvStageContent {
-    data object Empty : MvStageContent
-    data class Interlude(val gap: LyricGap) : MvStageContent
-    data class Lyrics(val lines: List<LyricLine>) : MvStageContent
+private data class MvStageLineSlot(
+    val key: String,
+    val line: LyricLine,
+    val isActive: Boolean,
+    val isHolding: Boolean,
+    val slotIndex: Int,
+    val slotCount: Int,
+    val isSecondary: Boolean,
+    val exitingSinceMs: Long?,
+)
+
+private fun computeSafeMvSlotScale(
+    line: LyricLine,
+    heroFontSp: Float,
+    stageWidthDp: Float,
+    slotCount: Int,
+    baseOverlapScale: Float,
+): Float {
+    if (slotCount <= 1) return 1.0f
+    val layoutWidthDp = (stageWidthDp - 32f).coerceAtLeast(180f)
+    val slotTargetWidthDp = ((stageWidthDp - 24f * (slotCount - 1) - 24f) / slotCount.toFloat())
+        .coerceAtLeast(120f)
+    val visualUnits = line.plainText.sumOf { ch -> if (ch.code > 0x7F) 2 else 1 }.coerceAtLeast(1)
+    val estimatedWidthDp = (visualUnits * heroFontSp * 0.62f).coerceIn(80f, layoutWidthDp)
+    val fitScale = (slotTargetWidthDp / estimatedWidthDp).coerceIn(0.34f, 1.0f)
+    return minOf(baseOverlapScale, fitScale).coerceIn(0.34f, 1.0f)
+}
+
+@Composable
+private fun MvStageAnimatedLineSlot(
+    slot: MvStageLineSlot,
+    targetOffsetX: Float,
+    targetSlotScale: Float,
+    enterDriftPx: Float,
+    exitDriftPx: Float,
+    positionMs: Long,
+    heroFontSp: Float,
+    showRuby: Boolean,
+    showTranslation: Boolean,
+    palette: LyricThemePalette,
+    fontWeight: Int,
+    isDarkTheme: Boolean,
+    effectStyle: MvLyricEffectStyle,
+    followCoverColor: Boolean,
+    rubyPosition: RubyPosition,
+    availableHeightDp: Float,
+    onExitFinished: (String) -> Unit,
+) {
+    // Initialize position & scale directly at target so new duet lines float in at their own column
+    val offsetX = remember { Animatable(targetOffsetX) }
+    val slotScale = remember { Animatable(targetSlotScale) }
+    val visibility = remember { Animatable(0f) }
+    val driftY = remember { Animatable(enterDriftPx) }
+    val depthScale = remember { Animatable(0.90f) }
+    val latestOnExitFinished by rememberUpdatedState(onExitFinished)
+
+    LaunchedEffect(targetOffsetX) {
+        if (slot.isActive) {
+            offsetX.animateTo(targetOffsetX, animationSpec = MvSlideSpring)
+        }
+    }
+    LaunchedEffect(targetSlotScale) {
+        if (slot.isActive) {
+            slotScale.animateTo(targetSlotScale, animationSpec = MvScaleSpring)
+        }
+    }
+    LaunchedEffect(slot.isActive) {
+        if (slot.isActive) {
+            launch { visibility.animateTo(1f, tween(durationMillis = 440, easing = MvStageEase)) }
+            launch { driftY.animateTo(0f, tween(durationMillis = 540, easing = MvStageEase)) }
+            launch { depthScale.animateTo(1f, animationSpec = MvScaleSpring) }
+        } else {
+            coroutineScope {
+                launch { visibility.animateTo(0f, tween(durationMillis = MV_LINE_EXIT_MS - 40, easing = MvExitEase)) }
+                launch { driftY.animateTo(-exitDriftPx, tween(durationMillis = MV_LINE_EXIT_MS, easing = MvExitEase)) }
+                launch { depthScale.animateTo(0.89f, tween(durationMillis = MV_LINE_EXIT_MS, easing = MvExitEase)) }
+            }
+            latestOnExitFinished(slot.key)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .graphicsLayer {
+                translationX = offsetX.value
+                translationY = driftY.value
+                val s = slotScale.value * depthScale.value
+                scaleX = s
+                scaleY = s
+                alpha = visibility.value.coerceIn(0f, 1f)
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        MvKineticLyricLine(
+            line = slot.line,
+            positionMs = positionMs,
+            baseFontSizeSp = heroFontSp,
+            overlapScale = 1.0f,
+            showRuby = showRuby,
+            showTranslation = showTranslation,
+            palette = palette,
+            fontWeight = fontWeight,
+            isDarkTheme = isDarkTheme,
+            isFadingBetweenLines = slot.isHolding || !slot.isActive,
+            isSecondaryOverlap = slot.isSecondary,
+            rubyPosition = rubyPosition,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            availableHeightDp = availableHeightDp,
+            effectStyle = effectStyle,
+            followCoverColor = followCoverColor,
+        )
+    }
 }
 
 @Composable
@@ -1339,7 +1471,7 @@ private fun MvSettingsCard(
                 testTag = "mv_setting_translation_switch",
             )
             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
-            // Always-visible background style gallery (12 styles)
+            // Always-visible background style gallery (18 styles)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1424,7 +1556,7 @@ private fun MvSettingsCard(
                 testTag = "mv_setting_follow_cover_color_switch",
             )
             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
-            // Lyric kinetic effect style gallery (6 styles)
+            // Lyric kinetic effect style gallery (12 styles)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
