@@ -175,13 +175,7 @@ object TrackDeduplicator {
         val bestArtist = pickRichText(primary.artist, secondary.artist, placeholderArtists)
         val bestAlbumArtist = pickRichText(primary.albumArtist, secondary.albumArtist, placeholderArtists)
         val bestAlbum = pickRichText(primary.album, secondary.album, placeholderAlbums)
-        val bestLyrics = pickBestLyrics(primary.ttmlXml, secondary.ttmlXml)
-        val bestLyricsSource = when {
-            bestLyrics.isNullOrBlank() -> ""
-            bestLyrics == primary.ttmlXml && primary.lyricsSource.isNotBlank() -> primary.lyricsSource
-            bestLyrics == secondary.ttmlXml && secondary.lyricsSource.isNotBlank() -> secondary.lyricsSource
-            else -> primary.lyricsSource.ifBlank { secondary.lyricsSource }
-        }
+        val (bestLyrics, bestLyricsSource) = pickBestLyricsWithSource(primary, secondary)
         val bestPreferredDecoder = primary.preferredDecoder ?: secondary.preferredDecoder
         val bestDecoderFingerprint = if (primary.preferredDecoder != null) primary.decoderFingerprint else secondary.decoderFingerprint
         val bestCover = primary.coverUri?.takeIf { it.isNotBlank() }
@@ -256,10 +250,26 @@ object TrackDeduplicator {
         }
     }
 
-    private fun pickBestLyrics(a: String?, b: String?): String? {
-        val scoreA = lyricsQualityScore(a)
-        val scoreB = lyricsQualityScore(b)
-        return if (scoreB > scoreA) b else a
+    private fun pickBestLyricsWithSource(primary: TrackItem, secondary: TrackItem): Pair<String?, String> {
+        val scorePrimary = lyricsQualityScore(primary.ttmlXml)
+        val scoreSecondary = lyricsQualityScore(secondary.ttmlXml)
+        if (scorePrimary == 0 && scoreSecondary == 0) return null to ""
+
+        val chosen = when {
+            scoreSecondary > scorePrimary -> secondary
+            scorePrimary > scoreSecondary -> primary
+            scorePrimary >= 3 -> {
+                val primaryIsExternal = primary.lyricsSource.equals(TrackItem.LYRICS_SOURCE_EXTERNAL, ignoreCase = true)
+                val secondaryIsExternal = secondary.lyricsSource.equals(TrackItem.LYRICS_SOURCE_EXTERNAL, ignoreCase = true)
+                if (primaryIsExternal && !secondaryIsExternal) secondary else primary
+            }
+            else -> primary
+        }
+        val source = chosen.lyricsSource.ifBlank {
+            val other = if (chosen === primary) secondary else primary
+            if (chosen.ttmlXml == other.ttmlXml) other.lyricsSource else ""
+        }
+        return chosen.ttmlXml to source
     }
 
     private fun lyricsQualityScore(raw: String?): Int {

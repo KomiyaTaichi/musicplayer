@@ -161,4 +161,48 @@ class LrcParserTest {
         assertFalse(LyricFormatParser.isVisibleLibraryBadge("外部·LRC逐行"))
         assertFalse(LyricFormatParser.isVisibleLibraryBadge("無歌詞"))
     }
+
+    @Test
+    fun hasEmbeddedTtml_and_mergePair_followLibraryBadgePriority() {
+        val embeddedTtml = "<?xml version=\"1.0\"?><tt><body><div><p begin=\"0s\" end=\"2s\">Emb</p></div></body></tt>"
+        val externalTtml = "<?xml version=\"1.0\"?><tt><body><div><p begin=\"0s\" end=\"2s\">Ext</p></div></body></tt>"
+        val embeddedLrc = "[00:01.00]Line"
+
+        assertTrue(LyricFormatParser.hasEmbeddedTtml(embeddedTtml, com.example.model.TrackItem.LYRICS_SOURCE_EMBEDDED))
+        assertFalse(LyricFormatParser.hasEmbeddedTtml(externalTtml, com.example.model.TrackItem.LYRICS_SOURCE_EXTERNAL))
+        assertFalse(LyricFormatParser.hasEmbeddedTtml(embeddedLrc, com.example.model.TrackItem.LYRICS_SOURCE_EMBEDDED))
+        assertFalse(LyricFormatParser.hasEmbeddedTtml(null, ""))
+
+        val extTrack = com.example.model.TrackItem(
+            id = "ms_1",
+            title = "Song",
+            artist = "Artist",
+            album = "Album",
+            durationMs = 180_000L,
+            ttmlXml = externalTtml,
+            lyricsSource = com.example.model.TrackItem.LYRICS_SOURCE_EXTERNAL,
+        )
+        val embTtmlTrack = extTrack.copy(
+            id = "local_1",
+            ttmlXml = embeddedTtml,
+            lyricsSource = com.example.model.TrackItem.LYRICS_SOURCE_EMBEDDED,
+        )
+        val embLrcTrack = extTrack.copy(
+            id = "local_2",
+            ttmlXml = embeddedLrc,
+            lyricsSource = com.example.model.TrackItem.LYRICS_SOURCE_EMBEDDED,
+        )
+
+        val mergedBothTtml = com.example.model.TrackDeduplicator.mergePair(extTrack, embTtmlTrack)
+        assertEquals(
+            "TTML",
+            LyricFormatParser.detectLibraryBadgeLabel(mergedBothTtml.ttmlXml, mergedBothTtml.lyricsSource),
+        )
+
+        val mergedLrcVsExtTtml = com.example.model.TrackDeduplicator.mergePair(embLrcTrack, extTrack)
+        assertEquals(
+            "外部·TTML",
+            LyricFormatParser.detectLibraryBadgeLabel(mergedLrcVsExtTtml.ttmlXml, mergedLrcVsExtTtml.lyricsSource),
+        )
+    }
 }

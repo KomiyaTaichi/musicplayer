@@ -1060,15 +1060,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             val newTrack = withContext(Dispatchers.IO) {
                 val baseTrack = extractAudioMetadata(uri)
-                val shouldCheckSibling = baseTrack.ttmlXml.isNullOrBlank()
-                if (shouldCheckSibling) {
+                val hasEmbeddedTtml = LyricFormatParser.hasEmbeddedTtml(
+                    baseTrack.ttmlXml,
+                    baseTrack.lyricsSource,
+                )
+                if (!hasEmbeddedTtml) {
                     val matched = SameFolderTtmlFinder.findMatchingTtml(
                         context = app,
                         audioUriString = baseTrack.audioUri,
                         fallbackTitle = baseTrack.title,
                         authorizedFolderUris = authorizedFolderUris.value,
                     )
-                    if (matched != null && LyricFormatParser.parse(matched.content, baseTrack.durationMs) is TtmlParseResult.Success) {
+                    if (matched != null &&
+                        LyricFormatParser.isTtmlContent(matched.content) &&
+                        LyricFormatParser.parse(matched.content, baseTrack.durationMs) is TtmlParseResult.Success
+                    ) {
                         baseTrack.copy(
                             ttmlXml = matched.content,
                             lyricsSource = TrackItem.LYRICS_SOURCE_EXTERNAL,
@@ -1423,7 +1429,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                                         } else {
                                             base
                                         }
-                                        if (externalLyric != null && resolvedTrack.ttmlXml.isNullOrBlank()) {
+                                        val hasEmbeddedTtml = LyricFormatParser.hasEmbeddedTtml(
+                                            resolvedTrack.ttmlXml,
+                                            resolvedTrack.lyricsSource,
+                                        )
+                                        val externalIsTtml = externalLyric != null &&
+                                            LyricFormatParser.isTtmlContent(externalLyric)
+                                        if (externalLyric != null &&
+                                            (resolvedTrack.ttmlXml.isNullOrBlank() || (!hasEmbeddedTtml && externalIsTtml))
+                                        ) {
                                             resolvedTrack.copy(
                                                 ttmlXml = externalLyric,
                                                 lyricsSource = TrackItem.LYRICS_SOURCE_EXTERNAL,
@@ -1536,10 +1550,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun tryAutoLoadSameFolderTtml(track: TrackItem, force: Boolean) {
-        val hasEmbeddedLyrics = !track.ttmlXml.isNullOrBlank() &&
-            track.lyricsSource == TrackItem.LYRICS_SOURCE_EMBEDDED
-        if (hasEmbeddedLyrics) return
-        if (!force && !track.ttmlXml.isNullOrBlank()) return
+        val hasEmbeddedTtml = LyricFormatParser.hasEmbeddedTtml(track.ttmlXml, track.lyricsSource)
+        if (hasEmbeddedTtml) return
+        val hasCurrentTtml = LyricFormatParser.isTtmlContent(track.ttmlXml)
+        if (!force && hasCurrentTtml) return
         val app = getApplication<Application>()
         val folderUris = authorizedFolderUris.value
         sameFolderLookupJob?.cancel()
@@ -1580,10 +1594,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
         var matchedCount = 0
         for (track in currentList) {
-            val hasEmbeddedLyrics = !track.ttmlXml.isNullOrBlank() &&
-                track.lyricsSource == TrackItem.LYRICS_SOURCE_EMBEDDED
-            if (hasEmbeddedLyrics) continue
-            if (!force && !track.ttmlXml.isNullOrBlank()) continue
+            val hasEmbeddedTtml = LyricFormatParser.hasEmbeddedTtml(track.ttmlXml, track.lyricsSource)
+            if (hasEmbeddedTtml) continue
+            val hasCurrentTtml = LyricFormatParser.isTtmlContent(track.ttmlXml)
+            if (!force && hasCurrentTtml) continue
             val matched = withContext(Dispatchers.IO) {
                 SameFolderTtmlFinder.findMatchingTtml(
                     context = app,
@@ -1819,13 +1833,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val embeddedValid = extracted.embeddedLyrics?.takeIf { raw ->
             LyricFormatParser.parse(raw, newDuration) is TtmlParseResult.Success
         }
+        val embeddedIsTtml = LyricFormatParser.isTtmlContent(embeddedValid)
+        val currentIsTtml = LyricFormatParser.isTtmlContent(track.ttmlXml)
+        val shouldUseEmbedded = !embeddedValid.isNullOrBlank() && (
+            track.ttmlXml.isNullOrBlank() || (!currentIsTtml && embeddedIsTtml)
+        )
         val newLyrics = when {
-            !embeddedValid.isNullOrBlank() && track.lyricsSource != TrackItem.LYRICS_SOURCE_EMBEDDED &&
-                track.ttmlXml.isNullOrBlank() -> embeddedValid
+            shouldUseEmbedded -> embeddedValid
             !track.ttmlXml.isNullOrBlank() -> track.ttmlXml
             else -> embeddedValid
         }
         val newLyricsSource = when {
+            shouldUseEmbedded -> TrackItem.LYRICS_SOURCE_EMBEDDED
             !track.ttmlXml.isNullOrBlank() -> track.lyricsSource
             !embeddedValid.isNullOrBlank() -> TrackItem.LYRICS_SOURCE_EMBEDDED
             else -> ""
@@ -1863,7 +1882,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun tryLazyEnrichTrackMetadata(track: TrackItem) {
-        if (!track.ttmlXml.isNullOrBlank() && !track.coverUri.isNullOrBlank() &&
+        val hasCurrentTtml = LyricFormatParser.isTtmlContent(track.ttmlXml)
+        if (hasCurrentTtml && !track.coverUri.isNullOrBlank() &&
             !needsFolderMetadataBackfill(track)
         ) return
         val app = getApplication<Application>()

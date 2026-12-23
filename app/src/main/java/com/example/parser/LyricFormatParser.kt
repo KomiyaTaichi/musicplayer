@@ -30,13 +30,28 @@ object LyricFormatParser {
         }
     }
 
+    fun isTtmlContent(rawContent: String?): Boolean {
+        val trimmed = rawContent?.removePrefix("\uFEFF")?.trim().orEmpty()
+        if (trimmed.isEmpty()) return false
+        return trimmed.startsWith("<?xml", ignoreCase = true) ||
+            trimmed.startsWith("<tt", ignoreCase = true) ||
+            trimmed.contains("<tt ", ignoreCase = true) ||
+            trimmed.contains("<tt>", ignoreCase = true)
+    }
+
+    /**
+     * Returns true when [rawContent] is TTML and comes from embedded track metadata
+     * (not external file lyrics).
+     */
+    fun hasEmbeddedTtml(rawContent: String?, lyricsSource: String): Boolean {
+        return isTtmlContent(rawContent) &&
+            !lyricsSource.equals(com.example.model.TrackItem.LYRICS_SOURCE_EXTERNAL, ignoreCase = true)
+    }
+
     fun detectFormatLabel(rawContent: String): String {
         val trimmed = rawContent.removePrefix("\uFEFF").trim()
         return when {
-            trimmed.startsWith("<?xml", ignoreCase = true) ||
-                trimmed.startsWith("<tt", ignoreCase = true) ||
-                trimmed.contains("<tt ", ignoreCase = true) ||
-                trimmed.contains("<tt>", ignoreCase = true) -> "TTML"
+            isTtmlContent(trimmed) -> "TTML"
             Regex("""<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>""").containsMatchIn(trimmed) -> "增強型逐字 LRC"
             Regex("""\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?][^\]\r\n]+\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?]""").containsMatchIn(trimmed) -> "逐字 LRC"
             LrcParser.looksLikeLrc(trimmed) -> "逐行 LRC"
@@ -55,10 +70,7 @@ object LyricFormatParser {
         val trimmed = rawContent?.removePrefix("\uFEFF")?.trim().orEmpty()
         if (trimmed.isEmpty()) return "無歌詞"
         val base = when {
-            trimmed.startsWith("<?xml", ignoreCase = true) ||
-                trimmed.startsWith("<tt", ignoreCase = true) ||
-                trimmed.contains("<tt ", ignoreCase = true) ||
-                trimmed.contains("<tt>", ignoreCase = true) -> "TTML"
+            isTtmlContent(trimmed) -> "TTML"
             Regex("""<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>""").containsMatchIn(trimmed) -> "LRC逐字"
             Regex("""\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?][^\]\r\n]+\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?]""").containsMatchIn(trimmed) -> "LRC逐字"
             LrcParser.looksLikeLrc(trimmed) -> "LRC逐行"
