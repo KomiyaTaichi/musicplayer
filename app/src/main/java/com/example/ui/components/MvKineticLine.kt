@@ -25,13 +25,17 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.model.LyricLine
 import com.example.model.LyricThemePalette
@@ -134,10 +138,10 @@ private fun computeAtomMotion(
     return when (style) {
         MvLyricEffectStyle.LUMINOUS_UNFOLD -> {
             val emerge = easeOutCubic((p / 0.48f).coerceIn(0f, 1f))
-            val heldBonus = if (unitDurationMs >= 650L) 0.55f else 0.28f
-            val swell = 0.94f + 0.06f * emerge + piWave * (0.09f + if (unitDurationMs >= 900L) 0.06f else 0f)
+            val heldBonus = if (unitDurationMs >= 650L) 0.48f else 0.25f
+            val swell = 0.94f + 0.06f * emerge + piWave * (0.07f + if (unitDurationMs >= 900L) 0.04f else 0f)
             AtomMotion(
-                translationY = (1f - emerge) * maxRisePx * 1.45f - piWave * maxRisePx * heldBonus,
+                translationY = (1f - emerge) * maxRisePx * 1.25f - piWave * maxRisePx * heldBonus,
                 scaleX = swell,
                 scaleY = swell,
             )
@@ -145,129 +149,129 @@ private fun computeAtomMotion(
         MvLyricEffectStyle.AURORA_SWEEP -> {
             val emerge = easeOutCubic((p / 0.45f).coerceIn(0f, 1f))
             val wave = sin(p * PI * 1.2f).toFloat()
-            val s = 0.96f + 0.04f * emerge + piWave * 0.12f
+            val s = 0.96f + 0.04f * emerge + piWave * 0.10f
             AtomMotion(
-                translationX = sin(p * PI * 2f).toFloat() * maxRisePx * 0.35f * dir,
-                translationY = (1f - emerge) * maxRisePx * 1.1f - wave * maxRisePx * 1.25f,
+                translationX = sin(p * PI * 2f).toFloat() * maxRisePx * 0.28f * dir,
+                translationY = (1f - emerge) * maxRisePx * 0.95f - wave * maxRisePx * 1.05f,
                 scaleX = s,
                 scaleY = s,
-                rotationZ = wave * 4.0f * dir,
+                rotationZ = wave * 3.2f * dir,
             )
         }
         MvLyricEffectStyle.NEON_PULSE -> {
             val pop = dampedElastic((p / 0.58f).coerceIn(0f, 1f))
             val beat = sin(p * PI).toFloat().coerceIn(0f, 1f)
-            val s = (0.86f + 0.14f * pop) + beat * 0.18f
+            val s = (0.88f + 0.12f * pop + beat * 0.13f).coerceIn(0.84f, 1.20f)
             AtomMotion(
-                translationY = -beat * maxRisePx * 1.35f,
+                translationY = -beat * maxRisePx * 1.15f,
                 scaleX = s,
                 scaleY = s,
-                rotationZ = beat * 6.5f * dir,
+                rotationZ = beat * 4.8f * dir,
             )
         }
         MvLyricEffectStyle.TYPEWRITER_FOCUS -> {
             val slam = easeOutBack((p / 0.42f).coerceIn(0f, 1f))
             val focusSettle = easeOutCubic((p / 0.55f).coerceIn(0f, 1f))
-            val s = (1.36f - 0.36f * focusSettle).coerceIn(0.95f, 1.42f)
+            val s = (1.22f - 0.22f * focusSettle).coerceIn(0.96f, 1.22f)
             AtomMotion(
-                translationY = (1f - slam) * maxRisePx * 0.45f,
+                translationY = (1f - slam) * maxRisePx * 0.38f,
                 scaleX = s,
                 scaleY = s,
             )
         }
         MvLyricEffectStyle.GOLD_CINEMA -> {
             val glide = easeOutCubic((p / 0.65f).coerceIn(0f, 1f))
-            val s = 0.94f + 0.06f * glide + piWave * 0.11f
+            val s = 0.95f + 0.05f * glide + piWave * 0.09f
             AtomMotion(
-                translationY = (1f - glide) * maxRisePx * 1.15f - piWave * maxRisePx * 0.45f,
+                translationY = (1f - glide) * maxRisePx * 0.95f - piWave * maxRisePx * 0.38f,
                 scaleX = s,
                 scaleY = s,
-                rotationZ = (1f - glide) * -3.5f,
+                rotationZ = (1f - glide) * -2.8f,
             )
         }
         MvLyricEffectStyle.PRISM_WAVE -> {
             val hop = sin(p * PI).toFloat().coerceIn(0f, 1f)
             val sway = sin(p * PI * 2f).toFloat()
-            val s = 0.92f + hop * 0.24f
+            val s = 0.94f + hop * 0.16f
             AtomMotion(
-                translationX = sway * maxRisePx * 0.45f * dir,
-                translationY = -hop * maxRisePx * 3.1f * (if (unitOrdinal % 2 == 0) 1.0f else 0.78f),
+                translationX = sway * maxRisePx * 0.32f * dir,
+                translationY = -hop * maxRisePx * 2.0f * (if (unitOrdinal % 2 == 0) 1.0f else 0.78f),
                 scaleX = s,
                 scaleY = s,
-                rotationZ = hop * 9.0f * dir,
+                rotationZ = hop * 6.0f * dir,
             )
         }
         MvLyricEffectStyle.ELASTIC_POP -> {
             val spring = dampedElastic((p / 0.78f).coerceIn(0f, 1f))
             val squash = sin(p * PI * 2f).toFloat() * (1f - p)
-            val sx = (0.64f + 0.36f * spring + squash * 0.22f).coerceIn(0.55f, 1.45f)
-            val sy = (0.64f + 0.36f * spring - squash * 0.18f).coerceIn(0.55f, 1.45f)
+            val sx = (0.78f + 0.22f * spring + squash * 0.12f).coerceIn(0.74f, 1.22f)
+            val sy = (0.78f + 0.22f * spring - squash * 0.10f).coerceIn(0.74f, 1.20f)
             AtomMotion(
-                translationY = (1f - spring) * maxRisePx * 2.2f - piWave * maxRisePx * 1.6f,
+                translationY = (1f - spring) * maxRisePx * 1.45f - piWave * maxRisePx * 1.15f,
                 scaleX = sx,
                 scaleY = sy,
-                rotationZ = (1f - spring) * 11f * dir,
+                rotationZ = (1f - spring) * 6.5f * dir,
             )
         }
         MvLyricEffectStyle.KINETIC_SLIDE -> {
             val whip = easeOutBack((p / 0.52f).coerceIn(0f, 1f))
-            val slideIn = (1f - whip) * maxRisePx * 4.4f * (if (unitOrdinal % 2 == 0) -1f else 0.75f)
-            val s = 0.96f + piWave * 0.14f
+            val slideIn = (1f - whip) * maxRisePx * 2.4f * (if (unitOrdinal % 2 == 0) -1f else 0.72f)
+            val s = 0.96f + piWave * 0.10f
             AtomMotion(
                 translationX = slideIn,
-                translationY = -piWave * maxRisePx * 0.5f,
-                scaleX = s * (1f + (1f - easeOutCubic((p / 0.45f).coerceIn(0f, 1f))) * 0.18f),
+                translationY = -piWave * maxRisePx * 0.42f,
+                scaleX = (s * (1f + (1f - easeOutCubic((p / 0.45f).coerceIn(0f, 1f))) * 0.10f)).coerceAtMost(1.16f),
                 scaleY = s,
-                rotationZ = (1f - easeOutCubic((p / 0.55f).coerceIn(0f, 1f))) * -12f,
+                rotationZ = (1f - easeOutCubic((p / 0.55f).coerceIn(0f, 1f))) * -6.5f,
             )
         }
         MvLyricEffectStyle.GLITCH_CYBER -> {
             val decay = (1f - p).pow(1.6f)
-            val stepIdx = (p * 14f).toInt()
-            val jx = if (p < 0.72f) (((stepIdx * 37 + unitOrdinal * 17) % 11) - 5) / 5f * maxRisePx * 1.4f * decay else 0f
-            val jy = if (p < 0.72f) (((stepIdx * 53 + unitOrdinal * 13) % 9) - 4) / 4f * maxRisePx * 0.9f * decay else 0f
-            val pulse = if (stepIdx % 3 == 0 && p < 0.55f) 1.16f else 1.0f + piWave * 0.08f
+            val stepIdx = (p * 12f).toInt()
+            val jx = if (p < 0.70f) (((stepIdx * 37 + unitOrdinal * 17) % 11) - 5) / 5f * maxRisePx * 0.85f * decay else 0f
+            val jy = if (p < 0.70f) (((stepIdx * 53 + unitOrdinal * 13) % 9) - 4) / 4f * maxRisePx * 0.55f * decay else 0f
+            val pulse = if (stepIdx % 3 == 0 && p < 0.52f) 1.10f else 1.0f + piWave * 0.06f
             AtomMotion(
                 translationX = jx,
                 translationY = jy,
                 scaleX = pulse,
-                scaleY = if (stepIdx % 4 == 1 && p < 0.45f) 0.90f else pulse,
-                rotationZ = if (p < 0.55f) jx * 0.18f else 0f,
+                scaleY = if (stepIdx % 4 == 1 && p < 0.45f) 0.94f else pulse,
+                rotationZ = if (p < 0.50f) jx * 0.14f else 0f,
             )
         }
         MvLyricEffectStyle.STARBURST_BLOOM -> {
             val flare = easeOutBack((p / 0.45f).coerceIn(0f, 1f))
             val burst = sin(p * PI).toFloat().coerceIn(0f, 1f).pow(0.75f)
-            val s = 0.88f + 0.12f * flare + burst * 0.24f
+            val s = (0.90f + 0.10f * flare + burst * 0.16f).coerceIn(0.88f, 1.20f)
             AtomMotion(
-                translationY = -burst * maxRisePx * 1.4f,
+                translationY = -burst * maxRisePx * 1.1f,
                 scaleX = s,
                 scaleY = s,
-                rotationZ = burst * 5.0f * dir,
+                rotationZ = burst * 4.0f * dir,
             )
         }
         MvLyricEffectStyle.FLOAT_DREAM -> {
             val floatArc = sin(p * PI).toFloat().coerceIn(0f, 1f)
             val sway = sin(p * PI * 1.5f + unitOrdinal * 0.5f).toFloat()
-            val s = 0.97f + floatArc * 0.13f
+            val s = 0.97f + floatArc * 0.10f
             AtomMotion(
-                translationX = sway * maxRisePx * 0.85f,
-                translationY = -floatArc * maxRisePx * 2.5f + (1f - easeOutCubic(p)) * maxRisePx * 1.2f,
+                translationX = sway * maxRisePx * 0.55f,
+                translationY = -floatArc * maxRisePx * 1.55f + (1f - easeOutCubic(p)) * maxRisePx * 0.95f,
                 scaleX = s,
                 scaleY = s,
-                rotationZ = sway * 7.5f,
+                rotationZ = sway * 4.8f,
             )
         }
         MvLyricEffectStyle.FLAME_RISE -> {
             val rise = easeOutCubic((p / 0.52f).coerceIn(0f, 1f))
             val flicker = sin(p * PI * 4f + unitOrdinal * 1.1f).toFloat() * (1f - p * 0.5f)
-            val s = 0.92f + 0.08f * rise + piWave * 0.18f + flicker * 0.035f
+            val s = 0.94f + 0.06f * rise + piWave * 0.12f + flicker * 0.025f
             AtomMotion(
-                translationX = flicker * maxRisePx * 0.28f,
-                translationY = (1f - rise) * maxRisePx * 2.8f - piWave * maxRisePx * 1.6f,
-                scaleX = s * (1f - flicker * 0.03f),
-                scaleY = s * (1f + piWave * 0.08f),
-                rotationZ = flicker * 4.5f,
+                translationX = flicker * maxRisePx * 0.22f,
+                translationY = (1f - rise) * maxRisePx * 1.85f - piWave * maxRisePx * 1.05f,
+                scaleX = (s * (1f - flicker * 0.02f)).coerceAtMost(1.16f),
+                scaleY = (s * (1f + piWave * 0.05f)).coerceAtMost(1.18f),
+                rotationZ = flicker * 3.2f,
             )
         }
     }
@@ -449,7 +453,7 @@ fun MvKineticLyricLine(
         with(density) { (7.5f * animatedScale.coerceIn(0.65f, 1.05f)).dp.toPx() }
     }
 
-    // Distinct whole-line motion for LRC lyrics without word timing
+    // Distinct whole-line motion for LRC lyrics without word timing (strictly kept within horizontal headroom!)
     val lineMotion = remember(effectStyle, wholeLineReveal, wholeLineBreath, lineProgress, maxRisePx, useWordTiming, isFadingBetweenLines) {
         if (useWordTiming || isFadingBetweenLines) {
             AtomMotion()
@@ -457,56 +461,57 @@ fun MvKineticLyricLine(
             when (effectStyle) {
                 MvLyricEffectStyle.ELASTIC_POP -> {
                     val sp = dampedElastic((lineProgress / 0.35f).coerceIn(0f, 1f))
+                    val s = (0.78f + 0.22f * sp).coerceIn(0.76f, 1.08f)
                     AtomMotion(
-                        translationY = (1f - sp) * maxRisePx * 2.2f,
-                        scaleX = (0.76f + 0.24f * sp).coerceIn(0.7f, 1.25f),
-                        scaleY = (0.76f + 0.24f * sp).coerceIn(0.7f, 1.25f),
+                        translationY = (1f - sp) * maxRisePx * 1.8f,
+                        scaleX = s,
+                        scaleY = s,
                     )
                 }
                 MvLyricEffectStyle.KINETIC_SLIDE -> {
-                    val whip = easeOutBack((lineProgress / 0.28f).coerceIn(0f, 1f))
+                    val whip = easeOutBack((lineProgress / 0.30f).coerceIn(0f, 1f))
                     AtomMotion(
-                        translationX = (1f - whip) * maxRisePx * 5.0f,
-                        rotationZ = (1f - wholeLineReveal) * -4.5f,
-                        scaleX = 0.96f + 0.04f * wholeLineReveal,
-                        scaleY = 0.96f + 0.04f * wholeLineReveal,
+                        translationX = ((1f - whip) * maxRisePx * 2.6f).coerceIn(-16f, maxRisePx * 3.0f),
+                        rotationZ = (1f - wholeLineReveal) * -2.6f,
+                        scaleX = 0.94f + 0.06f * wholeLineReveal,
+                        scaleY = 0.94f + 0.06f * wholeLineReveal,
                     )
                 }
                 MvLyricEffectStyle.GLITCH_CYBER -> {
-                    val step = (lineProgress * 24f).toInt()
+                    val step = (lineProgress * 22f).toInt()
                     val decay = if (lineProgress < 0.22f) (1f - lineProgress / 0.22f) else 0f
                     AtomMotion(
-                        translationX = (((step * 19) % 7) - 3) * maxRisePx * 0.45f * decay,
-                        translationY = (((step * 31) % 5) - 2) * maxRisePx * 0.25f * decay,
-                        scaleX = 1f + wholeLineBreath * 0.03f,
-                        scaleY = 1f + wholeLineBreath * 0.03f,
+                        translationX = (((step * 19) % 7) - 3) * maxRisePx * 0.28f * decay,
+                        translationY = (((step * 31) % 5) - 2) * maxRisePx * 0.20f * decay,
+                        scaleX = 1f + wholeLineBreath * 0.02f,
+                        scaleY = 1f + wholeLineBreath * 0.02f,
                     )
                 }
                 MvLyricEffectStyle.TYPEWRITER_FOCUS -> {
-                    val s = 1.24f - 0.24f * wholeLineReveal
+                    val s = (1.13f - 0.13f * wholeLineReveal).coerceIn(1.0f, 1.13f)
                     AtomMotion(scaleX = s, scaleY = s)
                 }
                 MvLyricEffectStyle.FLOAT_DREAM -> {
                     val sway = sin(lineProgress * PI * 2f).toFloat()
                     AtomMotion(
-                        translationX = sway * maxRisePx * 0.7f,
-                        translationY = -wholeLineBreath * maxRisePx * 1.4f + (1f - wholeLineReveal) * maxRisePx * 1.6f,
-                        rotationZ = sway * 1.6f,
-                        scaleX = 0.98f + 0.035f * wholeLineBreath,
-                        scaleY = 0.98f + 0.035f * wholeLineBreath,
+                        translationX = sway * maxRisePx * 0.50f,
+                        translationY = -wholeLineBreath * maxRisePx * 1.2f + (1f - wholeLineReveal) * maxRisePx * 1.4f,
+                        rotationZ = sway * 1.1f,
+                        scaleX = 0.96f + 0.03f * wholeLineBreath,
+                        scaleY = 0.96f + 0.03f * wholeLineBreath,
                     )
                 }
                 MvLyricEffectStyle.FLAME_RISE -> {
                     AtomMotion(
-                        translationY = (1f - wholeLineReveal) * maxRisePx * 2.6f - wholeLineBreath * maxRisePx * 0.8f,
-                        scaleX = 0.96f + 0.04f * wholeLineReveal + 0.03f * wholeLineBreath,
-                        scaleY = 0.96f + 0.04f * wholeLineReveal + 0.045f * wholeLineBreath,
+                        translationY = (1f - wholeLineReveal) * maxRisePx * 2.0f - wholeLineBreath * maxRisePx * 0.7f,
+                        scaleX = 0.95f + 0.04f * wholeLineReveal + 0.02f * wholeLineBreath,
+                        scaleY = 0.95f + 0.04f * wholeLineReveal + 0.03f * wholeLineBreath,
                     )
                 }
                 else -> {
-                    val s = 0.955f + 0.045f * wholeLineReveal + 0.032f * wholeLineBreath
+                    val s = 0.94f + 0.05f * wholeLineReveal + 0.025f * wholeLineBreath
                     AtomMotion(
-                        translationY = (1f - wholeLineReveal) * maxRisePx * 1.6f - wholeLineBreath * maxRisePx * 0.5f,
+                        translationY = (1f - wholeLineReveal) * maxRisePx * 1.4f - wholeLineBreath * maxRisePx * 0.45f,
                         scaleX = s,
                         scaleY = s,
                     )
@@ -518,24 +523,30 @@ fun MvKineticLyricLine(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer { alpha = contentAlpha },
+            .graphicsLayer {
+                alpha = contentAlpha
+                clip = false
+            },
     ) {
         val containerWidthDp = if (constraints.hasBoundedWidth) maxWidth.value else 0f
+        // Reserve generous horizontal headroom so bold zoom/slide animations NEVER overflow left or right edges
+        val kineticMarginDp = if (containerWidthDp > 0f) (containerWidthDp * 0.07f).coerceIn(20f, 54f) else 20f
+        val textAreaWidthDp = if (containerWidthDp > 0f) (containerWidthDp - kineticMarginDp * 2f).coerceAtLeast(120f) else 0f
         val requestedScaledSp = (baseFontSizeSp * animatedScale).coerceIn(14f, 200f)
         val effectiveBaseSp = remember(
             line,
             requestedScaledSp,
-            containerWidthDp,
+            textAreaWidthDp,
             availableHeightDp,
             showRuby,
             hasSecondaryLine,
         ) {
-            if (containerWidthDp > 0f) {
+            if (textAreaWidthDp > 0f) {
                 computeAdaptiveLyricFontSizeSp(
                     line = line,
                     requestedSp = requestedScaledSp,
                     minSp = 14f,
-                    availableWidthDp = containerWidthDp,
+                    availableWidthDp = textAreaWidthDp,
                     availableHeightDp = availableHeightDp,
                     showRuby = showRuby,
                     rubySizeRatio = 0.39f,
@@ -550,16 +561,20 @@ fun MvKineticLyricLine(
         val rubyFontSize = (effectiveBaseSp * 0.39f).coerceIn(10f, effectiveBaseSp.coerceAtLeast(10f)).sp
 
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = kineticMarginDp.dp),
             horizontalAlignment = horizontalAlignment,
         ) {
             SpacePreferredWrapLayout(
                 horizontalAlignment = horizontalAlignment,
-                rowSpacing = (8.dp * animatedScale).coerceAtLeast(3.dp),
+                rowSpacing = ((if (lineHasRuby) 11.dp else 8.dp) * animatedScale).coerceAtLeast(5.dp),
                 alignTop = lineHasRuby && rubyPosition == RubyPosition.UNDER,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(vertical = 14.dp)
                     .graphicsLayer {
+                        clip = false
                         if (!useWordTiming && !isFadingBetweenLines) {
                             translationX = lineMotion.translationX
                             translationY = lineMotion.translationY
@@ -824,16 +839,27 @@ fun MvUpcomingLinePreview(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.padding(horizontal = if (showRuby && segment.hasRuby) 2.dp else 0.5.dp),
                         ) {
+                            val previewBaseLineHeight = (baseFontSize.value * 1.20f).sp
+                            val previewRubyLineHeight = (rubyFontSize.value * 1.42f).sp
+                            val previewRubyGap = (rubyFontSize.value * 0.12f).coerceIn(1.5f, 3.5f).dp
+                            val previewTextPlatformStyle = PlatformTextStyle(includeFontPadding = true)
+                            val previewLineHeightStyle = LineHeightStyle(
+                                alignment = LineHeightStyle.Alignment.Center,
+                                trim = LineHeightStyle.Trim.None,
+                            )
                             val basePart: @Composable () -> Unit = {
                                 Text(
                                     text = segment.text,
                                     style = TextStyle(
+                                        fontFamily = FontFamily.Default,
                                         color = previewColor,
                                         fontSize = baseFontSize,
-                                        lineHeight = TextUnit.Unspecified,
+                                        lineHeight = previewBaseLineHeight,
                                         fontWeight = previewWeight,
                                         letterSpacing = 0.3.sp,
                                         shadow = previewShadow,
+                                        platformStyle = previewTextPlatformStyle,
+                                        lineHeightStyle = previewLineHeightStyle,
                                     ),
                                     maxLines = 1,
                                     softWrap = false,
@@ -845,24 +871,30 @@ fun MvUpcomingLinePreview(
                                     Text(
                                         text = if (showRuby && segment.hasRuby) segment.ruby.orEmpty() else " ",
                                         style = TextStyle(
+                                            fontFamily = FontFamily.Default,
                                             color = if (showRuby && segment.hasRuby) previewColor else Color.Transparent,
                                             fontSize = rubyFontSize,
-                                            lineHeight = TextUnit.Unspecified,
+                                            lineHeight = previewRubyLineHeight,
                                             fontWeight = rubyWeight,
                                             shadow = if (showRuby && segment.hasRuby) previewShadow else null,
+                                            platformStyle = previewTextPlatformStyle,
+                                            lineHeightStyle = previewLineHeightStyle,
                                         ),
                                         maxLines = Int.MAX_VALUE,
                                         softWrap = true,
                                         overflow = TextOverflow.Visible,
                                         textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp),
                                     )
                                 }
                             }
                             if (rubyPosition == RubyPosition.UNDER) {
                                 basePart()
+                                if (lineHasRuby) Spacer(modifier = Modifier.height(previewRubyGap))
                                 rubyPart()
                             } else {
                                 rubyPart()
+                                if (lineHasRuby) Spacer(modifier = Modifier.height(previewRubyGap))
                                 basePart()
                             }
                         }
@@ -955,14 +987,14 @@ private fun MvRubyAtom(
         else -> peakInk
     }
 
-    // Expressive shared gradient brush synchronized across base + ruby
-    val sharedBrush: Brush? = if (isActive && text.length > 1) {
-        val head = (progress * 1.18f).coerceIn(0.02f, 0.98f)
+    // Strictly monotonic gradient brushes for base text (prevents Skia banding/duplicate-stop artifacts)
+    val baseBrush: Brush? = if (isActive && text.length > 1) {
+        val head = (progress * 1.12f).coerceIn(0.08f, 0.92f)
         when (effectStyle) {
             MvLyricEffectStyle.AURORA_SWEEP -> {
-                val s0 = (head - 0.42f).coerceAtLeast(0f)
-                val s1 = (head - 0.14f).coerceAtLeast(0f)
-                val s2 = (head + 0.24f).coerceAtMost(1f)
+                val s0 = (head - 0.36f).coerceIn(0.02f, head - 0.04f)
+                val s1 = (head - 0.12f).coerceIn(s0 + 0.02f, head - 0.02f)
+                val s2 = (head + 0.22f).coerceIn(head + 0.02f, 0.98f)
                 Brush.horizontalGradient(
                     0f to settledInk,
                     s0 to secondaryTint,
@@ -973,8 +1005,8 @@ private fun MvRubyAtom(
                 )
             }
             MvLyricEffectStyle.GOLD_CINEMA -> {
-                val s0 = (head - 0.32f).coerceAtLeast(0f)
-                val s1 = (head + 0.18f).coerceAtMost(1f)
+                val s0 = (head - 0.28f).coerceIn(0.02f, head - 0.02f)
+                val s1 = (head + 0.18f).coerceIn(head + 0.02f, 0.98f)
                 Brush.horizontalGradient(
                     0f to settledInk,
                     s0 to bloomTint,
@@ -984,42 +1016,44 @@ private fun MvRubyAtom(
                 )
             }
             MvLyricEffectStyle.TYPEWRITER_FOCUS -> {
-                val edge = progress.coerceIn(0.02f, 0.98f)
+                val edge = progress.coerceIn(0.04f, 0.92f)
+                val edgeEnd = (edge + 0.05f).coerceIn(edge + 0.02f, 0.98f)
                 Brush.horizontalGradient(
                     0f to activeTint,
                     edge to activeTint,
-                    (edge + 0.04f).coerceAtMost(1f) to unplayedInk,
+                    edgeEnd to unplayedInk,
                     1f to unplayedInk,
                 )
             }
             MvLyricEffectStyle.FLAME_RISE -> {
                 Brush.verticalGradient(
                     0f to secondaryTint,
-                    0.5f to bloomTint,
+                    0.52f to bloomTint,
                     1f to lerp(bloomTint, Color(0xFFFF2A00), 0.55f),
                 )
             }
             MvLyricEffectStyle.PRISM_WAVE -> {
+                val mix = smoothStep(0f, 0.45f, progress)
                 Brush.horizontalGradient(
-                    0f to bloomTint,
-                    0.5f to secondaryTint,
-                    1f to activeTint,
+                    0f to lerp(unplayedInk, bloomTint, mix),
+                    0.5f to lerp(unplayedInk, secondaryTint, mix),
+                    1f to lerp(unplayedInk, activeTint, mix),
                 )
             }
             MvLyricEffectStyle.GLITCH_CYBER -> {
-                val s0 = (head - 0.12f).coerceAtLeast(0f)
-                val s1 = (head + 0.12f).coerceAtMost(1f)
+                val s0 = (head - 0.14f).coerceIn(0.02f, head - 0.02f)
+                val s1 = (head + 0.16f).coerceIn(head + 0.02f, 0.98f)
                 Brush.horizontalGradient(
                     0f to bloomTint,
                     s0 to secondaryTint,
-                    head to Color.White,
+                    head to lerp(activeTint, Color.White, 0.65f),
                     s1 to unplayedInk,
                     1f to unplayedInk,
                 )
             }
             MvLyricEffectStyle.STARBURST_BLOOM -> {
-                val s0 = (head - 0.25f).coerceAtLeast(0f)
-                val s1 = (head + 0.25f).coerceAtMost(1f)
+                val s0 = (head - 0.24f).coerceIn(0.02f, head - 0.02f)
+                val s1 = (head + 0.24f).coerceIn(head + 0.02f, 0.98f)
                 Brush.horizontalGradient(
                     0f to settledInk,
                     s0 to bloomTint,
@@ -1029,8 +1063,8 @@ private fun MvRubyAtom(
                 )
             }
             else -> {
-                val leadStart = (head - 0.34f).coerceAtLeast(0f)
-                val leadEnd = (head + 0.24f).coerceAtMost(1f)
+                val leadStart = (head - 0.30f).coerceIn(0.02f, head - 0.02f)
+                val leadEnd = (head + 0.22f).coerceIn(head + 0.02f, 0.98f)
                 val midColor = lerp(settledInk, activeTint, bloomEnergy)
                 Brush.horizontalGradient(
                     0f to settledInk,
@@ -1160,37 +1194,74 @@ private fun MvRubyAtom(
     }
 
     val rubyShadow = if (!isFadingOut && (isActive || (!useWordTiming && bloomEnergy > 0.05f))) {
-        sharedShadow.copy(blurRadius = sharedShadow.blurRadius * 0.65f)
+        Shadow(
+            color = sharedShadow.color.copy(alpha = (sharedShadow.color.alpha * 0.72f).coerceIn(0f, 0.78f)),
+            offset = Offset(
+                x = (sharedShadow.offset.x * 0.22f).coerceIn(-2.0f, 2.0f),
+                y = (sharedShadow.offset.y * 0.22f).coerceIn(-1.5f, 1.5f),
+            ),
+            blurRadius = (sharedShadow.blurRadius * 0.38f).coerceIn(2f, 12f),
+        )
     } else {
-        sharedShadow
+        Shadow(
+            color = dropShadowColor,
+            offset = Offset(0f, 1f),
+            blurRadius = if (isSung) 6f else 4f,
+        )
+    }
+
+    // Keep ruby cleanly legible without vertical-gradient slicing or harsh glitch-white flashes
+    val rubyUsesBrush = baseBrush != null &&
+        effectStyle != MvLyricEffectStyle.FLAME_RISE &&
+        effectStyle != MvLyricEffectStyle.GLITCH_CYBER &&
+        (ruby?.length ?: 0) in 2..10
+
+    // Explicit line heights & CJK-safe font padding prevent inheriting Material 3 bodyLarge's 22.sp lineHeight,
+    // which otherwise clips tall kana/dakuten and scaled ruby glyphs inside the Text layout box.
+    val baseLineHeight = (baseFontSize.value * 1.20f).sp
+    val rubyLineHeight = (rubyFontSize.value * 1.42f).sp
+    val rubyBaseGap = (rubyFontSize.value * 0.12f).coerceIn(1.5f, 4.dp.value).dp
+    val cjkSafePlatformStyle = remember { PlatformTextStyle(includeFontPadding = true) }
+    val unclippedLineHeightStyle = remember {
+        LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.None,
+        )
     }
 
     val baseText: @Composable () -> Unit = {
         Text(
             text = text,
-            style = if (sharedBrush != null) {
+            style = if (baseBrush != null) {
                 TextStyle(
-                    brush = sharedBrush,
+                    fontFamily = FontFamily.Default,
+                    brush = baseBrush,
                     fontSize = baseFontSize,
-                    lineHeight = TextUnit.Unspecified,
+                    lineHeight = baseLineHeight,
                     fontWeight = activeBaseWeight,
                     letterSpacing = 0.4.sp,
                     shadow = sharedShadow,
+                    platformStyle = cjkSafePlatformStyle,
+                    lineHeightStyle = unclippedLineHeightStyle,
                 )
             } else {
                 TextStyle(
+                    fontFamily = FontFamily.Default,
                     color = sharedColor,
                     fontSize = baseFontSize,
-                    lineHeight = TextUnit.Unspecified,
+                    lineHeight = baseLineHeight,
                     fontWeight = if (isActive) activeBaseWeight else settledBaseWeight,
                     letterSpacing = 0.4.sp,
                     shadow = sharedShadow,
+                    platformStyle = cjkSafePlatformStyle,
+                    lineHeightStyle = unclippedLineHeightStyle,
                 )
             },
             textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Visible,
+            modifier = Modifier.padding(horizontal = 1.dp, vertical = 1.dp),
         )
     }
 
@@ -1199,39 +1270,52 @@ private fun MvRubyAtom(
             if (!showRubyText || ruby.isNullOrBlank()) {
                 Text(
                     text = " ",
-                    color = Color.Transparent,
-                    fontSize = rubyFontSize,
-                    lineHeight = TextUnit.Unspecified,
+                    style = TextStyle(
+                        fontFamily = FontFamily.Default,
+                        color = Color.Transparent,
+                        fontSize = rubyFontSize,
+                        lineHeight = rubyLineHeight,
+                        platformStyle = cjkSafePlatformStyle,
+                        lineHeightStyle = unclippedLineHeightStyle,
+                    ),
                     maxLines = 1,
                     softWrap = false,
+                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
                 )
             } else {
+                val keepRubySingleLine = ruby.length <= 10
                 Text(
                     text = ruby,
-                    style = if (sharedBrush != null) {
+                    style = if (rubyUsesBrush && baseBrush != null) {
                         TextStyle(
-                            brush = sharedBrush,
+                            fontFamily = FontFamily.Default,
+                            brush = baseBrush,
                             fontSize = rubyFontSize,
-                            lineHeight = TextUnit.Unspecified,
+                            lineHeight = rubyLineHeight,
                             fontWeight = activeRubyWeight,
-                            letterSpacing = 0.3.sp,
+                            letterSpacing = 0.2.sp,
                             shadow = rubyShadow,
+                            platformStyle = cjkSafePlatformStyle,
+                            lineHeightStyle = unclippedLineHeightStyle,
                         )
                     } else {
                         TextStyle(
+                            fontFamily = FontFamily.Default,
                             color = sharedColor,
                             fontSize = rubyFontSize,
-                            lineHeight = TextUnit.Unspecified,
+                            lineHeight = rubyLineHeight,
                             fontWeight = if (isActive) activeRubyWeight else settledRubyWeight,
-                            letterSpacing = 0.3.sp,
+                            letterSpacing = 0.2.sp,
                             shadow = rubyShadow,
+                            platformStyle = cjkSafePlatformStyle,
+                            lineHeightStyle = unclippedLineHeightStyle,
                         )
                     },
                     textAlign = TextAlign.Center,
-                    maxLines = Int.MAX_VALUE,
-                    softWrap = true,
+                    maxLines = if (keepRubySingleLine) 1 else 2,
+                    softWrap = !keepRubySingleLine,
                     overflow = TextOverflow.Visible,
-                    modifier = Modifier.padding(horizontal = 1.dp),
+                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
                 )
             }
         }
@@ -1240,8 +1324,10 @@ private fun MvRubyAtom(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
+            .zIndex(if (isActive) 2f else if (isSung) 0.5f else 0f)
             .padding(horizontal = if (showRubyText && !ruby.isNullOrBlank()) 2.5.dp else 0.5.dp)
             .graphicsLayer {
+                clip = false
                 translationX = motion.translationX
                 translationY = motion.translationY
                 scaleX = motion.scaleX
@@ -1251,9 +1337,11 @@ private fun MvRubyAtom(
     ) {
         if (rubyPosition == RubyPosition.UNDER) {
             baseText()
+            if (showRubySlot) Spacer(modifier = Modifier.height(rubyBaseGap))
             rubyText()
         } else {
             rubyText()
+            if (showRubySlot) Spacer(modifier = Modifier.height(rubyBaseGap))
             baseText()
         }
     }

@@ -1141,8 +1141,8 @@ private fun MvLiveLyricStage(
                 val baseSlotCenterX = if (slot.slotCount <= 1) {
                     when {
                         slot.line.isCentered -> 0f
-                        hasMultipleSoloArtists && slot.line.isRightAligned -> stageWidthPx * 0.08f
-                        hasMultipleSoloArtists -> -stageWidthPx * 0.08f
+                        hasMultipleSoloArtists && slot.line.isRightAligned -> stageWidthPx * 0.045f
+                        hasMultipleSoloArtists -> -stageWidthPx * 0.045f
                         else -> 0f
                     }
                 } else {
@@ -1275,8 +1275,9 @@ private fun MvStageAnimatedLineSlot(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .padding(horizontal = 16.dp, vertical = 24.dp)
             .graphicsLayer {
+                clip = false
                 translationX = offsetX.value
                 translationY = driftY.value
                 val s = slotScale.value * depthScale.value
