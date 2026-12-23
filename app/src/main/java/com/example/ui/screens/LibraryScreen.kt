@@ -116,7 +116,7 @@ import com.example.ui.components.rememberAudioQuality
 import com.example.util.TrackActionHelper
 import kotlinx.coroutines.launch
 
-private const val LIBRARY_HEADER_ITEM_COUNT = 4
+private const val LIBRARY_HEADER_ITEM_COUNT = 1
 
 private sealed interface LibraryScreenRoute {
     val depth: Int
@@ -515,178 +515,6 @@ fun LibraryScreen(
                                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 148.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                // Primary System MediaStore library scan card
-                                item {
-            Button(
-                onClick = onScanSystemMediaStore,
-                enabled = !scanProgress.isScanning,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("scan_mediastore_button"),
-            ) {
-                Icon(Icons.Rounded.LibraryMusic, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.size(8.dp))
-                Text(stringResource(R.string.library_scan_mediastore), maxLines = 1)
-            }
-        }
-
-        // Action grid for zero-permission SAF & Photo Picker imports
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Button(
-                        onClick = onImportAudio,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("import_audio_button"),
-                    ) {
-                        Icon(Icons.Rounded.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.size(6.dp))
-                        Text("匯入音訊", maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = onImportTtmlForCurrent,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("import_ttml_button"),
-                    ) {
-                        Icon(Icons.Rounded.Lyrics, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.size(6.dp))
-                        Text("匯入歌詞", maxLines = 1)
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onOpenTtmlEditor,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("open_ttml_editor_button"),
-                    ) {
-                        Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.size(6.dp))
-                        Text("貼上 / 檢視歌詞", maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = onPickCoverForCurrent,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("pick_cover_library_button"),
-                    ) {
-                        Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.size(6.dp))
-                        Text("更換封面", maxLines = 1)
-                    }
-                }
-            }
-        }
-
-        // Zero-permission SAF folder scanning & automatic same-folder lyric pairing card
-        item {
-            val folderLabels = remember(authorizedFolderUris) {
-                authorizedFolderUris.map { SameFolderTtmlFinder.extractFolderDisplayLabel(it) }
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
-                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f), RoundedCornerShape(18.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FolderOpen,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "資料夾掃描與自動配對",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = if (folderLabels.isEmpty()) {
-                                "直接添加音樂資料夾，自動掃描匯入音訊並配對同資料夾的 .ttml / .lrc 歌詞"
-                            } else {
-                                "已加入 ${folderLabels.size} 個資料夾：${folderLabels.joinToString("、")}"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (folderLabels.isNotEmpty() && !scanProgress.isScanning) {
-                        TextButton(
-                            onClick = onClearAuthorizedFolders,
-                            modifier = Modifier.testTag("clear_lyrics_folders_button"),
-                        ) {
-                            Text("清除")
-                        }
-                    }
-                }
-                if (scanProgress.isScanning) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(999.dp)),
-                        )
-                        Text(
-                            text = "正在掃描「${scanProgress.folderLabel}」… 已找到 ${scanProgress.foundAudio} 首，新增 ${scanProgress.addedTracks} 首",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onAuthorizeLyricsFolder,
-                        enabled = !scanProgress.isScanning,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("authorize_lyrics_folder_button"),
-                    ) {
-                        Icon(Icons.Rounded.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.size(6.dp))
-                        Text(if (folderLabels.isEmpty()) "添加並掃描資料夾" else "新增資料夾", maxLines = 1)
-                    }
-                    if (folderLabels.isNotEmpty()) {
-                        OutlinedButton(
-                            onClick = onRescanSameFolderTtml,
-                            enabled = !scanProgress.isScanning,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("rescan_same_folder_ttml_button"),
-                        ) {
-                            Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.size(6.dp))
-                            Text("重新掃描", maxLines = 1)
-                        }
-                    }
-                }
-            }
-        }
-
         item {
             Spacer(modifier = Modifier.height(4.dp))
             val fieldLabel = when (sortOption.field) {
@@ -947,10 +775,8 @@ fun LibraryScreen(
                             val lyricBadge = remember(track.ttmlXml, track.lyricsSource) {
                                 LyricFormatParser.detectLibraryBadgeLabel(track.ttmlXml, track.lyricsSource)
                             }
-                            if (lyricBadge != "無歌詞") {
+                            if (LyricFormatParser.isVisibleLibraryBadge(lyricBadge)) {
                                 TagPill(lyricBadge, accent)
-                            } else {
-                                TagPill("無歌詞", MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (audioQuality != null) {
                                 AudioQualityBadge(quality = audioQuality, compact = true, track = track)

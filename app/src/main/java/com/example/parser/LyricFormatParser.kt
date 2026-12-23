@@ -70,4 +70,12 @@ object LyricFormatParser {
             base
         }
     }
+
+    /**
+     * Library track lists only display embedded/external TTML badges; all other
+     * lyric labels ("無歌詞", "LRC逐字", "LRC逐行", etc.) are hidden.
+     */
+    fun isVisibleLibraryBadge(badgeLabel: String): Boolean {
+        return badgeLabel == "TTML" || badgeLabel == "外部·TTML"
+    }
 }

@@ -80,4 +80,6 @@
     <string name="backup_restore_success_message">已恢复 %1$d 首曲目与 %2$d 项设置。请重启播放器以应用所有更改。</string>
     <string name="backup_restart_now">立即重启播放器</string>
     <string name="backup_restart_later">稍后再说</string>
+    <string name="settings_auto_refresh_on_start_title">启动时自动刷新曲库</string>
+    <string name="settings_auto_refresh_on_start_desc">打开播放器时自动扫描媒体库以同步新增歌曲；关闭后仅通过手动扫描或下拉刷新更新</string>
 </resources>

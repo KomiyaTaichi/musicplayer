@@ -2,6 +2,10 @@
 
 一個用AI隨便搓著玩的音樂播放器！
 
+## 應用程式語言
+
+繁體中文 (單語言)
+
 ## 開源協議
 
 本專案採用 [MIT License](https://opensource.org/licenses/MIT) 開源協議發布。

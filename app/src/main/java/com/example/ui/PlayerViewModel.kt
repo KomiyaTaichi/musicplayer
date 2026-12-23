@@ -209,6 +209,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = false,
     )
 
+    val autoRefreshLibraryOnStart: StateFlow<Boolean> = styleRepository.autoRefreshLibraryOnStartFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = true,
+    )
+
     val toastFontSizeSp: StateFlow<Float> = styleRepository.toastFontSizeSpFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -1069,10 +1075,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun updateAutoRefreshLibraryOnStart(enabled: Boolean) {
+        viewModelScope.launch {
+            styleRepository.saveAutoRefreshLibraryOnStart(enabled)
+        }
+    }
+
     fun maybeAutoScanMediaStore() {
         if (hasAttemptedAutoMediaStoreScan) return
         hasAttemptedAutoMediaStoreScan = true
-        scanSystemMediaStore(silentIfNoNew = true)
+        viewModelScope.launch {
+            val enabled = styleRepository.autoRefreshLibraryOnStartFlow.first()
+            if (enabled) {
+                scanSystemMediaStore(silentIfNoNew = true)
+            }
+        }
     }
 
     fun refreshLibrary(canReadMediaStore: Boolean) {

@@ -92,6 +92,7 @@ class StylePreferencesRepository(private val context: Context) {
         val TOAST_FONT_SIZE_SP = floatPreferencesKey("toast_font_size_sp")
         val TOAST_DURATION_SEC = intPreferencesKey("toast_duration_sec")
         val CRASH_RECOVERY_ENABLED = booleanPreferencesKey("crash_recovery_enabled")
+        val AUTO_REFRESH_LIBRARY_ON_START = booleanPreferencesKey("auto_refresh_library_on_start")
     }
 
     val styleConfigFlow: Flow<LyricStyleConfig> = context.styleDataStore.data.map { prefs ->
@@ -343,6 +344,16 @@ class StylePreferencesRepository(private val context: Context) {
     suspend fun saveCrashRecoveryEnabled(enabled: Boolean) {
         context.styleDataStore.edit { prefs ->
             prefs[Keys.CRASH_RECOVERY_ENABLED] = enabled
+        }
+    }
+
+    val autoRefreshLibraryOnStartFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.AUTO_REFRESH_LIBRARY_ON_START] ?: true
+    }
+
+    suspend fun saveAutoRefreshLibraryOnStart(enabled: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.AUTO_REFRESH_LIBRARY_ON_START] = enabled
         }
     }
 

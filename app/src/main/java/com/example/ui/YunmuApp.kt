@@ -119,6 +119,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val audioDecoderMode by viewModel.audioDecoderMode.collectAsStateWithLifecycle()
     val replayGainEnabled by viewModel.replayGainEnabled.collectAsStateWithLifecycle()
+    val autoRefreshLibraryOnStart by viewModel.autoRefreshLibraryOnStart.collectAsStateWithLifecycle()
     val toastFontSizeSp by viewModel.toastFontSizeSp.collectAsStateWithLifecycle()
     val toastDurationSec by viewModel.toastDurationSec.collectAsStateWithLifecycle()
     val crashRecoveryEnabled by viewModel.crashRecoveryEnabled.collectAsStateWithLifecycle()
@@ -578,6 +579,8 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     onUpdateToastDurationSec = viewModel::updateToastDurationSec,
                                     crashRecoveryEnabled = crashRecoveryEnabled,
                                     onToggleCrashRecovery = viewModel::updateCrashRecoveryEnabled,
+                                    autoRefreshLibraryOnStart = autoRefreshLibraryOnStart,
+                                    onToggleAutoRefreshLibraryOnStart = viewModel::updateAutoRefreshLibraryOnStart,
                                     backupBusy = backupBusy,
                                     onExportBackup = {
                                         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -586,6 +589,26 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     onImportBackup = {
                                         backupImportPicker.launch(arrayOf("application/json", "*/*"))
                                     },
+                                    authorizedFolderUris = authorizedFolderUris,
+                                    scanProgressFlow = viewModel.folderScanProgress,
+                                    onScanSystemMediaStore = triggerMediaStoreScan,
+                                    onImportAudio = {
+                                        audioPicker.launch(arrayOf("audio/*"))
+                                    },
+                                    onImportTtmlForCurrent = {
+                                        ttmlPicker.launch(arrayOf("application/xml", "text/xml", "text/plain", "*/*"))
+                                    },
+                                    onPickCoverForCurrent = {
+                                        coverPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    onOpenTtmlEditor = { showTtmlInspector = true },
+                                    onAuthorizeLyricsFolder = {
+                                        lyricsFolderPicker.launch(null)
+                                    },
+                                    onRescanSameFolderTtml = viewModel::rescanAllAuthorizedFolders,
+                                    onClearAuthorizedFolders = viewModel::clearAuthorizedFolders,
                                 )
                             }
                         }
@@ -844,11 +867,24 @@ private fun LyriconHubPreviewHost(
     onUpdateToastDurationSec: (Int) -> Unit,
     crashRecoveryEnabled: Boolean,
     onToggleCrashRecovery: (Boolean) -> Unit,
+    autoRefreshLibraryOnStart: Boolean,
+    onToggleAutoRefreshLibraryOnStart: (Boolean) -> Unit,
     backupBusy: Boolean,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
+    authorizedFolderUris: Set<String>,
+    scanProgressFlow: kotlinx.coroutines.flow.StateFlow<FolderScanProgress>,
+    onScanSystemMediaStore: () -> Unit,
+    onImportAudio: () -> Unit,
+    onImportTtmlForCurrent: () -> Unit,
+    onPickCoverForCurrent: () -> Unit,
+    onOpenTtmlEditor: () -> Unit,
+    onAuthorizeLyricsFolder: () -> Unit,
+    onRescanSameFolderTtml: () -> Unit,
+    onClearAuthorizedFolders: () -> Unit,
 ) {
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    val scanProgress by scanProgressFlow.collectAsStateWithLifecycle()
     val adjustedPreviewPos = (positionMs + styleConfig.lyricOffsetMs).coerceAtLeast(0L)
     val activeGap = remember(document, adjustedPreviewPos) {
         document?.findActiveGap(adjustedPreviewPos)
@@ -886,9 +922,21 @@ private fun LyriconHubPreviewHost(
         onUpdateToastDurationSec = onUpdateToastDurationSec,
         crashRecoveryEnabled = crashRecoveryEnabled,
         onToggleCrashRecovery = onToggleCrashRecovery,
+        autoRefreshLibraryOnStart = autoRefreshLibraryOnStart,
+        onToggleAutoRefreshLibraryOnStart = onToggleAutoRefreshLibraryOnStart,
         backupBusy = backupBusy,
         onExportBackup = onExportBackup,
         onImportBackup = onImportBackup,
+        authorizedFolderUris = authorizedFolderUris,
+        scanProgress = scanProgress,
+        onScanSystemMediaStore = onScanSystemMediaStore,
+        onImportAudio = onImportAudio,
+        onImportTtmlForCurrent = onImportTtmlForCurrent,
+        onPickCoverForCurrent = onPickCoverForCurrent,
+        onOpenTtmlEditor = onOpenTtmlEditor,
+        onAuthorizeLyricsFolder = onAuthorizeLyricsFolder,
+        onRescanSameFolderTtml = onRescanSameFolderTtml,
+        onClearAuthorizedFolders = onClearAuthorizedFolders,
     )
 }
 

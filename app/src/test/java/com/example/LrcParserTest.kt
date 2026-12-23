@@ -153,5 +153,12 @@ class LrcParserTest {
         assertEquals("外部·TTML", LyricFormatParser.detectLibraryBadgeLabel(ttml, com.example.model.TrackItem.LYRICS_SOURCE_EXTERNAL))
         assertEquals("外部·LRC逐字", LyricFormatParser.detectLibraryBadgeLabel(elrc, "external"))
         assertEquals("外部·LRC逐行", LyricFormatParser.detectLibraryBadgeLabel(lrc, com.example.model.TrackItem.LYRICS_SOURCE_EXTERNAL))
+        assertTrue(LyricFormatParser.isVisibleLibraryBadge("TTML"))
+        assertTrue(LyricFormatParser.isVisibleLibraryBadge("外部·TTML"))
+        assertFalse(LyricFormatParser.isVisibleLibraryBadge("LRC逐字"))
+        assertFalse(LyricFormatParser.isVisibleLibraryBadge("外部·LRC逐字"))
+        assertFalse(LyricFormatParser.isVisibleLibraryBadge("LRC逐行"))
+        assertFalse(LyricFormatParser.isVisibleLibraryBadge("外部·LRC逐行"))
+        assertFalse(LyricFormatParser.isVisibleLibraryBadge("無歌詞"))
     }
 }

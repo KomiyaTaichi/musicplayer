@@ -80,4 +80,6 @@
     <string name="backup_restore_success_message">Restored %1$d tracks and %2$d settings. Please restart the player to apply all changes.</string>
     <string name="backup_restart_now">Restart Now</string>
     <string name="backup_restart_later">Later</string>
+    <string name="settings_auto_refresh_on_start_title">Auto-Refresh Library on Launch</string>
+    <string name="settings_auto_refresh_on_start_desc">Automatically scan MediaStore for new tracks on startup; turn off to refresh manually only</string>
 </resources>
