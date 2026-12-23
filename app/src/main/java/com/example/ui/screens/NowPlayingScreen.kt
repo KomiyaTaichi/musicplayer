@@ -163,15 +163,15 @@ fun NowPlayingScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(
-                        horizontal = if (isCompactHeight) 16.dp else 24.dp,
+                        horizontal = if (isCompactHeight) 12.dp else 24.dp,
                         vertical = if (isCompactHeight) 8.dp else 16.dp,
                     ),
-                horizontalArrangement = Arrangement.spacedBy(if (isCompactHeight) 20.dp else 28.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompactHeight) 16.dp else 28.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(
                     modifier = Modifier
-                        .weight(0.44f)
+                        .weight(0.293f)
                         .fillMaxHeight(),
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -185,7 +185,7 @@ fun NowPlayingScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         val coverSize = minOf(
-                            maxWidth * 0.67f,
+                            maxWidth * 0.80f,
                             (maxHeight - 8.dp).coerceAtLeast(64.dp),
                             214.dp,
                         ).coerceAtLeast(64.dp)
@@ -243,7 +243,7 @@ fun NowPlayingScreen(
                     onOpenImporter = onOpenTtmlInspector,
                     resolvedPalette = palette,
                     modifier = Modifier
-                        .weight(0.56f)
+                        .weight(0.707f)
                         .fillMaxHeight(),
                 )
             }

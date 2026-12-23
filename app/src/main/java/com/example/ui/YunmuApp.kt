@@ -18,13 +18,10 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import android.app.Activity
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -32,7 +29,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -47,12 +43,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -374,110 +366,65 @@ fun YunmuApp(viewModel: PlayerViewModel) {
             dimForDarkMode = isDarkTheme,
         )
 
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useRail = maxWidth >= 700.dp
-
-            Scaffold(
-                containerColor = Color.Transparent,
-                contentWindowInsets = if (useRail) {
-                    WindowInsets(0)
-                } else {
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-                },
-                snackbarHost = {
-                    if (!showMvMode) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (useRail) {
-                                        Modifier.windowInsetsPadding(
-                                            WindowInsets.safeDrawing.only(
-                                                WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
-                                            )
-                                        )
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .padding(bottom = 8.dp),
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
-                            CompactToastBanner(
-                                visible = activeToastText != null,
-                                text = lastToastText,
-                                fontSizeSp = toastFontSizeSp,
-                                isDarkTheme = isDarkTheme,
-                            )
-                        }
-                    }
-                },
-                bottomBar = {
-                    if (!useRail) {
-                        YunmuNavigationBar(
-                            current = destination,
-                            accent = palette.activeStart,
-                            onSelect = onSelectDestination,
-                        )
-                    }
-                },
-            ) { innerPadding ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(if (useRail) Modifier else Modifier.padding(innerPadding)),
-                ) {
-                    if (useRail) {
-                        YunmuNavigationRail(
-                            current = destination,
-                            accent = palette.activeStart,
-                            onSelect = onSelectDestination,
-                            modifier = Modifier.fillMaxHeight(),
-                        )
-                    }
-
-                    AnimatedContent(
-                        targetState = destination,
-                        transitionSpec = {
-                            val forward = targetState.ordinal >= initialState.ordinal
-                            if (forward) {
-                                (slideInHorizontally(
-                                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-                                ) { it / 6 } + fadeIn(
-                                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                                )) togetherWith (slideOutHorizontally(
-                                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-                                ) { -it / 8 } + fadeOut(
-                                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                                ))
-                            } else {
-                                (slideInHorizontally(
-                                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-                                ) { -it / 6 } + fadeIn(
-                                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                                )) togetherWith (slideOutHorizontally(
-                                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-                                ) { it / 8 } + fadeOut(
-                                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                                ))
-                            }
-                        },
-                        label = "nav_content",
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            snackbarHost = {
+                if (!showMvMode) {
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .then(
-                                if (useRail) {
-                                    Modifier.windowInsetsPadding(
-                                        WindowInsets.safeDrawing.only(
-                                            WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom
-                                        )
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            ),
-                    ) { dest ->
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        CompactToastBanner(
+                            visible = activeToastText != null,
+                            text = lastToastText,
+                            fontSizeSp = toastFontSizeSp,
+                            isDarkTheme = isDarkTheme,
+                        )
+                    }
+                }
+            },
+            bottomBar = {
+                YunmuNavigationBar(
+                    current = destination,
+                    accent = palette.activeStart,
+                    onSelect = onSelectDestination,
+                )
+            },
+        ) { innerPadding ->
+            AnimatedContent(
+                targetState = destination,
+                transitionSpec = {
+                    val forward = targetState.ordinal >= initialState.ordinal
+                    if (forward) {
+                        (slideInHorizontally(
+                            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                        ) { it / 6 } + fadeIn(
+                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                        )) togetherWith (slideOutHorizontally(
+                            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                        ) { -it / 8 } + fadeOut(
+                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                        ))
+                    } else {
+                        (slideInHorizontally(
+                            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                        ) { -it / 6 } + fadeIn(
+                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                        )) togetherWith (slideOutHorizontally(
+                            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                        ) { it / 8 } + fadeOut(
+                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                        ))
+                    }
+                },
+                label = "nav_content",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) { dest ->
                         when (dest) {
                             AppDestination.PLAYER -> {
                                 NowPlayingScreen(
@@ -620,8 +567,6 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                 )
                             }
                         }
-                    }
-                }
             }
         }
 
@@ -833,7 +778,9 @@ private fun YunmuNavigationBar(
         NavigationBar(
             containerColor = containerColor,
             tonalElevation = 0.dp,
-            windowInsets = NavigationBarDefaults.windowInsets,
+            windowInsets = WindowInsets.safeDrawing.only(
+                WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+            ),
         ) {
             val colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = selectedColor,
@@ -883,73 +830,6 @@ private fun YunmuNavigationBar(
                 modifier = Modifier.testTag("nav_lyricon_tab"),
             )
         }
-    }
-}
-
-@Composable
-private fun YunmuNavigationRail(
-    current: AppDestination,
-    accent: Color,
-    onSelect: (AppDestination) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val isDark = LocalIsDarkTheme.current
-    val containerColor = if (isDark) Color.Black else Color.White
-    val selectedColor = if (isDark) accent else Color.Black
-    val indicatorColor = if (isDark) accent.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.10f)
-    val unselectedColor = if (isDark) Color.White.copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.60f)
-
-    NavigationRail(
-        containerColor = containerColor,
-        windowInsets = WindowInsets.safeDrawing.only(
-            WindowInsetsSides.Start + WindowInsetsSides.Top + WindowInsetsSides.Bottom
-        ),
-        modifier = modifier,
-    ) {
-        val colors = NavigationRailItemDefaults.colors(
-            selectedIconColor = selectedColor,
-            selectedTextColor = selectedColor,
-            indicatorColor = indicatorColor,
-            unselectedIconColor = unselectedColor,
-            unselectedTextColor = unselectedColor,
-        )
-
-        NavigationRailItem(
-            selected = current == AppDestination.PLAYER,
-            onClick = { onSelect(AppDestination.PLAYER) },
-            icon = {
-                Icon(
-                    imageVector = if (current == AppDestination.PLAYER) Icons.Rounded.MusicNote else Icons.Outlined.MusicNote,
-                    contentDescription = stringResource(R.string.nav_player),
-                )
-            },
-            label = { Text(stringResource(R.string.nav_player)) },
-            colors = colors,
-        )
-        NavigationRailItem(
-            selected = current == AppDestination.LIBRARY,
-            onClick = { onSelect(AppDestination.LIBRARY) },
-            icon = {
-                Icon(
-                    imageVector = if (current == AppDestination.LIBRARY) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic,
-                    contentDescription = stringResource(R.string.nav_library),
-                )
-            },
-            label = { Text(stringResource(R.string.nav_library)) },
-            colors = colors,
-        )
-        NavigationRailItem(
-            selected = current == AppDestination.LYRICON,
-            onClick = { onSelect(AppDestination.LYRICON) },
-            icon = {
-                Icon(
-                    imageVector = if (current == AppDestination.LYRICON) Icons.Rounded.Settings else Icons.Outlined.Settings,
-                    contentDescription = stringResource(R.string.nav_lyricon),
-                )
-            },
-            label = { Text(stringResource(R.string.nav_lyricon)) },
-            colors = colors,
-        )
     }
 }
 
