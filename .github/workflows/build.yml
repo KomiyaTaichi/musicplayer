@@ -5,9 +5,15 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+concurrency:
+  group: build-release-preview
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: 檢出程式碼
         uses: actions/checkout@v4
@@ -93,3 +99,33 @@ jobs:
         with:
           name: app-release
           path: app/build/outputs/apk/release/app-release.apk
+
+      - name: 準備預覽版資訊並更新標籤
+        shell: bash
+        run: |
+          BUILD_DATE="$(TZ=Asia/Taipei date +%Y%m%d)"
+          BUILD_TIME="$(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M UTC+8')"
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          echo "BUILD_VERSION=v1.1.${BUILD_DATE}" >> "$GITHUB_ENV"
+          echo "BUILD_TIME=${BUILD_TIME}" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=${SHORT_SHA}" >> "$GITHUB_ENV"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f preview HEAD
+          git push -f origin preview
+
+      - name: 發布至滾動預覽版 Release (Pre-release)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: preview
+          name: "預覽版 Preview (${{ env.BUILD_VERSION }} #${{ github.run_number }})"
+          prerelease: true
+          make_latest: false
+          body: |
+            此版本為每次推送至 `main`/`master` 後自動構建並覆蓋更新的**滾動預覽版**。
+
+            - 版本號：`${{ env.BUILD_VERSION }}`
+            - 構建編號：`#${{ github.run_number }}`
+            - 提交版本：`${{ env.SHORT_SHA }}`
+            - 構建時間：`${{ env.BUILD_TIME }}`
+          files: app/build/outputs/apk/release/app-release.apk
