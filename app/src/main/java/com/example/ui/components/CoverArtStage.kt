@@ -15,6 +15,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -243,7 +244,7 @@ private fun CoverImageContent(
 fun HeroCoverStage(
     track: TrackItem,
     isPlaying: Boolean,
-    onTapCover: () -> Unit,
+    onTapCover: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     onLongPressCover: (() -> Unit)? = null,
     cornerRadius: Dp = 28.dp,
@@ -311,14 +312,30 @@ fun HeroCoverStage(
                 translationY = floatPhaseY * maxFloatOffsetPx * floatAmplitude
                 rotationZ = floatPhaseRot * 0.7f * floatAmplitude
             }
-            .combinedClickable(
-                onClick = onTapCover,
-                onLongClick = if (onLongPressCover != null) {
-                    {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onLongPressCover()
-                    }
-                } else null,
+            .then(
+                if (onTapCover != null) {
+                    Modifier.combinedClickable(
+                        onClick = onTapCover,
+                        onLongClick = if (onLongPressCover != null) {
+                            {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onLongPressCover()
+                            }
+                        } else null,
+                    )
+                } else if (onLongPressCover != null) {
+                    Modifier.combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                        onLongClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongPressCover()
+                        },
+                    )
+                } else {
+                    Modifier
+                }
             )
             .testTag("hero_album_cover"),
         contentAlignment = Alignment.Center,

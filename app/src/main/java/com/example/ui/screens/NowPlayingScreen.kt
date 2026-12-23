@@ -328,7 +328,6 @@ fun NowPlayingScreen(
                             HeroCoverStage(
                                 track = track,
                                 isPlaying = isPlaying,
-                                onTapCover = onToggleView,
                                 onLongPressCover = { showCoverPreview = true },
                             )
 
