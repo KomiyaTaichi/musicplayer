@@ -22,3 +22,11 @@
 
 # Media3 DefaultRenderersFactory loads FfmpegAudioRenderer via reflection
 -keep class androidx.media3.decoder.ffmpeg.** { *; }
+
+# Keep Lyricon Provider SDK models and IPC interfaces for status-bar lyric sync
+-keep class io.github.proify.lyricon.** { *; }
+-dontwarn io.github.proify.lyricon.**
+
+# Keep readable line numbers in crash stack traces
+-keepattributes SourceFile,LineNumberTable
+
