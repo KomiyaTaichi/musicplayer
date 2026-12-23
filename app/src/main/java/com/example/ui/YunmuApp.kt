@@ -373,11 +373,26 @@ fun YunmuApp(viewModel: PlayerViewModel) {
 
             Scaffold(
                 containerColor = Color.Transparent,
-                contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                contentWindowInsets = if (useRail) {
+                    WindowInsets(0)
+                } else {
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                },
                 snackbarHost = {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .then(
+                                if (useRail) {
+                                    Modifier.windowInsetsPadding(
+                                        WindowInsets.safeDrawing.only(
+                                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                                        )
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .padding(bottom = 8.dp),
                         contentAlignment = Alignment.BottomCenter,
                     ) {
@@ -431,16 +446,14 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding),
+                        .then(if (useRail) Modifier else Modifier.padding(innerPadding)),
                 ) {
                     if (useRail) {
                         YunmuNavigationRail(
                             current = destination,
                             accent = palette.activeStart,
                             onSelect = onSelectDestination,
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .windowInsetsPadding(WindowInsets(0)),
+                            modifier = Modifier.fillMaxHeight(),
                         )
                     }
 
@@ -473,7 +486,18 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                         label = "nav_content",
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight(),
+                            .fillMaxHeight()
+                            .then(
+                                if (useRail) {
+                                    Modifier.windowInsetsPadding(
+                                        WindowInsets.safeDrawing.only(
+                                            WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom
+                                        )
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            ),
                     ) { dest ->
                         when (dest) {
                             AppDestination.PLAYER -> {
@@ -797,6 +821,9 @@ private fun YunmuNavigationRail(
 
     NavigationRail(
         containerColor = containerColor,
+        windowInsets = WindowInsets.safeDrawing.only(
+            WindowInsetsSides.Start + WindowInsetsSides.Top + WindowInsetsSides.Bottom
+        ),
         modifier = modifier,
     ) {
         val colors = NavigationRailItemDefaults.colors(

@@ -152,11 +152,15 @@ fun NowPlayingScreen(
         }
 
         if (isExpanded) {
+            val isCompactHeight = maxHeight < 500.dp
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                    .padding(
+                        horizontal = if (isCompactHeight) 16.dp else 24.dp,
+                        vertical = if (isCompactHeight) 8.dp else 16.dp,
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompactHeight) 20.dp else 28.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(
@@ -166,17 +170,29 @@ fun NowPlayingScreen(
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 8.dp))
 
-                    HeroCoverStage(
-                        track = track,
-                        isPlaying = isPlaying,
-                        onTapCover = onPlayPause,
-                        onLongPressCover = { showCoverPreview = true },
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val coverSize = minOf(
+                            maxWidth * 0.67f,
+                            (maxHeight - 8.dp).coerceAtLeast(64.dp),
+                            214.dp,
+                        ).coerceAtLeast(64.dp)
+                        HeroCoverStage(
+                            track = track,
+                            isPlaying = isPlaying,
+                            onLongPressCover = { showCoverPreview = true },
+                            cornerRadius = (coverSize * 0.12f).coerceIn(14.dp, 24.dp),
+                            modifier = Modifier.size(coverSize),
+                        )
+                    }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 12.dp))
 
                     TrackMetadataHeader(
                         track = track,
