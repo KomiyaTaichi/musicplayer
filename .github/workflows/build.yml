@@ -9,6 +9,9 @@ concurrency:
   group: build-release-preview
   cancel-in-progress: true
 
+env:
+  MAX_PREVIEW_APKS: 5
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -100,32 +103,153 @@ jobs:
           name: app-release
           path: app/build/outputs/apk/release/app-release.apk
 
-      - name: 準備預覽版資訊並更新標籤
+      - name: 準備預覽版資訊、命名 APK 並更新標籤
         shell: bash
         run: |
           BUILD_DATE="$(TZ=Asia/Taipei date +%Y%m%d)"
-          BUILD_TIME="$(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M UTC+8')"
+          BUILD_STAMP="$(TZ=Asia/Taipei date +%Y%m%d-%H%M%S)"
+          BUILD_TIME="$(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M:%S UTC+8')"
           SHORT_SHA="$(git rev-parse --short HEAD)"
+          APK_NAME="app-release-${BUILD_STAMP}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "${APK_NAME}"
           echo "BUILD_VERSION=v1.1.${BUILD_DATE}" >> "$GITHUB_ENV"
           echo "BUILD_TIME=${BUILD_TIME}" >> "$GITHUB_ENV"
           echo "SHORT_SHA=${SHORT_SHA}" >> "$GITHUB_ENV"
+          echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -f preview HEAD
           git push -f origin preview
 
-      - name: 發布至滾動預覽版 Release (Pre-release)
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: preview
-          name: "預覽版 Preview (${{ env.BUILD_VERSION }} #${{ github.run_number }})"
-          prerelease: true
-          make_latest: false
-          body: |
-            此版本為每次推送至 `main`/`master` 後自動構建並覆蓋更新的**滾動預覽版**。
+      - name: 重新發布滾動預覽版 Release（置頂並保留最新 ${{ env.MAX_PREVIEW_APKS }} 個 APK）
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf prev_apks preview_release.json preview_err.txt preview_notes.md keep_names.txt
+          mkdir -p prev_apks
 
-            - 版本號：`${{ env.BUILD_VERSION }}`
-            - 構建編號：`#${{ github.run_number }}`
-            - 提交版本：`${{ env.SHORT_SHA }}`
-            - 構建時間：`${{ env.BUILD_TIME }}`
-          files: app/build/outputs/apk/release/app-release.apk
+          if gh release view preview --json body,assets > preview_release.json 2> preview_err.txt; then
+            HAS_EXISTING="true"
+          elif grep -qi "release not found" preview_err.txt; then
+            echo '{"body":"","assets":[]}' > preview_release.json
+            HAS_EXISTING="false"
+          else
+            cat preview_err.txt >&2
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import re
+
+          max_keep = int(os.environ.get("MAX_PREVIEW_APKS", "5"))
+          apk_name = os.environ["APK_NAME"]
+          build_version = os.environ["BUILD_VERSION"]
+          run_number = os.environ["GITHUB_RUN_NUMBER"]
+          short_sha = os.environ["SHORT_SHA"]
+          build_time = os.environ["BUILD_TIME"]
+
+          with open("preview_release.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+
+          old_body = data.get("body") or ""
+          assets = data.get("assets") or []
+          apk_pattern = re.compile(r"^app-release-(\d{8}-\d{6})\.apk$")
+
+          # Deduplicate existing APK assets (excluding current filename) and sort newest first by filename timestamp
+          existing_by_name = {}
+          for asset in assets:
+              name = asset.get("name", "")
+              m = apk_pattern.match(name)
+              if m and name != apk_name:
+                  existing_by_name[name] = (m.group(1), asset)
+
+          keep_old = sorted(
+              existing_by_name.values(),
+              key=lambda item: item[0],
+              reverse=True,
+          )[:max(0, max_keep - 1)]
+
+          with open("keep_names.txt", "w", encoding="utf-8") as f:
+              for _, asset in keep_old:
+                  f.write(asset["name"] + "\n")
+
+          # Parse existing table rows keyed by filename so prior build metadata is preserved
+          rows_by_name = {}
+          row_pattern = re.compile(r"^\|\s*`?(app-release-\d{8}-\d{6}\.apk)`?\s*\|.*\|$")
+          for line in old_body.splitlines():
+              m = row_pattern.match(line.strip())
+              if m:
+                  rows_by_name[m.group(1)] = line.strip()
+
+          # Always refresh/insert the current build row
+          rows_by_name[apk_name] = (
+              f"| `{apk_name}` | `{build_version}` | `#{run_number}` | `{short_sha}` | `{build_time}` |"
+          )
+
+          current_stamp = apk_pattern.match(apk_name).group(1)
+          combined = [(current_stamp, {"name": apk_name, "createdAt": ""})] + keep_old
+          combined.sort(key=lambda item: item[0], reverse=True)
+
+          tz_taipei = datetime.timezone(datetime.timedelta(hours=8))
+          final_rows = []
+          for _, asset in combined:
+              name = asset["name"]
+              if name in rows_by_name:
+                  final_rows.append(rows_by_name[name])
+              else:
+                  created_raw = asset.get("createdAt", "")
+                  try:
+                      dt = datetime.datetime.fromisoformat(created_raw.replace("Z", "+00:00")).astimezone(tz_taipei)
+                      fallback_time = dt.strftime("%Y-%m-%d %H:%M:%S UTC+8")
+                      fallback_date = dt.strftime("%Y%m%d")
+                      fallback_ver = f"`v1.1.{fallback_date}`"
+                  except ValueError:
+                      fallback_time = created_raw or "-"
+                      fallback_ver = "-"
+                  final_rows.append(f"| `{name}` | {fallback_ver} | - | - | `{fallback_time}` |")
+
+          lines = [
+              f"此版本為每次推送至 `main`/`master` 後自動構建的**預覽版**，保留最新 `{max_keep}` 個帶構建時間戳記的 APK（不影響 APK 內部版本號）。",
+              "",
+              "### 已保留的構建版本",
+              "",
+              "| 檔名 | 版本號 | 構建編號 | 提交版本 | 構建時間 |",
+              "| --- | --- | --- | --- | --- |",
+              *final_rows,
+          ]
+          with open("preview_notes.md", "w", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          PY
+
+          ASSET_FILES=("${APK_NAME}")
+          if [ -s keep_names.txt ]; then
+            while IFS= read -r old_name; do
+              [ -z "$old_name" ] && continue
+              echo "Downloading retained preview asset: $old_name"
+              gh release download preview --pattern "$old_name" --dir prev_apks --clobber
+              if [ ! -s "prev_apks/${old_name}" ]; then
+                echo "::error::Failed to download retained asset: ${old_name}"
+                exit 1
+              fi
+              ASSET_FILES+=("prev_apks/${old_name}")
+            done < keep_names.txt
+          fi
+
+          # Delete and recreate so GitHub assigns a fresh published_at timestamp (moving preview to the top)
+          if [ "$HAS_EXISTING" = "true" ]; then
+            gh release delete preview --yes
+          fi
+
+          gh release create preview "${ASSET_FILES[@]}" \
+            --verify-tag \
+            --prerelease \
+            --latest=false \
+            --title "預覽版 Preview (${BUILD_VERSION} #${GITHUB_RUN_NUMBER})" \
+            --notes-file preview_notes.md
+
+          rm -rf prev_apks preview_release.json preview_err.txt preview_notes.md keep_names.txt
