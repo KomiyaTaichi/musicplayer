@@ -72,13 +72,19 @@ fun LyricStyleSheet(
     resolvedPalette: LyricThemePalette? = null,
     miniResolvedPalette: LyricThemePalette? = null,
     initialMiniTab: Boolean = false,
+    showMiniLyricsSettings: Boolean = true,
     onCommitStyle: () -> Unit = {},
 ) {
     val isDark = LocalIsDarkTheme.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var activeTab by remember { mutableStateOf(if (initialMiniTab) StyleSheetTab.MINI_LYRICS else StyleSheetTab.FULL_LYRICS) }
+    var activeTab by remember {
+        mutableStateOf(
+            if (showMiniLyricsSettings && initialMiniTab) StyleSheetTab.MINI_LYRICS else StyleSheetTab.FULL_LYRICS
+        )
+    }
+    val effectiveTab = if (showMiniLyricsSettings) activeTab else StyleSheetTab.FULL_LYRICS
 
-    val activePalette = when (activeTab) {
+    val activePalette = when (effectiveTab) {
         StyleSheetTab.FULL_LYRICS -> resolvedPalette ?: LyricStylePresets.byId(config.preset)
         StyleSheetTab.MINI_LYRICS -> {
             if (config.miniFollowFullStyle) {
@@ -122,7 +128,7 @@ fun LyricStyleSheet(
                 }
                 TextButton(
                     onClick = {
-                        if (activeTab == StyleSheetTab.MINI_LYRICS) {
+                        if (effectiveTab == StyleSheetTab.MINI_LYRICS) {
                             onUpdate(
                                 config.copy(
                                     miniFollowFullStyle = true,
@@ -136,18 +142,20 @@ fun LyricStyleSheet(
                     },
                     modifier = Modifier.testTag("reset_style_button"),
                 ) {
-                    Text(if (activeTab == StyleSheetTab.MINI_LYRICS) "重置迷你" else "重置")
+                    Text(if (effectiveTab == StyleSheetTab.MINI_LYRICS) "重置迷你" else "重置")
                 }
             }
 
-            // Segmented tab selector: Lyrics Page vs Mini Lyrics (Cover Page)
-            StyleTabSelector(
-                activeTab = activeTab,
-                accent = accent,
-                onSelectTab = { activeTab = it },
-            )
+            // Segmented tab selector: hidden in landscape/expanded mode where no mini lyrics exist
+            if (showMiniLyricsSettings) {
+                StyleTabSelector(
+                    activeTab = effectiveTab,
+                    accent = accent,
+                    onSelectTab = { activeTab = it },
+                )
+            }
 
-            when (activeTab) {
+            when (effectiveTab) {
                 StyleSheetTab.FULL_LYRICS -> {
                     LyricVisualStyleEditor(
                         style = config.extractFullVisualStyle(),

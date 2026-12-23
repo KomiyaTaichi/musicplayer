@@ -56,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -380,14 +381,19 @@ fun DynamicLyricsView(
                             this.translationY = lineTranslationY
                             transformOrigin = TransformOrigin(pivotX, 0.5f)
                         }
-                        .then(if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier)
-                        .clip(RoundedCornerShape(16.dp))
+                        .then(
+                            if (blurRadius > 0.dp) {
+                                Modifier.blur(blurRadius, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                            } else {
+                                Modifier
+                            }
+                        )
                         .clickable {
                             isUserScrolling = false
                             val handler = onTapLineOverride ?: onSeekToLine
                             handler(line.startMs)
                         }
-                        .padding(horizontal = if (compactMode) 2.dp else 8.dp, vertical = if (compactMode) 4.dp else 6.dp)
+                        .padding(horizontal = if (compactMode) 2.dp else 8.dp, vertical = if (compactMode) 6.dp else 8.dp)
                         .testTag(if (compactMode) "cover_lyric_line_$index" else "lyric_line_$index"),
                 ) {
                     if (showSongPartHeader) {

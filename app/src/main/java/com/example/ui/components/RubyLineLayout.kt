@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -605,7 +606,7 @@ private fun BaseTextToken(
         TextStyle(
             brush = sweepBrush,
             fontSize = baseFontSize,
-            lineHeight = (baseFontSize.value * 1.24f).sp,
+            lineHeight = TextUnit.Unspecified,
             fontWeight = fontWeight,
             shadow = baseShadow,
         )
@@ -613,7 +614,7 @@ private fun BaseTextToken(
         TextStyle(
             color = solidActiveColor,
             fontSize = baseFontSize,
-            lineHeight = (baseFontSize.value * 1.24f).sp,
+            lineHeight = TextUnit.Unspecified,
             fontWeight = fontWeight,
             shadow = baseShadow,
         )
@@ -622,7 +623,7 @@ private fun BaseTextToken(
             TextStyle(
                 color = solidActiveColor,
                 fontSize = baseFontSize,
-                lineHeight = (baseFontSize.value * 1.24f).sp,
+                lineHeight = TextUnit.Unspecified,
                 fontWeight = fontWeight,
             )
         }
@@ -631,7 +632,7 @@ private fun BaseTextToken(
             TextStyle(
                 color = staticInactiveColor,
                 fontSize = baseFontSize,
-                lineHeight = (baseFontSize.value * 1.24f).sp,
+                lineHeight = TextUnit.Unspecified,
                 fontWeight = fontWeight,
             )
         }
@@ -643,6 +644,7 @@ private fun BaseTextToken(
         textAlign = TextAlign.Center,
         maxLines = 1,
         softWrap = false,
+        overflow = TextOverflow.Visible,
         modifier = modifier,
     )
 }
@@ -669,7 +671,7 @@ private fun RubyAnnotationText(
             text = " ",
             color = Color.Transparent,
             fontSize = rubyFontSize,
-            lineHeight = (rubyFontSize.value * 1.15f).sp,
+            lineHeight = TextUnit.Unspecified,
             textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false,
@@ -716,14 +718,14 @@ private fun RubyAnnotationText(
         isActiveLine && rubySweepBrush != null -> TextStyle(
             brush = rubySweepBrush,
             fontSize = rubyFontSize,
-            lineHeight = (rubyFontSize.value * 1.15f).sp,
+            lineHeight = TextUnit.Unspecified,
             fontWeight = FontWeight.SemiBold,
             shadow = rubyShadow,
         )
         else -> TextStyle(
             color = rubySolidColor,
             fontSize = rubyFontSize,
-            lineHeight = (rubyFontSize.value * 1.15f).sp,
+            lineHeight = TextUnit.Unspecified,
             fontWeight = if (isActiveLine && (progress > 0f || !karaokeSweep)) FontWeight.SemiBold else FontWeight.Normal,
             shadow = rubyShadow,
         )
@@ -733,8 +735,9 @@ private fun RubyAnnotationText(
         text = text,
         style = style,
         textAlign = TextAlign.Center,
-        maxLines = 1,
-        softWrap = false,
+        maxLines = Int.MAX_VALUE,
+        softWrap = true,
+        overflow = TextOverflow.Visible,
         modifier = Modifier.padding(horizontal = 1.dp),
     )
 }

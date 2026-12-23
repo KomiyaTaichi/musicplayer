@@ -19,6 +19,7 @@ import androidx.compose.animation.togetherWith
 import android.app.Activity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -571,19 +572,23 @@ fun YunmuApp(viewModel: PlayerViewModel) {
         }
 
         if (showStyleSheet) {
-            LyricStyleSheet(
-                config = styleConfig,
-                onUpdate = viewModel::updateStyleConfig,
-                onReset = viewModel::resetStyleConfig,
-                onDismiss = {
-                    viewModel.flushStyleConfig()
-                    showStyleSheet = false
-                },
-                resolvedPalette = palette,
-                miniResolvedPalette = miniPalette,
-                initialMiniTab = !showingLyrics,
-                onCommitStyle = viewModel::flushStyleConfig,
-            )
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val showMiniLyricsSettings = maxWidth < 700.dp
+                LyricStyleSheet(
+                    config = styleConfig,
+                    onUpdate = viewModel::updateStyleConfig,
+                    onReset = viewModel::resetStyleConfig,
+                    onDismiss = {
+                        viewModel.flushStyleConfig()
+                        showStyleSheet = false
+                    },
+                    resolvedPalette = palette,
+                    miniResolvedPalette = miniPalette,
+                    initialMiniTab = showMiniLyricsSettings && !showingLyrics,
+                    showMiniLyricsSettings = showMiniLyricsSettings,
+                    onCommitStyle = viewModel::flushStyleConfig,
+                )
+            }
         }
 
         if (showTtmlInspector) {

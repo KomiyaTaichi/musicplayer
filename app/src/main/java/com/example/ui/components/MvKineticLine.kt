@@ -3,48 +3,43 @@ package com.example.ui.components
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.LyricLine
-import com.example.model.LyricSegment
 import com.example.model.LyricThemePalette
 import com.example.model.RubyPosition
-import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 
 internal fun computeMvOverlapScale(activeLineCount: Int): Float = when {
     activeLineCount <= 1 -> 1.0f
-    activeLineCount == 2 -> 0.72f
-    activeLineCount == 3 -> 0.58f
-    else -> (1.72f / activeLineCount.toFloat()).coerceIn(0.42f, 0.58f)
+    activeLineCount == 2 -> 0.74f
+    activeLineCount == 3 -> 0.60f
+    else -> (1.76f / activeLineCount.toFloat()).coerceIn(0.44f, 0.60f)
 }
 
 internal fun computeMvLineLengthScale(plainText: String): Float {
@@ -60,14 +55,34 @@ internal fun computeMvLineLengthScale(plainText: String): Float {
     }
 }
 
+private fun easeOutCubic(t: Float): Float {
+    val inv = (1f - t.coerceIn(0f, 1f))
+    return 1f - inv * inv * inv
+}
+
+private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
+    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
 /**
- * High-impact cinema MV subtitle renderer featuring:
- * - Multi-stop blazing neon gradient sweep with incandescent white-hot leading cursor
- * - Double-layered colored bloom shadow on active & sustained syllables
- * - Pronounced elastic lift & scale bloom per character/English word
- * - Smooth line-level sweep fallback when a song lacks word timing
- * - Luminous vocal progress underline with a riding spark dot
- * - Automatic proportional shrinking when overlapping/duet lines play simultaneously
+ * Softens an album palette color toward warm ivory white so fullscreen cinema lyrics
+ * stay cohesive and refined regardless of how saturated the cover art is.
+ */
+internal fun softenMvTint(color: Color, whiteMix: Float = 0.58f): Color {
+    return lerp(color, Color(0xFFFDFDFF), whiteMix.coerceIn(0f, 1f))
+}
+
+/**
+ * Cinema-grade MV subtitle renderer inspired by editorial lyric films:
+ * - Pure alabaster white / warm pearl ink with a subtle kiss of the song's album tint
+ *   (no garish neon stripes or harsh karaoke cutter edges).
+ * - Organic per-syllable luminous unfold: each syllable glides smoothly up into a crisp
+ *   shared baseline, blooms from misty translucent pearl into luminous white, and breathes
+ *   gently during sustained notes.
+ * - Ruby annotations share the exact same color, soft feathered veil, glow pulse, and
+ *   kinetic motion as their base characters.
+ * - Clean negative space without cluttered neon progress bars.
  */
 @Composable
 fun MvKineticLyricLine(
@@ -86,53 +101,61 @@ fun MvKineticLyricLine(
     val density = LocalDensity.current
     val lengthScale = remember(line.plainText) { computeMvLineLengthScale(line.plainText) }
     val animatedScale by animateFloatAsState(
-        targetValue = (overlapScale * lengthScale).coerceIn(0.38f, 1.0f),
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        targetValue = (overlapScale * lengthScale).coerceIn(0.40f, 1.0f),
+        animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
         label = "mv_line_scale",
     )
     val contentAlpha by animateFloatAsState(
         targetValue = when {
-            isFadingBetweenLines -> 0.56f
-            isSecondaryOverlap -> 0.88f
+            isFadingBetweenLines -> 0.50f
+            isSecondaryOverlap -> 0.80f
             else -> 1.0f
         },
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "mv_line_alpha",
     )
 
-    val effectiveBaseSp = (baseFontSizeSp * animatedScale).coerceIn(18f, 58f)
+    val effectiveBaseSp = (baseFontSizeSp * animatedScale).coerceIn(18f, 56f)
     val baseFontSize = effectiveBaseSp.sp
-    val rubyFontSize = (effectiveBaseSp * 0.40f).coerceIn(10f, 22f).sp
+    val rubyFontSize = (effectiveBaseSp * 0.39f).coerceIn(10f, 21f).sp
     val lineHasRuby = remember(line, showRuby) {
         showRuby && line.segments.any { it.hasRuby }
     }
 
-    val startColor = palette.activeStart
-    val endColor = palette.activeEnd
-    val glowColor = palette.glowColor
-    val unplayedBase = Color.White.copy(alpha = 0.28f)
-    val unplayedRuby = Color.White.copy(alpha = 0.34f)
-    val hotEdge = Color.White
+    // Refined cinema palette: alabaster ink kissed with softened album hue
+    val softTint = remember(palette.activeStart, palette.activeEnd) {
+        lerp(
+            lerp(palette.activeStart, palette.activeEnd, 0.35f),
+            Color(0xFFFFFFFF),
+            0.66f,
+        )
+    }
+    val bloomTint = remember(palette.glowColor, palette.activeStart) {
+        lerp(palette.glowColor, Color(0xFFF5F7FF), 0.50f)
+    }
+    val unplayedInk = Color(0xFFEEF1F8).copy(alpha = 0.24f)
+    val settledInk = Color(0xFFF7F8FC).copy(alpha = 0.96f)
+    val peakInk = lerp(Color(0xFFFFFFFF), softTint, 0.38f)
+    val dropShadowColor = Color.Black.copy(alpha = 0.52f)
 
-    val useWordSweep = line.hasWordTiming && !isFadingBetweenLines
+    val useWordTiming = line.hasWordTiming && !isFadingBetweenLines
     val lineProgress = remember(positionMs, line.startMs, line.endMs) {
         ((positionMs - line.startMs).toFloat() / line.durationMs.toFloat()).coerceIn(0f, 1f)
     }
-    val wholeLinePulse = if (!line.hasWordTiming && !isFadingBetweenLines) {
+
+    // For lines without word timing: serene cinema dissolve + subtle drift + gentle breathing glow
+    val wholeLineReveal = if (!line.hasWordTiming && !isFadingBetweenLines) {
+        easeOutCubic((lineProgress / 0.26f).coerceIn(0f, 1f))
+    } else {
+        1f
+    }
+    val wholeLineBreath = if (!line.hasWordTiming && !isFadingBetweenLines) {
         sin(lineProgress * Math.PI).toFloat().coerceIn(0f, 1f)
     } else {
         0f
     }
-    val wholeLineBrush = remember(startColor, endColor, line.hasWordTiming, isFadingBetweenLines) {
-        if (!line.hasWordTiming && !isFadingBetweenLines) {
-            Brush.horizontalGradient(colors = listOf(startColor, endColor))
-        } else {
-            null
-        }
-    }
-
-    val maxLiftPx = remember(density, animatedScale) {
-        with(density) { (7.5f * animatedScale.coerceIn(0.6f, 1.1f)).dp.toPx() }
+    val maxRisePx = remember(density, animatedScale) {
+        with(density) { (6.5f * animatedScale.coerceIn(0.65f, 1.05f)).dp.toPx() }
     }
 
     Column(
@@ -143,25 +166,27 @@ fun MvKineticLyricLine(
     ) {
         SpacePreferredWrapLayout(
             horizontalAlignment = Alignment.CenterHorizontally,
-            rowSpacing = (6.dp * animatedScale).coerceAtLeast(2.dp),
+            rowSpacing = (8.dp * animatedScale).coerceAtLeast(3.dp),
             alignTop = lineHasRuby && rubyPosition == RubyPosition.UNDER,
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
                     if (!line.hasWordTiming && !isFadingBetweenLines) {
-                        val s = 1f + 0.032f * wholeLinePulse
+                        translationY = (1f - wholeLineReveal) * maxRisePx * 1.15f
+                        val s = 0.985f + 0.015f * wholeLineReveal + 0.012f * wholeLineBreath
                         scaleX = s
                         scaleY = s
+                        alpha = 0.42f + 0.58f * wholeLineReveal
                     }
                 },
         ) {
             line.segments.forEach { segment ->
-                val segProgress = if (useWordSweep) {
+                val segProgress = if (useWordTiming) {
                     ((positionMs - segment.startMs).toFloat() / segment.durationMs.toFloat()).coerceIn(0f, 1f)
                 } else {
                     1f
                 }
-                val segDuration = if (useWordSweep) segment.durationMs else 1L
+                val segDuration = if (useWordTiming) segment.durationMs else 1L
 
                 if (segment.isWhitespace || isBreakSpaceText(segment.text)) {
                     Text(
@@ -177,21 +202,19 @@ fun MvKineticLyricLine(
                         rubyPosition = rubyPosition,
                         progress = segProgress,
                         unitDurationMs = segDuration,
-                        useWordSweep = useWordSweep,
-                        wholeLineBrush = wholeLineBrush,
-                        wholeLinePulse = wholeLinePulse,
+                        useWordTiming = useWordTiming,
+                        wholeLineBreath = wholeLineBreath,
                         showRubySlot = lineHasRuby,
                         showRubyText = true,
                         baseFontSize = baseFontSize,
                         rubyFontSize = rubyFontSize,
-                        startColor = startColor,
-                        endColor = endColor,
-                        hotEdgeColor = hotEdge,
-                        glowColor = glowColor,
-                        unplayedBaseColor = unplayedBase,
-                        unplayedRubyColor = unplayedRuby,
-                        maxLiftPx = maxLiftPx,
-                        activeGlowEnabled = !isFadingBetweenLines,
+                        unplayedInk = unplayedInk,
+                        peakInk = peakInk,
+                        settledInk = settledInk,
+                        bloomTint = bloomTint,
+                        dropShadowColor = dropShadowColor,
+                        maxRisePx = maxRisePx,
+                        isFadingOut = isFadingBetweenLines,
                     )
                 } else {
                     val units = remember(segment.text) { splitIntoFloatUnits(segment.text) }
@@ -205,14 +228,14 @@ fun MvKineticLyricLine(
                             )
                         } else {
                             val span = (unit.endFrac - unit.startFrac)
-                            val uProgress = if (!useWordSweep) {
+                            val uProgress = if (!useWordTiming) {
                                 1f
                             } else if (span <= 0f) {
                                 if (segProgress >= unit.startFrac) 1f else 0f
                             } else {
                                 ((segProgress - unit.startFrac) / span).coerceIn(0f, 1f)
                             }
-                            val uDuration = if (!useWordSweep || units.size == 1) {
+                            val uDuration = if (!useWordTiming || units.size == 1) {
                                 segDuration
                             } else {
                                 (segDuration * span).toLong().coerceAtLeast(1L)
@@ -223,21 +246,19 @@ fun MvKineticLyricLine(
                                 rubyPosition = rubyPosition,
                                 progress = uProgress,
                                 unitDurationMs = uDuration,
-                                useWordSweep = useWordSweep,
-                                wholeLineBrush = wholeLineBrush,
-                                wholeLinePulse = wholeLinePulse,
+                                useWordTiming = useWordTiming,
+                                wholeLineBreath = wholeLineBreath,
                                 showRubySlot = lineHasRuby,
                                 showRubyText = false,
                                 baseFontSize = baseFontSize,
                                 rubyFontSize = rubyFontSize,
-                                startColor = startColor,
-                                endColor = endColor,
-                                hotEdgeColor = hotEdge,
-                                glowColor = glowColor,
-                                unplayedBaseColor = unplayedBase,
-                                unplayedRubyColor = unplayedRuby,
-                                maxLiftPx = maxLiftPx,
-                                activeGlowEnabled = !isFadingBetweenLines,
+                                unplayedInk = unplayedInk,
+                                peakInk = peakInk,
+                                settledInk = settledInk,
+                                bloomTint = bloomTint,
+                                dropShadowColor = dropShadowColor,
+                                maxRisePx = maxRisePx,
+                                isFadingOut = isFadingBetweenLines,
                             )
                         }
                     }
@@ -247,139 +268,50 @@ fun MvKineticLyricLine(
 
         // Background echo vocal segments if bundled inside this line
         if (line.backgroundSegments.isNotEmpty()) {
-            Spacer(modifier = Modifier.height((6.dp * animatedScale).coerceAtLeast(3.dp)))
+            Spacer(modifier = Modifier.height((8.dp * animatedScale).coerceAtLeast(4.dp)))
             val bgText = remember(line.backgroundSegments) {
                 line.backgroundSegments.joinToString("") { it.text }
             }
             Text(
                 text = bgText,
-                fontSize = (effectiveBaseSp * 0.54f).coerceIn(13f, 24f).sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = (effectiveBaseSp * 0.52f).coerceIn(13f, 22f).sp,
+                fontWeight = FontWeight.Normal,
+                letterSpacing = 0.4.sp,
                 textAlign = TextAlign.Center,
-                color = palette.activeEnd.copy(alpha = if (isFadingBetweenLines) 0.42f else 0.78f),
+                color = softTint.copy(alpha = if (isFadingBetweenLines) 0.36f else 0.72f),
                 style = TextStyle(
                     shadow = Shadow(
-                        color = glowColor.copy(alpha = 0.45f),
-                        offset = Offset.Zero,
-                        blurRadius = 14f,
+                        color = dropShadowColor,
+                        offset = Offset(0f, 2f),
+                        blurRadius = 10f,
                     ),
                 ),
             )
         }
 
-        // Luminous MV sweep progress beam + spark tip under the active lyric
-        if (!isFadingBetweenLines) {
-            Spacer(modifier = Modifier.height((10.dp * animatedScale).coerceAtLeast(5.dp)))
-            MvProgressBeam(
-                progress = lineProgress,
-                startColor = startColor,
-                endColor = endColor,
-                glowColor = glowColor,
-                barHeight = if (overlapScale >= 0.9f) 3.dp else 2.dp,
-                modifier = Modifier
-                    .fillMaxWidth((0.52f * animatedScale.coerceIn(0.65f, 1.0f)).coerceIn(0.32f, 0.58f))
-                    .widthIn(min = 120.dp, max = 380.dp),
-            )
-        }
-
-        // Cinema subtitle translation
+        // Editorial cinema subtitle translation
         val translation = line.distinctTranslation
         if (showTranslation && translation != null) {
-            Spacer(modifier = Modifier.height((10.dp * animatedScale).coerceAtLeast(5.dp)))
-            val transSp = (effectiveBaseSp * 0.48f).coerceIn(13f, 22f)
+            Spacer(modifier = Modifier.height((14.dp * animatedScale).coerceAtLeast(8.dp)))
+            val transSp = (effectiveBaseSp * 0.46f).coerceIn(13f, 21f)
             Text(
                 text = translation,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 style = TextStyle(
-                    color = Color.White.copy(alpha = if (isFadingBetweenLines) 0.52f else 0.88f),
+                    color = Color(0xFFEFF2F9).copy(alpha = if (isFadingBetweenLines) 0.40f else 0.78f),
                     fontSize = transSp.sp,
-                    lineHeight = (transSp * 1.38f).sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.3.sp,
+                    lineHeight = (transSp * 1.42f).sp,
+                    fontWeight = FontWeight.Normal,
+                    letterSpacing = 0.6.sp,
                     shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.75f),
+                        color = Color.Black.copy(alpha = 0.60f),
                         offset = Offset(0f, 2f),
-                        blurRadius = 10f,
+                        blurRadius = 12f,
                     ),
                 ),
-                modifier = Modifier.padding(horizontal = 24.dp),
+                modifier = Modifier.padding(horizontal = 28.dp),
             )
-        }
-    }
-}
-
-@Composable
-private fun MvProgressBeam(
-    progress: Float,
-    startColor: Color,
-    endColor: Color,
-    glowColor: Color,
-    barHeight: Dp,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier = modifier.height(barHeight * 3.5f)) {
-        val midY = size.height * 0.5f
-        val strokePx = barHeight.toPx()
-        val trackWidth = size.width
-        val clamped = progress.coerceIn(0f, 1f)
-        val fillEnd = trackWidth * clamped
-
-        // Subtle glass rail track
-        drawRoundRect(
-            color = Color.White.copy(alpha = 0.14f),
-            topLeft = Offset(0f, midY - strokePx * 0.45f),
-            size = Size(trackWidth, strokePx * 0.9f),
-            cornerRadius = CornerRadius(strokePx, strokePx),
-        )
-
-        if (fillEnd > 1f) {
-            // Soft outer neon bloom
-            drawLine(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        startColor.copy(alpha = 0.32f),
-                        glowColor.copy(alpha = 0.45f),
-                    ),
-                    startX = 0f,
-                    endX = fillEnd,
-                ),
-                start = Offset(0f, midY),
-                end = Offset(fillEnd, midY),
-                strokeWidth = strokePx * 2.6f,
-                cap = StrokeCap.Round,
-            )
-
-            // Razor-sharp core gradient beam
-            drawLine(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        startColor,
-                        endColor,
-                        Color.White,
-                    ),
-                    startX = 0f,
-                    endX = fillEnd,
-                ),
-                start = Offset(0f, midY),
-                end = Offset(fillEnd, midY),
-                strokeWidth = strokePx,
-                cap = StrokeCap.Round,
-            )
-
-            // Luminous spark tip riding the leading edge
-            if (clamped in 0.01f..0.99f) {
-                drawCircle(
-                    color = glowColor.copy(alpha = 0.55f),
-                    radius = strokePx * 2.5f,
-                    center = Offset(fillEnd, midY),
-                )
-                drawCircle(
-                    color = Color.White,
-                    radius = strokePx * 1.15f,
-                    center = Offset(fillEnd, midY),
-                )
-            }
         }
     }
 }
@@ -391,131 +323,133 @@ private fun MvRubyAtom(
     rubyPosition: RubyPosition,
     progress: Float,
     unitDurationMs: Long,
-    useWordSweep: Boolean,
-    wholeLineBrush: Brush?,
-    wholeLinePulse: Float,
+    useWordTiming: Boolean,
+    wholeLineBreath: Float,
     showRubySlot: Boolean,
     showRubyText: Boolean,
     baseFontSize: TextUnit,
     rubyFontSize: TextUnit,
-    startColor: Color,
-    endColor: Color,
-    hotEdgeColor: Color,
-    glowColor: Color,
-    unplayedBaseColor: Color,
-    unplayedRubyColor: Color,
-    maxLiftPx: Float,
-    activeGlowEnabled: Boolean,
+    unplayedInk: Color,
+    peakInk: Color,
+    settledInk: Color,
+    bloomTint: Color,
+    dropShadowColor: Color,
+    maxRisePx: Float,
+    isFadingOut: Boolean,
 ) {
-    val isSweeping = useWordSweep && activeGlowEnabled && progress in 0.005f..0.995f
-    val isLit = !activeGlowEnabled || !useWordSweep || progress >= 0.995f
+    val isActive = useWordTiming && !isFadingOut && progress in 0.004f..0.996f
+    val isSung = isFadingOut || !useWordTiming || progress >= 0.996f
 
-    // Dramatic kinetic arc lift only on word-timed lines; whole-line lyrics stay cohesive
-    val settledLift = -maxLiftPx * 0.35f
-    val liftPx = if (!useWordSweep || !activeGlowEnabled) {
+    // Smooth optical focus energy: rises quickly into a calm peak, gently settles
+    val bloomEnergy = if (isActive) {
+        sin(progress * Math.PI).toFloat().coerceIn(0f, 1f).pow(0.8f)
+    } else if (!useWordTiming && !isFadingOut) {
+        wholeLineBreath * 0.65f
+    } else {
         0f
-    } else when {
-        progress <= 0.01f -> 0f
-        progress <= 0.40f -> {
-            val t = ((progress - 0.01f) / 0.39f).coerceIn(0f, 1f)
-            -maxLiftPx * sin(t * Math.PI * 0.5).toFloat()
-        }
-        progress < 0.99f -> {
-            val t = ((progress - 0.40f) / 0.59f).coerceIn(0f, 1f)
-            val eased = (1f - cos(t * Math.PI).toFloat()) * 0.5f
-            -maxLiftPx + (settledLift + maxLiftPx) * eased
-        }
-        else -> settledLift
     }
 
-    val scale = if (!useWordSweep || !activeGlowEnabled || progress !in 0.005f..0.995f) {
+    // Silky vertical glide UP onto a unified crisp baseline (never leaves chars uneven!)
+    val risePx = if (!useWordTiming || isFadingOut) {
+        0f
+    } else {
+        val emerge = easeOutCubic((progress / 0.55f).coerceIn(0f, 1f))
+        // Subtle breath lift only while actively held, settling exactly back to 0f
+        val floatArc = sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
+        val heldBonus = if (unitDurationMs >= 650L) 0.35f else 0.14f
+        (1f - emerge) * maxRisePx - floatArc * maxRisePx * heldBonus
+    }
+
+    // Subtle organic scale breathe: 0.955 waiting -> gentle peak -> crisp 1.000 settled
+    val scale = if (!useWordTiming || isFadingOut) {
         1f
     } else {
-        val arc = sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
-        val bonus = if (unitDurationMs >= 800L) {
-            ((unitDurationMs - 600L) / 1800f).coerceIn(0.11f, 0.20f)
+        val emerge = easeOutCubic((progress / 0.45f).coerceIn(0f, 1f))
+        val breathe = sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
+        val maxSwell = if (unitDurationMs >= 900L) {
+            ((unitDurationMs - 700L) / 2600f).coerceIn(0.055f, 0.095f)
         } else {
-            0.09f
+            0.040f
         }
-        1f + bonus * arc
+        0.955f + 0.045f * emerge + breathe * maxSwell
     }
 
-    val energy = if (isSweeping) {
-        sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
+    // Soft feathered light veil across the syllable (wide feather = silky mist, never a sharp cutter)
+    val inkBrush: Brush? = if (isActive && text.length > 1) {
+        val head = (progress * 1.18f).coerceIn(0.0f, 1.0f)
+        val leadStart = (head - 0.34f).coerceAtLeast(0f)
+        val leadEnd = (head + 0.24f).coerceAtMost(1f)
+        val midColor = lerp(settledInk, peakInk, bloomEnergy)
+        Brush.horizontalGradient(
+            0f to settledInk,
+            leadStart to midColor,
+            head to peakInk,
+            leadEnd to unplayedInk,
+            1f to unplayedInk,
+        )
     } else {
-        0f
+        null
     }
 
-    val baseBrush = when {
-        isSweeping -> {
-            val e = progress.coerceIn(0.03f, 0.97f)
-            val hotStart = (e - 0.08f).coerceAtLeast(0f)
-            val hotEnd = (e + 0.06f).coerceAtMost(1f)
-            Brush.horizontalGradient(
-                0f to startColor,
-                hotStart to endColor,
-                e to hotEdgeColor,
-                hotEnd to unplayedBaseColor,
-                1f to unplayedBaseColor,
-            )
+    // For single glyphs (and whole lines), smoothly dissolve opacity + tint instead of slicing the glyph!
+    val inkColor: Color = when {
+        isActive -> {
+            val dissolve = smoothStep(0f, 0.72f, progress)
+            val litTone = lerp(settledInk, peakInk, bloomEnergy)
+            lerp(unplayedInk, litTone, dissolve)
         }
-        !useWordSweep && activeGlowEnabled -> wholeLineBrush
-        else -> null
+        isSung && !useWordTiming && !isFadingOut -> lerp(settledInk, peakInk, bloomEnergy * 0.75f)
+        isSung -> settledInk
+        else -> unplayedInk
     }
 
-    val baseColor = when {
-        isLit -> startColor
-        else -> unplayedBaseColor
-    }
-
-    val baseShadow = if (activeGlowEnabled && (isSweeping || isLit)) {
-        val effectiveEnergy = if (isSweeping) energy else wholeLinePulse * 0.7f
+    // Delicate atmospheric halo on the active breath + crisp cinema legibility shadow otherwise
+    val baseShadow = if (!isFadingOut && (isActive || (!useWordTiming && bloomEnergy > 0.05f))) {
         Shadow(
-            color = if (isSweeping || !useWordSweep) {
-                glowColor.copy(alpha = (0.58f + 0.36f * effectiveEnergy).coerceIn(0f, 1f))
-            } else {
-                glowColor.copy(alpha = 0.55f)
-            },
+            color = bloomTint.copy(alpha = (0.18f + 0.34f * bloomEnergy).coerceIn(0f, 0.56f)),
             offset = Offset.Zero,
-            blurRadius = if (isSweeping) {
-                28f + 22f * energy
-            } else if (!useWordSweep) {
-                20f + 16f * wholeLinePulse
-            } else {
-                18f
-            },
+            blurRadius = 14f + 14f * bloomEnergy,
         )
     } else {
         Shadow(
-            color = Color.Black.copy(alpha = 0.55f),
+            color = dropShadowColor,
             offset = Offset(0f, 2f),
-            blurRadius = 8f,
+            blurRadius = if (isSung) 10f else 6f,
         )
+    }
+
+    val rubyShadow = if (!isFadingOut && (isActive || (!useWordTiming && bloomEnergy > 0.05f))) {
+        baseShadow.copy(blurRadius = baseShadow.blurRadius * 0.65f)
+    } else {
+        baseShadow
     }
 
     val baseText: @Composable () -> Unit = {
         Text(
             text = text,
-            style = if (baseBrush != null) {
+            style = if (inkBrush != null) {
                 TextStyle(
-                    brush = baseBrush,
+                    brush = inkBrush,
                     fontSize = baseFontSize,
-                    lineHeight = (baseFontSize.value * 1.18f).sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    lineHeight = TextUnit.Unspecified,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.4.sp,
                     shadow = baseShadow,
                 )
             } else {
                 TextStyle(
-                    color = baseColor,
+                    color = inkColor,
                     fontSize = baseFontSize,
-                    lineHeight = (baseFontSize.value * 1.18f).sp,
-                    fontWeight = if (isLit) FontWeight.Bold else FontWeight.SemiBold,
+                    lineHeight = TextUnit.Unspecified,
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
+                    letterSpacing = 0.4.sp,
                     shadow = baseShadow,
                 )
             },
             textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Visible,
         )
     }
 
@@ -526,52 +460,58 @@ private fun MvRubyAtom(
                     text = " ",
                     color = Color.Transparent,
                     fontSize = rubyFontSize,
-                    lineHeight = (rubyFontSize.value * 1.15f).sp,
+                    lineHeight = TextUnit.Unspecified,
                     maxLines = 1,
                     softWrap = false,
                 )
             } else {
-                val rBrush = if (isSweeping) {
-                    val e = progress.coerceIn(0.03f, 0.97f)
-                    val hotEnd = (e + 0.08f).coerceAtMost(1f)
+                // Ruby mirrors the exact same brush/color/dissolve/glow timing as its base text
+                val rubyBrush: Brush? = if (isActive && ruby.length > 1) {
+                    val head = (progress * 1.18f).coerceIn(0.0f, 1.0f)
+                    val leadStart = (head - 0.34f).coerceAtLeast(0f)
+                    val leadEnd = (head + 0.24f).coerceAtMost(1f)
+                    val midColor = lerp(settledInk, peakInk, bloomEnergy)
                     Brush.horizontalGradient(
-                        0f to endColor,
-                        e to hotEdgeColor,
-                        hotEnd to unplayedRubyColor,
-                        1f to unplayedRubyColor,
+                        0f to settledInk,
+                        leadStart to midColor,
+                        head to peakInk,
+                        leadEnd to unplayedInk,
+                        1f to unplayedInk,
                     )
-                } else null
-
-                val rShadow = if (activeGlowEnabled && (isSweeping || isLit)) {
-                    Shadow(
-                        color = glowColor.copy(alpha = if (isSweeping) 0.78f else 0.45f),
-                        offset = Offset.Zero,
-                        blurRadius = if (isSweeping) 16f else 10f,
-                    )
-                } else null
+                } else {
+                    null
+                }
+                val resolvedRubyBrush = if (inkBrush != null || rubyBrush != null) {
+                    rubyBrush ?: inkBrush
+                } else {
+                    null
+                }
 
                 Text(
                     text = ruby,
-                    style = if (rBrush != null) {
+                    style = if (resolvedRubyBrush != null) {
                         TextStyle(
-                            brush = rBrush,
+                            brush = resolvedRubyBrush,
                             fontSize = rubyFontSize,
-                            lineHeight = (rubyFontSize.value * 1.15f).sp,
-                            fontWeight = FontWeight.Bold,
-                            shadow = rShadow,
+                            lineHeight = TextUnit.Unspecified,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.3.sp,
+                            shadow = rubyShadow,
                         )
                     } else {
                         TextStyle(
-                            color = if (isLit) endColor else unplayedRubyColor,
+                            color = inkColor,
                             fontSize = rubyFontSize,
-                            lineHeight = (rubyFontSize.value * 1.15f).sp,
-                            fontWeight = if (isLit) FontWeight.SemiBold else FontWeight.Medium,
-                            shadow = rShadow,
+                            lineHeight = TextUnit.Unspecified,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.3.sp,
+                            shadow = rubyShadow,
                         )
                     },
                     textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = Int.MAX_VALUE,
+                    softWrap = true,
+                    overflow = TextOverflow.Visible,
                     modifier = Modifier.padding(horizontal = 1.dp),
                 )
             }
@@ -581,9 +521,9 @@ private fun MvRubyAtom(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .padding(horizontal = if (showRubyText && !ruby.isNullOrBlank()) 2.dp else 0.dp)
+            .padding(horizontal = if (showRubyText && !ruby.isNullOrBlank()) 2.5.dp else 0.5.dp)
             .graphicsLayer {
-                translationY = liftPx
+                translationY = risePx
                 scaleX = scale
                 scaleY = scale
             },

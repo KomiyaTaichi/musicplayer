@@ -112,6 +112,7 @@ import com.example.ui.components.AmbientAuraBackground
 import com.example.ui.components.MvKineticLyricLine
 import com.example.ui.components.TrackCoverImage
 import com.example.ui.components.computeMvOverlapScale
+import com.example.ui.components.softenMvTint
 import com.example.ui.theme.CoverPaletteExtractor
 import com.example.ui.theme.JetBrainsMono
 import kotlin.math.PI
@@ -138,17 +139,17 @@ private data class MvBokehParticle(
     val useSecondary: Boolean,
 )
 
-private val MvStageParticles = List(18) { i ->
+private val MvStageParticles = List(14) { i ->
     val seed = (i * 73 + 19) % 100
     MvBokehParticle(
         baseX = ((i * 37 + 11) % 94 + 3) / 100f,
         baseY = ((i * 53 + 23) % 88 + 6) / 100f,
-        radiusDp = 6f + (seed % 18),
-        driftX = 0.03f + (seed % 5) * 0.008f,
-        driftY = 0.04f + ((i * 17) % 6) * 0.009f,
-        speedMul = 0.6f + (seed % 7) * 0.12f,
+        radiusDp = 4f + (seed % 12),
+        driftX = 0.025f + (seed % 5) * 0.006f,
+        driftY = 0.03f + ((i * 17) % 6) * 0.007f,
+        speedMul = 0.45f + (seed % 7) * 0.10f,
         phaseOffset = (i * 0.92f),
-        alpha = 0.08f + (seed % 10) * 0.012f,
+        alpha = 0.035f + (seed % 8) * 0.008f,
         useSecondary = i % 3 == 0,
     )
 }
@@ -246,13 +247,16 @@ fun MvSubtitleScreen(
     }
 
     val auraPrimary = remember(palette.activeStart) {
-        CoverPaletteExtractor.dimFallbackColor(palette.activeStart, maxValue = 0.52f)
+        CoverPaletteExtractor.dimFallbackColor(palette.activeStart, maxValue = 0.40f)
     }
     val auraSecondary = remember(palette.activeEnd) {
-        CoverPaletteExtractor.dimFallbackColor(palette.activeEnd, maxValue = 0.46f)
+        CoverPaletteExtractor.dimFallbackColor(palette.activeEnd, maxValue = 0.34f)
     }
     val auraTertiary = remember(palette.glowColor) {
-        CoverPaletteExtractor.dimFallbackColor(palette.glowColor, maxValue = 0.40f)
+        CoverPaletteExtractor.dimFallbackColor(palette.glowColor, maxValue = 0.30f)
+    }
+    val mvAccent = remember(palette.activeStart) {
+        softenMvTint(palette.activeStart, whiteMix = 0.56f)
     }
 
     Box(
@@ -302,10 +306,10 @@ fun MvSubtitleScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Subtle animated bokeh dust + center stage spotlight
+        // Soft film-dust motes + calm stage vignette behind subtitles
         MvStageAtmosphereOverlay(
-            primaryColor = palette.activeStart,
-            secondaryColor = palette.activeEnd,
+            primaryColor = mvAccent,
+            secondaryColor = softenMvTint(palette.activeEnd, whiteMix = 0.62f),
             isPlaying = isPlaying,
             modifier = Modifier.fillMaxSize(),
         )
@@ -335,7 +339,7 @@ fun MvSubtitleScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.displayCutout)
-                .padding(horizontal = 36.dp, vertical = 28.dp),
+                .padding(horizontal = 28.dp, vertical = 10.dp),
         )
 
         // Minimal top-left track badge (fades in/out in sync with controls)
@@ -423,7 +427,7 @@ fun MvSubtitleScreen(
                 showTranslation = showTranslation,
                 controlsAlwaysVisible = controlsAlwaysVisible,
                 controlsTimeoutSec = controlsTimeoutSec,
-                accentColor = palette.activeStart,
+                accentColor = mvAccent,
                 onToggleShowRuby = onToggleShowRuby,
                 onToggleShowTranslation = onToggleShowTranslation,
                 onToggleControlsAlwaysVisible = {
@@ -456,7 +460,7 @@ fun MvSubtitleScreen(
                 MvProgressBarCapsule(
                     positionMsFlow = positionMsFlow,
                     durationMs = durationMs,
-                    accentColor = palette.activeStart,
+                    accentColor = mvAccent,
                     onSeekStart = {
                         isSeeking = true
                         interactionToken++
@@ -500,7 +504,7 @@ fun MvSubtitleScreen(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(palette.activeStart.copy(alpha = 0.22f))
+                                .background(mvAccent.copy(alpha = 0.18f))
                                 .clickable {
                                     interactionToken++
                                     onPlayPause()
@@ -511,7 +515,7 @@ fun MvSubtitleScreen(
                             Icon(
                                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (isPlaying) stringResource(R.string.action_pause) else stringResource(R.string.action_play),
-                                tint = palette.activeStart,
+                                tint = mvAccent,
                                 modifier = Modifier.size(28.dp),
                             )
                         }
@@ -541,7 +545,7 @@ fun MvSubtitleScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Tune,
                                 contentDescription = stringResource(R.string.cd_mv_settings),
-                                tint = if (showSettingsPanel) palette.activeStart else Color.White.copy(alpha = 0.84f),
+                                tint = if (showSettingsPanel) mvAccent else Color.White.copy(alpha = 0.84f),
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -713,7 +717,8 @@ private fun MvLiveLyricStage(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .animateContentSize(animationSpec = tween(durationMillis = 340, easing = MvStageEase)),
+                    .animateContentSize(animationSpec = tween(durationMillis = 340, easing = MvStageEase))
+                    .padding(horizontal = 8.dp, vertical = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(if (displayLines.size > 1) 18.dp else 0.dp),
             ) {
@@ -724,14 +729,10 @@ private fun MvLiveLyricStage(
                         }
                         AnimatedVisibility(
                             visibleState = enterState,
-                            enter = fadeIn(tween(340, easing = MvStageEase)) +
-                                slideInVertically(tween(360, easing = MvStageEase)) { it / 5 } +
-                                scaleIn(
-                                    initialScale = 0.90f,
-                                    animationSpec = tween(360, easing = MvStageEase),
-                                ),
-                            exit = fadeOut(tween(240)) +
-                                slideOutVertically(tween(260)) { -it / 6 },
+                            enter = fadeIn(tween(420, easing = MvStageEase)) +
+                                slideInVertically(tween(460, easing = MvStageEase)) { it / 7 },
+                            exit = fadeOut(tween(300, easing = MvStageEase)) +
+                                slideOutVertically(tween(320, easing = MvStageEase)) { -it / 9 },
                         ) {
                             MvKineticLyricLine(
                                 line = line,
@@ -771,28 +772,31 @@ private fun MvInterludeCountdown(
         label = "mv_countdown_phase",
     )
 
+    val dotColor = remember(palette.activeStart) {
+        softenMvTint(palette.activeStart, whiteMix = 0.65f)
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(Color(0x550C101A))
-            .padding(horizontal = 22.dp, vertical = 12.dp),
+            .background(Color(0x400C101A))
+            .padding(horizontal = 22.dp, vertical = 11.dp),
     ) {
         repeat(3) { i ->
             val wave = (cos(((pulse + i * 0.22f) % 1f) * 2.0 * PI).toFloat() + 1f) * 0.5f
-            val dotAlpha = if (remainingSec > i + 1) 0.45f + 0.55f * wave else 0.16f
-            val dotScale = if (remainingSec > i + 1) 0.85f + 0.30f * wave else 0.72f
+            val dotAlpha = if (remainingSec > i + 1) 0.42f + 0.52f * wave else 0.14f
+            val dotScale = if (remainingSec > i + 1) 0.86f + 0.26f * wave else 0.72f
             Box(
                 modifier = Modifier
-                    .size(10.dp)
+                    .size(8.dp)
                     .graphicsLayer {
                         alpha = dotAlpha
                         scaleX = dotScale
                         scaleY = dotScale
                     }
                     .clip(CircleShape)
-                    .background(palette.activeStart),
+                    .background(dotColor),
             )
         }
         AnimatedContent(
@@ -807,9 +811,9 @@ private fun MvInterludeCountdown(
                 text = "${sec}s",
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = JetBrainsMono,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Medium,
                 ),
-                color = palette.activeStart.copy(alpha = 0.92f),
+                color = dotColor.copy(alpha = 0.90f),
             )
         }
     }
@@ -840,9 +844,9 @@ private fun MvStageAtmosphereOverlay(
         val h = size.height
         val p = phase
 
-        // Center luminous stage spotlight gently breathing behind active subtitles
-        val spotRadius = maxOf(w, h) * 0.48f
-        val spotAlpha = 0.14f + 0.04f * sin(p * 2f)
+        // Soft wide cinema key light gently breathing behind active subtitles
+        val spotRadius = maxOf(w, h) * 0.52f
+        val spotAlpha = 0.07f + 0.025f * sin(p * 1.5f)
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
