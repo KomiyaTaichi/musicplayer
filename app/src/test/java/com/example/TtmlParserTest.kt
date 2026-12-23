@@ -232,6 +232,54 @@ class TtmlParserTest {
     }
 
     @Test
+    fun parseAlternatingThreeArtists_flipsSideOnEverySwitchAndKeepsChorusCentered() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name>A</ttm:name></ttm:agent>
+                  <ttm:agent type="person" xml:id="v2"><ttm:name>B</ttm:name></ttm:agent>
+                  <ttm:agent type="person" xml:id="v3"><ttm:name>C</ttm:name></ttm:agent>
+                  <ttm:agent type="group" xml:id="g1"><ttm:name>All</ttm:name></ttm:agent>
+                </metadata>
+              </head>
+              <body>
+                <div>
+                  <p begin="00:00.000" end="00:02.000" ttm:agent="v1">A1</p>
+                  <p begin="00:02.000" end="00:04.000" ttm:agent="v1">A2</p>
+                  <p begin="00:04.000" end="00:06.000" ttm:agent="v2">B1</p>
+                  <p begin="00:06.000" end="00:08.000" ttm:agent="v3">C1</p>
+                  <p begin="00:08.000" end="00:10.000" ttm:agent="v1">A3</p>
+                  <p begin="00:10.000" end="00:12.000" ttm:agent="g1">Chorus</p>
+                  <p begin="00:12.000" end="00:14.000" ttm:agent="v2">B2</p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue(result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+        assertTrue(doc.hasMultipleSoloArtists)
+        val lines = doc.lines
+        assertEquals(7, lines.size)
+
+        // A -> Left, A -> Left
+        assertTrue(!lines[0].isCentered && !lines[0].isRightAligned)
+        assertTrue(!lines[1].isCentered && !lines[1].isRightAligned)
+        // B -> Right (switched from A)
+        assertTrue(!lines[2].isCentered && lines[2].isRightAligned)
+        // C -> Left (switched from B)
+        assertTrue(!lines[3].isCentered && !lines[3].isRightAligned)
+        // A -> Right (switched from C)
+        assertTrue(!lines[4].isCentered && lines[4].isRightAligned)
+        // Chorus -> Centered
+        assertTrue(lines[5].isCentered && !lines[5].isRightAligned)
+        // B -> Left (switched from last solo A)
+        assertTrue(!lines[6].isCentered && !lines[6].isRightAligned)
+    }
+
+    @Test
     fun parseMalformedXml_returnsErrorGracefully() {
         assertTrue(TtmlParser.parse("<tt><body><p>unclosed") is TtmlParseResult.Error)
         assertTrue(TtmlParser.parse("   ") is TtmlParseResult.Error)

@@ -108,6 +108,25 @@ data class TtmlDocument(
         get() = lines.any { !it.romanization.isNullOrBlank() }
 
     /**
+     * True when the document contains at least two distinct solo vocalist agent IDs
+     * (excluding centered chorus/group/multi-agent lines).
+     */
+    val hasMultipleSoloArtists: Boolean
+        get() {
+            var firstAgent: String? = null
+            for (line in lines) {
+                if (line.isCentered) continue
+                val agent = line.agentId?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                if (firstAgent == null) {
+                    firstAgent = agent
+                } else if (agent != firstAgent) {
+                    return true
+                }
+            }
+            return false
+        }
+
+    /**
      * Finds the active line index for a given playback position in milliseconds.
      * Returns -1 before the first line starts.
      */
@@ -457,3 +476,39 @@ data class LyriconStatus(
     val isPushPaused: Boolean = false,
     val statusDetail: String = "",
 )
+
+/**
+ * Global lyric alignment rule based on singing artist:
+ * - Chorus / group / multi-agent lines (`isCentered`) are ALWAYS centered.
+ * - Solo lines alternate left/right (`Start <-> End`) every time the active solo artist changes;
+ *   consecutive lines by the same artist stay on the same side.
+ */
+fun applyArtistAlternatingAlignment(lines: List<LyricLine>): List<LyricLine> {
+    if (lines.isEmpty()) return lines
+    var lastSoloAgentKey: String? = null
+    var lastSoloRightAligned = false
+    return lines.map { line ->
+        if (line.isCentered) {
+            if (line.isRightAligned) line.copy(isRightAligned = false) else line
+        } else {
+            val agentKey = line.agentId?.trim()?.takeIf { it.isNotEmpty() }
+            if (agentKey == null) {
+                if (line.isRightAligned) line.copy(isRightAligned = false) else line
+            } else {
+                val nextRightAligned = when {
+                    lastSoloAgentKey == null -> false
+                    agentKey != lastSoloAgentKey -> !lastSoloRightAligned
+                    else -> lastSoloRightAligned
+                }
+                lastSoloAgentKey = agentKey
+                lastSoloRightAligned = nextRightAligned
+                if (line.isRightAligned != nextRightAligned) {
+                    line.copy(isRightAligned = nextRightAligned)
+                } else {
+                    line
+                }
+            }
+        }
+    }
+}
+

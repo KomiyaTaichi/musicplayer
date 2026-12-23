@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -298,6 +299,166 @@ internal fun SpacePreferredWrapLayout(
 }
 
 /**
+ * Visual character width in em units relative to base font size.
+ * CJK / fullwidth characters occupy ~1.04em; ASCII / Latin characters ~0.58em; whitespace ~0.34em.
+ */
+private fun textVisualWidthEm(text: String): Float {
+    var width = 0f
+    for (ch in text) {
+        width += when {
+            ch == ' ' -> 0.34f
+            ch == '\u3000' -> 1.00f
+            ch.isWhitespace() -> 0.30f
+            ch.code > 0x7F -> 1.04f
+            ch in 'i'..'l' || ch == 'I' || ch == '!' || ch == '.' || ch == ',' || ch == ':' || ch == ';' || ch == '\'' -> 0.36f
+            ch == 'W' || ch == 'M' || ch == 'm' || ch == 'w' -> 0.88f
+            ch.isUpperCase() -> 0.72f
+            else -> 0.58f
+        }
+    }
+    return width
+}
+
+/**
+ * Computes an adaptive font size (in sp) for [line] inside a container of [availableWidthDp]
+ * (and optional [availableHeightDp] ceiling).
+ *
+ * When a line cannot fit at [requestedSp], it is allowed to wrap cleanly into multiple rows via
+ * [SpacePreferredWrapLayout] AND shrinks smoothly so that:
+ * - No unbreakable word or ruby-annotated token ever overflows horizontally.
+ * - Long lines do not turn into unreadable walls of rows or overflow vertically.
+ */
+internal fun computeAdaptiveLyricFontSizeSp(
+    line: LyricLine,
+    requestedSp: Float,
+    minSp: Float,
+    availableWidthDp: Float,
+    availableHeightDp: Float? = null,
+    showRuby: Boolean = true,
+    rubySizeRatio: Float = 0.40f,
+    hasExtraSecondaryLine: Boolean = false,
+    maxPreferredRows: Int = 4,
+): Float {
+    if (availableWidthDp <= 0f || line.segments.isEmpty()) {
+        return requestedSp.coerceAtLeast(minSp)
+    }
+
+    val effectiveWidth = (availableWidthDp * 0.94f).coerceAtLeast(48f)
+    val lineHasRuby = showRuby && line.segments.any { it.hasRuby }
+
+    data class EmToken(val widthEm: Float, val isSpace: Boolean)
+    val tokens = mutableListOf<EmToken>()
+    var maxAtomEm = 0f
+
+    for (seg in line.segments) {
+        if (seg.isWhitespace || isBreakSpaceText(seg.text)) {
+            tokens.add(EmToken(textVisualWidthEm(seg.text).coerceAtLeast(0.30f), isSpace = true))
+        } else if (showRuby && seg.hasRuby) {
+            val baseEm = textVisualWidthEm(seg.text)
+            val rubyEm = textVisualWidthEm(seg.ruby.orEmpty()) * rubySizeRatio.coerceIn(0.25f, 1.0f)
+            val atomEm = maxOf(baseEm, rubyEm) + 0.16f
+            tokens.add(EmToken(atomEm, isSpace = false))
+            if (atomEm > maxAtomEm) maxAtomEm = atomEm
+        } else {
+            val units = splitIntoFloatUnits(seg.text)
+            for (u in units) {
+                if (u.isWhitespace || isBreakSpaceText(u.text)) {
+                    tokens.add(EmToken(textVisualWidthEm(u.text).coerceAtLeast(0.30f), isSpace = true))
+                } else {
+                    val atomEm = textVisualWidthEm(u.text) + 0.04f
+                    tokens.add(EmToken(atomEm, isSpace = false))
+                    if (atomEm > maxAtomEm) maxAtomEm = atomEm
+                }
+            }
+        }
+    }
+
+    if (tokens.isEmpty()) return requestedSp.coerceAtLeast(minSp)
+
+    fun estimateRowCount(sp: Float): Int {
+        var rows = 1
+        var rowWidth = 0f
+        var pendingSpace = 0f
+        var i = 0
+        while (i < tokens.size) {
+            if (tokens[i].isSpace) {
+                var spW = 0f
+                while (i < tokens.size && tokens[i].isSpace) {
+                    spW += tokens[i].widthEm * sp
+                    i++
+                }
+                if (rowWidth > 0f) pendingSpace += spW
+                continue
+            }
+            var phraseWidth = 0f
+            val start = i
+            while (i < tokens.size && !tokens[i].isSpace) {
+                phraseWidth += tokens[i].widthEm * sp
+                i++
+            }
+            if (rowWidth > 0f && rowWidth + pendingSpace + phraseWidth <= effectiveWidth) {
+                rowWidth += pendingSpace + phraseWidth
+                pendingSpace = 0f
+            } else {
+                if (rowWidth > 0f) {
+                    rows++
+                    rowWidth = 0f
+                    pendingSpace = 0f
+                }
+                if (phraseWidth <= effectiveWidth) {
+                    rowWidth = phraseWidth
+                } else {
+                    for (j in start until i) {
+                        val tokW = tokens[j].widthEm * sp
+                        if (rowWidth > 0f && rowWidth + tokW > effectiveWidth) {
+                            rows++
+                            rowWidth = tokW
+                        } else {
+                            rowWidth += tokW
+                        }
+                    }
+                }
+            }
+        }
+        return rows
+    }
+
+    val safeRubyRatio = rubySizeRatio.coerceIn(0.25f, 1.0f)
+    val lineHeightEm = if (lineHasRuby) 1.30f + safeRubyRatio * 1.18f else 1.30f
+    val secondaryMultiplier = if (hasExtraSecondaryLine) 0.56f else 0f
+
+    fun fitsAt(sp: Float): Boolean {
+        if (maxAtomEm * sp > effectiveWidth) return false
+        val rows = estimateRowCount(sp)
+        if (rows > maxPreferredRows) return false
+        if (availableHeightDp != null && availableHeightDp > 0f) {
+            val totalHeight = rows * sp * lineHeightEm +
+                sp * secondaryMultiplier +
+                (if (hasExtraSecondaryLine) 18f else 0f)
+            if (totalHeight > availableHeightDp * 0.90f) return false
+        }
+        return true
+    }
+
+    val hardMaxByAtom = if (maxAtomEm > 0f) effectiveWidth / maxAtomEm else requestedSp
+    val upper = minOf(requestedSp, hardMaxByAtom).coerceAtLeast(10f)
+    if (fitsAt(upper)) return upper
+
+    val lower = minOf(minSp, upper).coerceAtLeast(10f)
+    var lo = lower
+    var hi = upper
+    repeat(14) {
+        val mid = (lo + hi) * 0.5f
+        if (fitsAt(mid)) {
+            lo = mid
+        } else {
+            hi = mid
+        }
+    }
+    return lo
+}
+
+/**
  * Renders a single [LyricLine] with precision-aligned Ruby annotations (注音 / 仮名 / 拼音)
  * directly over (or under) each corresponding base character/word segment.
  * Word-timed lines float smoothly per character (with English words floating as one word).
@@ -311,6 +472,7 @@ fun RubyLyricLineContent(
     isPast: Boolean,
     styleConfig: LyricStyleConfig,
     palette: LyricThemePalette,
+    forceArtistAlternating: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val lineHasRuby = remember(line, styleConfig.showRuby) {
@@ -319,26 +481,25 @@ fun RubyLyricLineContent(
     val horizontalArrangement = when {
         line.isCentered -> Arrangement.Center
         line.isRightAligned -> Arrangement.End
+        forceArtistAlternating -> Arrangement.Start
         styleConfig.alignment == LyricAlignment.CENTER -> Arrangement.Center
         else -> Arrangement.Start
     }
     val textAlign = when {
         line.isCentered -> TextAlign.Center
         line.isRightAligned -> TextAlign.End
+        forceArtistAlternating -> TextAlign.Start
         styleConfig.alignment == LyricAlignment.CENTER -> TextAlign.Center
         else -> TextAlign.Start
     }
     val columnAlign = when {
         line.isCentered -> Alignment.CenterHorizontally
         line.isRightAligned -> Alignment.End
+        forceArtistAlternating -> Alignment.Start
         styleConfig.alignment == LyricAlignment.CENTER -> Alignment.CenterHorizontally
         else -> Alignment.Start
     }
 
-    val baseFontSp = styleConfig.fontSizeSp.sp
-    val rubyFontSp = (styleConfig.fontSizeSp * styleConfig.rubySizeRatio)
-        .coerceIn(10f, styleConfig.fontSizeSp.coerceAtLeast(10f))
-        .sp
     val activeWeightValue = styleConfig.fontWeight.coerceIn(100, 900)
     val inactiveWeightValue = (activeWeightValue - 100).coerceIn(100, 900)
     val fontWeight = FontWeight(if (isActive) activeWeightValue else inactiveWeightValue)
@@ -346,9 +507,43 @@ fun RubyLyricLineContent(
     val maxLiftPx = remember(density) { with(density) { 3.0.dp.toPx() } }
     val rubySpacing = styleConfig.rubySpacingDp.coerceIn(-15f, 35f).dp
     val effectiveRubyPosition = styleConfig.rubyPosition
+    val hasSecondaryLine = line.backgroundSegments.isNotEmpty() ||
+        (styleConfig.showTranslation && line.distinctTranslation != null) ||
+        (styleConfig.showRomanization && !line.romanization.isNullOrBlank())
+
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val availableWidthDp = if (constraints.hasBoundedWidth) maxWidth.value else 0f
+        val effectiveFontSizeSp = remember(
+            line,
+            styleConfig.fontSizeSp,
+            styleConfig.showRuby,
+            styleConfig.rubySizeRatio,
+            availableWidthDp,
+            hasSecondaryLine,
+        ) {
+            if (availableWidthDp > 0f) {
+                computeAdaptiveLyricFontSizeSp(
+                    line = line,
+                    requestedSp = styleConfig.fontSizeSp,
+                    minSp = 12f,
+                    availableWidthDp = availableWidthDp,
+                    availableHeightDp = null,
+                    showRuby = styleConfig.showRuby,
+                    rubySizeRatio = styleConfig.rubySizeRatio,
+                    hasExtraSecondaryLine = hasSecondaryLine,
+                    maxPreferredRows = 4,
+                )
+            } else {
+                styleConfig.fontSizeSp
+            }
+        }
+        val baseFontSp = effectiveFontSizeSp.sp
+        val rubyFontSp = (effectiveFontSizeSp * styleConfig.rubySizeRatio)
+            .coerceIn(10f, effectiveFontSizeSp.coerceAtLeast(10f))
+            .sp
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = columnAlign,
     ) {
         val useWordSweep = isActive && styleConfig.karaokeSweepEnabled && line.hasWordTiming
@@ -454,7 +649,7 @@ fun RubyLyricLineContent(
                     Text(
                         text = bgSeg.text,
                         color = palette.translationColor.copy(alpha = if (isActive) 0.72f else 0.35f),
-                        fontSize = (styleConfig.fontSizeSp * 0.62f).sp,
+                        fontSize = (effectiveFontSizeSp * 0.62f).coerceIn(12f, 32f).sp,
                         fontWeight = FontWeight.Medium,
                     )
                 }
@@ -468,7 +663,7 @@ fun RubyLyricLineContent(
                 text = line.romanization,
                 textAlign = textAlign,
                 color = palette.rubyColor.copy(alpha = if (isActive) 0.78f else 0.36f),
-                fontSize = (styleConfig.fontSizeSp * 0.50f).coerceIn(11f, 16f).sp,
+                fontSize = (effectiveFontSizeSp * 0.50f).coerceIn(11f, 20f).sp,
                 fontWeight = FontWeight.Normal,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -492,12 +687,13 @@ fun RubyLyricLineContent(
                 text = displayTranslation,
                 textAlign = textAlign,
                 color = resolvedTranslationColor.copy(alpha = translationAlpha),
-                fontSize = (styleConfig.fontSizeSp * 0.58f).coerceIn(12f, 19f).sp,
-                lineHeight = (styleConfig.fontSizeSp * 0.80f).coerceIn(17f, 26f).sp,
+                fontSize = (effectiveFontSizeSp * 0.58f).coerceIn(12f, 24f).sp,
+                lineHeight = (effectiveFontSizeSp * 0.80f).coerceIn(17f, 32f).sp,
                 fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
     }
 }
 

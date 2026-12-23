@@ -6,6 +6,7 @@ import com.example.model.RubyPosition
 import com.example.model.TtmlDocument
 import com.example.model.TtmlMetadata
 import com.example.model.TtmlParseResult
+import com.example.model.applyArtistAlternatingAlignment
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import org.xml.sax.InputSource
@@ -103,7 +104,9 @@ object TtmlParser {
                 outLines = parsedLines,
             )
 
-            val normalized = normalizeTimelines(parsedLines, metadata.durationMs ?: bodyDur)
+            val normalized = applyArtistAlternatingAlignment(
+                normalizeTimelines(parsedLines, metadata.durationMs ?: bodyDur),
+            )
             val finalMetadata = metadata.copy(
                 durationMs = metadata.durationMs ?: normalized.maxOfOrNull { it.endMs } ?: bodyDur,
             )

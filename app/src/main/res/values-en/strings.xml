@@ -93,6 +93,26 @@
     <string name="mv_setting_controls_always_desc">When off, fades out after inactivity; tap screen to show</string>
     <string name="mv_setting_controls_timeout">Display duration</string>
     <string name="mv_setting_controls_timeout_value">%1$d s</string>
+    <string name="mv_setting_dynamic_bg">Dynamic backdrop</string>
+    <string name="mv_setting_dynamic_bg_desc">Enable sweeping stage beams, aurora waves and floating particles</string>
+    <string name="mv_setting_font_size">Font size</string>
+    <string name="mv_setting_font_size_value">%1$d sp</string>
+    <string name="mv_setting_font_weight">Font weight</string>
+    <string name="mv_setting_cover_bg">Original cover backdrop</string>
+    <string name="mv_setting_cover_bg_desc">Zoom &amp; blur original album art with a soft ambient glow</string>
+    <string name="mv_setting_bg_style">Dynamic background style</string>
+    <string name="mv_bg_aurora">Aurora</string>
+    <string name="mv_bg_prism">Prism Beams</string>
+    <string name="mv_bg_starfield">Starfield</string>
+    <string name="mv_bg_vinyl">Vinyl Orbit</string>
+    <string name="mv_bg_wave">Sound Waves</string>
+    <string name="mv_bg_rain">Rain Bokeh</string>
+    <string name="mv_bg_horizon">Twilight Horizon</string>
+    <string name="mv_bg_silk">Liquid Silk</string>
+    <string name="mv_bg_kaleidoscope">Kaleido Prism</string>
+    <string name="mv_bg_fireflies">Firefly Drift</string>
+    <string name="mv_bg_cover_glow">Cover Glow</string>
+    <string name="mv_bg_geometric">Geometric</string>
     <string name="mv_no_lyrics">No lyrics loaded for this track</string>
     <string name="cd_mv_settings">Open MV subtitle settings</string>
 </resources>

@@ -239,6 +239,36 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = StylePreferencesRepository.DEFAULT_MV_CONTROLS_TIMEOUT_SEC,
     )
 
+    val mvDynamicBackground: StateFlow<Boolean> = styleRepository.mvDynamicBackgroundFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = true,
+    )
+
+    val mvFontSizeSp: StateFlow<Float> = styleRepository.mvFontSizeSpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_FONT_SIZE_SP,
+    )
+
+    val mvFontWeight: StateFlow<Int> = styleRepository.mvFontWeightFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_FONT_WEIGHT,
+    )
+
+    val mvBackgroundStyle: StateFlow<String> = styleRepository.mvBackgroundStyleFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_BACKGROUND_STYLE,
+    )
+
+    val mvUseCoverAsBg: StateFlow<Boolean> = styleRepository.mvUseCoverAsBgFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = true,
+    )
+
     val toastFontSizeSp: StateFlow<Float> = styleRepository.toastFontSizeSpFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -1126,6 +1156,36 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateMvControlsTimeoutSec(seconds: Int) {
         viewModelScope.launch {
             styleRepository.saveMvControlsTimeoutSec(seconds)
+        }
+    }
+
+    fun updateMvDynamicBackground(enabled: Boolean) {
+        viewModelScope.launch {
+            styleRepository.saveMvDynamicBackground(enabled)
+        }
+    }
+
+    fun updateMvFontSizeSp(sizeSp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveMvFontSizeSp(sizeSp)
+        }
+    }
+
+    fun updateMvFontWeight(weight: Int) {
+        viewModelScope.launch {
+            styleRepository.saveMvFontWeight(weight)
+        }
+    }
+
+    fun updateMvBackgroundStyle(styleId: String) {
+        viewModelScope.launch {
+            styleRepository.saveMvBackgroundStyle(styleId)
+        }
+    }
+
+    fun updateMvUseCoverAsBg(enabled: Boolean) {
+        viewModelScope.launch {
+            styleRepository.saveMvUseCoverAsBg(enabled)
         }
     }
 

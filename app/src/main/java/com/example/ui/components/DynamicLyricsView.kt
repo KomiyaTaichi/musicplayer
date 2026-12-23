@@ -75,6 +75,7 @@ import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
 import com.example.model.TtmlDocument
+import com.example.model.applyArtistAlternatingAlignment
 import com.example.ui.theme.JetBrainsMono
 import kotlin.math.abs
 import kotlinx.coroutines.delay
@@ -122,6 +123,22 @@ fun DynamicLyricsView(
     }
 
     val effectiveConfig = styleConfig
+    val alignedLines = remember(document.lines) { applyArtistAlternatingAlignment(document.lines) }
+    val hasMultipleSoloArtists = remember(alignedLines) {
+        var firstAgent: String? = null
+        var multi = false
+        for (l in alignedLines) {
+            if (l.isCentered) continue
+            val agent = l.agentId?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            if (firstAgent == null) {
+                firstAgent = agent
+            } else if (agent != firstAgent) {
+                multi = true
+                break
+            }
+        }
+        multi
+    }
 
     val adjustedPositionMs = (positionMs + effectiveConfig.lyricOffsetMs).coerceAtLeast(0L)
     val activeGap = remember(document, adjustedPositionMs) {
@@ -256,7 +273,7 @@ fun DynamicLyricsView(
                 .testTag(if (compactMode) "cover_multiline_lyrics_list" else "dynamic_lyrics_list"),
         ) {
         itemsIndexed(
-            items = document.lines,
+            items = alignedLines,
             key = { idx, line -> "${idx}_${line.startMs}" },
         ) { index, line ->
             val showGapCountdownHere = activeGap?.nextLineIndex == index
@@ -274,7 +291,7 @@ fun DynamicLyricsView(
                 else -> index
             }
 
-            val prevPart = if (index > 0) document.lines[index - 1].songPart else null
+            val prevPart = if (index > 0) alignedLines[index - 1].songPart else null
             val showSongPartHeader = effectiveConfig.showSongPart &&
                 !line.songPart.isNullOrBlank() &&
                 line.songPart != prevPart
@@ -331,8 +348,16 @@ fun DynamicLyricsView(
             val pivotX = when {
                 line.isCentered -> 0.5f
                 line.isRightAligned -> 1f
+                hasMultipleSoloArtists -> 0f
                 effectiveConfig.alignment == LyricAlignment.CENTER -> 0.5f
                 else -> 0f
+            }
+            val lineColumnAlign = when {
+                line.isCentered -> Alignment.CenterHorizontally
+                line.isRightAligned -> Alignment.End
+                hasMultipleSoloArtists -> Alignment.Start
+                effectiveConfig.alignment == LyricAlignment.CENTER -> Alignment.CenterHorizontally
+                else -> Alignment.Start
             }
 
             var rememberedGap by remember { mutableStateOf<LyricGap?>(null) }
@@ -360,7 +385,11 @@ fun DynamicLyricsView(
                             gap = gap,
                             positionMs = adjustedPositionMs,
                             accentColor = palette.activeStart,
-                            alignment = if (line.isCentered) LyricAlignment.CENTER else effectiveConfig.alignment,
+                            alignment = when {
+                                line.isCentered -> LyricAlignment.CENTER
+                                hasMultipleSoloArtists -> LyricAlignment.START
+                                else -> effectiveConfig.alignment
+                            },
                             alignEnd = !line.isCentered && line.isRightAligned,
                             onSkipToNextLine = {
                                 isUserScrolling = false
@@ -395,6 +424,7 @@ fun DynamicLyricsView(
                         }
                         .padding(horizontal = if (compactMode) 2.dp else 8.dp, vertical = if (compactMode) 6.dp else 8.dp)
                         .testTag(if (compactMode) "cover_lyric_line_$index" else "lyric_line_$index"),
+                    horizontalAlignment = lineColumnAlign,
                 ) {
                     if (showSongPartHeader) {
                         Box(
@@ -424,6 +454,7 @@ fun DynamicLyricsView(
                         isPast = isPast,
                         styleConfig = effectiveConfig,
                         palette = palette,
+                        forceArtistAlternating = hasMultipleSoloArtists,
                     )
                 }
             }

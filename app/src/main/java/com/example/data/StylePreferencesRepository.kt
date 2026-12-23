@@ -97,6 +97,11 @@ class StylePreferencesRepository(private val context: Context) {
         val MV_SHOW_TRANSLATION = booleanPreferencesKey("mv_show_translation")
         val MV_CONTROLS_ALWAYS_VISIBLE = booleanPreferencesKey("mv_controls_always_visible")
         val MV_CONTROLS_TIMEOUT_SEC = intPreferencesKey("mv_controls_timeout_sec")
+        val MV_DYNAMIC_BG = booleanPreferencesKey("mv_dynamic_bg")
+        val MV_FONT_SIZE_SP = floatPreferencesKey("mv_font_size_sp")
+        val MV_FONT_WEIGHT = intPreferencesKey("mv_font_weight")
+        val MV_BACKGROUND_STYLE = stringPreferencesKey("mv_background_style")
+        val MV_USE_COVER_BG = booleanPreferencesKey("mv_use_cover_bg")
     }
 
     val styleConfigFlow: Flow<LyricStyleConfig> = context.styleDataStore.data.map { prefs ->
@@ -403,6 +408,60 @@ class StylePreferencesRepository(private val context: Context) {
         }
     }
 
+    val mvDynamicBackgroundFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.MV_DYNAMIC_BG] ?: true
+    }
+
+    suspend fun saveMvDynamicBackground(enabled: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_DYNAMIC_BG] = enabled
+        }
+    }
+
+    val mvFontSizeSpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_FONT_SIZE_SP] ?: DEFAULT_MV_FONT_SIZE_SP)
+            .coerceIn(MIN_MV_FONT_SIZE_SP, MAX_MV_FONT_SIZE_SP)
+    }
+
+    suspend fun saveMvFontSizeSp(sizeSp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_FONT_SIZE_SP] = sizeSp
+                .coerceIn(MIN_MV_FONT_SIZE_SP, MAX_MV_FONT_SIZE_SP)
+        }
+    }
+
+    val mvFontWeightFlow: Flow<Int> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_FONT_WEIGHT] ?: DEFAULT_MV_FONT_WEIGHT)
+            .coerceIn(MIN_MV_FONT_WEIGHT, MAX_MV_FONT_WEIGHT)
+    }
+
+    suspend fun saveMvFontWeight(weight: Int) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_FONT_WEIGHT] = ((weight / 100) * 100)
+                .coerceIn(MIN_MV_FONT_WEIGHT, MAX_MV_FONT_WEIGHT)
+        }
+    }
+
+    val mvBackgroundStyleFlow: Flow<String> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.MV_BACKGROUND_STYLE] ?: DEFAULT_MV_BACKGROUND_STYLE
+    }
+
+    suspend fun saveMvBackgroundStyle(styleId: String) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_BACKGROUND_STYLE] = styleId
+        }
+    }
+
+    val mvUseCoverAsBgFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.MV_USE_COVER_BG] ?: true
+    }
+
+    suspend fun saveMvUseCoverAsBg(enabled: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_USE_COVER_BG] = enabled
+        }
+    }
+
     suspend fun exportAllToJson(): JSONObject {
         val prefs = context.styleDataStore.data.first()
         val entries = JSONObject()
@@ -481,5 +540,12 @@ class StylePreferencesRepository(private val context: Context) {
         const val MIN_MV_CONTROLS_TIMEOUT_SEC = 3
         const val MAX_MV_CONTROLS_TIMEOUT_SEC = 10
         const val DEFAULT_MV_CONTROLS_TIMEOUT_SEC = 4
+        const val MIN_MV_FONT_SIZE_SP = 24f
+        const val MAX_MV_FONT_SIZE_SP = 200f
+        const val DEFAULT_MV_FONT_SIZE_SP = 42f
+        const val MIN_MV_FONT_WEIGHT = 100
+        const val MAX_MV_FONT_WEIGHT = 900
+        const val DEFAULT_MV_FONT_WEIGHT = 600
+        const val DEFAULT_MV_BACKGROUND_STYLE = "AURORA_RIBBONS"
     }
 }

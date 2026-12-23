@@ -92,6 +92,7 @@ import com.example.model.LyricStylePresets
 import com.example.ui.components.AmbientAuraBackground
 import com.example.ui.components.LocalLoadOriginalCover
 import com.example.ui.components.LyricStyleSheet
+import com.example.ui.components.MvBackgroundStyle
 import com.example.ui.components.PlaybackQueueSheet
 import com.example.ui.components.TtmlInspectorDialog
 import com.example.ui.screens.LibraryScreen
@@ -125,6 +126,11 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     val autoRefreshLibraryOnStart by viewModel.autoRefreshLibraryOnStart.collectAsStateWithLifecycle()
     val mvShowRuby by viewModel.mvShowRuby.collectAsStateWithLifecycle()
     val mvShowTranslation by viewModel.mvShowTranslation.collectAsStateWithLifecycle()
+    val mvDynamicBackground by viewModel.mvDynamicBackground.collectAsStateWithLifecycle()
+    val mvBackgroundStyleId by viewModel.mvBackgroundStyle.collectAsStateWithLifecycle()
+    val mvUseCoverAsBg by viewModel.mvUseCoverAsBg.collectAsStateWithLifecycle()
+    val mvFontSizeSp by viewModel.mvFontSizeSp.collectAsStateWithLifecycle()
+    val mvFontWeight by viewModel.mvFontWeight.collectAsStateWithLifecycle()
     val mvControlsAlwaysVisible by viewModel.mvControlsAlwaysVisible.collectAsStateWithLifecycle()
     val mvControlsTimeoutSec by viewModel.mvControlsTimeoutSec.collectAsStateWithLifecycle()
     val toastFontSizeSp by viewModel.toastFontSizeSp.collectAsStateWithLifecycle()
@@ -741,10 +747,20 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                     glowIntensity = styleConfig.glowIntensity,
                     showRuby = mvShowRuby,
                     showTranslation = mvShowTranslation,
+                    dynamicBackgroundEnabled = mvDynamicBackground,
+                    backgroundStyle = MvBackgroundStyle.fromId(mvBackgroundStyleId),
+                    useCoverAsBg = mvUseCoverAsBg,
+                    mvFontSizeSp = mvFontSizeSp,
+                    mvFontWeight = mvFontWeight,
                     controlsAlwaysVisible = mvControlsAlwaysVisible,
                     controlsTimeoutSec = mvControlsTimeoutSec,
                     onToggleShowRuby = viewModel::updateMvShowRuby,
                     onToggleShowTranslation = viewModel::updateMvShowTranslation,
+                    onToggleDynamicBackground = viewModel::updateMvDynamicBackground,
+                    onSelectBackgroundStyle = { viewModel.updateMvBackgroundStyle(it.name) },
+                    onToggleUseCoverAsBg = viewModel::updateMvUseCoverAsBg,
+                    onUpdateMvFontSizeSp = viewModel::updateMvFontSizeSp,
+                    onUpdateMvFontWeight = viewModel::updateMvFontWeight,
                     onToggleControlsAlwaysVisible = viewModel::updateMvControlsAlwaysVisible,
                     onUpdateControlsTimeoutSec = viewModel::updateMvControlsTimeoutSec,
                     onSeek = viewModel::seekTo,
@@ -769,7 +785,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                     visible = activeToastText != null,
                     text = lastToastText,
                     fontSizeSp = toastFontSizeSp,
-                    isDarkTheme = true,
+                    isDarkTheme = isDarkTheme,
                 )
             }
         }

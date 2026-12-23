@@ -93,6 +93,26 @@
     <string name="mv_setting_controls_always_desc">关闭后无操作自动淡出，轻点画面唤出</string>
     <string name="mv_setting_controls_timeout">显示时间</string>
     <string name="mv_setting_controls_timeout_value">%1$d 秒</string>
+    <string name="mv_setting_dynamic_bg">动态背景</string>
+    <string name="mv_setting_dynamic_bg_desc">开启流光舞台光束、柔波与景深微粒动画</string>
+    <string name="mv_setting_font_size">字体大小</string>
+    <string name="mv_setting_font_size_value">%1$d sp</string>
+    <string name="mv_setting_font_weight">字级</string>
+    <string name="mv_setting_cover_bg">封面原图背景</string>
+    <string name="mv_setting_cover_bg_desc">放大模糊封面原图并叠加柔和发光氛围</string>
+    <string name="mv_setting_bg_style">动态背景样式</string>
+    <string name="mv_bg_aurora">极光流波</string>
+    <string name="mv_bg_prism">棱镜聚光</string>
+    <string name="mv_bg_starfield">星尘星云</string>
+    <string name="mv_bg_vinyl">唱片光环</string>
+    <string name="mv_bg_wave">流体音浪</string>
+    <string name="mv_bg_rain">雨夜散景</string>
+    <string name="mv_bg_horizon">暮光地平线</string>
+    <string name="mv_bg_silk">液态丝绸</string>
+    <string name="mv_bg_kaleidoscope">万花棱光</string>
+    <string name="mv_bg_fireflies">流萤星海</string>
+    <string name="mv_bg_cover_glow">封面模糊发光</string>
+    <string name="mv_bg_geometric">几何图形</string>
     <string name="mv_no_lyrics">当前曲目尚未加载歌词</string>
     <string name="cd_mv_settings">打开 MV 字幕设置</string>
 </resources>

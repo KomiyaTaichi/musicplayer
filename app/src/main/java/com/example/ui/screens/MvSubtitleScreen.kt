@@ -28,7 +28,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -43,13 +42,16 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
@@ -77,23 +79,26 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -101,58 +106,36 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.StylePreferencesRepository
 import com.example.model.LyricGap
 import com.example.model.LyricLine
 import com.example.model.LyricThemePalette
 import com.example.model.RubyPosition
 import com.example.model.TrackItem
 import com.example.model.TtmlDocument
+import com.example.model.applyArtistAlternatingAlignment
 import com.example.parser.TtmlTimeParser
 import com.example.ui.components.AmbientAuraBackground
+import com.example.ui.components.MvBackgroundStyle
+import com.example.ui.components.MvDynamicStageOverlay
 import com.example.ui.components.MvKineticLyricLine
+import com.example.ui.components.MvUpcomingLinePreview
 import com.example.ui.components.TrackCoverImage
 import com.example.ui.components.computeMvOverlapScale
 import com.example.ui.components.softenMvTint
 import com.example.ui.theme.CoverPaletteExtractor
 import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.LocalIsDarkTheme
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.sin
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
 private const val MV_DOUBLE_BACK_EXIT_MS = 2_000L
-private const val MV_PARTICLE_CYCLE_NANOS = 24_000_000_000.0
 private const val MV_CONTROLS_FADE_IN_MS = 320
 private const val MV_CONTROLS_FADE_OUT_MS = 420
 private val MvStageEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-
-private data class MvBokehParticle(
-    val baseX: Float,
-    val baseY: Float,
-    val radiusDp: Float,
-    val driftX: Float,
-    val driftY: Float,
-    val speedMul: Float,
-    val phaseOffset: Float,
-    val alpha: Float,
-    val useSecondary: Boolean,
-)
-
-private val MvStageParticles = List(14) { i ->
-    val seed = (i * 73 + 19) % 100
-    MvBokehParticle(
-        baseX = ((i * 37 + 11) % 94 + 3) / 100f,
-        baseY = ((i * 53 + 23) % 88 + 6) / 100f,
-        radiusDp = 4f + (seed % 12),
-        driftX = 0.025f + (seed % 5) * 0.006f,
-        driftY = 0.03f + ((i * 17) % 6) * 0.007f,
-        speedMul = 0.45f + (seed % 7) * 0.10f,
-        phaseOffset = (i * 0.92f),
-        alpha = 0.035f + (seed % 8) * 0.008f,
-        useSecondary = i % 3 == 0,
-    )
-}
 
 /**
  * Fullscreen landscape live-subtitle MV stage entered by long-pressing the queue button.
@@ -175,10 +158,20 @@ fun MvSubtitleScreen(
     glowIntensity: Float,
     showRuby: Boolean,
     showTranslation: Boolean,
+    dynamicBackgroundEnabled: Boolean,
+    backgroundStyle: MvBackgroundStyle,
+    useCoverAsBg: Boolean,
+    mvFontSizeSp: Float,
+    mvFontWeight: Int,
     controlsAlwaysVisible: Boolean,
     controlsTimeoutSec: Int,
     onToggleShowRuby: (Boolean) -> Unit,
     onToggleShowTranslation: (Boolean) -> Unit,
+    onToggleDynamicBackground: (Boolean) -> Unit,
+    onSelectBackgroundStyle: (MvBackgroundStyle) -> Unit,
+    onToggleUseCoverAsBg: (Boolean) -> Unit,
+    onUpdateMvFontSizeSp: (Float) -> Unit,
+    onUpdateMvFontWeight: (Int) -> Unit,
     onToggleControlsAlwaysVisible: (Boolean) -> Unit,
     onUpdateControlsTimeoutSec: (Int) -> Unit,
     onSeek: (Long) -> Unit,
@@ -246,23 +239,88 @@ fun MvSubtitleScreen(
         controlsVisible = false
     }
 
-    val auraPrimary = remember(palette.activeStart) {
-        CoverPaletteExtractor.dimFallbackColor(palette.activeStart, maxValue = 0.40f)
+    val isDarkTheme = LocalIsDarkTheme.current
+    val stageBgColor = remember(palette.activeStart, isDarkTheme) {
+        if (isDarkTheme) {
+            Color(0xFF05060A)
+        } else {
+            lerp(Color(0xFFF5F7FC), palette.activeStart, 0.06f)
+        }
     }
-    val auraSecondary = remember(palette.activeEnd) {
-        CoverPaletteExtractor.dimFallbackColor(palette.activeEnd, maxValue = 0.34f)
+    val auraPrimary = remember(palette.activeStart, isDarkTheme) {
+        if (isDarkTheme) {
+            CoverPaletteExtractor.dimFallbackColor(palette.activeStart, maxValue = 0.40f)
+        } else {
+            lerp(palette.activeStart, Color(0xFFFFFFFF), 0.35f)
+        }
     }
-    val auraTertiary = remember(palette.glowColor) {
-        CoverPaletteExtractor.dimFallbackColor(palette.glowColor, maxValue = 0.30f)
+    val auraSecondary = remember(palette.activeEnd, isDarkTheme) {
+        if (isDarkTheme) {
+            CoverPaletteExtractor.dimFallbackColor(palette.activeEnd, maxValue = 0.34f)
+        } else {
+            lerp(palette.activeEnd, Color(0xFFFFFFFF), 0.42f)
+        }
     }
-    val mvAccent = remember(palette.activeStart) {
-        softenMvTint(palette.activeStart, whiteMix = 0.56f)
+    val auraTertiary = remember(palette.glowColor, isDarkTheme) {
+        if (isDarkTheme) {
+            CoverPaletteExtractor.dimFallbackColor(palette.glowColor, maxValue = 0.30f)
+        } else {
+            lerp(palette.glowColor, Color(0xFFFFFFFF), 0.45f)
+        }
     }
+    val mvAccent = remember(palette.activeStart, isDarkTheme) {
+        if (isDarkTheme) {
+            softenMvTint(palette.activeStart, whiteMix = 0.56f)
+        } else {
+            lerp(palette.activeStart, Color(0xFF1D2842), 0.28f)
+        }
+    }
+    val overlaySecondary = remember(palette.activeEnd, isDarkTheme) {
+        if (isDarkTheme) {
+            softenMvTint(palette.activeEnd, whiteMix = 0.54f)
+        } else {
+            lerp(palette.activeEnd, Color(0xFF1D2842), 0.22f)
+        }
+    }
+    val overlayGlow = remember(palette.glowColor, isDarkTheme) {
+        if (isDarkTheme) {
+            softenMvTint(palette.glowColor, whiteMix = 0.44f)
+        } else {
+            lerp(palette.glowColor, Color(0xFF1F2D4A), 0.16f)
+        }
+    }
+    val chromeBg = if (isDarkTheme) Color(0xA60E121D) else Color(0xD8F8FAFF)
+    val chromeBorder = if (isDarkTheme) Color.White.copy(alpha = 0.14f) else Color(0xFF18223A).copy(alpha = 0.10f)
+    val chromeInk = if (isDarkTheme) Color.White else Color(0xFF151C2E)
+    val showBlurredCover = useCoverAsBg || backgroundStyle == MvBackgroundStyle.COVER_GLOW
 
-    Box(
+    val bgMotionActive = dynamicBackgroundEnabled && isPlaying
+    val coverBreathTransition = rememberInfiniteTransition(label = "mv_cover_bg_breath")
+    val coverZoomRaw by coverBreathTransition.animateFloat(
+        initialValue = 1.24f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 12_000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "mv_cover_zoom",
+    )
+    val coverGlowRaw by coverBreathTransition.animateFloat(
+        initialValue = 0.22f,
+        targetValue = 0.36f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 8_500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "mv_cover_glow",
+    )
+    val coverZoom = if (bgMotionActive) coverZoomRaw else 1.28f
+    val coverGlowAlpha = if (bgMotionActive) coverGlowRaw else 0.26f
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF05060A))
+            .background(stageBgColor)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -280,50 +338,105 @@ fun MvSubtitleScreen(
             }
             .testTag("mv_subtitle_fullscreen_root"),
     ) {
-        // Subtle blurred album art backdrop for per-song MV mood (Android 12+)
-        if (!track.coverUri.isNullOrBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val maxSettingsHeight = (maxHeight - 108.dp).coerceAtLeast(180.dp)
+
+        // Zoomed, blurred & glowing original album art backdrop (via COVER_GLOW style or overlay toggle)
+        if (showBlurredCover && !track.coverUri.isNullOrBlank()) {
+            val isDedicatedCoverStyle = backgroundStyle == MvBackgroundStyle.COVER_GLOW
+            val coverAlpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                when {
+                    isDedicatedCoverStyle && isDarkTheme -> 0.56f
+                    isDedicatedCoverStyle && !isDarkTheme -> 0.42f
+                    isDarkTheme -> 0.46f
+                    else -> 0.34f
+                }
+            } else {
+                if (isDarkTheme) 0.26f else 0.20f
+            }
             TrackCoverImage(
                 track = track,
                 contentDescription = "",
                 contentScale = ContentScale.Crop,
-                allowOriginalSize = false,
-                thumbnailSizeDp = 256.dp,
+                allowOriginalSize = true,
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = 0.22f }
-                    .blur(48.dp),
+                    .graphicsLayer {
+                        scaleX = coverZoom
+                        scaleY = coverZoom
+                        alpha = coverAlpha
+                    }
+                    .then(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            Modifier.blur(56.dp)
+                        } else {
+                            Modifier
+                        }
+                    ),
+            )
+            // Soft luminous glow wash radiating over the blurred cover art
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            0.0f to (if (isDarkTheme) palette.glowColor else lerp(palette.glowColor, Color.White, 0.25f))
+                                .copy(alpha = coverGlowAlpha * (if (isDedicatedCoverStyle) 1.15f else 0.9f)),
+                            0.52f to palette.activeStart.copy(alpha = coverGlowAlpha * 0.52f),
+                            1.0f to Color.Transparent,
+                        )
+                    ),
             )
         }
 
-        // Cinema-grade fluid ambient aura
+        // Fluid ambient aura (softer when layered over original cover backdrop)
         AmbientAuraBackground(
             primaryAccent = auraPrimary,
             secondaryAccent = auraSecondary,
             tertiaryAccent = auraTertiary,
-            glowIntensity = (glowIntensity * 1.25f).coerceIn(0.65f, 1.85f),
-            isPlaying = isPlaying,
-            dimForDarkMode = true,
-            modifier = Modifier.fillMaxSize(),
+            glowIntensity = (glowIntensity * (if (isDarkTheme) 1.25f else 0.92f)).coerceIn(0.55f, 1.85f),
+            isPlaying = bgMotionActive,
+            dimForDarkMode = isDarkTheme,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = when {
+                        showBlurredCover && isDarkTheme -> 0.44f
+                        showBlurredCover && !isDarkTheme -> 0.52f
+                        else -> 1.0f
+                    }
+                },
         )
 
-        // Soft film-dust motes + calm stage vignette behind subtitles
-        MvStageAtmosphereOverlay(
+        // Selectable animated stage theme (12 styles: Cover Glow, Geometric, Aurora, etc.)
+        MvDynamicStageOverlay(
+            style = backgroundStyle,
             primaryColor = mvAccent,
-            secondaryColor = softenMvTint(palette.activeEnd, whiteMix = 0.62f),
+            secondaryColor = overlaySecondary,
+            glowColor = overlayGlow,
             isPlaying = isPlaying,
+            enabled = dynamicBackgroundEnabled,
+            isDarkTheme = isDarkTheme,
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Deep cinema edge vignette for crystal-clear subtitle legibility
+        // Soft theme-matched edge vignette for crystal-clear subtitle legibility
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    Brush.radialGradient(
-                        0.0f to Color.Transparent,
-                        0.68f to Color(0x28030408),
-                        1.0f to Color(0xAA030408),
-                    )
+                    if (isDarkTheme) {
+                        Brush.radialGradient(
+                            0.0f to Color.Transparent,
+                            0.64f to Color(0x34030408),
+                            1.0f to Color(0xB8030408),
+                        )
+                    } else {
+                        Brush.radialGradient(
+                            0.0f to Color.Transparent,
+                            0.62f to Color(0x28F6F8FC),
+                            1.0f to Color(0x88E4EAF6),
+                        )
+                    }
                 ),
         )
 
@@ -335,7 +448,10 @@ fun MvSubtitleScreen(
             rubyPosition = rubyPosition,
             showRuby = showRuby,
             showTranslation = showTranslation,
+            mvFontSizeSp = mvFontSizeSp,
+            mvFontWeight = mvFontWeight,
             palette = palette,
+            isDarkTheme = isDarkTheme,
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.displayCutout)
@@ -357,7 +473,7 @@ fun MvSubtitleScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0x660B0F1A))
+                    .background(if (isDarkTheme) Color(0x660B0F1A) else Color(0xCCF7F9FE))
                     .padding(start = 6.dp, end = 14.dp, top = 5.dp, bottom = 5.dp)
                     .widthIn(max = 320.dp),
             ) {
@@ -377,7 +493,7 @@ fun MvSubtitleScreen(
                     Text(
                         text = track.title,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White.copy(alpha = 0.92f),
+                        color = chromeInk.copy(alpha = 0.92f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -385,7 +501,7 @@ fun MvSubtitleScreen(
                         Text(
                             text = track.artist,
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.62f),
+                            color = chromeInk.copy(alpha = 0.62f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -425,11 +541,44 @@ fun MvSubtitleScreen(
             MvSettingsCard(
                 showRuby = showRuby,
                 showTranslation = showTranslation,
+                useCoverAsBg = useCoverAsBg,
+                dynamicBackgroundEnabled = dynamicBackgroundEnabled,
+                backgroundStyle = backgroundStyle,
+                mvFontSizeSp = mvFontSizeSp,
+                mvFontWeight = mvFontWeight,
                 controlsAlwaysVisible = controlsAlwaysVisible,
                 controlsTimeoutSec = controlsTimeoutSec,
+                maxHeight = maxSettingsHeight,
                 accentColor = mvAccent,
-                onToggleShowRuby = onToggleShowRuby,
-                onToggleShowTranslation = onToggleShowTranslation,
+                isDarkTheme = isDarkTheme,
+                onToggleShowRuby = {
+                    onToggleShowRuby(it)
+                    interactionToken++
+                },
+                onToggleShowTranslation = {
+                    onToggleShowTranslation(it)
+                    interactionToken++
+                },
+                onToggleUseCoverAsBg = {
+                    onToggleUseCoverAsBg(it)
+                    interactionToken++
+                },
+                onToggleDynamicBackground = {
+                    onToggleDynamicBackground(it)
+                    interactionToken++
+                },
+                onSelectBackgroundStyle = {
+                    onSelectBackgroundStyle(it)
+                    interactionToken++
+                },
+                onUpdateMvFontSizeSp = {
+                    onUpdateMvFontSizeSp(it)
+                    interactionToken++
+                },
+                onUpdateMvFontWeight = {
+                    onUpdateMvFontWeight(it)
+                    interactionToken++
+                },
                 onToggleControlsAlwaysVisible = {
                     onToggleControlsAlwaysVisible(it)
                     interactionToken++
@@ -461,6 +610,7 @@ fun MvSubtitleScreen(
                     positionMsFlow = positionMsFlow,
                     durationMs = durationMs,
                     accentColor = mvAccent,
+                    isDarkTheme = isDarkTheme,
                     onSeekStart = {
                         isSeeking = true
                         interactionToken++
@@ -475,8 +625,8 @@ fun MvSubtitleScreen(
 
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = Color(0xA60E121D),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                    color = chromeBg,
+                    border = BorderStroke(1.dp, chromeBorder),
                     shadowElevation = 8.dp,
                     modifier = Modifier.testTag("mv_playback_controls_capsule"),
                 ) {
@@ -495,7 +645,7 @@ fun MvSubtitleScreen(
                             Icon(
                                 imageVector = Icons.Rounded.SkipPrevious,
                                 contentDescription = stringResource(R.string.cd_previous_track),
-                                tint = Color.White.copy(alpha = 0.92f),
+                                tint = chromeInk.copy(alpha = 0.92f),
                                 modifier = Modifier.size(26.dp),
                             )
                         }
@@ -504,7 +654,7 @@ fun MvSubtitleScreen(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(mvAccent.copy(alpha = 0.18f))
+                                .background(mvAccent.copy(alpha = if (isDarkTheme) 0.18f else 0.14f))
                                 .clickable {
                                     interactionToken++
                                     onPlayPause()
@@ -530,7 +680,7 @@ fun MvSubtitleScreen(
                             Icon(
                                 imageVector = Icons.Rounded.SkipNext,
                                 contentDescription = stringResource(R.string.cd_next_track),
-                                tint = Color.White.copy(alpha = 0.92f),
+                                tint = chromeInk.copy(alpha = 0.92f),
                                 modifier = Modifier.size(26.dp),
                             )
                         }
@@ -545,7 +695,7 @@ fun MvSubtitleScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Tune,
                                 contentDescription = stringResource(R.string.cd_mv_settings),
-                                tint = if (showSettingsPanel) mvAccent else Color.White.copy(alpha = 0.84f),
+                                tint = if (showSettingsPanel) mvAccent else chromeInk.copy(alpha = 0.84f),
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -561,6 +711,7 @@ private fun MvProgressBarCapsule(
     positionMsFlow: StateFlow<Long>,
     durationMs: Long,
     accentColor: Color,
+    isDarkTheme: Boolean,
     onSeekStart: () -> Unit,
     onSeekFinished: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -576,11 +727,14 @@ private fun MvProgressBarCapsule(
         (livePos.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
     }
     val displayMs = if (isDragging) (dragFraction * safeDuration).toLong() else livePos
+    val chromeBg = if (isDarkTheme) Color(0x9E0E121D) else Color(0xD6F8FAFF)
+    val chromeBorder = if (isDarkTheme) Color.White.copy(alpha = 0.14f) else Color(0xFF18223A).copy(alpha = 0.10f)
+    val chromeInk = if (isDarkTheme) Color.White else Color(0xFF151C2E)
 
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = Color(0x9E0E121D),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        color = chromeBg,
+        border = BorderStroke(1.dp, chromeBorder),
         shadowElevation = 8.dp,
         modifier = modifier.testTag("mv_progress_bar_capsule"),
     ) {
@@ -598,7 +752,7 @@ private fun MvProgressBarCapsule(
                     fontFamily = JetBrainsMono,
                     fontWeight = FontWeight.Medium,
                 ),
-                color = Color.White.copy(alpha = 0.88f),
+                color = chromeInk.copy(alpha = 0.88f),
                 maxLines = 1,
             )
 
@@ -617,9 +771,9 @@ private fun MvProgressBarCapsule(
                     onSeekFinished(targetMs)
                 },
                 colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
+                    thumbColor = if (isDarkTheme) Color.White else accentColor,
                     activeTrackColor = accentColor,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                    inactiveTrackColor = chromeInk.copy(alpha = if (isDarkTheme) 0.22f else 0.16f),
                 ),
                 modifier = Modifier
                     .weight(1f)
@@ -632,7 +786,7 @@ private fun MvProgressBarCapsule(
                     fontFamily = JetBrainsMono,
                     fontWeight = FontWeight.Medium,
                 ),
-                color = Color.White.copy(alpha = 0.68f),
+                color = chromeInk.copy(alpha = 0.68f),
                 maxLines = 1,
             )
         }
@@ -647,7 +801,10 @@ private fun MvLiveLyricStage(
     rubyPosition: RubyPosition,
     showRuby: Boolean,
     showTranslation: Boolean,
+    mvFontSizeSp: Float,
+    mvFontWeight: Int,
     palette: LyricThemePalette,
+    isDarkTheme: Boolean,
     modifier: Modifier = Modifier,
 ) {
     if (document == null || document.lines.isEmpty()) {
@@ -659,93 +816,274 @@ private fun MvLiveLyricStage(
                 Icon(
                     imageVector = Icons.Rounded.Lyrics,
                     contentDescription = null,
-                    tint = palette.activeStart.copy(alpha = 0.65f),
+                    tint = palette.activeStart.copy(alpha = 0.75f),
                     modifier = Modifier.size(44.dp),
                 )
                 Text(
                     text = stringResource(R.string.mv_no_lyrics),
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White.copy(alpha = 0.72f),
+                    color = (if (isDarkTheme) Color.White else Color(0xFF151C2E)).copy(alpha = 0.72f),
                 )
             }
         }
         return
     }
 
+    val alignedDocument = remember(document) {
+        document.copy(lines = applyArtistAlternatingAlignment(document.lines))
+    }
+    val hasMultipleSoloArtists = remember(alignedDocument) {
+        alignedDocument.hasMultipleSoloArtists
+    }
+
+    fun horizontalAlignmentFor(line: LyricLine): Alignment.Horizontal = when {
+        line.isCentered -> Alignment.CenterHorizontally
+        line.isRightAligned -> Alignment.End
+        hasMultipleSoloArtists -> Alignment.Start
+        else -> Alignment.CenterHorizontally
+    }
+
     val rawPos by positionMsFlow.collectAsStateWithLifecycle()
     val adjustedPos = (rawPos + lyricOffsetMs).coerceAtLeast(0L)
 
-    val activeGap = remember(document, adjustedPos) {
-        document.findActiveGap(adjustedPos)
+    val activeGap = remember(alignedDocument, adjustedPos) {
+        alignedDocument.findActiveGap(adjustedPos)
     }
-    val activeIndices = remember(document, adjustedPos, activeGap) {
-        if (activeGap != null) emptyList() else document.findActiveLineIndices(adjustedPos)
+    val activeIndices = remember(alignedDocument, adjustedPos, activeGap) {
+        if (activeGap != null) emptyList() else alignedDocument.findActiveLineIndices(adjustedPos)
     }
-    val fallbackIndex = remember(document, adjustedPos, activeGap, activeIndices) {
+    val fallbackIndex = remember(alignedDocument, adjustedPos, activeGap, activeIndices) {
         if (activeGap == null && activeIndices.isEmpty()) {
-            document.findActiveLineIndex(adjustedPos)
+            alignedDocument.findActiveLineIndex(adjustedPos)
         } else {
             -1
         }
     }
 
     val isHoldingLastLine = activeGap == null && activeIndices.isEmpty() && fallbackIndex >= 0
-    val displayLines: List<LyricLine> = remember(document, activeIndices, fallbackIndex) {
+    val displayLines: List<LyricLine> = remember(alignedDocument, activeIndices, fallbackIndex) {
         when {
-            activeIndices.isNotEmpty() -> activeIndices.mapNotNull { document.lines.getOrNull(it) }
-            fallbackIndex >= 0 -> listOfNotNull(document.lines.getOrNull(fallbackIndex))
+            activeIndices.isNotEmpty() -> activeIndices.mapNotNull { alignedDocument.lines.getOrNull(it) }
+            fallbackIndex >= 0 -> listOfNotNull(alignedDocument.lines.getOrNull(fallbackIndex))
             else -> emptyList()
         }
     }
+
+    val stageState = remember(activeGap, displayLines) {
+        when {
+            activeGap != null -> MvStageContent.Interlude(activeGap)
+            displayLines.isNotEmpty() -> MvStageContent.Lyrics(displayLines)
+            else -> MvStageContent.Empty
+        }
+    }
+    val livePos by rememberUpdatedState(adjustedPos)
+    val liveHolding by rememberUpdatedState(isHoldingLastLine)
+    val density = LocalDensity.current
+    val lineDriftPx = remember(density) { with(density) { 24.dp.roundToPx() } }
+    val splitDividerColor = remember(palette.activeStart, isDarkTheme) {
+        if (isDarkTheme) {
+            softenMvTint(palette.activeStart, whiteMix = 0.58f).copy(alpha = 0.34f)
+        } else {
+            lerp(palette.activeStart, Color(0xFF1D2842), 0.28f).copy(alpha = 0.28f)
+        }
+    }
+    val heroFontSp = mvFontSizeSp.coerceIn(
+        StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
+        StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+    )
 
     BoxWithConstraints(
         modifier = modifier,
         contentAlignment = Alignment.Center,
     ) {
-        val heroFontSp = remember(maxHeight, maxWidth) {
-            minOf(maxHeight.value * 0.135f, maxWidth.value * 0.068f).coerceIn(30f, 52f)
-        }
+        val stageMaxHeightDp = if (constraints.hasBoundedHeight) maxHeight.value else null
+        val singleLineHeightBudgetDp = stageMaxHeightDp?.let { (it - 80f).coerceAtLeast(120f) }
+        val previewHeightBudgetDp = stageMaxHeightDp?.let { (it - 140f).coerceAtLeast(88f) }
 
-        if (activeGap != null) {
-            MvInterludeCountdown(
-                gap = activeGap,
-                positionMs = adjustedPos,
-                palette = palette,
-            )
-        } else if (displayLines.isNotEmpty()) {
-            val overlapScale = computeMvOverlapScale(displayLines.size)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(animationSpec = tween(durationMillis = 340, easing = MvStageEase))
-                    .padding(horizontal = 8.dp, vertical = 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(if (displayLines.size > 1) 18.dp else 0.dp),
-            ) {
-                displayLines.forEachIndexed { idx, line ->
-                    key("${line.index}_${line.startMs}") {
-                        val enterState = remember {
-                            MutableTransitionState(false).apply { targetState = true }
+        AnimatedContent(
+            targetState = stageState,
+            contentKey = { state ->
+                when (state) {
+                    MvStageContent.Empty -> "empty"
+                    is MvStageContent.Interlude -> "gap_${state.gap.startMs}_${state.gap.endMs}"
+                    is MvStageContent.Lyrics -> state.lines.joinToString("|") { "${it.index}_${it.startMs}" }
+                }
+            },
+            transitionSpec = {
+                val sharesLine = initialState is MvStageContent.Lyrics &&
+                    targetState is MvStageContent.Lyrics &&
+                    (initialState as MvStageContent.Lyrics).lines.any { oldLine ->
+                        (targetState as MvStageContent.Lyrics).lines.any { newLine ->
+                            oldLine.index == newLine.index && oldLine.startMs == newLine.startMs
                         }
-                        AnimatedVisibility(
-                            visibleState = enterState,
-                            enter = fadeIn(tween(420, easing = MvStageEase)) +
-                                slideInVertically(tween(460, easing = MvStageEase)) { it / 7 },
-                            exit = fadeOut(tween(300, easing = MvStageEase)) +
-                                slideOutVertically(tween(320, easing = MvStageEase)) { -it / 9 },
+                    }
+
+                val transform = when {
+                    // Single <-> duet overlap transition: soft horizontal/scale settle without vertical jump
+                    sharesLine -> {
+                        (fadeIn(tween(360, easing = MvStageEase)) +
+                            scaleIn(initialScale = 0.96f, animationSpec = tween(380, easing = MvStageEase))) togetherWith
+                            (fadeOut(tween(260, easing = FastOutSlowInEasing)) +
+                                scaleOut(targetScale = 0.97f, animationSpec = tween(260, easing = FastOutSlowInEasing)))
+                    }
+                    // Lyric line -> next lyric line: cinema drift-up dissolve
+                    initialState is MvStageContent.Lyrics && targetState is MvStageContent.Lyrics -> {
+                        (fadeIn(tween(440, delayMillis = 55, easing = MvStageEase)) +
+                            slideInVertically(tween(520, easing = MvStageEase)) { lineDriftPx } +
+                            scaleIn(initialScale = 0.95f, animationSpec = tween(520, easing = MvStageEase))) togetherWith
+                            (fadeOut(tween(310, easing = FastOutSlowInEasing)) +
+                                slideOutVertically(tween(360, easing = FastOutSlowInEasing)) { -lineDriftPx } +
+                                scaleOut(targetScale = 0.96f, animationSpec = tween(360, easing = FastOutSlowInEasing)))
+                    }
+                    // Interlude <-> lyrics: calm atmospheric crossfade
+                    else -> {
+                        (fadeIn(tween(420, easing = MvStageEase)) +
+                            scaleIn(initialScale = 0.96f, animationSpec = tween(440, easing = MvStageEase))) togetherWith
+                            (fadeOut(tween(300, easing = FastOutSlowInEasing)) +
+                                scaleOut(targetScale = 0.97f, animationSpec = tween(300, easing = FastOutSlowInEasing)))
+                    }
+                }
+                transform.using(SizeTransform(clip = false))
+            },
+            label = "mv_stage_line_transition",
+            modifier = Modifier.fillMaxWidth(),
+        ) { state ->
+            when (state) {
+                MvStageContent.Empty -> {
+                    Spacer(modifier = Modifier.fillMaxWidth().height(1.dp))
+                }
+                is MvStageContent.Interlude -> {
+                    val nextLine = remember(alignedDocument, state.gap.nextLineIndex) {
+                        alignedDocument.lines.getOrNull(state.gap.nextLineIndex)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(22.dp),
+                    ) {
+                        MvInterludeCountdown(
+                            gap = state.gap,
+                            positionMs = livePos,
+                            palette = palette,
+                            isDarkTheme = isDarkTheme,
+                        )
+                        if (nextLine != null) {
+                            MvUpcomingLinePreview(
+                                line = nextLine,
+                                baseFontSizeSp = (heroFontSp * 0.62f).coerceIn(18f, 120f),
+                                fontWeight = mvFontWeight,
+                                showRuby = showRuby,
+                                showTranslation = showTranslation,
+                                remainingSec = state.gap.remainingSeconds(livePos),
+                                isDarkTheme = isDarkTheme,
+                                rubyPosition = rubyPosition,
+                                horizontalAlignment = horizontalAlignmentFor(nextLine),
+                                availableHeightDp = previewHeightBudgetDp,
+                            )
+                        }
+                    }
+                }
+                is MvStageContent.Lyrics -> {
+                    val lines = state.lines
+                    val overlapScale = computeMvOverlapScale(lines.size)
+                    val isCurrentlyActive = lines.any { line ->
+                        displayLines.any { it.index == line.index && it.startMs == line.startMs }
+                    }
+                    val fadingBetween = liveHolding || !isCurrentlyActive
+
+                    if (lines.size == 1) {
+                        val singleLine = lines.first()
+                        val lineAlign = horizontalAlignmentFor(singleLine)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 16.dp),
+                            contentAlignment = when (lineAlign) {
+                                Alignment.Start -> Alignment.CenterStart
+                                Alignment.End -> Alignment.CenterEnd
+                                else -> Alignment.Center
+                            },
                         ) {
                             MvKineticLyricLine(
-                                line = line,
-                                positionMs = adjustedPos,
+                                line = singleLine,
+                                positionMs = livePos,
                                 baseFontSizeSp = heroFontSp,
                                 overlapScale = overlapScale,
                                 showRuby = showRuby,
                                 showTranslation = showTranslation,
                                 palette = palette,
-                                isFadingBetweenLines = isHoldingLastLine,
-                                isSecondaryOverlap = displayLines.size > 1 && (idx > 0 || line.isBackground),
+                                fontWeight = mvFontWeight,
+                                isDarkTheme = isDarkTheme,
+                                isFadingBetweenLines = fadingBetween,
+                                isSecondaryOverlap = false,
                                 rubyPosition = rubyPosition,
+                                horizontalAlignment = lineAlign,
+                                availableHeightDp = singleLineHeightBudgetDp,
                             )
+                        }
+                    } else {
+                        // Overlapping / duet lyrics arranged side-by-side (left & right)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 16.dp)
+                                .testTag("mv_overlap_lyrics_row"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        ) {
+                            lines.forEachIndexed { idx, line ->
+                                if (idx > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(1.dp)
+                                            .height(72.dp)
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    colors = listOf(
+                                                        Color.Transparent,
+                                                        splitDividerColor,
+                                                        Color.Transparent,
+                                                    ),
+                                                ),
+                                            ),
+                                    )
+                                }
+                                val slotAlign = when {
+                                    line.isCentered -> Alignment.CenterHorizontally
+                                    line.isRightAligned -> Alignment.End
+                                    hasMultipleSoloArtists -> Alignment.Start
+                                    else -> if (idx == 0) Alignment.Start else Alignment.End
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 6.dp),
+                                    contentAlignment = when (slotAlign) {
+                                        Alignment.Start -> Alignment.CenterStart
+                                        Alignment.End -> Alignment.CenterEnd
+                                        else -> Alignment.Center
+                                    },
+                                ) {
+                                    MvKineticLyricLine(
+                                        line = line,
+                                        positionMs = livePos,
+                                        baseFontSizeSp = heroFontSp,
+                                        overlapScale = overlapScale,
+                                        showRuby = showRuby,
+                                        showTranslation = showTranslation,
+                                        palette = palette,
+                                        fontWeight = mvFontWeight,
+                                        isDarkTheme = isDarkTheme,
+                                        isFadingBetweenLines = fadingBetween,
+                                        isSecondaryOverlap = idx > 0 || line.isBackground,
+                                        rubyPosition = rubyPosition,
+                                        horizontalAlignment = slotAlign,
+                                        availableHeightDp = singleLineHeightBudgetDp,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -754,11 +1092,18 @@ private fun MvLiveLyricStage(
     }
 }
 
+private sealed interface MvStageContent {
+    data object Empty : MvStageContent
+    data class Interlude(val gap: LyricGap) : MvStageContent
+    data class Lyrics(val lines: List<LyricLine>) : MvStageContent
+}
+
 @Composable
 private fun MvInterludeCountdown(
     gap: LyricGap,
     positionMs: Long,
     palette: LyricThemePalette,
+    isDarkTheme: Boolean,
 ) {
     val remainingSec = gap.remainingSeconds(positionMs)
     val infiniteTransition = rememberInfiniteTransition(label = "mv_countdown_pulse")
@@ -772,15 +1117,19 @@ private fun MvInterludeCountdown(
         label = "mv_countdown_phase",
     )
 
-    val dotColor = remember(palette.activeStart) {
-        softenMvTint(palette.activeStart, whiteMix = 0.65f)
+    val dotColor = remember(palette.activeStart, isDarkTheme) {
+        if (isDarkTheme) {
+            softenMvTint(palette.activeStart, whiteMix = 0.65f)
+        } else {
+            lerp(palette.activeStart, Color(0xFF1A243C), 0.32f)
+        }
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(Color(0x400C101A))
+            .background(if (isDarkTheme) Color(0x400C101A) else Color(0x88F5F7FD))
             .padding(horizontal = 22.dp, vertical = 11.dp),
     ) {
         repeat(3) { i ->
@@ -820,89 +1169,55 @@ private fun MvInterludeCountdown(
 }
 
 @Composable
-private fun MvStageAtmosphereOverlay(
-    primaryColor: Color,
-    secondaryColor: Color,
-    isPlaying: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    var phase by remember { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(isPlaying) {
-        if (!isPlaying) return@LaunchedEffect
-        var lastNanos = withFrameNanos { it }
-        while (true) {
-            val now = withFrameNanos { it }
-            val dt = (now - lastNanos).coerceIn(0L, 100_000_000L)
-            lastNanos = now
-            phase = (phase + ((dt / MV_PARTICLE_CYCLE_NANOS) * 2.0 * PI).toFloat()) % (2.0 * PI).toFloat()
-        }
-    }
-
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val p = phase
-
-        // Soft wide cinema key light gently breathing behind active subtitles
-        val spotRadius = maxOf(w, h) * 0.52f
-        val spotAlpha = 0.07f + 0.025f * sin(p * 1.5f)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    primaryColor.copy(alpha = spotAlpha),
-                    Color.Transparent,
-                ),
-                center = Offset(w * 0.5f, h * 0.5f),
-                radius = spotRadius,
-            ),
-            radius = spotRadius,
-            center = Offset(w * 0.5f, h * 0.5f),
-        )
-
-        // Drifting soft bokeh particles
-        MvStageParticles.forEach { pt ->
-            val t = p * pt.speedMul + pt.phaseOffset
-            val cx = w * (pt.baseX + pt.driftX * sin(t))
-            val cy = h * (pt.baseY + pt.driftY * cos(t * 0.85f))
-            val r = pt.radiusDp.dp.toPx()
-            val c = if (pt.useSecondary) secondaryColor else primaryColor
-            val twinkle = 0.65f + 0.35f * sin(t * 1.6f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        c.copy(alpha = pt.alpha * twinkle),
-                        Color.Transparent,
-                    ),
-                    center = Offset(cx, cy),
-                    radius = r,
-                ),
-                radius = r,
-                center = Offset(cx, cy),
-            )
-        }
-    }
-}
-
-@Composable
 private fun MvSettingsCard(
     showRuby: Boolean,
     showTranslation: Boolean,
+    useCoverAsBg: Boolean,
+    dynamicBackgroundEnabled: Boolean,
+    backgroundStyle: MvBackgroundStyle,
+    mvFontSizeSp: Float,
+    mvFontWeight: Int,
     controlsAlwaysVisible: Boolean,
     controlsTimeoutSec: Int,
+    maxHeight: Dp,
     accentColor: Color,
+    isDarkTheme: Boolean,
     onToggleShowRuby: (Boolean) -> Unit,
     onToggleShowTranslation: (Boolean) -> Unit,
+    onToggleUseCoverAsBg: (Boolean) -> Unit,
+    onToggleDynamicBackground: (Boolean) -> Unit,
+    onSelectBackgroundStyle: (MvBackgroundStyle) -> Unit,
+    onUpdateMvFontSizeSp: (Float) -> Unit,
+    onUpdateMvFontWeight: (Int) -> Unit,
     onToggleControlsAlwaysVisible: (Boolean) -> Unit,
     onUpdateControlsTimeoutSec: (Int) -> Unit,
 ) {
+    val weightLabel = remember(mvFontWeight) {
+        when (mvFontWeight) {
+            100 -> "100 Thin"
+            200 -> "200 ExtraLight"
+            300 -> "300 Light"
+            400 -> "400 Regular"
+            500 -> "500 Medium"
+            600 -> "600 SemiBold"
+            700 -> "700 Bold"
+            800 -> "800 ExtraBold"
+            else -> "900 Black"
+        }
+    }
+    val cardBg = if (isDarkTheme) Color(0xE6111623) else Color(0xF0F7F9FE)
+    val cardBorder = if (isDarkTheme) Color.White.copy(alpha = 0.14f) else Color(0xFF18223A).copy(alpha = 0.10f)
+    val ink = if (isDarkTheme) Color.White else Color(0xFF141B2D)
+    val dividerColor = ink.copy(alpha = 0.08f)
+
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = Color(0xE0111623),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        color = cardBg,
+        border = BorderStroke(1.dp, cardBorder),
         shadowElevation = 12.dp,
         modifier = Modifier
-            .width(310.dp)
+            .width(332.dp)
+            .heightIn(max = maxHeight)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -910,13 +1225,15 @@ private fun MvSettingsCard(
             .testTag("mv_settings_card"),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
                 text = stringResource(R.string.mv_settings_title),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = Color.White,
+                color = ink,
                 modifier = Modifier.padding(bottom = 6.dp),
             )
             MvSettingToggleRow(
@@ -924,24 +1241,201 @@ private fun MvSettingsCard(
                 subtitle = stringResource(R.string.mv_setting_ruby_desc),
                 checked = showRuby,
                 accentColor = accentColor,
+                isDarkTheme = isDarkTheme,
                 onCheckedChange = onToggleShowRuby,
                 testTag = "mv_setting_ruby_switch",
             )
-            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.08f))
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
             MvSettingToggleRow(
                 title = stringResource(R.string.mv_setting_translation),
                 subtitle = stringResource(R.string.mv_setting_translation_desc),
                 checked = showTranslation,
                 accentColor = accentColor,
+                isDarkTheme = isDarkTheme,
                 onCheckedChange = onToggleShowTranslation,
                 testTag = "mv_setting_translation_switch",
             )
-            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.08f))
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+            // Always-visible background style gallery (12 styles)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.mv_setting_bg_style),
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                    color = ink.copy(alpha = 0.88f),
+                )
+                val rows = remember { MvBackgroundStyle.entries.chunked(2) }
+                rows.forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        pair.forEach { style ->
+                            val selected = style == backgroundStyle
+                            Surface(
+                                onClick = { onSelectBackgroundStyle(style) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) {
+                                    accentColor.copy(alpha = if (isDarkTheme) 0.24f else 0.16f)
+                                } else {
+                                    ink.copy(alpha = 0.055f)
+                                },
+                                border = BorderStroke(
+                                    width = if (selected) 1.dp else 0.5.dp,
+                                    color = if (selected) {
+                                        accentColor.copy(alpha = 0.85f)
+                                    } else {
+                                        ink.copy(alpha = 0.14f)
+                                    },
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("mv_bg_style_${style.name.lowercase()}"),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(style.labelRes),
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        ),
+                                        color = if (selected) ink else ink.copy(alpha = 0.78f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                        }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+            MvSettingToggleRow(
+                title = stringResource(R.string.mv_setting_cover_bg),
+                subtitle = stringResource(R.string.mv_setting_cover_bg_desc),
+                checked = useCoverAsBg,
+                accentColor = accentColor,
+                isDarkTheme = isDarkTheme,
+                onCheckedChange = onToggleUseCoverAsBg,
+                testTag = "mv_setting_cover_bg_switch",
+            )
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+            MvSettingToggleRow(
+                title = stringResource(R.string.mv_setting_dynamic_bg),
+                subtitle = stringResource(R.string.mv_setting_dynamic_bg_desc),
+                checked = dynamicBackgroundEnabled,
+                accentColor = accentColor,
+                isDarkTheme = isDarkTheme,
+                onCheckedChange = onToggleDynamicBackground,
+                testTag = "mv_setting_dynamic_bg_switch",
+            )
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+
+            // Font size slider
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 2.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.mv_setting_font_size),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = ink.copy(alpha = 0.88f),
+                    )
+                    Text(
+                        text = stringResource(R.string.mv_setting_font_size_value, mvFontSizeSp.roundToInt()),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = accentColor,
+                    )
+                }
+                Slider(
+                    value = mvFontSizeSp.coerceIn(
+                        StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
+                        StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                    ),
+                    onValueChange = { onUpdateMvFontSizeSp(it.roundToInt().toFloat()) },
+                    valueRange = StylePreferencesRepository.MIN_MV_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                    colors = SliderDefaults.colors(
+                        thumbColor = if (isDarkTheme) Color.White else accentColor,
+                        activeTrackColor = accentColor,
+                        inactiveTrackColor = ink.copy(alpha = 0.20f),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("mv_setting_font_size_slider"),
+                )
+            }
+
+            // Font weight slider (100..900 step 100)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp, bottom = 4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.mv_setting_font_weight),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = ink.copy(alpha = 0.88f),
+                    )
+                    Text(
+                        text = weightLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = accentColor,
+                    )
+                }
+                Slider(
+                    value = mvFontWeight.coerceIn(100, 900).toFloat(),
+                    onValueChange = { raw ->
+                        val snapped = ((raw / 100f).roundToInt() * 100).coerceIn(100, 900)
+                        onUpdateMvFontWeight(snapped)
+                    },
+                    valueRange = 100f..900f,
+                    steps = 7,
+                    colors = SliderDefaults.colors(
+                        thumbColor = if (isDarkTheme) Color.White else accentColor,
+                        activeTrackColor = accentColor,
+                        inactiveTrackColor = ink.copy(alpha = 0.20f),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("mv_setting_font_weight_slider"),
+                )
+            }
+
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
             MvSettingToggleRow(
                 title = stringResource(R.string.mv_setting_controls_always),
                 subtitle = stringResource(R.string.mv_setting_controls_always_desc),
                 checked = controlsAlwaysVisible,
                 accentColor = accentColor,
+                isDarkTheme = isDarkTheme,
                 onCheckedChange = onToggleControlsAlwaysVisible,
                 testTag = "mv_setting_controls_always_switch",
             )
@@ -965,7 +1459,7 @@ private fun MvSettingsCard(
                         Text(
                             text = stringResource(R.string.mv_setting_controls_timeout),
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = Color.White.copy(alpha = 0.86f),
+                            color = ink.copy(alpha = 0.88f),
                         )
                         Text(
                             text = stringResource(R.string.mv_setting_controls_timeout_value, controlsTimeoutSec),
@@ -978,13 +1472,13 @@ private fun MvSettingsCard(
                     }
                     Slider(
                         value = controlsTimeoutSec.coerceIn(3, 10).toFloat(),
-                        onValueChange = { onUpdateControlsTimeoutSec(kotlin.math.round(it).toInt().coerceIn(3, 10)) },
+                        onValueChange = { onUpdateControlsTimeoutSec(it.roundToInt().coerceIn(3, 10)) },
                         valueRange = 3f..10f,
                         steps = 6,
                         colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
+                            thumbColor = if (isDarkTheme) Color.White else accentColor,
                             activeTrackColor = accentColor,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                            inactiveTrackColor = ink.copy(alpha = 0.20f),
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1002,9 +1496,11 @@ private fun MvSettingToggleRow(
     subtitle: String,
     checked: Boolean,
     accentColor: Color,
+    isDarkTheme: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     testTag: String,
 ) {
+    val ink = if (isDarkTheme) Color.White else Color(0xFF141B2D)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1018,12 +1514,12 @@ private fun MvSettingToggleRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = Color.White.copy(alpha = 0.94f),
+                color = ink.copy(alpha = 0.94f),
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall.copy(lineHeight = 14.sp),
-                color = Color.White.copy(alpha = 0.58f),
+                color = ink.copy(alpha = 0.58f),
             )
         }
         Switch(
@@ -1032,9 +1528,9 @@ private fun MvSettingToggleRow(
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = accentColor,
-                uncheckedThumbColor = Color.White.copy(alpha = 0.72f),
-                uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
-                uncheckedBorderColor = Color.White.copy(alpha = 0.24f),
+                uncheckedThumbColor = ink.copy(alpha = 0.72f),
+                uncheckedTrackColor = ink.copy(alpha = 0.14f),
+                uncheckedBorderColor = ink.copy(alpha = 0.22f),
             ),
             modifier = Modifier.testTag(testTag),
         )
