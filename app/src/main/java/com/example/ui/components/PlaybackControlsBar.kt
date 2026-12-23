@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.PlaybackMode
@@ -86,6 +87,7 @@ fun PlaybackControlsBar(
     replayGainEnabled: Boolean = false,
     replayGainDb: Float? = null,
     replayGainPeak: Float? = null,
+    horizontalPaddingOverride: Dp? = null,
 ) {
     val safeDuration = durationMs.coerceAtLeast(1000L)
     var isDragging by remember { mutableStateOf(false) }
@@ -135,7 +137,7 @@ fun PlaybackControlsBar(
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val isTightWidth = maxWidth < 300.dp
         val isUltraTightWidth = maxWidth < 248.dp
-        val horizontalPadding = if (isTightWidth) 0.dp else 20.dp
+        val horizontalPadding = horizontalPaddingOverride ?: if (isTightWidth) 0.dp else 20.dp
         val sideIconSize = if (isTightWidth) 20.dp else 24.dp
         val skipIconSize = if (isTightWidth) 28.dp else 34.dp
         val playButtonSize = if (isTightWidth) 54.dp else 68.dp

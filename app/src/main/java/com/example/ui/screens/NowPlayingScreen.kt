@@ -231,6 +231,7 @@ fun NowPlayingScreen(
                         replayGainEnabled = replayGainEnabled,
                         replayGainDb = track.replayGainDb,
                         replayGainPeak = track.replayGainPeak,
+                        horizontalPaddingOverride = 0.dp,
                     )
                 }
 
@@ -852,6 +853,7 @@ private fun LivePlaybackControlsBar(
     replayGainEnabled: Boolean = false,
     replayGainDb: Float? = null,
     replayGainPeak: Float? = null,
+    horizontalPaddingOverride: androidx.compose.ui.unit.Dp? = null,
 ) {
     val livePos = if (positionMsFlow != null) {
         val collected by positionMsFlow.collectAsStateWithLifecycle()
@@ -879,6 +881,7 @@ private fun LivePlaybackControlsBar(
         replayGainEnabled = replayGainEnabled,
         replayGainDb = replayGainDb,
         replayGainPeak = replayGainPeak,
+        horizontalPaddingOverride = horizontalPaddingOverride,
     )
 }
 
