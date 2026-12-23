@@ -459,6 +459,28 @@ class PlayerFeaturesTest {
     }
 
     @Test
+    fun lyricStylePresets_lightModeUnplayedMatchesInactiveAndDarkUnchanged() {
+        val palette = com.example.model.LyricStylePresets.byId(com.example.model.LyricPresetId.AURORA_CYAN)
+        assertEquals(
+            androidx.compose.ui.graphics.Color.White,
+            com.example.model.LyricStylePresets.resolveUnplayedBaseTextColor(isDark = true),
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color.White.copy(alpha = 0.92f),
+            com.example.model.LyricStylePresets.resolveUnplayedRubyColor(isDark = true),
+        )
+        val lightInactive = com.example.model.LyricStylePresets.resolveInactiveBaseTextColor(palette, isDark = false)
+        assertEquals(
+            lightInactive,
+            com.example.model.LyricStylePresets.resolveUnplayedBaseTextColor(isDark = false),
+        )
+        assertEquals(
+            lightInactive.copy(alpha = 0.48f),
+            com.example.model.LyricStylePresets.resolveUnplayedRubyColor(isDark = false),
+        )
+    }
+
+    @Test
     fun notificationBridge_nextPlaybackMode_cyclesAllModes() {
         var mode = PlaybackMode.SINGLE_LOOP
         val visited = mutableListOf(mode)

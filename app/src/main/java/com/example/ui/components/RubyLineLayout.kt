@@ -564,8 +564,8 @@ private fun BaseTextToken(
 ) {
     val isDark = LocalIsDarkTheme.current
     val sweepAccent = palette.activeStart
-    val undimmedActiveText = if (isDark) Color.White else Color(0xFF141824)
-    val inactiveBaseColor = if (isDark) palette.inactiveColor else Color(0xFF5A6278)
+    val undimmedActiveText = LyricStylePresets.resolveUnplayedBaseTextColor(isDark = isDark)
+    val inactiveBaseColor = LyricStylePresets.resolveInactiveBaseTextColor(palette = palette, isDark = isDark)
 
     val sweepBrush = when {
         !isActiveLine -> null
@@ -661,8 +661,8 @@ private fun RubyAnnotationText(
 ) {
     val isDark = LocalIsDarkTheme.current
     val sweepAccent = palette.activeStart
-    val undimmedRuby = if (isDark) Color.White.copy(alpha = 0.92f) else Color(0xFF141824).copy(alpha = 0.88f)
-    val inactiveRubyBase = if (isDark) palette.inactiveColor else Color(0xFF5A6278)
+    val undimmedRuby = LyricStylePresets.resolveUnplayedRubyColor(isDark = isDark)
+    val inactiveRubyBase = LyricStylePresets.resolveInactiveBaseTextColor(palette = palette, isDark = isDark)
 
     if (!visible) {
         Text(

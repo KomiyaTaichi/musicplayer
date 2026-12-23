@@ -100,11 +100,36 @@ object LyricStylePresets {
         return byId(id)
     }
 
+    private val LightInactiveLyricColor = Color(0xFF5A6278)
+
     /**
      * Keeps dark-mode translation colors untouched while ensuring crisp, high-contrast
      * dark text for lyric translations in light mode.
      */
     fun resolveTranslationColor(baseColor: Color, isDark: Boolean): Color {
         return if (isDark) baseColor else Color(0xFF1F2636)
+    }
+
+    /**
+     * Resolves the base color for non-current lyric lines and ruby annotations.
+     */
+    fun resolveInactiveBaseTextColor(palette: LyricThemePalette, isDark: Boolean): Color {
+        return if (isDark) palette.inactiveColor else LightInactiveLyricColor
+    }
+
+    /**
+     * Resolves the unplayed portion color on the active line.
+     * In dark mode this stays crisp white; in light mode it matches non-current lines.
+     */
+    fun resolveUnplayedBaseTextColor(isDark: Boolean): Color {
+        return if (isDark) Color.White else LightInactiveLyricColor
+    }
+
+    /**
+     * Resolves the unplayed ruby annotation color on the active line.
+     * In dark mode this stays unchanged; in light mode it matches non-current ruby lines.
+     */
+    fun resolveUnplayedRubyColor(isDark: Boolean): Color {
+        return if (isDark) Color.White.copy(alpha = 0.92f) else LightInactiveLyricColor.copy(alpha = 0.48f)
     }
 }
