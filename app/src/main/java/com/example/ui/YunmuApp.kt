@@ -132,6 +132,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     val mvUseCoverAsBg by viewModel.mvUseCoverAsBg.collectAsStateWithLifecycle()
     val mvFontSizeSp by viewModel.mvFontSizeSp.collectAsStateWithLifecycle()
     val mvFontWeight by viewModel.mvFontWeight.collectAsStateWithLifecycle()
+    val mvRubySpacingDp by viewModel.mvRubySpacingDp.collectAsStateWithLifecycle()
     val mvTrackInfoScale by viewModel.mvTrackInfoScale.collectAsStateWithLifecycle()
     val mvLyricEffectStyleId by viewModel.mvLyricEffectStyle.collectAsStateWithLifecycle()
     val mvFollowCoverColor by viewModel.mvFollowCoverColor.collectAsStateWithLifecycle()
@@ -756,6 +757,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                     useCoverAsBg = mvUseCoverAsBg,
                     mvFontSizeSp = mvFontSizeSp,
                     mvFontWeight = mvFontWeight,
+                    mvRubySpacingDp = mvRubySpacingDp,
                     trackInfoScale = mvTrackInfoScale,
                     lyricEffectStyle = MvLyricEffectStyle.fromId(mvLyricEffectStyleId),
                     followCoverColor = mvFollowCoverColor,
@@ -768,6 +770,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                     onToggleUseCoverAsBg = viewModel::updateMvUseCoverAsBg,
                     onUpdateMvFontSizeSp = viewModel::updateMvFontSizeSp,
                     onUpdateMvFontWeight = viewModel::updateMvFontWeight,
+                    onUpdateMvRubySpacingDp = viewModel::updateMvRubySpacingDp,
                     onUpdateTrackInfoScale = viewModel::updateMvTrackInfoScale,
                     onSelectLyricEffectStyle = { viewModel.updateMvLyricEffectStyle(it.name) },
                     onToggleFollowCoverColor = viewModel::updateMvFollowCoverColor,

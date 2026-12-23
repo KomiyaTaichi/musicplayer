@@ -118,6 +118,7 @@ import com.example.data.StylePreferencesRepository
 import com.example.model.LyricGap
 import com.example.model.LyricLine
 import com.example.model.LyricThemePalette
+import com.example.model.LyricVisualStyle
 import com.example.model.RubyPosition
 import com.example.model.TrackItem
 import com.example.model.TtmlDocument
@@ -178,6 +179,7 @@ fun MvSubtitleScreen(
     useCoverAsBg: Boolean,
     mvFontSizeSp: Float,
     mvFontWeight: Int,
+    mvRubySpacingDp: Float,
     trackInfoScale: Float,
     lyricEffectStyle: MvLyricEffectStyle,
     followCoverColor: Boolean,
@@ -190,6 +192,7 @@ fun MvSubtitleScreen(
     onToggleUseCoverAsBg: (Boolean) -> Unit,
     onUpdateMvFontSizeSp: (Float) -> Unit,
     onUpdateMvFontWeight: (Int) -> Unit,
+    onUpdateMvRubySpacingDp: (Float) -> Unit,
     onUpdateTrackInfoScale: (Float) -> Unit,
     onSelectLyricEffectStyle: (MvLyricEffectStyle) -> Unit,
     onToggleFollowCoverColor: (Boolean) -> Unit,
@@ -468,6 +471,7 @@ fun MvSubtitleScreen(
             showTranslation = showTranslation,
             mvFontSizeSp = mvFontSizeSp,
             mvFontWeight = mvFontWeight,
+            mvRubySpacingDp = mvRubySpacingDp,
             effectStyle = lyricEffectStyle,
             followCoverColor = followCoverColor,
             palette = effectivePalette,
@@ -585,6 +589,7 @@ fun MvSubtitleScreen(
                 backgroundStyle = backgroundStyle,
                 mvFontSizeSp = mvFontSizeSp,
                 mvFontWeight = mvFontWeight,
+                mvRubySpacingDp = mvRubySpacingDp,
                 trackInfoScale = trackInfoScale,
                 lyricEffectStyle = lyricEffectStyle,
                 followCoverColor = followCoverColor,
@@ -619,6 +624,10 @@ fun MvSubtitleScreen(
                 },
                 onUpdateMvFontWeight = {
                     onUpdateMvFontWeight(it)
+                    interactionToken++
+                },
+                onUpdateMvRubySpacingDp = {
+                    onUpdateMvRubySpacingDp(it)
                     interactionToken++
                 },
                 onUpdateTrackInfoScale = {
@@ -857,6 +866,7 @@ private fun MvLiveLyricStage(
     showTranslation: Boolean,
     mvFontSizeSp: Float,
     mvFontWeight: Int,
+    mvRubySpacingDp: Float,
     effectStyle: MvLyricEffectStyle,
     followCoverColor: Boolean,
     palette: LyricThemePalette,
@@ -1052,6 +1062,7 @@ private fun MvLiveLyricStage(
                             remainingSec = gap.remainingSeconds(livePos),
                             isDarkTheme = isDarkTheme,
                             rubyPosition = rubyPosition,
+                            rubySpacingDp = mvRubySpacingDp,
                             horizontalAlignment = interludeAlign,
                             availableHeightDp = previewHeightBudgetDp,
                         )
@@ -1147,6 +1158,7 @@ private fun MvLiveLyricStage(
                     effectStyle = effectStyle,
                     followCoverColor = followCoverColor,
                     rubyPosition = rubyPosition,
+                    rubySpacingDp = mvRubySpacingDp,
                     horizontalAlignment = slotHorizontalAlignment,
                     availableHeightDp = singleLineHeightBudgetDp,
                     onExitFinished = { finishedKey ->
@@ -1211,6 +1223,7 @@ private fun MvStageAnimatedLineSlot(
     effectStyle: MvLyricEffectStyle,
     followCoverColor: Boolean,
     rubyPosition: RubyPosition,
+    rubySpacingDp: Float,
     horizontalAlignment: Alignment.Horizontal,
     availableHeightDp: Float,
     onExitFinished: (String) -> Unit,
@@ -1287,6 +1300,7 @@ private fun MvStageAnimatedLineSlot(
             isFadingBetweenLines = slot.isHolding || !slot.isActive,
             isSecondaryOverlap = slot.isSecondary,
             rubyPosition = rubyPosition,
+            rubySpacingDp = rubySpacingDp,
             horizontalAlignment = horizontalAlignment,
             availableHeightDp = availableHeightDp,
             effectStyle = effectStyle,
@@ -1374,6 +1388,7 @@ private fun MvSettingsCard(
     backgroundStyle: MvBackgroundStyle,
     mvFontSizeSp: Float,
     mvFontWeight: Int,
+    mvRubySpacingDp: Float,
     trackInfoScale: Float,
     lyricEffectStyle: MvLyricEffectStyle,
     followCoverColor: Boolean,
@@ -1389,6 +1404,7 @@ private fun MvSettingsCard(
     onSelectBackgroundStyle: (MvBackgroundStyle) -> Unit,
     onUpdateMvFontSizeSp: (Float) -> Unit,
     onUpdateMvFontWeight: (Int) -> Unit,
+    onUpdateMvRubySpacingDp: (Float) -> Unit,
     onUpdateTrackInfoScale: (Float) -> Unit,
     onSelectLyricEffectStyle: (MvLyricEffectStyle) -> Unit,
     onToggleFollowCoverColor: (Boolean) -> Unit,
@@ -1544,7 +1560,7 @@ private fun MvSettingsCard(
                 testTag = "mv_setting_follow_cover_color_switch",
             )
             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
-            // Lyric kinetic effect style gallery (12 styles)
+            // Lyric kinetic effect style gallery (18 styles)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1744,6 +1760,50 @@ private fun MvSettingsCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("mv_setting_font_weight_slider"),
+                )
+            }
+
+            // Ruby-to-base spacing slider (-15..35 dp, matching playback page)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp, bottom = 4.dp),
+            ) {
+                val clampedRubySpacing = mvRubySpacingDp.coerceIn(
+                    LyricVisualStyle.MIN_RUBY_SPACING_DP,
+                    LyricVisualStyle.MAX_RUBY_SPACING_DP,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.mv_setting_ruby_spacing),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = ink.copy(alpha = 0.88f),
+                    )
+                    Text(
+                        text = stringResource(R.string.mv_setting_ruby_spacing_value, clampedRubySpacing.roundToInt()),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = accentColor,
+                    )
+                }
+                Slider(
+                    value = clampedRubySpacing,
+                    onValueChange = { onUpdateMvRubySpacingDp(it.roundToInt().toFloat()) },
+                    valueRange = LyricVisualStyle.MIN_RUBY_SPACING_DP..LyricVisualStyle.MAX_RUBY_SPACING_DP,
+                    colors = SliderDefaults.colors(
+                        thumbColor = if (isDarkTheme) Color.White else accentColor,
+                        activeTrackColor = accentColor,
+                        inactiveTrackColor = ink.copy(alpha = 0.20f),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("mv_setting_ruby_spacing_slider"),
                 )
             }
 

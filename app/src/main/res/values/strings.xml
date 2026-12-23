@@ -127,6 +127,8 @@
     <string name="mv_setting_font_size">字體大小</string>
     <string name="mv_setting_font_size_value">%1$d sp</string>
     <string name="mv_setting_font_weight">字級</string>
+    <string name="mv_setting_ruby_spacing">注音與原文間距</string>
+    <string name="mv_setting_ruby_spacing_value">%1$d dp</string>
     <string name="mv_setting_cover_bg">封面原圖背景</string>
     <string name="mv_setting_cover_bg_desc">放大模糊封面原圖並疊加柔和發光氛圍</string>
     <string name="mv_setting_bg_style">動態背景樣式</string>

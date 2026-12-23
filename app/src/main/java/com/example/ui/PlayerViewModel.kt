@@ -257,6 +257,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = StylePreferencesRepository.DEFAULT_MV_FONT_WEIGHT,
     )
 
+    val mvRubySpacingDp: StateFlow<Float> = styleRepository.mvRubySpacingDpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_RUBY_SPACING_DP,
+    )
+
     val mvBackgroundStyle: StateFlow<String> = styleRepository.mvBackgroundStyleFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -1214,6 +1220,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateMvFontWeight(weight: Int) {
         viewModelScope.launch {
             styleRepository.saveMvFontWeight(weight)
+        }
+    }
+
+    fun updateMvRubySpacingDp(spacingDp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveMvRubySpacingDp(spacingDp)
         }
     }
 

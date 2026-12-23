@@ -100,6 +100,7 @@ class StylePreferencesRepository(private val context: Context) {
         val MV_DYNAMIC_BG = booleanPreferencesKey("mv_dynamic_bg")
         val MV_FONT_SIZE_SP = floatPreferencesKey("mv_font_size_sp")
         val MV_FONT_WEIGHT = intPreferencesKey("mv_font_weight")
+        val MV_RUBY_SPACING_DP = floatPreferencesKey("mv_ruby_spacing_dp")
         val MV_BACKGROUND_STYLE = stringPreferencesKey("mv_background_style")
         val MV_USE_COVER_BG = booleanPreferencesKey("mv_use_cover_bg")
         val MV_TRACK_INFO_SCALE = floatPreferencesKey("mv_track_info_scale")
@@ -445,6 +446,18 @@ class StylePreferencesRepository(private val context: Context) {
         }
     }
 
+    val mvRubySpacingDpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_RUBY_SPACING_DP] ?: DEFAULT_MV_RUBY_SPACING_DP)
+            .coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP)
+    }
+
+    suspend fun saveMvRubySpacingDp(spacingDp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_RUBY_SPACING_DP] = spacingDp
+                .coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP)
+        }
+    }
+
     val mvBackgroundStyleFlow: Flow<String> = context.styleDataStore.data.map { prefs ->
         prefs[Keys.MV_BACKGROUND_STYLE] ?: DEFAULT_MV_BACKGROUND_STYLE
     }
@@ -581,6 +594,7 @@ class StylePreferencesRepository(private val context: Context) {
         const val MIN_MV_FONT_WEIGHT = 100
         const val MAX_MV_FONT_WEIGHT = 900
         const val DEFAULT_MV_FONT_WEIGHT = 600
+        const val DEFAULT_MV_RUBY_SPACING_DP = 0f
         const val DEFAULT_MV_BACKGROUND_STYLE = "AURORA_RIBBONS"
         const val MIN_MV_TRACK_INFO_SCALE = 1.0f
         const val MAX_MV_TRACK_INFO_SCALE = 3.0f

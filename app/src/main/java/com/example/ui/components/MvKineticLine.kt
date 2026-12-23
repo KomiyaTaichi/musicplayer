@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -40,6 +41,7 @@ import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.model.LyricLine
 import com.example.model.LyricThemePalette
+import com.example.model.LyricVisualStyle
 import com.example.model.RubyPosition
 import kotlin.math.PI
 import kotlin.math.cos
@@ -372,6 +374,7 @@ fun MvKineticLyricLine(
     isFadingBetweenLines: Boolean = false,
     isSecondaryOverlap: Boolean = false,
     rubyPosition: RubyPosition = RubyPosition.OVER,
+    rubySpacingDp: Float = 0f,
     horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
     availableHeightDp: Float? = null,
     modifier: Modifier = Modifier,
@@ -755,6 +758,7 @@ fun MvKineticLyricLine(
                             text = segment.text,
                             ruby = segment.ruby,
                             rubyPosition = rubyPosition,
+                            rubySpacingDp = rubySpacingDp,
                             progress = segProgress,
                             unitDurationMs = segDuration,
                             useWordTiming = useWordTiming,
@@ -807,6 +811,7 @@ fun MvKineticLyricLine(
                                     text = unit.text,
                                     ruby = null,
                                     rubyPosition = rubyPosition,
+                                    rubySpacingDp = rubySpacingDp,
                                     progress = uProgress,
                                     unitDurationMs = uDuration,
                                     useWordTiming = useWordTiming,
@@ -900,6 +905,7 @@ fun MvUpcomingLinePreview(
     remainingSec: Int,
     isDarkTheme: Boolean = true,
     rubyPosition: RubyPosition = RubyPosition.OVER,
+    rubySpacingDp: Float = 0f,
     horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
     availableHeightDp: Float? = null,
     modifier: Modifier = Modifier,
@@ -983,13 +989,17 @@ fun MvUpcomingLinePreview(
                             modifier = Modifier.breakSpace(true),
                         )
                     } else {
+                        val previewRubySpacing = rubySpacingDp.coerceIn(
+                            LyricVisualStyle.MIN_RUBY_SPACING_DP,
+                            LyricVisualStyle.MAX_RUBY_SPACING_DP,
+                        ).dp
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = if (lineHasRuby) Arrangement.spacedBy(previewRubySpacing) else Arrangement.Top,
                             modifier = Modifier.padding(horizontal = if (showRuby && segment.hasRuby) 2.dp else 0.5.dp),
                         ) {
                             val previewBaseLineHeight = (baseFontSize.value * 1.20f).sp
                             val previewRubyLineHeight = (rubyFontSize.value * 1.42f).sp
-                            val previewRubyGap = (rubyFontSize.value * 0.12f).coerceIn(1.5f, 3.5f).dp
                             val previewTextPlatformStyle = PlatformTextStyle(includeFontPadding = true)
                             val previewLineHeightStyle = LineHeightStyle(
                                 alignment = LineHeightStyle.Alignment.Center,
@@ -1038,11 +1048,9 @@ fun MvUpcomingLinePreview(
                             }
                             if (rubyPosition == RubyPosition.UNDER) {
                                 basePart()
-                                if (lineHasRuby) Spacer(modifier = Modifier.height(previewRubyGap))
                                 rubyPart()
                             } else {
                                 rubyPart()
-                                if (lineHasRuby) Spacer(modifier = Modifier.height(previewRubyGap))
                                 basePart()
                             }
                         }
@@ -1076,6 +1084,7 @@ private fun MvRubyAtom(
     text: String,
     ruby: String?,
     rubyPosition: RubyPosition,
+    rubySpacingDp: Float = 0f,
     progress: Float,
     unitDurationMs: Long,
     useWordTiming: Boolean,
@@ -1446,6 +1455,7 @@ private fun MvRubyAtom(
     // Keep ruby cleanly legible without vertical-gradient slicing or harsh glitch-white flashes
     val rubyUsesBrush = baseBrush != null &&
         effectStyle != MvLyricEffectStyle.FLAME_RISE &&
+        effectStyle != MvLyricEffectStyle.SUNSET_EMBER &&
         effectStyle != MvLyricEffectStyle.GLITCH_CYBER &&
         (ruby?.length ?: 0) in 2..10
 
@@ -1453,7 +1463,10 @@ private fun MvRubyAtom(
     // which otherwise clips tall kana/dakuten and scaled ruby glyphs inside the Text layout box.
     val baseLineHeight = (baseFontSize.value * 1.20f).sp
     val rubyLineHeight = (rubyFontSize.value * 1.42f).sp
-    val rubyBaseGap = (rubyFontSize.value * 0.12f).coerceIn(1.5f, 4.dp.value).dp
+    val rubySpacing = rubySpacingDp.coerceIn(
+        LyricVisualStyle.MIN_RUBY_SPACING_DP,
+        LyricVisualStyle.MAX_RUBY_SPACING_DP,
+    ).dp
     val cjkSafePlatformStyle = remember { PlatformTextStyle(includeFontPadding = true) }
     val unclippedLineHeightStyle = remember {
         LineHeightStyle(
@@ -1556,6 +1569,7 @@ private fun MvRubyAtom(
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = if (showRubySlot) Arrangement.spacedBy(rubySpacing) else Arrangement.Top,
         modifier = Modifier
             .zIndex(if (isActive) 2f else if (isSung) 0.5f else 0f)
             .padding(horizontal = if (showRubyText && !ruby.isNullOrBlank()) 2.5.dp else 0.5.dp)
@@ -1570,11 +1584,9 @@ private fun MvRubyAtom(
     ) {
         if (rubyPosition == RubyPosition.UNDER) {
             baseText()
-            if (showRubySlot) Spacer(modifier = Modifier.height(rubyBaseGap))
             rubyText()
         } else {
             rubyText()
-            if (showRubySlot) Spacer(modifier = Modifier.height(rubyBaseGap))
             baseText()
         }
     }
