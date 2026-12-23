@@ -878,7 +878,7 @@ private fun DetailTrackRow(
                 if (isSelected && isPlaying) {
                     Icon(
                         imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = "播放中",
+                        contentDescription = stringResource(R.string.common_playing),
                         tint = accent,
                         modifier = Modifier.size(20.dp),
                     )
@@ -898,7 +898,7 @@ private fun DetailTrackRow(
             ) {
                 TrackCoverImage(
                     track = track,
-                    contentDescription = "封面：${track.title}",
+                    contentDescription = stringResource(R.string.common_cover_of, track.title),
                     thumbnailSizeDp = 56.dp,
                 )
                 if (isSelected && isPlaying) {
@@ -910,7 +910,7 @@ private fun DetailTrackRow(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.GraphicEq,
-                            contentDescription = "播放中",
+                            contentDescription = stringResource(R.string.common_playing),
                             tint = accent,
                             modifier = Modifier.size(22.dp),
                         )

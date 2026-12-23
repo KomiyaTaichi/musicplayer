@@ -41,7 +41,7 @@ fun TrackActionDropdownMenu(
         onDismissRequest = onDismiss,
     ) {
         DropdownMenuItem(
-            text = { Text("查看歌曲詳細資訊") },
+            text = { Text(stringResource(R.string.menu_view_track_details)) },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Rounded.Info,
@@ -57,7 +57,7 @@ fun TrackActionDropdownMenu(
         )
 
         DropdownMenuItem(
-            text = { Text("添加至下一首播放") },
+            text = { Text(stringResource(R.string.menu_play_next)) },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
@@ -73,7 +73,7 @@ fun TrackActionDropdownMenu(
         )
 
         DropdownMenuItem(
-            text = { Text("分享至") },
+            text = { Text(stringResource(R.string.menu_share_to)) },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Rounded.Share,

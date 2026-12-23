@@ -475,14 +475,14 @@ private fun EmptyPlayerState(
         }
         Spacer(modifier = Modifier.height(20.dp))
         Text(
-            text = "匯入你的音樂開始播放",
+            text = stringResource(R.string.player_empty_title),
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "選取本機音訊後，可再搭配 .ttml 歌詞檔案顯示逐字動態掃光、注音（Ruby）與翻譯。",
+            text = stringResource(R.string.player_empty_desc),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -494,7 +494,7 @@ private fun EmptyPlayerState(
         ) {
             Icon(Icons.Rounded.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.size(8.dp))
-            Text("匯入本機音訊")
+            Text(stringResource(R.string.player_empty_import_audio))
         }
     }
 }
@@ -510,8 +510,8 @@ private fun CompactTrackHeader(
     onOpenAlbum: (String, String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val displayArtist = track.artist.trim().ifEmpty { "未知藝術家" }
-    val displayAlbum = track.album.trim().ifEmpty { "未知專輯" }
+    val displayArtist = track.artist.trim().ifEmpty { stringResource(R.string.common_unknown_artist) }
+    val displayAlbum = track.album.trim().ifEmpty { stringResource(R.string.common_unknown_album) }
     var coverAspectRatio by remember(track.coverUri) { mutableFloatStateOf(1f) }
     val animatedAspectRatio by animateFloatAsState(
         targetValue = coverAspectRatio.coerceIn(0.45f, 2.2f),
@@ -555,7 +555,7 @@ private fun CompactTrackHeader(
             ) {
                 TrackCoverImage(
                     track = track,
-                    contentDescription = "切換至封面視圖",
+                    contentDescription = stringResource(R.string.player_switch_to_cover_cd),
                     contentScale = ContentScale.Crop,
                     allowOriginalSize = true,
                     onIntrinsicAspectRatio = { ratio ->
@@ -635,7 +635,7 @@ private fun CompactTrackHeader(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Code,
-                contentDescription = "檢視或編輯 TTML 歌詞",
+                contentDescription = stringResource(R.string.player_inspect_lyrics_cd),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(22.dp),
             )
@@ -655,8 +655,8 @@ private fun TrackMetadataHeader(
     onOpenAlbum: (String, String?) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-    val displayArtist = track.artist.trim().ifEmpty { "未知藝術家" }
-    val displayAlbum = track.album.trim().ifEmpty { "未知專輯" }
+    val displayArtist = track.artist.trim().ifEmpty { stringResource(R.string.common_unknown_artist) }
+    val displayAlbum = track.album.trim().ifEmpty { stringResource(R.string.common_unknown_album) }
     val audioQuality = rememberAudioQuality(track)
 
     Row(
@@ -697,7 +697,7 @@ private fun TrackMetadataHeader(
                     }
                     if (rubyCount > 0) {
                         Text(
-                            text = "$rubyCount 注音",
+                            text = stringResource(R.string.player_ruby_badge, rubyCount),
                             style = MaterialTheme.typography.labelSmall,
                             color = accentColor,
                             modifier = Modifier

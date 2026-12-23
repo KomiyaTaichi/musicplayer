@@ -197,6 +197,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = ThemeMode.SYSTEM,
     )
 
+    private val _appLanguage = MutableStateFlow(
+        com.example.data.AppLanguageManager.getSavedLanguage(application)
+    )
+    val appLanguage: StateFlow<com.example.data.AppLanguage> = _appLanguage.asStateFlow()
+
     val audioDecoderMode: StateFlow<AudioDecoderMode> = styleRepository.audioDecoderModeFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -983,6 +988,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             styleRepository.saveThemeMode(mode)
         }
+    }
+
+    fun updateAppLanguage(language: com.example.data.AppLanguage) {
+        com.example.data.AppLanguageManager.saveLanguage(getApplication(), language)
+        _appLanguage.value = language
     }
 
     fun updateAudioDecoderMode(mode: AudioDecoderMode) {

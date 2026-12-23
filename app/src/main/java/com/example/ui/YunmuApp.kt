@@ -122,6 +122,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     val authorizedFolderUris by viewModel.authorizedFolderUris.collectAsStateWithLifecycle()
     val lyriconStatus by viewModel.lyriconStatus.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val audioDecoderMode by viewModel.audioDecoderMode.collectAsStateWithLifecycle()
     val replayGainEnabled by viewModel.replayGainEnabled.collectAsStateWithLifecycle()
     val autoRefreshLibraryOnStart by viewModel.autoRefreshLibraryOnStart.collectAsStateWithLifecycle()
@@ -590,6 +591,20 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     resolvedPalette = palette,
                                     themeMode = themeMode,
                                     onSelectThemeMode = viewModel::updateThemeMode,
+                                    appLanguage = appLanguage,
+                                    onSelectAppLanguage = { selected ->
+                                        if (selected != appLanguage) {
+                                            viewModel.updateAppLanguage(selected)
+                                            var ctx: android.content.Context? = context
+                                            while (ctx is android.content.ContextWrapper) {
+                                                if (ctx is android.app.Activity) {
+                                                    ctx.recreate()
+                                                    break
+                                                }
+                                                ctx = ctx.baseContext
+                                            }
+                                        }
+                                    },
                                     audioDecoderMode = audioDecoderMode,
                                     onSelectAudioDecoderMode = viewModel::updateAudioDecoderMode,
                                     replayGainEnabled = replayGainEnabled,
@@ -660,7 +675,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
 
         if (showTtmlInspector) {
             TtmlInspectorDialog(
-                trackTitle = currentTrack?.title ?: "未選取曲目",
+                trackTitle = currentTrack?.title ?: stringResource(R.string.common_no_track_selected),
                 initialXml = currentTrack?.ttmlXml.orEmpty(),
                 onPickTtmlFile = {
                     ttmlPicker.launch(arrayOf("application/xml", "text/xml", "text/plain", "*/*"))
@@ -1013,6 +1028,8 @@ private fun LyriconHubPreviewHost(
     resolvedPalette: com.example.model.LyricThemePalette,
     themeMode: com.example.model.ThemeMode,
     onSelectThemeMode: (com.example.model.ThemeMode) -> Unit,
+    appLanguage: com.example.data.AppLanguage,
+    onSelectAppLanguage: (com.example.data.AppLanguage) -> Unit,
     audioDecoderMode: com.example.model.AudioDecoderMode,
     onSelectAudioDecoderMode: (com.example.model.AudioDecoderMode) -> Unit,
     replayGainEnabled: Boolean,
@@ -1068,6 +1085,8 @@ private fun LyriconHubPreviewHost(
         resolvedPalette = resolvedPalette,
         themeMode = themeMode,
         onSelectThemeMode = onSelectThemeMode,
+        appLanguage = appLanguage,
+        onSelectAppLanguage = onSelectAppLanguage,
         audioDecoderMode = audioDecoderMode,
         onSelectAudioDecoderMode = onSelectAudioDecoderMode,
         replayGainEnabled = replayGainEnabled,

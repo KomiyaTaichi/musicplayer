@@ -58,8 +58,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.model.LyricAlignment
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
@@ -125,9 +127,9 @@ fun LyricStyleSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("歌詞樣式調節", style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.style_sheet_title), style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "點擊任何數值即可手動輸入，確認後立即生效",
+                        stringResource(R.string.style_sheet_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -148,7 +150,13 @@ fun LyricStyleSheet(
                     },
                     modifier = Modifier.testTag("reset_style_button"),
                 ) {
-                    Text(if (effectiveTab == StyleSheetTab.MINI_LYRICS) "重置迷你" else "重置")
+                    Text(
+                        if (effectiveTab == StyleSheetTab.MINI_LYRICS) {
+                            stringResource(R.string.style_reset_mini)
+                        } else {
+                            stringResource(R.string.style_reset)
+                        }
+                    )
                 }
             }
 
@@ -170,7 +178,7 @@ fun LyricStyleSheet(
                         dividerColor = dividerColor,
                         resolvedDynamicPalette = resolvedPalette,
                         testTagPrefix = "full_",
-                        positionHint = "控制當前行在歌詞頁的高度位置",
+                        positionHint = stringResource(R.string.style_pos_hint_full),
                         onUpdateStyle = { updated ->
                             onUpdate(config.withFullVisualStyle(updated))
                         },
@@ -180,7 +188,7 @@ fun LyricStyleSheet(
                     HorizontalDivider(color = dividerColor)
 
                     StyleSwitchRow(
-                        label = "歌詞頁常亮顯示",
+                        label = stringResource(R.string.style_keep_screen_on),
                         checked = config.keepScreenOnOnLyrics,
                         testTag = "switch_keep_screen_on_lyrics",
                     ) {
@@ -188,7 +196,7 @@ fun LyricStyleSheet(
                         onCommitStyle()
                     }
                     StyleSwitchRow(
-                        label = "播放/暫停按鈕使用純色",
+                        label = stringResource(R.string.style_play_btn_solid),
                         checked = config.playButtonSolidColor,
                         testTag = "switch_play_button_solid_color",
                     ) {
@@ -196,7 +204,7 @@ fun LyricStyleSheet(
                         onCommitStyle()
                     }
                     StyleSwitchRow(
-                        label = "封面圖加載原圖",
+                        label = stringResource(R.string.style_load_original_cover),
                         checked = config.loadOriginalCover,
                         testTag = "switch_load_original_cover",
                     ) {
@@ -222,7 +230,7 @@ fun LyricStyleSheet(
                             .padding(horizontal = 14.dp, vertical = 6.dp),
                     ) {
                         StyleSwitchRow(
-                            label = "完全跟隨歌詞頁",
+                            label = stringResource(R.string.style_mini_follow_full),
                             checked = config.miniFollowFullStyle,
                             testTag = "switch_mini_follow_full_style",
                         ) { follow ->
@@ -231,9 +239,9 @@ fun LyricStyleSheet(
                         }
                         Text(
                             text = if (config.miniFollowFullStyle) {
-                                "迷你歌詞目前完全同步歌詞頁的所有字體、配色、位置與動畫設定"
+                                stringResource(R.string.style_mini_follow_full_on_desc)
                             } else {
-                                "已切換為獨立設定，下方所有參數僅影響封面頁迷你歌詞"
+                                stringResource(R.string.style_mini_follow_full_off_desc)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -263,7 +271,7 @@ fun LyricStyleSheet(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(modifier = Modifier.size(8.dp))
-                                Text("從歌詞頁複製目前參數作為起點")
+                                Text(stringResource(R.string.style_copy_full_to_mini))
                             }
 
                             LyricVisualStyleEditor(
@@ -273,7 +281,7 @@ fun LyricStyleSheet(
                                 dividerColor = dividerColor,
                                 resolvedDynamicPalette = miniResolvedPalette,
                                 testTagPrefix = "mini_",
-                                positionHint = "控制當前行在迷你歌詞區域的高度位置",
+                                positionHint = stringResource(R.string.style_pos_hint_mini),
                                 onUpdateStyle = { updated ->
                                     onUpdate(config.copy(miniStyle = updated))
                                 },
@@ -355,7 +363,7 @@ private fun StyleTabSelector(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         StyleTabChip(
-            label = "歌詞頁",
+            label = stringResource(R.string.style_tab_full),
             selected = activeTab == StyleSheetTab.FULL_LYRICS,
             accent = accent,
             testTag = "style_tab_full_lyrics",
@@ -363,7 +371,7 @@ private fun StyleTabSelector(
             modifier = Modifier.weight(1f),
         )
         StyleTabChip(
-            label = "迷你歌詞",
+            label = stringResource(R.string.style_tab_mini),
             selected = activeTab == StyleSheetTab.MINI_LYRICS,
             accent = accent,
             testTag = "style_tab_mini_lyrics",
@@ -442,7 +450,7 @@ private fun LyricVisualStyleEditor(
         val posPercent = (style.activeLinePositionFraction * 100f).roundToInt()
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             StyleSliderRow(
-                label = "當前行位置",
+                label = stringResource(R.string.style_active_line_pos),
                 valueLabel = "$posPercent%",
                 value = style.activeLinePositionFraction.coerceIn(
                     LyricVisualStyle.MIN_ACTIVE_LINE_POS,
@@ -472,7 +480,7 @@ private fun LyricVisualStyleEditor(
         // Font size slider
         val fontSizeInt = style.fontSizeSp.roundToInt()
         StyleSliderRow(
-            label = "主歌詞字級",
+            label = stringResource(R.string.style_font_size),
             valueLabel = "$fontSizeInt sp",
             value = style.fontSizeSp.coerceIn(minFontSizeSp, LyricVisualStyle.MAX_FONT_SIZE_SP),
             range = minFontSizeSp..LyricVisualStyle.MAX_FONT_SIZE_SP,
@@ -492,7 +500,7 @@ private fun LyricVisualStyleEditor(
 
         // Font weight slider (100 - 900)
         StyleSliderRow(
-            label = "字體粗細",
+            label = stringResource(R.string.style_font_weight),
             valueLabel = formatFontWeightLabel(style.fontWeight),
             value = style.fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT).toFloat(),
             range = LyricVisualStyle.MIN_FONT_WEIGHT.toFloat()..LyricVisualStyle.MAX_FONT_WEIGHT.toFloat(),
@@ -521,7 +529,7 @@ private fun LyricVisualStyleEditor(
         // Ruby size ratio slider (25% - 100%)
         val rubyRatioPct = (style.rubySizeRatio * 100f).roundToInt()
         StyleSliderRow(
-            label = "注音（Ruby）比例",
+            label = stringResource(R.string.style_ruby_ratio),
             valueLabel = "$rubyRatioPct%",
             value = style.rubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
             range = LyricVisualStyle.MIN_RUBY_RATIO..LyricVisualStyle.MAX_RUBY_RATIO,
@@ -542,7 +550,7 @@ private fun LyricVisualStyleEditor(
         // Ruby spacing slider (-20 - 20 dp)
         val rubySpacingInt = style.rubySpacingDp.roundToInt()
         StyleSliderRow(
-            label = "注音與原文間距",
+            label = stringResource(R.string.style_ruby_spacing),
             valueLabel = "$rubySpacingInt dp",
             value = style.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
             range = LyricVisualStyle.MIN_RUBY_SPACING_DP..LyricVisualStyle.MAX_RUBY_SPACING_DP,
@@ -566,10 +574,10 @@ private fun LyricVisualStyleEditor(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("注音位置", style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.style_ruby_position), style = MaterialTheme.typography.bodyLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AlignmentChip(
-                    label = "上方",
+                    label = stringResource(R.string.style_ruby_pos_over),
                     icon = Icons.Rounded.VerticalAlignTop,
                     selected = style.rubyPosition == RubyPosition.OVER,
                     accent = accent,
@@ -580,7 +588,7 @@ private fun LyricVisualStyleEditor(
                     testTag = if (testTagPrefix == "full_") "ruby_position_over" else "${testTagPrefix}ruby_position_over",
                 )
                 AlignmentChip(
-                    label = "下方",
+                    label = stringResource(R.string.style_ruby_pos_under),
                     icon = Icons.Rounded.VerticalAlignBottom,
                     selected = style.rubyPosition == RubyPosition.UNDER,
                     accent = accent,
@@ -596,7 +604,7 @@ private fun LyricVisualStyleEditor(
         // Line spacing slider (0 - 75 dp)
         val lineSpacingInt = style.lineSpacingDp.roundToInt()
         StyleSliderRow(
-            label = "行距留白",
+            label = stringResource(R.string.style_line_spacing),
             valueLabel = "$lineSpacingInt dp",
             value = style.lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP),
             range = LyricVisualStyle.MIN_LINE_SPACING_DP..LyricVisualStyle.MAX_LINE_SPACING_DP,
@@ -617,7 +625,7 @@ private fun LyricVisualStyleEditor(
         // Glow intensity slider (0% - 200%)
         val glowPct = (style.glowIntensity * 100f).roundToInt()
         StyleSliderRow(
-            label = "流光暈染強度",
+            label = stringResource(R.string.style_glow_intensity),
             valueLabel = "$glowPct%",
             value = style.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
             range = LyricVisualStyle.MIN_GLOW_INTENSITY..LyricVisualStyle.MAX_GLOW_INTENSITY,
@@ -641,10 +649,10 @@ private fun LyricVisualStyleEditor(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("歌詞對齊方式", style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.style_alignment), style = MaterialTheme.typography.bodyLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AlignmentChip(
-                    label = "靠左",
+                    label = stringResource(R.string.style_align_start),
                     icon = Icons.Rounded.FormatAlignLeft,
                     selected = style.alignment == LyricAlignment.START,
                     accent = accent,
@@ -655,7 +663,7 @@ private fun LyricVisualStyleEditor(
                     testTag = "${testTagPrefix}alignment_start",
                 )
                 AlignmentChip(
-                    label = "置中",
+                    label = stringResource(R.string.style_align_center),
                     icon = Icons.Rounded.FormatAlignCenter,
                     selected = style.alignment == LyricAlignment.CENTER,
                     accent = accent,
@@ -681,27 +689,27 @@ private fun LyricVisualStyleEditor(
 
         HorizontalDivider(color = dividerColor)
 
-        StyleSwitchRow("顯示 TTML 段落注釋", style.showSongPart, testTag = "${testTagPrefix}switch_song_part") {
+        StyleSwitchRow(stringResource(R.string.style_show_song_part), style.showSongPart, testTag = "${testTagPrefix}switch_song_part") {
             onUpdateStyle(style.copy(showSongPart = it))
             onCommitStyle()
         }
-        StyleSwitchRow("顯示 TTML 注音（Ruby）", style.showRuby, testTag = "${testTagPrefix}switch_ruby") {
+        StyleSwitchRow(stringResource(R.string.style_show_ruby), style.showRuby, testTag = "${testTagPrefix}switch_ruby") {
             onUpdateStyle(style.copy(showRuby = it))
             onCommitStyle()
         }
-        StyleSwitchRow("顯示翻譯行", style.showTranslation, testTag = "${testTagPrefix}switch_translation") {
+        StyleSwitchRow(stringResource(R.string.style_show_translation), style.showTranslation, testTag = "${testTagPrefix}switch_translation") {
             onUpdateStyle(style.copy(showTranslation = it))
             onCommitStyle()
         }
-        StyleSwitchRow("顯示羅馬字 / 拼音副行", style.showRomanization, testTag = "${testTagPrefix}switch_romanization") {
+        StyleSwitchRow(stringResource(R.string.style_show_romanization), style.showRomanization, testTag = "${testTagPrefix}switch_romanization") {
             onUpdateStyle(style.copy(showRomanization = it))
             onCommitStyle()
         }
-        StyleSwitchRow("逐字卡拉 OK 掃光動畫", style.karaokeSweepEnabled, testTag = "${testTagPrefix}switch_karaoke_sweep") {
+        StyleSwitchRow(stringResource(R.string.style_karaoke_sweep), style.karaokeSweepEnabled, testTag = "${testTagPrefix}switch_karaoke_sweep") {
             onUpdateStyle(style.copy(karaokeSweepEnabled = it))
             onCommitStyle()
         }
-        StyleSwitchRow("非當前行景深模糊", style.blurInactiveLines, testTag = "${testTagPrefix}switch_blur_inactive") {
+        StyleSwitchRow(stringResource(R.string.style_blur_inactive), style.blurInactiveLines, testTag = "${testTagPrefix}switch_blur_inactive") {
             onUpdateStyle(style.copy(blurInactiveLines = it))
             onCommitStyle()
         }

@@ -44,9 +44,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.model.LyricPresetId
 import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
@@ -79,7 +81,7 @@ internal fun PresetSelectorSection(
     val cardUnselectedBg = if (isDark) Color.White.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.04f)
     val cardUnselectedBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.10f)
 
-    Text("流光配色主題", style = MaterialTheme.typography.labelLarge)
+    Text(stringResource(R.string.style_preset_title), style = MaterialTheme.typography.labelLarge)
     val dynamicPreset = LyricStylePresets.byId(LyricPresetId.COVER_DYNAMIC)
     val dynamicPreview = if (selectedPreset == LyricPresetId.COVER_DYNAMIC && resolvedDynamicPalette != null) {
         resolvedDynamicPalette
@@ -118,7 +120,7 @@ internal fun PresetSelectorSection(
             if (dynamicSelected) {
                 Icon(
                     imageVector = Icons.Rounded.Check,
-                    contentDescription = "已選擇",
+                    contentDescription = stringResource(R.string.common_selected),
                     tint = Color(0xFF0A0D14),
                     modifier = Modifier.size(16.dp),
                 )
@@ -126,12 +128,12 @@ internal fun PresetSelectorSection(
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "封面流光（自適應）",
+                text = stringResource(R.string.style_preset_cover_dynamic),
                 style = MaterialTheme.typography.titleSmall,
                 color = if (dynamicSelected) onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = "依封面取色並自動壓暗防晃眼，確保走字清晰可讀",
+                text = stringResource(R.string.style_preset_cover_dynamic_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -175,7 +177,7 @@ internal fun PresetSelectorSection(
                     if (selected) {
                         Icon(
                             imageVector = Icons.Rounded.Check,
-                            contentDescription = "已選擇",
+                            contentDescription = stringResource(R.string.common_selected),
                             tint = Color(0xFF0A0D14),
                             modifier = Modifier.size(16.dp),
                         )
@@ -250,7 +252,7 @@ internal fun StyleSliderRow(
             ValueEditBadge(
                 valueLabel = valueLabel,
                 accent = accent,
-                contentDescription = "點擊手動輸入 $label",
+                contentDescription = stringResource(R.string.style_manual_input_cd, label),
                 testTag = testTag?.let { "${it}_value_button" },
                 onClick = { showInputDialog = true },
             )
@@ -291,7 +293,7 @@ internal fun StyleOffsetRow(
 
     if (showInputDialog) {
         NumericInputDialog(
-            title = "時間軸微調偏移",
+            title = stringResource(R.string.style_offset_title),
             initialText = offsetMs.toString(),
             minValue = minOffsetMs.toFloat(),
             maxValue = maxOffsetMs.toFloat(),
@@ -316,11 +318,11 @@ internal fun StyleOffsetRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("時間軸偏移", style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.style_offset_title), style = MaterialTheme.typography.bodyLarge)
             ValueEditBadge(
                 valueLabel = "${if (offsetMs >= 0) "+" else ""}$offsetMs ms",
                 accent = accent,
-                contentDescription = "點擊手動輸入時間軸偏移",
+                contentDescription = stringResource(R.string.style_manual_input_cd, stringResource(R.string.style_offset_title)),
                 testTag = "${testTagPrefix}offset_value_button",
                 onClick = { showInputDialog = true },
             )
@@ -333,7 +335,7 @@ internal fun StyleOffsetRow(
                 },
                 modifier = Modifier.testTag("${testTagPrefix}offset_minus_button"),
             ) {
-                Icon(Icons.Rounded.Remove, contentDescription = "歌詞延後 100ms")
+                Icon(Icons.Rounded.Remove, contentDescription = stringResource(R.string.style_offset_minus_cd))
             }
             IconButton(
                 onClick = {
@@ -342,7 +344,7 @@ internal fun StyleOffsetRow(
                 },
                 modifier = Modifier.testTag("${testTagPrefix}offset_plus_button"),
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = "歌詞提前 100ms")
+                Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.style_offset_plus_cd))
             }
         }
     }
@@ -406,12 +408,16 @@ internal fun NumericInputDialog(
     val allowsNegative = minValue < 0f
     val minText = formatBound(minValue, isInteger)
     val maxText = formatBound(maxValue, isInteger)
+    val invalidNumberMsg = stringResource(R.string.style_input_invalid_number)
+    val outOfRangeMsg = stringResource(R.string.style_input_out_of_range, minText, maxText)
+    val rangeHint = stringResource(R.string.style_input_range_hint, minText, maxText)
+    val stepHint = if (stepSnap != null && stepSnap > 0) stringResource(R.string.style_input_step_hint, stepSnap) else ""
 
     fun attemptConfirm() {
         val cleaned = text.trim().replace("＋", "+").replace("－", "-").removePrefix("+")
         val parsed = cleaned.toFloatOrNull()
         if (parsed == null || !parsed.isFinite()) {
-            errorMessage = "請輸入有效數字"
+            errorMessage = invalidNumberMsg
             return
         }
         val normalized = when {
@@ -420,7 +426,7 @@ internal fun NumericInputDialog(
             else -> parsed
         }
         if (normalized < minValue || normalized > maxValue) {
-            errorMessage = "請輸入 $minText ~ $maxText 之間的數值"
+            errorMessage = outOfRangeMsg
             return
         }
         onConfirm(normalized)
@@ -433,9 +439,9 @@ internal fun NumericInputDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = buildString {
-                        append("可輸入範圍：$minText ~ $maxText")
+                        append(rangeHint)
                         if (unit.isNotBlank()) append(" $unit")
-                        if (stepSnap != null && stepSnap > 0) append("（每 $stepSnap 為一階）")
+                        if (stepHint.isNotEmpty()) append(stepHint)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -498,7 +504,7 @@ internal fun NumericInputDialog(
                 onClick = ::attemptConfirm,
                 modifier = Modifier.testTag("numeric_input_confirm_button"),
             ) {
-                Text("確認")
+                Text(stringResource(R.string.common_confirm))
             }
         },
         dismissButton = {
@@ -506,7 +512,7 @@ internal fun NumericInputDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("numeric_input_cancel_button"),
             ) {
-                Text("取消")
+                Text(stringResource(R.string.common_cancel))
             }
         },
     )

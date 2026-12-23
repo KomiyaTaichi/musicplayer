@@ -40,11 +40,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.model.AudioQualityInfo
 import com.example.model.LibraryCatalog
 import com.example.model.ReplayGainCalculator
@@ -133,12 +135,22 @@ fun TrackDetailsDialog(
         isLoadingEmbeddedLyrics = false
     }
 
+    val unknownLabel = stringResource(R.string.common_unknown)
+    val embeddedLabel = stringResource(R.string.track_details_embedded_lyrics)
+    val embeddedCopiedMsg = stringResource(R.string.track_details_embedded_copied)
+    val fileNameLabel = stringResource(R.string.track_details_file_name)
+    val fileNameCopiedMsg = stringResource(R.string.track_details_file_name_copied)
+    val filePathLabel = stringResource(R.string.track_details_file_path)
+    val filePathCopiedMsg = stringResource(R.string.track_details_file_path_copied)
+    val sourceUriLabel = stringResource(R.string.track_details_source_uri)
+    val sourceUriCopiedMsg = stringResource(R.string.track_details_source_uri_copied)
+
     val effectiveQuality = qualityDetails.info ?: audioQuality
     val formatLabel = buildString {
         val baseFormat = qualityDetails.containerOrFormat?.takeIf { it.isNotBlank() }
             ?: track.audioFormat.takeIf { it.isNotBlank() }
             ?: effectiveQuality?.codecLabel.orEmpty()
-        append(baseFormat.ifBlank { "未知" })
+        append(baseFormat.ifBlank { unknownLabel })
         val mime = qualityDetails.mimeType?.takeIf { it.isNotBlank() }
         if (mime != null) {
             append(" ($mime)")
@@ -146,18 +158,18 @@ fun TrackDetailsDialog(
     }
     val sampleRateLabel = qualityDetails.sampleRateHz?.takeIf { it > 0 }?.let { hz ->
         "${AudioQualityInfo.formatSampleRate(hz)} (${String.format(Locale.US, "%,d Hz", hz)})"
-    } ?: "未知"
+    } ?: unknownLabel
     val bitrateLabel = qualityDetails.bitrateKbps?.takeIf { it > 0 }?.let { kbps ->
         String.format(Locale.US, "%,d kbps", kbps)
-    } ?: "未知"
-    val bitDepthLabel = qualityDetails.bitDepth?.takeIf { it > 0 }?.let { "$it bit" } ?: "未知"
+    } ?: unknownLabel
+    val bitDepthLabel = qualityDetails.bitDepth?.takeIf { it > 0 }?.let { "$it bit" } ?: unknownLabel
     val channelLabel = qualityDetails.channels?.takeIf { it > 0 }?.let { ch ->
         AudioQualityInfo(
             codecLabel = effectiveQuality?.codecLabel.orEmpty(),
             tier = effectiveQuality?.tier ?: com.example.model.AudioQualityTier.STANDARD,
             channels = ch,
         ).channelLabel
-    } ?: "未知"
+    } ?: unknownLabel
     val embeddedLyricFormat = remember(embeddedLyrics) {
         embeddedLyrics?.takeIf { it.isNotBlank() }?.let { LyricFormatParser.detectFormatLabel(it) }
     }
@@ -179,7 +191,7 @@ fun TrackDetailsDialog(
         },
         title = {
             Text(
-                text = "歌曲詳細資訊",
+                text = stringResource(R.string.track_details_title),
                 style = MaterialTheme.typography.titleLarge,
             )
         },
@@ -227,43 +239,43 @@ fun TrackDetailsDialog(
                     )
                 }
 
-                DetailSection("基本資訊") {
-                    DetailInfoRow("歌名", track.title)
-                    DetailInfoRow("藝術家", LibraryCatalog.normalizeArtistName(track.artist))
+                DetailSection(stringResource(R.string.track_details_section_basic)) {
+                    DetailInfoRow(stringResource(R.string.track_details_song_title), track.title)
+                    DetailInfoRow(stringResource(R.string.track_details_artist), LibraryCatalog.normalizeArtistName(track.artist))
                     if (splitArtists.size > 1) {
-                        DetailInfoRow("拆分藝術家", splitArtists.joinToString(" / "))
+                        DetailInfoRow(stringResource(R.string.track_details_split_artists), splitArtists.joinToString(" / "))
                     }
                     if (track.albumArtist.isNotBlank()) {
-                        DetailInfoRow("專輯藝術家", track.albumArtist)
+                        DetailInfoRow(stringResource(R.string.track_details_album_artist), track.albumArtist)
                     }
-                    DetailInfoRow("專輯", LibraryCatalog.normalizeAlbumName(track.album))
-                    DetailInfoRow("時長", TtmlTimeParser.formatTimestamp(track.durationMs))
-                    DetailInfoRow("目前歌詞格式", lyricLabel)
+                    DetailInfoRow(stringResource(R.string.track_details_album), LibraryCatalog.normalizeAlbumName(track.album))
+                    DetailInfoRow(stringResource(R.string.track_details_duration), TtmlTimeParser.formatTimestamp(track.durationMs))
+                    DetailInfoRow(stringResource(R.string.track_details_lyric_format), lyricLabel)
                 }
 
-                DetailSection("音質詳細資訊") {
+                DetailSection(stringResource(R.string.quality_detail_title)) {
                     if (effectiveQuality != null) {
-                        DetailInfoRow("音質等級", effectiveQuality.tierDisplayName)
+                        DetailInfoRow(stringResource(R.string.track_details_quality_tier), effectiveQuality.tierDisplayName)
                     }
-                    DetailInfoRow("格式 / 編碼", formatLabel)
-                    DetailInfoRow("採樣率", sampleRateLabel)
-                    DetailInfoRow("比特率", bitrateLabel)
-                    DetailInfoRow("位元深度", bitDepthLabel)
-                    DetailInfoRow("通道數", channelLabel)
+                    DetailInfoRow(stringResource(R.string.quality_format_codec), formatLabel)
+                    DetailInfoRow(stringResource(R.string.quality_sample_rate), sampleRateLabel)
+                    DetailInfoRow(stringResource(R.string.quality_bitrate), bitrateLabel)
+                    DetailInfoRow(stringResource(R.string.quality_bit_depth), bitDepthLabel)
+                    DetailInfoRow(stringResource(R.string.quality_channels), channelLabel)
                     DetailInfoRow(
-                        "回放增益",
+                        stringResource(R.string.quality_replay_gain),
                         ReplayGainCalculator.formatDetailValue(replayGain.gainDb, replayGain.peak),
                     )
                     replayGain.peak?.takeIf { it.isFinite() && it > 0f }?.let { peak ->
-                        DetailInfoRow("回放增益峰值", ReplayGainCalculator.formatPeak(peak))
+                        DetailInfoRow(stringResource(R.string.quality_replay_gain_peak), ReplayGainCalculator.formatPeak(peak))
                     }
                 }
 
-                DetailSection("內嵌歌詞") {
+                DetailSection(embeddedLabel) {
                     when {
                         isLoadingEmbeddedLyrics -> {
                             Text(
-                                text = "正在讀取檔案內嵌歌詞…",
+                                text = stringResource(R.string.track_details_embedded_loading),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -277,21 +289,26 @@ fun TrackDetailsDialog(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "偵測格式：${embeddedLyricFormat ?: "純文字"}（${rawLyrics.lines().size} 行 · ${rawLyrics.length} 字元）",
+                                        text = stringResource(
+                                            R.string.track_details_embedded_detected,
+                                            embeddedLyricFormat ?: stringResource(R.string.track_details_plain_text),
+                                            rawLyrics.lines().size,
+                                            rawLyrics.length,
+                                        ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                                 IconButton(
                                     onClick = {
-                                        copyToClipboard(context, "內嵌歌詞", rawLyrics)
-                                        onCopied("已複製內嵌歌詞")
+                                        copyToClipboard(context, embeddedLabel, rawLyrics)
+                                        onCopied(embeddedCopiedMsg)
                                     },
                                     modifier = Modifier.testTag("copy_embedded_lyrics_button"),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.ContentCopy,
-                                        contentDescription = "複製內嵌歌詞",
+                                        contentDescription = stringResource(R.string.track_details_copy_embedded),
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp),
                                     )
@@ -322,19 +339,25 @@ fun TrackDetailsDialog(
                                         .align(Alignment.End)
                                         .testTag("toggle_embedded_lyrics_expand_button"),
                                 ) {
-                                    Text(if (expandEmbeddedLyrics) "收起" else "展開全部歌詞")
+                                    Text(
+                                        if (expandEmbeddedLyrics) {
+                                            stringResource(R.string.track_details_collapse)
+                                        } else {
+                                            stringResource(R.string.track_details_expand_all)
+                                        }
+                                    )
                                 }
                             }
                         }
                         else -> {
                             Text(
-                                text = "檔案內無內嵌歌詞",
+                                text = stringResource(R.string.track_details_embedded_none),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             if (!track.ttmlXml.isNullOrBlank()) {
                                 Text(
-                                    text = "目前使用：$lyricLabel（外部或已匯入歌詞）",
+                                    text = stringResource(R.string.track_details_using_external, lyricLabel),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                                 )
@@ -343,42 +366,42 @@ fun TrackDetailsDialog(
                     }
                 }
 
-                DetailSection("檔案資訊") {
+                DetailSection(stringResource(R.string.track_details_section_file)) {
                     CopyableInfoRow(
-                        label = "檔案名稱",
+                        label = fileNameLabel,
                         value = fileName,
                         onCopy = {
-                            copyToClipboard(context, "檔案名稱", fileName)
-                            onCopied("已複製檔案名稱")
+                            copyToClipboard(context, fileNameLabel, fileName)
+                            onCopied(fileNameCopiedMsg)
                         },
                     )
                     if (track.filePath.isNotBlank()) {
                         CopyableInfoRow(
-                            label = "檔案路徑",
+                            label = filePathLabel,
                             value = track.filePath,
                             onCopy = {
-                                copyToClipboard(context, "檔案路徑", track.filePath)
-                                onCopied("已複製檔案路徑")
+                                copyToClipboard(context, filePathLabel, track.filePath)
+                                onCopied(filePathCopiedMsg)
                             },
                         )
                     }
-                    DetailInfoRow("檔案大小", formatFileSize(track.fileSizeBytes))
+                    DetailInfoRow(stringResource(R.string.sort_size), formatFileSize(track.fileSizeBytes, unknownLabel))
                     if (!track.audioUri.isNullOrBlank()) {
                         CopyableInfoRow(
-                            label = "來源 URI",
+                            label = sourceUriLabel,
                             value = track.audioUri,
                             onCopy = {
-                                copyToClipboard(context, "來源 URI", track.audioUri)
-                                onCopied("已複製來源 URI")
+                                copyToClipboard(context, sourceUriLabel, track.audioUri)
+                                onCopied(sourceUriCopiedMsg)
                             },
                         )
                     }
                 }
 
-                DetailSection("時間紀錄") {
-                    DetailInfoRow("建立時間", formatTimestampMs(track.createdAtMs))
-                    DetailInfoRow("修改時間", formatTimestampMs(track.modifiedAtMs))
-                    DetailInfoRow("匯入時間", formatTimestampMs(track.importedAtMs))
+                DetailSection(stringResource(R.string.track_details_section_time)) {
+                    DetailInfoRow(stringResource(R.string.track_details_created_at), formatTimestampMs(track.createdAtMs, unknownLabel))
+                    DetailInfoRow(stringResource(R.string.sort_modified), formatTimestampMs(track.modifiedAtMs, unknownLabel))
+                    DetailInfoRow(stringResource(R.string.sort_imported), formatTimestampMs(track.importedAtMs, unknownLabel))
                 }
             }
         },
@@ -387,7 +410,7 @@ fun TrackDetailsDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("track_details_close_button"),
             ) {
-                Text("關閉")
+                Text(stringResource(R.string.common_close))
             }
         },
         modifier = Modifier.testTag("track_details_dialog"),
@@ -468,7 +491,7 @@ private fun CopyableInfoRow(
         IconButton(onClick = onCopy) {
             Icon(
                 imageVector = Icons.Rounded.ContentCopy,
-                contentDescription = "複製$label",
+                contentDescription = stringResource(R.string.common_copy_label, label),
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp),
             )
@@ -481,8 +504,8 @@ private fun copyToClipboard(context: Context, label: String, text: String) {
     clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
-private fun formatFileSize(bytes: Long): String {
-    if (bytes <= 0L) return "未知"
+private fun formatFileSize(bytes: Long, unknownLabel: String): String {
+    if (bytes <= 0L) return unknownLabel
     val kb = bytes / 1024.0
     val mb = kb / 1024.0
     val gb = mb / 1024.0
@@ -494,8 +517,8 @@ private fun formatFileSize(bytes: Long): String {
     }
 }
 
-private fun formatTimestampMs(ms: Long): String {
-    if (ms <= 0L) return "未知"
+private fun formatTimestampMs(ms: Long, unknownLabel: String): String {
+    if (ms <= 0L) return unknownLabel
     val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
     return formatter.format(Date(ms))
 }

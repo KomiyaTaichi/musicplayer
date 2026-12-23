@@ -29,9 +29,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.model.TtmlParseResult
 import com.example.parser.LyricFormatParser
 import com.example.ui.theme.JetBrainsMono
@@ -83,7 +85,7 @@ fun TtmlInspectorDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("歌詞解析檢視器", style = MaterialTheme.typography.titleLarge)
+                        Text(stringResource(R.string.ttml_inspector_title), style = MaterialTheme.typography.titleLarge)
                         Text(
                             text = trackTitle,
                             style = MaterialTheme.typography.bodyMedium,
@@ -95,7 +97,7 @@ fun TtmlInspectorDialog(
                         onClick = onPickTtmlFile,
                         modifier = Modifier.testTag("dialog_pick_ttml_file"),
                     ) {
-                        Text("選取檔案")
+                        Text(stringResource(R.string.ttml_inspector_pick_file))
                     }
                 }
 
@@ -110,15 +112,15 @@ fun TtmlInspectorDialog(
                             if (detectedFormat.isNotEmpty()) {
                                 DiagnosticChip(detectedFormat, MaterialTheme.colorScheme.primary)
                             }
-                            DiagnosticChip("${doc.lines.size} 行歌詞", MintEmerald)
+                            DiagnosticChip(stringResource(R.string.ttml_inspector_lines_count, doc.lines.size), MintEmerald)
                             if (doc.totalRubyAnnotations > 0) {
-                                DiagnosticChip("${doc.totalRubyAnnotations} 個注音", MaterialTheme.colorScheme.primary)
+                                DiagnosticChip(stringResource(R.string.ttml_inspector_ruby_count, doc.totalRubyAnnotations), MaterialTheme.colorScheme.primary)
                             }
                             if (doc.hasWordTiming) {
-                                DiagnosticChip("逐字時間軸", MaterialTheme.colorScheme.secondary)
+                                DiagnosticChip(stringResource(R.string.ttml_inspector_word_timing), MaterialTheme.colorScheme.secondary)
                             }
                             if (doc.hasTranslations) {
-                                DiagnosticChip("含翻譯", MaterialTheme.colorScheme.tertiary)
+                                DiagnosticChip(stringResource(R.string.ttml_inspector_has_translation), MaterialTheme.colorScheme.tertiary)
                             }
                         }
                     }
@@ -140,7 +142,7 @@ fun TtmlInspectorDialog(
                 OutlinedTextField(
                     value = xmlText,
                     onValueChange = { xmlText = it },
-                    label = { Text("貼上 TTML / 增強型逐字 LRC / 逐字 LRC / 逐行 LRC") },
+                    label = { Text(stringResource(R.string.ttml_inspector_input_label)) },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -156,7 +158,7 @@ fun TtmlInspectorDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     OutlinedButton(onClick = onDismiss) {
-                        Text("取消")
+                        Text(stringResource(R.string.common_cancel))
                     }
                     Spacer(modifier = Modifier.padding(6.dp))
                     Button(
@@ -164,7 +166,7 @@ fun TtmlInspectorDialog(
                         enabled = liveResult is TtmlParseResult.Success,
                         modifier = Modifier.testTag("apply_ttml_button"),
                     ) {
-                        Text("套用並解析")
+                        Text(stringResource(R.string.ttml_inspector_apply))
                     }
                 }
             }

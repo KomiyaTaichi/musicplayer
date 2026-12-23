@@ -132,6 +132,7 @@ import com.example.ui.components.MvLyricEffectStyle
 import com.example.ui.components.MvUpcomingLinePreview
 import com.example.ui.components.TrackCoverImage
 import com.example.ui.components.computeMvOverlapScale
+import com.example.ui.components.formatFontWeightLabel
 import com.example.ui.components.softenMvTint
 import com.example.ui.theme.CoverPaletteExtractor
 import com.example.ui.theme.JetBrainsMono
@@ -1411,19 +1412,7 @@ private fun MvSettingsCard(
     onToggleControlsAlwaysVisible: (Boolean) -> Unit,
     onUpdateControlsTimeoutSec: (Int) -> Unit,
 ) {
-    val weightLabel = remember(mvFontWeight) {
-        when (mvFontWeight) {
-            100 -> "100 Thin"
-            200 -> "200 ExtraLight"
-            300 -> "300 Light"
-            400 -> "400 Regular"
-            500 -> "500 Medium"
-            600 -> "600 SemiBold"
-            700 -> "700 Bold"
-            800 -> "800 ExtraBold"
-            else -> "900 Black"
-        }
-    }
+    val weightLabel = remember(mvFontWeight) { formatFontWeightLabel(mvFontWeight) }
     val cardBg = if (isDarkTheme) Color(0xE6111623) else Color(0xF0F7F9FE)
     val cardBorder = if (isDarkTheme) Color.White.copy(alpha = 0.14f) else Color(0xFF18223A).copy(alpha = 0.10f)
     val ink = if (isDarkTheme) Color.White else Color(0xFF141B2D)

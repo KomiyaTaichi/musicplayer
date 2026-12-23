@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -15,6 +16,7 @@ import coil.Coil
 import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.example.data.AppLanguageManager
 import com.example.model.ThemeMode
 import com.example.ui.PlayerViewModel
 import com.example.ui.YunmuApp
@@ -23,6 +25,10 @@ import com.example.ui.theme.YunmuTheme
 class MainActivity : ComponentActivity() {
 
     private val playerViewModel: PlayerViewModel by viewModels()
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguageManager.wrapContext(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installCrashHandler()

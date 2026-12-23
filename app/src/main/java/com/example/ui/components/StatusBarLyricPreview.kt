@@ -29,8 +29,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.model.LyriconConnectionState
 import com.example.model.LyriconStatus
 import com.example.ui.theme.MintEmerald
@@ -56,16 +58,16 @@ fun StatusBarLyricPreview(
     }
 
     val badgeLabel = when {
-        !enabled -> "已停用"
-        lyriconStatus.connectionState == LyriconConnectionState.CONNECTED -> "詞幕同步"
-        else -> "詞幕預覽"
+        !enabled -> stringResource(R.string.statusbar_badge_disabled)
+        lyriconStatus.connectionState == LyriconConnectionState.CONNECTED -> stringResource(R.string.statusbar_badge_synced)
+        else -> stringResource(R.string.statusbar_badge_preview)
     }
 
     val displayText = when {
-        !enabled -> "點擊前往詞幕設定開啟狀態列同步"
+        !enabled -> stringResource(R.string.statusbar_disabled_hint)
         currentLinePreview.isNotBlank() -> currentLinePreview
         lyriconStatus.lastPushedText.isNotBlank() -> lyriconStatus.lastPushedText
-        else -> "等待歌詞播放中…"
+        else -> stringResource(R.string.lyricon_preview_waiting)
     }
 
     Row(
@@ -89,7 +91,7 @@ fun StatusBarLyricPreview(
         )
         Icon(
             imageVector = Icons.Rounded.Subtitles,
-            contentDescription = "詞幕狀態列歌詞",
+            contentDescription = stringResource(R.string.statusbar_icon_cd),
             tint = accentColor,
             modifier = Modifier.size(16.dp),
         )

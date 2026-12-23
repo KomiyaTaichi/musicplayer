@@ -227,7 +227,7 @@ fun LibraryScreen(
         if (idx >= 0) {
             scope.launch { artistsListState.animateScrollToItem(idx) }
         } else {
-            onShowMessage("「$targetArtist」不在目前的搜尋結果中")
+            onShowMessage(context.getString(R.string.library_artist_not_in_search, targetArtist))
         }
     }
 
@@ -448,9 +448,9 @@ fun LibraryScreen(
                 exit = fadeOut() + shrinkVertically(),
             ) {
                 val placeholder = when (categoryPagerState.currentPage) {
-                    1 -> "搜尋藝術家"
-                    2 -> "搜尋專輯或藝術家"
-                    else -> "搜尋歌曲、藝術家、專輯或路徑"
+                    1 -> stringResource(R.string.library_search_artists_hint)
+                    2 -> stringResource(R.string.library_search_albums_hint)
+                    else -> stringResource(R.string.library_search_songs_hint)
                 }
                 OutlinedTextField(
                     value = searchQuery,
@@ -476,7 +476,11 @@ fun LibraryScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = if (searchQuery.isNotEmpty()) "清除搜尋" else "關閉搜尋",
+                                contentDescription = if (searchQuery.isNotEmpty()) {
+                                    stringResource(R.string.library_search_clear_cd)
+                                } else {
+                                    stringResource(R.string.library_search_close_cd)
+                                },
                             )
                         }
                     },
@@ -539,7 +543,7 @@ fun LibraryScreen(
                     text = if (trimmedQuery.isEmpty()) {
                         stringResource(R.string.library_playlist_header, tracks.size)
                     } else {
-                        "搜尋結果 · ${filteredTracks.size} / ${tracks.size} 首"
+                        stringResource(R.string.library_search_results_header, filteredTracks.size, tracks.size)
                     },
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -656,7 +660,7 @@ fun LibraryScreen(
                         modifier = Modifier.size(32.dp),
                     )
                     Text(
-                        text = "找不到符合「$trimmedQuery」的歌曲",
+                        text = stringResource(R.string.library_search_empty, trimmedQuery),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -702,7 +706,7 @@ fun LibraryScreen(
                     ) {
                         TrackCoverImage(
                             track = track,
-                            contentDescription = "封面：${track.title}",
+                            contentDescription = stringResource(R.string.common_cover_of, track.title),
                             thumbnailSizeDp = 64.dp,
                         )
                         if (isSelected && isPlaying) {
@@ -714,7 +718,7 @@ fun LibraryScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.GraphicEq,
-                                    contentDescription = "播放中",
+                                    contentDescription = stringResource(R.string.common_playing),
                                     tint = accent,
                                     modifier = Modifier.size(26.dp),
                                 )
@@ -854,7 +858,11 @@ fun LibraryScreen(
             ) {
                 Icon(
                     imageVector = if (isSearchVisible) Icons.Rounded.Close else Icons.Rounded.Search,
-                    contentDescription = if (isSearchVisible) "關閉搜尋" else "搜尋曲庫",
+                    contentDescription = if (isSearchVisible) {
+                        stringResource(R.string.library_search_close_cd)
+                    } else {
+                        stringResource(R.string.library_search_open_cd)
+                    },
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -870,7 +878,7 @@ fun LibraryScreen(
                                         listState.animateScrollToItem(LIBRARY_HEADER_ITEM_COUNT + idx)
                                     }
                                 } else {
-                                    onShowMessage("目前播放歌曲不在搜尋結果中")
+                                    onShowMessage(context.getString(R.string.library_current_track_not_in_search))
                                 }
                             }
                             1 -> {
@@ -889,7 +897,7 @@ fun LibraryScreen(
                                         albumsGridState.animateScrollToItem(idx)
                                     }
                                 } else {
-                                    onShowMessage("目前播放專輯不在搜尋結果中")
+                                    onShowMessage(context.getString(R.string.library_current_album_not_in_search))
                                 }
                             }
                         }
@@ -913,7 +921,7 @@ fun LibraryScreen(
         artistPickerChoices?.let { choices ->
             AlertDialog(
                 onDismissRequest = { artistPickerChoices = null },
-                title = { Text("選擇要定位的藝術家") },
+                title = { Text(stringResource(R.string.library_locate_artist_dialog_title)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         choices.forEach { artistName ->
@@ -950,7 +958,7 @@ fun LibraryScreen(
                 },
                 confirmButton = {
                     TextButton(onClick = { artistPickerChoices = null }) {
-                        Text("取消")
+                        Text(stringResource(R.string.common_cancel))
                     }
                 },
                 modifier = Modifier.testTag("locate_artist_picker_dialog"),
@@ -1071,7 +1079,7 @@ private fun RemovedTracksScreen(
                         .size(62.dp)
                         .clip(RoundedCornerShape(13.dp)),
                 ) {
-                    TrackCoverImage(track = track, contentDescription = "封面：${track.title}")
+                    TrackCoverImage(track = track, contentDescription = stringResource(R.string.common_cover_of, track.title))
                 }
 
                 Column(

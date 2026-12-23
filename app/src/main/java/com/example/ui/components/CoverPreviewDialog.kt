@@ -49,6 +49,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -57,6 +58,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
 import coil.size.Size
+import com.example.R
 import com.example.model.TrackItem
 import com.example.util.TrackActionHelper
 import kotlinx.coroutines.launch
@@ -150,7 +152,7 @@ fun CoverPreviewDialog(
                     }
                     AsyncImage(
                         model = request,
-                        contentDescription = "封面原圖：${track.title}",
+                        contentDescription = stringResource(R.string.cover_preview_original_cd, track.title),
                         contentScale = ContentScale.Fit,
                         onSuccess = { state ->
                             val s = state.painter.intrinsicSize
@@ -185,7 +187,7 @@ fun CoverPreviewDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MusicNote,
-                            contentDescription = "無封面圖片",
+                            contentDescription = stringResource(R.string.cover_preview_empty_cd),
                             tint = Color.White,
                             modifier = Modifier.size(72.dp),
                         )
@@ -218,9 +220,10 @@ fun CoverPreviewDialog(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val fallbackArtist = stringResource(R.string.common_unknown_artist)
                     Text(
                         text = buildString {
-                            append(track.artist.ifBlank { "未知藝術家" })
+                            append(track.artist.ifBlank { fallbackArtist })
                             if (!resolutionText.isNullOrBlank()) {
                                 append(" · ")
                                 append(resolutionText)
@@ -238,7 +241,7 @@ fun CoverPreviewDialog(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "關閉封面預覽",
+                        contentDescription = stringResource(R.string.cover_preview_close_cd),
                         tint = Color.White,
                     )
                 }
@@ -282,7 +285,7 @@ fun CoverPreviewDialog(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.size(6.dp))
-                    Text("保存原圖", maxLines = 1)
+                    Text(stringResource(R.string.cover_preview_save), maxLines = 1)
                 }
                 FilledTonalButton(
                     onClick = {
@@ -311,7 +314,7 @@ fun CoverPreviewDialog(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.size(6.dp))
-                    Text("分享封面", maxLines = 1)
+                    Text(stringResource(R.string.cover_preview_share), maxLines = 1)
                 }
             }
         }

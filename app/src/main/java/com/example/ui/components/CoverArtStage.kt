@@ -47,12 +47,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
 import coil.size.Size
+import com.example.R
 import com.example.model.TrackItem
 import com.example.parser.EmbeddedMediaMetadataExtractor
 import kotlinx.coroutines.Dispatchers
@@ -360,7 +362,7 @@ fun HeroCoverStage(
         ) {
             TrackCoverImage(
                 track = track,
-                contentDescription = "專輯封面：${track.title}",
+                contentDescription = stringResource(R.string.common_album_cover_of, track.title),
                 contentScale = ContentScale.Crop,
                 allowOriginalSize = true,
                 thumbnailSizeDp = 360.dp,

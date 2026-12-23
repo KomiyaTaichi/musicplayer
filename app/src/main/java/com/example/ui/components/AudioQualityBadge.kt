@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.net.Uri
+import com.example.R
 import com.example.model.AudioQualityInfo
 import com.example.model.AudioQualityTier
 import com.example.model.ReplayGainCalculator
@@ -110,6 +112,13 @@ fun AudioQualityBadge(
     val interactive = onClick != null || track != null
     val clickAction = onClick ?: { showDetailDialog = true }
 
+    val clickLabel = stringResource(R.string.quality_click_label)
+    val badgeCd = if (interactive) {
+        stringResource(R.string.quality_cd_interactive, quality.detailLabel)
+    } else {
+        stringResource(R.string.quality_cd_static, quality.detailLabel)
+    }
+
     Row(
         modifier = modifier
             .clip(shape)
@@ -123,7 +132,7 @@ fun AudioQualityBadge(
                 if (interactive) {
                     Modifier.clickable(
                         role = Role.Button,
-                        onClickLabel = "查看音質詳細資訊",
+                        onClickLabel = clickLabel,
                         onClick = clickAction,
                     )
                 } else {
@@ -135,11 +144,7 @@ fun AudioQualityBadge(
                 vertical = if (compact) 1.5.dp else 2.5.dp,
             )
             .semantics(mergeDescendants = true) {
-                contentDescription = if (interactive) {
-                    "音質 ${quality.detailLabel}，點擊查看詳細資訊"
-                } else {
-                    "音質 ${quality.detailLabel}"
-                }
+                contentDescription = badgeCd
             }
             .testTag(if (compact) "audio_quality_badge_compact" else "audio_quality_badge_detail"),
         verticalAlignment = Alignment.CenterVertically,
@@ -246,20 +251,21 @@ fun AudioQualityDetailDialog(
             append(" ($mime)")
         }
     }
+    val unknownLabel = stringResource(R.string.common_unknown)
     val sampleRateLabel = details.sampleRateHz?.takeIf { it > 0 }?.let { hz ->
         "${AudioQualityInfo.formatSampleRate(hz)} (${String.format(Locale.US, "%,d Hz", hz)})"
-    } ?: "未知"
+    } ?: unknownLabel
     val bitrateLabel = details.bitrateKbps?.takeIf { it > 0 }?.let { kbps ->
         String.format(Locale.US, "%,d kbps", kbps)
-    } ?: "未知"
-    val bitDepthLabel = details.bitDepth?.takeIf { it > 0 }?.let { "$it bit" } ?: "未知"
+    } ?: unknownLabel
+    val bitDepthLabel = details.bitDepth?.takeIf { it > 0 }?.let { "$it bit" } ?: unknownLabel
     val channelLabel = details.channels?.takeIf { it > 0 }?.let { ch ->
         AudioQualityInfo(
             codecLabel = effectiveInfo.codecLabel,
             tier = effectiveInfo.tier,
             channels = ch,
         ).channelLabel
-    } ?: "未知"
+    } ?: unknownLabel
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -273,7 +279,7 @@ fun AudioQualityDetailDialog(
         title = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "音質詳細資訊",
+                    text = stringResource(R.string.quality_detail_title),
                     style = MaterialTheme.typography.titleLarge,
                 )
                 Text(
@@ -333,31 +339,31 @@ fun AudioQualityDetailDialog(
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    QualitySpecRow("格式 / 編碼", formatLabel)
+                    QualitySpecRow(stringResource(R.string.quality_format_codec), formatLabel)
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                    QualitySpecRow("採樣率", sampleRateLabel)
+                    QualitySpecRow(stringResource(R.string.quality_sample_rate), sampleRateLabel)
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                    QualitySpecRow("比特率", bitrateLabel)
+                    QualitySpecRow(stringResource(R.string.quality_bitrate), bitrateLabel)
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                    QualitySpecRow("位元深度", bitDepthLabel)
+                    QualitySpecRow(stringResource(R.string.quality_bit_depth), bitDepthLabel)
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                    QualitySpecRow("通道數", channelLabel)
+                    QualitySpecRow(stringResource(R.string.quality_channels), channelLabel)
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                     QualitySpecRow(
-                        "回放增益",
+                        stringResource(R.string.quality_replay_gain),
                         ReplayGainCalculator.formatDetailValue(replayGain.gainDb, replayGain.peak),
                     )
                     replayGain.peak?.takeIf { it.isFinite() && it > 0f }?.let { peak ->
                         HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                        QualitySpecRow("回放增益峰值", ReplayGainCalculator.formatPeak(peak))
+                        QualitySpecRow(stringResource(R.string.quality_replay_gain_peak), ReplayGainCalculator.formatPeak(peak))
                     }
                     if (details.durationMs > 0L || details.fileSizeBytes > 0L) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                         val extraMeta = buildList {
                             if (details.durationMs > 0L) add(TtmlTimeParser.formatTimestamp(details.durationMs))
-                            if (details.fileSizeBytes > 0L) add(formatQualityFileSize(details.fileSizeBytes))
+                            if (details.fileSizeBytes > 0L) add(formatQualityFileSize(details.fileSizeBytes, unknownLabel))
                         }.joinToString(" · ")
-                        QualitySpecRow("時長 / 檔案大小", extraMeta)
+                        QualitySpecRow(stringResource(R.string.quality_duration_size), extraMeta)
                     }
                 }
             }
@@ -367,7 +373,7 @@ fun AudioQualityDetailDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("audio_quality_detail_close_button"),
             ) {
-                Text("關閉")
+                Text(stringResource(R.string.common_close))
             }
         },
         modifier = Modifier.testTag("audio_quality_detail_dialog"),
@@ -396,8 +402,8 @@ private fun QualitySpecRow(label: String, value: String) {
     }
 }
 
-private fun formatQualityFileSize(bytes: Long): String {
-    if (bytes <= 0L) return "未知"
+private fun formatQualityFileSize(bytes: Long, unknownLabel: String): String {
+    if (bytes <= 0L) return unknownLabel
     val kb = bytes / 1024.0
     val mb = kb / 1024.0
     val gb = mb / 1024.0

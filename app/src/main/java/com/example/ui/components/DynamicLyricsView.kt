@@ -63,6 +63,8 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -581,13 +583,13 @@ private fun EmptyLyricsState(
         )
         Spacer(modifier = Modifier.height(16.dp))
         Text(
-            text = "尚未載入歌詞",
+            text = stringResource(R.string.lyrics_empty_title),
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "匯入音訊時會自動讀取內嵌歌詞，或手動匯入 .ttml / .elrc / .lrc 檔案即可體驗逐字動態渲染。",
+            text = stringResource(R.string.lyrics_empty_desc),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -596,7 +598,7 @@ private fun EmptyLyricsState(
             onClick = onOpenImporter,
             modifier = Modifier.testTag("empty_import_ttml_button"),
         ) {
-            Text("匯入歌詞")
+            Text(stringResource(R.string.action_import_ttml))
         }
     }
 }

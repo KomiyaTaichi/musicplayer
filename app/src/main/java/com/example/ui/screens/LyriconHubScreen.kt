@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Memory
@@ -61,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -68,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.AppLanguage
 import com.example.model.AudioDecoderMode
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
@@ -94,6 +97,8 @@ fun LyriconHubScreen(
     resolvedPalette: LyricThemePalette? = null,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onSelectThemeMode: (ThemeMode) -> Unit = {},
+    appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    onSelectAppLanguage: (AppLanguage) -> Unit = {},
     audioDecoderMode: AudioDecoderMode = AudioDecoderMode.HARDWARE,
     onSelectAudioDecoderMode: (AudioDecoderMode) -> Unit = {},
     replayGainEnabled: Boolean = false,
@@ -136,10 +141,10 @@ fun LyriconHubScreen(
         LyriconConnectionState.DISABLED -> Color(0xFF6B7280)
     }
     val stateTitle = when (lyriconStatus.connectionState) {
-        LyriconConnectionState.CONNECTED -> "已連線詞幕中心服務"
-        LyriconConnectionState.WAITING_FOR_HOST -> "等待 System UI 掛鉤連線"
-        LyriconConnectionState.NOT_INSTALLED -> "未偵測到詞幕主程式"
-        LyriconConnectionState.DISABLED -> "狀態列同步已暫停"
+        LyriconConnectionState.CONNECTED -> stringResource(R.string.lyricon_state_connected)
+        LyriconConnectionState.WAITING_FOR_HOST -> stringResource(R.string.lyricon_state_waiting)
+        LyriconConnectionState.NOT_INSTALLED -> stringResource(R.string.lyricon_state_not_installed)
+        LyriconConnectionState.DISABLED -> stringResource(R.string.lyricon_state_disabled)
     }
 
     LazyColumn(
@@ -202,7 +207,7 @@ fun LyriconHubScreen(
                     ) {
                         Icon(Icons.Rounded.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.size(6.dp))
-                        Text("匯入音訊", maxLines = 1)
+                        Text(stringResource(R.string.action_import_audio), maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = onImportTtmlForCurrent,
@@ -213,7 +218,7 @@ fun LyriconHubScreen(
                     ) {
                         Icon(Icons.Rounded.Lyrics, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.size(6.dp))
-                        Text("匯入歌詞", maxLines = 1)
+                        Text(stringResource(R.string.action_import_ttml), maxLines = 1)
                     }
                 }
 
@@ -230,7 +235,7 @@ fun LyriconHubScreen(
                     ) {
                         Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.size(6.dp))
-                        Text("貼上 / 檢視歌詞", maxLines = 1)
+                        Text(stringResource(R.string.action_paste_ttml), maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = onPickCoverForCurrent,
@@ -241,7 +246,7 @@ fun LyriconHubScreen(
                     ) {
                         Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.size(6.dp))
-                        Text("更換封面", maxLines = 1)
+                        Text(stringResource(R.string.action_import_cover), maxLines = 1)
                     }
                 }
 
@@ -258,17 +263,18 @@ fun LyriconHubScreen(
                         tint = accent,
                         modifier = Modifier.size(20.dp),
                     )
+                    val listSep = if (LocalContext.current.resources.configuration.locales[0].language == "en") ", " else "、"
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "資料夾掃描與自動配對",
+                            text = stringResource(R.string.library_folder_scan_title),
                             style = MaterialTheme.typography.titleSmall,
                             color = onSurface,
                         )
                         Text(
                             text = if (folderLabels.isEmpty()) {
-                                "直接添加音樂資料夾，自動掃描匯入音訊並配對同資料夾的 .ttml / .lrc 歌詞"
+                                stringResource(R.string.lyricon_folder_scan_desc)
                             } else {
-                                "已加入 ${folderLabels.size} 個資料夾：${folderLabels.joinToString("、")}"
+                                stringResource(R.string.lyricon_folder_added_summary, folderLabels.size, folderLabels.joinToString(listSep))
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -281,7 +287,7 @@ fun LyriconHubScreen(
                             onClick = onClearAuthorizedFolders,
                             modifier = Modifier.testTag("clear_lyrics_folders_button"),
                         ) {
-                            Text("清除")
+                            Text(stringResource(R.string.common_clear))
                         }
                     }
                 }
@@ -295,7 +301,12 @@ fun LyriconHubScreen(
                                 .clip(RoundedCornerShape(999.dp)),
                         )
                         Text(
-                            text = "正在掃描「${scanProgress.folderLabel}」… 已找到 ${scanProgress.foundAudio} 首，新增 ${scanProgress.addedTracks} 首",
+                            text = stringResource(
+                                R.string.lyricon_folder_scanning,
+                                scanProgress.folderLabel,
+                                scanProgress.foundAudio,
+                                scanProgress.addedTracks,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = accent,
                             maxLines = 1,
@@ -318,7 +329,14 @@ fun LyriconHubScreen(
                     ) {
                         Icon(Icons.Rounded.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.size(6.dp))
-                        Text(if (folderLabels.isEmpty()) "添加並掃描資料夾" else "新增資料夾", maxLines = 1)
+                        Text(
+                            if (folderLabels.isEmpty()) {
+                                stringResource(R.string.lyricon_folder_add_and_scan)
+                            } else {
+                                stringResource(R.string.lyricon_folder_add)
+                            },
+                            maxLines = 1,
+                        )
                     }
                     if (folderLabels.isNotEmpty()) {
                         OutlinedButton(
@@ -331,7 +349,7 @@ fun LyriconHubScreen(
                         ) {
                             Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.size(6.dp))
-                            Text("重新掃描", maxLines = 1)
+                            Text(stringResource(R.string.lyricon_folder_rescan), maxLines = 1)
                         }
                     }
                 }
@@ -385,9 +403,41 @@ fun LyriconHubScreen(
                     }
                 }
                 HorizontalDivider(color = dividerColor)
+                Row(
+                    modifier = Modifier.padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.Language, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    Text(stringResource(R.string.settings_language_title), style = MaterialTheme.typography.titleMedium, color = onSurface)
+                }
+                AppLanguage.entries.forEach { lang ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onSelectAppLanguage(lang) }
+                            .padding(horizontal = 4.dp)
+                            .testTag("language_option_${lang.name.lowercase()}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RadioButton(
+                            selected = appLanguage == lang,
+                            onClick = { onSelectAppLanguage(lang) },
+                        )
+                        Text(
+                            text = stringResource(lang.labelRes),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = onSurface,
+                        )
+                    }
+                }
+                HorizontalDivider(color = dividerColor)
                 LyriconToggleRow(
-                    title = "歌詞頁常亮顯示",
-                    subtitle = "停留於歌詞頁面時保持螢幕喚醒不自動熄滅",
+                    title = stringResource(R.string.style_keep_screen_on),
+                    subtitle = stringResource(R.string.style_keep_screen_on_desc),
                     checked = styleConfig.keepScreenOnOnLyrics,
                     onCheckedChange = { onUpdateConfig(styleConfig.copy(keepScreenOnOnLyrics = it)) },
                     testTag = "settings_switch_keep_screen_on_lyrics",
@@ -424,11 +474,11 @@ fun LyriconHubScreen(
                     }
                     Box(modifier = Modifier.weight(1f)) {
                         LyriconToggleRow(
-                            title = "播放/暫停按鈕純色",
+                            title = stringResource(R.string.style_play_btn_solid),
                             subtitle = if (styleConfig.playButtonSolidColor) {
-                                "使用單一主題色填充按鈕背景"
+                                stringResource(R.string.style_play_btn_solid_on_desc)
                             } else {
-                                "使用雙色漸層填充按鈕背景"
+                                stringResource(R.string.style_play_btn_solid_off_desc)
                             },
                             checked = styleConfig.playButtonSolidColor,
                             onCheckedChange = { onUpdateConfig(styleConfig.copy(playButtonSolidColor = it)) },
@@ -438,8 +488,8 @@ fun LyriconHubScreen(
                 }
                 HorizontalDivider(color = dividerColor)
                 LyriconToggleRow(
-                    title = "封面圖加載原圖",
-                    subtitle = "播放頁與歌詞頁以原始解析度載入封面（並優先讀取內嵌原圖），關閉可節省記憶體",
+                    title = stringResource(R.string.style_load_original_cover),
+                    subtitle = stringResource(R.string.style_load_original_cover_desc),
                     checked = styleConfig.loadOriginalCover,
                     onCheckedChange = { onUpdateConfig(styleConfig.copy(loadOriginalCover = it)) },
                     testTag = "settings_switch_load_original_cover",
@@ -718,12 +768,16 @@ fun LyriconHubScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "狀態列輸出即時模擬預覽",
+                        text = stringResource(R.string.lyricon_preview_header),
                         style = MaterialTheme.typography.labelLarge,
                         color = accent,
                     )
                     Text(
-                        text = if (lyriconStatus.isPushPaused) "已暫停推送 · #${lyriconStatus.pushCount}" else "推播 #${lyriconStatus.pushCount}",
+                        text = if (lyriconStatus.isPushPaused) {
+                            stringResource(R.string.lyricon_push_paused, lyriconStatus.pushCount)
+                        } else {
+                            stringResource(R.string.lyricon_push_count, lyriconStatus.pushCount)
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (lyriconStatus.isPushPaused) WarmAmber else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -753,9 +807,13 @@ fun LyriconHubScreen(
                     )
                     Text(
                         text = if (lyriconStatus.isPushPaused) {
-                            "播放已暫停，已停止推送詞幕歌詞"
+                            stringResource(R.string.lyricon_preview_paused_text)
                         } else {
-                            currentLineText.ifBlank { lyriconStatus.lastPushedText.ifBlank { "等待播放歌詞中…" } }
+                            currentLineText.ifBlank {
+                                lyriconStatus.lastPushedText.ifBlank {
+                                    stringResource(R.string.lyricon_preview_waiting)
+                                }
+                            }
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (lyriconStatus.isPushPaused) MaterialTheme.colorScheme.onSurfaceVariant else palette.activeStart,
@@ -769,7 +827,7 @@ fun LyriconHubScreen(
 
                 if (!lyriconStatus.isPushPaused && styleConfig.lyriconPushTranslation && currentTranslation.isNotBlank()) {
                     Text(
-                        text = "翻譯軌：$currentTranslation",
+                        text = stringResource(R.string.lyricon_preview_translation_prefix, currentTranslation),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -820,7 +878,7 @@ fun LyriconHubScreen(
                 ) {
                     Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.size(8.dp))
-                    Text("發送測試歌詞至詞幕")
+                    Text(stringResource(R.string.lyricon_send_test))
                 }
             }
         }
@@ -836,32 +894,32 @@ fun LyriconHubScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 LyriconToggleRow(
-                    title = "啟用詞幕狀態列同步",
-                    subtitle = "自動透過 LyriconProvider 註冊並同步播放狀態",
+                    title = stringResource(R.string.lyricon_enable_sync),
+                    subtitle = stringResource(R.string.lyricon_enable_sync_desc),
                     checked = styleConfig.lyriconEnabled,
                     onCheckedChange = { onUpdateConfig(styleConfig.copy(lyriconEnabled = it)) },
                     testTag = "switch_lyricon_enabled",
                 )
                 HorizontalDivider(color = dividerColor)
                 LyriconToggleRow(
-                    title = "主歌詞附帶注音",
-                    subtitle = "直接將注音套用至詞幕主歌詞中（整行與逐字皆同步顯示）",
+                    title = stringResource(R.string.lyricon_push_ruby),
+                    subtitle = stringResource(R.string.lyricon_push_ruby_desc),
                     checked = styleConfig.lyriconPushRuby,
                     onCheckedChange = { onUpdateConfig(styleConfig.copy(lyriconPushRuby = it)) },
                     testTag = "switch_lyricon_ruby",
                 )
                 HorizontalDivider(color = dividerColor)
                 LyriconToggleRow(
-                    title = "推送翻譯軌道",
-                    subtitle = "同步 TTML x-translation 至詞幕雙行顯示",
+                    title = stringResource(R.string.lyricon_push_translation),
+                    subtitle = stringResource(R.string.lyricon_push_translation_desc),
                     checked = styleConfig.lyriconPushTranslation,
                     onCheckedChange = { onUpdateConfig(styleConfig.copy(lyriconPushTranslation = it)) },
                     testTag = "switch_lyricon_translation",
                 )
                 HorizontalDivider(color = dividerColor)
                 LyriconToggleRow(
-                    title = "逐字時間軸 (Syllable)",
-                    subtitle = "將 TTML span 時間軸映射為 LyricWord 卡拉 OK 掃光",
+                    title = stringResource(R.string.lyricon_syllable),
+                    subtitle = stringResource(R.string.lyricon_syllable_desc),
                     checked = styleConfig.lyriconWordByWord,
                     onCheckedChange = { onUpdateConfig(styleConfig.copy(lyriconWordByWord = it)) },
                     testTag = "switch_lyricon_syllable",
@@ -885,10 +943,10 @@ fun LyriconHubScreen(
                     modifier = Modifier.padding(bottom = 4.dp),
                 ) {
                     Icon(Icons.Rounded.Extension, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-                    Text("歌曲長按選單 · 外部應用", style = MaterialTheme.typography.titleMedium, color = onSurface)
+                    Text(stringResource(R.string.lyricon_external_apps_title), style = MaterialTheme.typography.titleMedium, color = onSurface)
                 }
                 LyriconToggleRow(
-                    title = "使用 Lyrico 編輯歌曲資訊",
+                    title = stringResource(R.string.lyricon_ext_lyrico),
                     subtitle = "com.lonx.lyrico",
                     checked = styleConfig.showExternalLyrico,
                     onCheckedChange = { onUpdateConfig(styleConfig.copy(showExternalLyrico = it)) },
@@ -896,7 +954,7 @@ fun LyriconHubScreen(
                 )
                 HorizontalDivider(color = dividerColor)
                 LyriconToggleRow(
-                    title = "使用音樂標籤編輯歌曲資訊",
+                    title = stringResource(R.string.lyricon_ext_music_tag),
                     subtitle = "com.xjcheng.musictageditor",
                     checked = styleConfig.showExternalMusicTag,
                     onCheckedChange = { onUpdateConfig(styleConfig.copy(showExternalMusicTag = it)) },
@@ -904,7 +962,7 @@ fun LyriconHubScreen(
                 )
                 HorizontalDivider(color = dividerColor)
                 LyriconToggleRow(
-                    title = "使用椒鹽音訊解析查看資訊",
+                    title = stringResource(R.string.lyricon_ext_salt_analyzer),
                     subtitle = "com.xuncorp.saltaudioanalyzer",
                     checked = styleConfig.showExternalSaltAnalyzer,
                     onCheckedChange = { onUpdateConfig(styleConfig.copy(showExternalSaltAnalyzer = it)) },
@@ -912,7 +970,7 @@ fun LyriconHubScreen(
                 )
                 HorizontalDivider(color = dividerColor)
                 LyriconToggleRow(
-                    title = "使用 Hearusy Spectrum 查看頻譜",
+                    title = stringResource(R.string.lyricon_ext_hearusy),
                     subtitle = "com.hearusy.spectrum",
                     checked = styleConfig.showExternalHearusySpectrum,
                     onCheckedChange = { onUpdateConfig(styleConfig.copy(showExternalHearusySpectrum = it)) },
@@ -937,11 +995,11 @@ fun LyriconHubScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(Icons.Rounded.Bolt, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-                    Text("Provider 模組資訊", style = MaterialTheme.typography.titleMedium, color = onSurface)
+                    Text(stringResource(R.string.lyricon_provider_info_title), style = MaterialTheme.typography.titleMedium, color = onSurface)
                 }
-                InfoRow("SDK 套件", "io.github.proify.lyricon:provider:0.1.70")
+                InfoRow(stringResource(R.string.lyricon_sdk_package), "io.github.proify.lyricon:provider:0.1.70")
                 InfoRow(stringResource(R.string.about_package_label), "com.komiya.music")
-                InfoRow("能力標籤", "\$syllable, \$translation, \$ruby")
+                InfoRow(stringResource(R.string.lyricon_capability_tags), "\$syllable, \$translation, \$ruby")
             }
         }
 
@@ -958,7 +1016,7 @@ fun LyriconHubScreen(
             ) {
                 Text(stringResource(R.string.about_title), style = MaterialTheme.typography.titleMedium, color = onSurface)
                 Text(stringResource(R.string.app_name), style = MaterialTheme.typography.bodyLarge, color = accent)
-                InfoRow("版本", BuildConfig.VERSION_NAME)
+                InfoRow(stringResource(R.string.about_version_label), BuildConfig.VERSION_NAME)
                 Text(
                     stringResource(R.string.app_tagline),
                     style = MaterialTheme.typography.bodyMedium,
