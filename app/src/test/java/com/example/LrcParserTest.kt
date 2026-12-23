@@ -205,4 +205,90 @@ class LrcParserTest {
             LyricFormatParser.detectLibraryBadgeLabel(mergedLrcVsExtTtml.ttmlXml, mergedLrcVsExtTtml.lyricsSource),
         )
     }
+
+    @Test
+    fun embeddedExtractor_prefersTmllLyricOverElrcInFlacAndId3v24() {
+        val elrc = "[00:01.00]<00:01.00>Hello <00:01.50>world"
+        val ttml = "\uFEFF<!-- embedded -->\n<tt\nxmlns=\"http://www.w3.org/ns/ttml\"><body><div><p begin=\"0s\" end=\"2s\">Hi</p></div></body></tt>"
+
+        // Build minimal FLAC with VORBIS_COMMENT containing both LYRICS (ELRC) and TTMLLYRIC (TTML)
+        val comments = listOf("LYRICS=$elrc", "TTMLLYRIC=$ttml")
+        val vcOut = java.io.ByteArrayOutputStream()
+        fun writeLeInt(out: java.io.ByteArrayOutputStream, v: Int) {
+            out.write(v and 0xFF)
+            out.write((v ushr 8) and 0xFF)
+            out.write((v ushr 16) and 0xFF)
+            out.write((v ushr 24) and 0xFF)
+        }
+        writeLeInt(vcOut, 0) // vendor len
+        writeLeInt(vcOut, comments.size)
+        for (c in comments) {
+            val bytes = c.toByteArray(Charsets.UTF_8)
+            writeLeInt(vcOut, bytes.size)
+            vcOut.write(bytes)
+        }
+        val vcBytes = vcOut.toByteArray()
+        val flacOut = java.io.ByteArrayOutputStream()
+        flacOut.write("fLaC".toByteArray(Charsets.ISO_8859_1))
+        flacOut.write(0x80 or 4) // last block, type 4 = VORBIS_COMMENT
+        flacOut.write((vcBytes.size ushr 16) and 0xFF)
+        flacOut.write((vcBytes.size ushr 8) and 0xFF)
+        flacOut.write(vcBytes.size and 0xFF)
+        flacOut.write(vcBytes)
+
+        val flacParsed = com.example.parser.EmbeddedMediaMetadataExtractor.parseFlac(flacOut.toByteArray())
+        assertTrue(LyricFormatParser.isTtmlContent(flacParsed.lyrics))
+        assertEquals(
+            "TTML",
+            LyricFormatParser.detectLibraryBadgeLabel(flacParsed.lyrics, com.example.model.TrackItem.LYRICS_SOURCE_EMBEDDED),
+        )
+
+        // Build minimal ID3v2.4 with USLT (ELRC) + TXXX TTMLLYRIC (TTML) with data-length-indicator flag
+        fun writeSyncSafe(out: java.io.ByteArrayOutputStream, v: Int) {
+            out.write((v ushr 21) and 0x7F)
+            out.write((v ushr 14) and 0x7F)
+            out.write((v ushr 7) and 0x7F)
+            out.write(v and 0x7F)
+        }
+        val usltPayload = java.io.ByteArrayOutputStream().apply {
+            write(3) // UTF-8
+            write("eng".toByteArray(Charsets.ISO_8859_1))
+            write(0) // empty desc terminator
+            write(elrc.toByteArray(Charsets.UTF_8))
+        }.toByteArray()
+        val txxxBody = java.io.ByteArrayOutputStream().apply {
+            write(3) // UTF-8
+            write("TTMLLYRIC".toByteArray(Charsets.UTF_8))
+            write(0)
+            write(ttml.toByteArray(Charsets.UTF_8))
+            write(0) // trailing null
+        }.toByteArray()
+        val txxxPayloadWithDli = java.io.ByteArrayOutputStream().apply {
+            writeSyncSafe(this, txxxBody.size)
+            write(txxxBody)
+        }.toByteArray()
+        val framesOut = java.io.ByteArrayOutputStream().apply {
+            write("USLT".toByteArray(Charsets.ISO_8859_1))
+            writeSyncSafe(this, usltPayload.size)
+            write(0); write(0)
+            write(usltPayload)
+            write("TXXX".toByteArray(Charsets.ISO_8859_1))
+            writeSyncSafe(this, txxxPayloadWithDli.size)
+            write(0); write(0x01) // data length indicator flag
+            write(txxxPayloadWithDli)
+        }.toByteArray()
+        val id3Out = java.io.ByteArrayOutputStream().apply {
+            write("ID3".toByteArray(Charsets.ISO_8859_1))
+            write(4); write(0); write(0) // v2.4.0, no global flags
+            writeSyncSafe(this, framesOut.size)
+            write(framesOut)
+        }.toByteArray()
+
+        val id3Parsed = com.example.parser.EmbeddedMediaMetadataExtractor.parseId3v2(id3Out)
+        assertTrue(LyricFormatParser.isTtmlContent(id3Parsed.lyrics))
+        assertEquals(
+            "TTML",
+            LyricFormatParser.detectLibraryBadgeLabel(id3Parsed.lyrics, com.example.model.TrackItem.LYRICS_SOURCE_EMBEDDED),
+        )
+    }
 }

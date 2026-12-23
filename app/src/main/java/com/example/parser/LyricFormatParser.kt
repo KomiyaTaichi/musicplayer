@@ -30,13 +30,13 @@ object LyricFormatParser {
         }
     }
 
+    private val ttmlRootTagRegex = Regex("""<(?:[a-zA-Z0-9_-]+:)?tt(?:\s|>|/)""", RegexOption.IGNORE_CASE)
+
     fun isTtmlContent(rawContent: String?): Boolean {
         val trimmed = rawContent?.removePrefix("\uFEFF")?.trim().orEmpty()
         if (trimmed.isEmpty()) return false
         return trimmed.startsWith("<?xml", ignoreCase = true) ||
-            trimmed.startsWith("<tt", ignoreCase = true) ||
-            trimmed.contains("<tt ", ignoreCase = true) ||
-            trimmed.contains("<tt>", ignoreCase = true)
+            ttmlRootTagRegex.containsMatchIn(trimmed)
     }
 
     /**

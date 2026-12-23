@@ -374,8 +374,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var lazyReplayGainJob: Job? = null
     private var folderScanJob: Job? = null
     private var folderBackfillJob: Job? = null
+    private var embeddedUpgradeJob: Job? = null
     private val attemptedBackfillIds = mutableSetOf<String>()
     private val attemptedReplayGainIds = mutableSetOf<String>()
+    private val attemptedEmbeddedUpgradeIds = mutableSetOf<String>()
     private var hasAttemptedAutoMediaStoreScan = false
     private var pendingRestoreTrackId: String? = initialCheckpoint.trackId
     private var pendingRestorePositionMs: Long = initialCheckpoint.positionMs
@@ -498,6 +500,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     currentTrack.value?.let { track ->
                         tryAutoLoadSameFolderTtml(track, force = false)
                     }
+                }
+            }
+        }
+
+        // Heal existing tracks mistakenly flagged as EXTERNAL when the audio file itself embeds TTML
+        viewModelScope.launch {
+            rawTracks.collect { list ->
+                val needsUpgrade = list.filter { track ->
+                    track.lyricsSource.equals(TrackItem.LYRICS_SOURCE_EXTERNAL, ignoreCase = true) &&
+                        !track.audioUri.isNullOrBlank() &&
+                        track.id !in attemptedEmbeddedUpgradeIds
+                }
+                if (needsUpgrade.isNotEmpty()) {
+                    upgradeExternalTracksWithEmbeddedTtml(needsUpgrade)
                 }
             }
         }
@@ -1596,6 +1612,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         for (track in currentList) {
             val hasEmbeddedTtml = LyricFormatParser.hasEmbeddedTtml(track.ttmlXml, track.lyricsSource)
             if (hasEmbeddedTtml) continue
+            if (track.lyricsSource.equals(TrackItem.LYRICS_SOURCE_EXTERNAL, ignoreCase = true) && !track.audioUri.isNullOrBlank()) {
+                val embedded = withContext(Dispatchers.IO) {
+                    EmbeddedMediaMetadataExtractor.extractEmbeddedLyrics(app, Uri.parse(track.audioUri))
+                }
+                if (embedded != null && LyricFormatParser.isTtmlContent(embedded)) {
+                    val parsedEmbedded = LyricFormatParser.parse(embedded, track.durationMs)
+                    if (parsedEmbedded is TtmlParseResult.Success) {
+                        trackRepository.updateTtml(track.id, embedded, TrackItem.LYRICS_SOURCE_EMBEDDED)
+                        matchedCount++
+                        if (currentTrack.value?.id == track.id) {
+                            loadedTrackKey = "${track.id}|${embedded.hashCode()}"
+                            if (_currentDocument.value != parsedEmbedded.document) {
+                                _currentDocument.value = parsedEmbedded.document
+                            }
+                            lyriconBridge.syncSong(
+                                track.copy(ttmlXml = embedded, lyricsSource = TrackItem.LYRICS_SOURCE_EMBEDDED),
+                                parsedEmbedded.document,
+                                styleConfig.value,
+                            )
+                        }
+                        continue
+                    }
+                }
+            }
             val hasCurrentTtml = LyricFormatParser.isTtmlContent(track.ttmlXml)
             if (!force && hasCurrentTtml) continue
             val matched = withContext(Dispatchers.IO) {
@@ -1834,9 +1874,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             LyricFormatParser.parse(raw, newDuration) is TtmlParseResult.Success
         }
         val embeddedIsTtml = LyricFormatParser.isTtmlContent(embeddedValid)
-        val currentIsTtml = LyricFormatParser.isTtmlContent(track.ttmlXml)
+        val hasCurrentEmbeddedTtml = LyricFormatParser.hasEmbeddedTtml(track.ttmlXml, track.lyricsSource)
         val shouldUseEmbedded = !embeddedValid.isNullOrBlank() && (
-            track.ttmlXml.isNullOrBlank() || (!currentIsTtml && embeddedIsTtml)
+            track.ttmlXml.isNullOrBlank() || (!hasCurrentEmbeddedTtml && embeddedIsTtml)
         )
         val newLyrics = when {
             shouldUseEmbedded -> embeddedValid
@@ -1881,9 +1921,58 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    private fun upgradeExternalTracksWithEmbeddedTtml(candidates: List<TrackItem>) {
+        if (embeddedUpgradeJob?.isActive == true) return
+        val app = getApplication<Application>()
+        val targets = candidates.filter { it.id !in attemptedEmbeddedUpgradeIds }
+        if (targets.isEmpty()) return
+        targets.forEach { attemptedEmbeddedUpgradeIds.add(it.id) }
+        val semaphore = Semaphore(3)
+        embeddedUpgradeJob = viewModelScope.launch {
+            for (batch in targets.chunked(16)) {
+                val upgraded = withContext(Dispatchers.IO) {
+                    coroutineScope {
+                        batch.map { track ->
+                            async {
+                                semaphore.withPermit {
+                                    val uriStr = track.audioUri ?: return@withPermit null
+                                    val embedded = EmbeddedMediaMetadataExtractor.extractEmbeddedLyrics(
+                                        app,
+                                        Uri.parse(uriStr),
+                                    ) ?: return@withPermit null
+                                    if (!LyricFormatParser.isTtmlContent(embedded)) return@withPermit null
+                                    val parsed = LyricFormatParser.parse(embedded, track.durationMs)
+                                    if (parsed is TtmlParseResult.Success) {
+                                        Triple(track, embedded, parsed.document)
+                                    } else {
+                                        null
+                                    }
+                                }
+                            }
+                        }.awaitAll().filterNotNull()
+                    }
+                }
+                for ((track, embedded, doc) in upgraded) {
+                    trackRepository.updateTtml(track.id, embedded, TrackItem.LYRICS_SOURCE_EMBEDDED)
+                    if (_currentTrackId.value == track.id) {
+                        loadedTrackKey = "${track.id}|${embedded.hashCode()}"
+                        if (_currentDocument.value != doc) {
+                            _currentDocument.value = doc
+                        }
+                        lyriconBridge.syncSong(
+                            track.copy(ttmlXml = embedded, lyricsSource = TrackItem.LYRICS_SOURCE_EMBEDDED),
+                            doc,
+                            styleConfig.value,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private fun tryLazyEnrichTrackMetadata(track: TrackItem) {
-        val hasCurrentTtml = LyricFormatParser.isTtmlContent(track.ttmlXml)
-        if (hasCurrentTtml && !track.coverUri.isNullOrBlank() &&
+        val hasEmbeddedTtml = LyricFormatParser.hasEmbeddedTtml(track.ttmlXml, track.lyricsSource)
+        if (hasEmbeddedTtml && !track.coverUri.isNullOrBlank() &&
             !needsFolderMetadataBackfill(track)
         ) return
         val app = getApplication<Application>()
