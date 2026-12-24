@@ -1,12 +1,14 @@
 package com.example.ui.components
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,16 +27,25 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -57,11 +69,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
+import com.example.model.PlaybackMode
 import com.example.model.TrackItem
 import com.example.parser.TtmlTimeParser
 import kotlinx.coroutines.launch
@@ -74,6 +89,8 @@ fun PlaybackQueueSheet(
     isPlaying: Boolean,
     accentColor: Color,
     hasRemovedItems: Boolean,
+    playbackMode: PlaybackMode = PlaybackMode.LIST_LOOP,
+    onSelectPlaybackMode: (PlaybackMode) -> Unit = {},
     onSelectTrack: (TrackItem) -> Unit,
     onMoveItem: (fromIndex: Int, toIndex: Int) -> Unit,
     onRemoveItem: (String) -> Unit,
@@ -90,6 +107,7 @@ fun PlaybackQueueSheet(
     var dragStartIndex by remember { mutableIntStateOf(-1) }
     var dragCurrentIndex by remember { mutableIntStateOf(-1) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var showModeMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(queue, draggingTrackId) {
         if (draggingTrackId == null) {
@@ -160,43 +178,172 @@ fun PlaybackQueueSheet(
                 .fillMaxWidth()
                 .fillMaxHeight(0.76f),
         ) {
-            Row(
+            val modeIcon = when (playbackMode) {
+                PlaybackMode.SINGLE_LOOP -> Icons.Rounded.RepeatOne
+                PlaybackMode.SEQUENTIAL -> Icons.Rounded.FormatListNumbered
+                PlaybackMode.LIST_LOOP -> Icons.Rounded.Repeat
+                PlaybackMode.SMART_SHUFFLE -> Icons.Rounded.Shuffle
+                PlaybackMode.TRUE_RANDOM -> Icons.Rounded.Casino
+            }
+            val modeLabel = when (playbackMode) {
+                PlaybackMode.SINGLE_LOOP -> stringResource(R.string.mode_single_loop)
+                PlaybackMode.SEQUENTIAL -> stringResource(R.string.mode_sequential)
+                PlaybackMode.LIST_LOOP -> stringResource(R.string.mode_list_loop)
+                PlaybackMode.SMART_SHUFFLE -> stringResource(R.string.mode_smart_shuffle)
+                PlaybackMode.TRUE_RANDOM -> stringResource(R.string.mode_true_random)
+            }
+            val modeContentDesc = "${stringResource(R.string.cd_playback_mode)}: $modeLabel"
+
+            val restoreButton: @Composable () -> Unit = {
+                TextButton(
+                    onClick = onRestoreFullQueue,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("queue_restore_full_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Restore,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.queue_restore_all),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            val modeButton: @Composable () -> Unit = {
+                Box {
+                    Surface(
+                        onClick = { showModeMenu = true },
+                        shape = RoundedCornerShape(999.dp),
+                        color = accentColor.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics { contentDescription = modeContentDesc }
+                            .testTag("queue_playback_mode_button"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Icon(
+                                imageVector = modeIcon,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = modeLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = accentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = showModeMenu,
+                        onDismissRequest = { showModeMenu = false },
+                    ) {
+                        val options = listOf(
+                            PlaybackMode.SINGLE_LOOP to R.string.mode_single_loop,
+                            PlaybackMode.SEQUENTIAL to R.string.mode_sequential,
+                            PlaybackMode.LIST_LOOP to R.string.mode_list_loop,
+                            PlaybackMode.SMART_SHUFFLE to R.string.mode_smart_shuffle,
+                            PlaybackMode.TRUE_RANDOM to R.string.mode_true_random,
+                        )
+                        options.forEach { (mode, labelRes) ->
+                            val icon = when (mode) {
+                                PlaybackMode.SINGLE_LOOP -> Icons.Rounded.RepeatOne
+                                PlaybackMode.SEQUENTIAL -> Icons.Rounded.FormatListNumbered
+                                PlaybackMode.LIST_LOOP -> Icons.Rounded.Repeat
+                                PlaybackMode.SMART_SHUFFLE -> Icons.Rounded.Shuffle
+                                PlaybackMode.TRUE_RANDOM -> Icons.Rounded.Casino
+                            }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(labelRes)) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (mode == playbackMode) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showModeMenu = false
+                                    onSelectPlaybackMode(mode)
+                                },
+                                modifier = Modifier.testTag("queue_playback_mode_${mode.name.lowercase()}"),
+                            )
+                        }
+                    }
+                }
+            }
+
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(24.dp),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.queue_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.queue_subtitle, localItems.size),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (hasRemovedItems) {
-                    TextButton(
-                        onClick = onRestoreFullQueue,
-                        modifier = Modifier.testTag("queue_restore_full_button"),
+                val isWideHeader = maxWidth >= 460.dp
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Restore,
+                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                            tint = accentColor,
+                            modifier = Modifier.size(24.dp),
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.queue_restore_all))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.queue_title),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = stringResource(R.string.queue_subtitle, localItems.size),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (hasRemovedItems && isWideHeader) {
+                            restoreButton()
+                        }
+                        modeButton()
+                    }
+                    if (hasRemovedItems && !isWideHeader) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            restoreButton()
+                        }
                     }
                 }
             }

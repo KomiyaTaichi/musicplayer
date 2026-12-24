@@ -42,14 +42,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -1101,6 +1108,151 @@ private fun KaraokeCenteredLineContent(
     }
 }
 
+private enum class KaraokeAtomLayer {
+    BORDER_ONLY,
+    UNSUNG_FILL,
+    SUNG_FILL,
+    UNSUNG_COMPOSITE,
+    SUNG_COMPOSITE,
+}
+
+internal fun computeKaraokeFeatherPx(
+    widthPx: Float,
+    strokeBleedPx: Float,
+    minPx: Float,
+    maxPx: Float,
+): Float {
+    val safeMin = minPx.coerceAtLeast(1f)
+    val safeMax = maxPx.coerceAtLeast(safeMin)
+    return (widthPx.coerceAtLeast(0f) * 0.24f + strokeBleedPx.coerceAtLeast(0f) * 0.5f)
+        .coerceIn(safeMin, safeMax)
+}
+
+internal fun computeKaraokeFeatherRange(
+    progress: Float,
+    widthPx: Float,
+    strokeBleedPx: Float,
+    featherPx: Float,
+): Pair<Float, Float> {
+    val clamped = progress.coerceIn(0f, 1f)
+    val safeFeather = featherPx.coerceAtLeast(1f)
+    val halfFeather = safeFeather * 0.5f
+    val startCenter = -strokeBleedPx - halfFeather
+    val endCenter = widthPx + strokeBleedPx + halfFeather
+    val edgeCenter = startCenter + (endCenter - startCenter) * clamped
+    return (edgeCenter - halfFeather) to (edgeCenter + halfFeather)
+}
+
+private fun ContentDrawScope.drawFeatheredSweep(
+    progress: Float,
+    strokeBleedPx: Float,
+    featherPx: Float,
+    layerPaint: Paint,
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    if (clamped <= 0.001f) return
+    if (clamped >= 0.999f) {
+        drawContent()
+        return
+    }
+    val (gradStart, gradEnd) = computeKaraokeFeatherRange(
+        progress = clamped,
+        widthPx = size.width,
+        strokeBleedPx = strokeBleedPx,
+        featherPx = featherPx,
+    )
+    val layerRect = Rect(
+        left = -strokeBleedPx,
+        top = -strokeBleedPx,
+        right = size.width + strokeBleedPx,
+        bottom = size.height + strokeBleedPx,
+    )
+    drawIntoCanvas { canvas ->
+        canvas.saveLayer(layerRect, layerPaint)
+        this@drawFeatheredSweep.drawContent()
+        drawRect(
+            brush = Brush.horizontalGradient(
+                0.00f to Color.Black,
+                0.25f to Color.Black.copy(alpha = 0.85f),
+                0.50f to Color.Black.copy(alpha = 0.50f),
+                0.75f to Color.Black.copy(alpha = 0.15f),
+                1.00f to Color.Transparent,
+                startX = gradStart,
+                endX = gradEnd,
+            ),
+            topLeft = Offset(layerRect.left, layerRect.top),
+            size = Size(layerRect.width, layerRect.height),
+            blendMode = BlendMode.DstIn,
+        )
+        canvas.restore()
+    }
+}
+
+@Composable
+private fun KaraokeAtomText(
+    text: String,
+    style: TextStyle,
+    fillColor: Color,
+    borderColor: Color,
+    strokeStyle: Stroke,
+    hasBorder: Boolean,
+    layer: KaraokeAtomLayer,
+    maxLines: Int,
+    softWrap: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    when (layer) {
+        KaraokeAtomLayer.BORDER_ONLY -> {
+            if (hasBorder) {
+                Text(
+                    text = text,
+                    style = style.copy(color = borderColor, drawStyle = strokeStyle),
+                    textAlign = TextAlign.Center,
+                    maxLines = maxLines,
+                    softWrap = softWrap,
+                    overflow = TextOverflow.Visible,
+                    modifier = modifier,
+                )
+            }
+        }
+        KaraokeAtomLayer.UNSUNG_FILL,
+        KaraokeAtomLayer.SUNG_FILL -> {
+            Text(
+                text = text,
+                style = style.copy(color = fillColor),
+                textAlign = TextAlign.Center,
+                maxLines = maxLines,
+                softWrap = softWrap,
+                overflow = TextOverflow.Visible,
+                modifier = modifier,
+            )
+        }
+        KaraokeAtomLayer.UNSUNG_COMPOSITE,
+        KaraokeAtomLayer.SUNG_COMPOSITE -> {
+            Box(modifier = modifier, contentAlignment = Alignment.Center) {
+                if (hasBorder) {
+                    Text(
+                        text = text,
+                        style = style.copy(color = borderColor, drawStyle = strokeStyle),
+                        textAlign = TextAlign.Center,
+                        maxLines = maxLines,
+                        softWrap = softWrap,
+                        overflow = TextOverflow.Visible,
+                    )
+                }
+                Text(
+                    text = text,
+                    style = style.copy(color = fillColor),
+                    textAlign = TextAlign.Center,
+                    maxLines = maxLines,
+                    softWrap = softWrap,
+                    overflow = TextOverflow.Visible,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun KaraokeWordAtom(
     text: String,
@@ -1121,80 +1273,164 @@ private fun KaraokeWordAtom(
     fillColor: Color,
     previewAlpha: Float,
 ) {
+    val density = LocalDensity.current
     val safeRuby = ruby
     val hasVisibleRuby = showRubyText && !safeRuby.isNullOrBlank()
     val baseLineHeight = (baseFontSize.value * 1.18f).sp
     val rubyLineHeight = (rubyFontSize.value * 1.32f).sp
-
-    val baseComposable: @Composable () -> Unit = {
-        KaraokeStrokedWipeText(
-            text = text,
-            progress = progress,
+    val platformStyle = remember { PlatformTextStyle(includeFontPadding = true) }
+    val lineHeightStyle = remember {
+        LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.None,
+        )
+    }
+    val baseLetterSpacing = if (hasVisibleRuby) 0.sp else 0.2.sp
+    val baseStyle = remember(baseFontSize, baseLineHeight, baseWeight, baseLetterSpacing, platformStyle, lineHeightStyle) {
+        TextStyle(
+            fontFamily = FontFamily.Default,
             fontSize = baseFontSize,
             lineHeight = baseLineHeight,
             fontWeight = baseWeight,
-            strokeWidthPx = baseStrokeWidthPx,
-            sungBorderColor = sungBorderColor,
-            unsungBorderColor = unsungBorderColor,
-            fillColor = fillColor,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false,
-            letterSpacing = if (hasVisibleRuby) 0.sp else 0.2.sp,
-            alpha = previewAlpha,
-            modifier = Modifier.padding(horizontal = 1.dp),
+            letterSpacing = baseLetterSpacing,
+            platformStyle = platformStyle,
+            lineHeightStyle = lineHeightStyle,
         )
     }
+    val rubyStyle = remember(rubyFontSize, rubyLineHeight, rubyWeight, platformStyle, lineHeightStyle) {
+        TextStyle(
+            fontFamily = FontFamily.Default,
+            fontSize = rubyFontSize,
+            lineHeight = rubyLineHeight,
+            fontWeight = rubyWeight,
+            letterSpacing = 0.sp,
+            platformStyle = platformStyle,
+            lineHeightStyle = lineHeightStyle,
+        )
+    }
+    val hasBaseBorder = baseStrokeWidthPx > 0.1f
+    val hasRubyBorder = rubyStrokeWidthPx > 0.1f
+    val hasAnyBorder = hasBaseBorder || hasRubyBorder
+    val hasSplitBorderColors = hasAnyBorder && sungBorderColor != unsungBorderColor
+    val baseStrokeStyle = remember(baseStrokeWidthPx) {
+        Stroke(width = baseStrokeWidthPx, join = StrokeJoin.Round, cap = StrokeCap.Round)
+    }
+    val rubyStrokeStyle = remember(rubyStrokeWidthPx) {
+        Stroke(width = rubyStrokeWidthPx, join = StrokeJoin.Round, cap = StrokeCap.Round)
+    }
+    val unsungOuterColor = remember(unsungBorderColor) { unsungBorderColor.copy(alpha = 0.96f) }
+    val sungOuterColor = remember(sungBorderColor) { sungBorderColor.copy(alpha = 0.96f) }
+    val strokeBleedPx = remember(baseStrokeWidthPx, rubyStrokeWidthPx) {
+        maxOf(baseStrokeWidthPx, rubyStrokeWidthPx) + 4f
+    }
+    val featherMinPx = remember(density) { with(density) { 10.dp.toPx() } }
+    val featherMaxPx = remember(density) { with(density) { 26.dp.toPx() } }
+    val layerPaint = remember { Paint() }
 
-    val rubyComposable: @Composable () -> Unit = {
-        if (showRubySlot) {
-            if (!hasVisibleRuby || safeRuby == null) {
-                Text(
-                    text = " ",
-                    style = TextStyle(
-                        fontFamily = FontFamily.Default,
-                        color = Color.Transparent,
-                        fontSize = rubyFontSize,
-                        lineHeight = rubyLineHeight,
-                    ),
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(horizontal = 1.dp),
-                )
+    @Composable
+    fun AtomColumn(layer: KaraokeAtomLayer) {
+        val activeFill = when (layer) {
+            KaraokeAtomLayer.SUNG_FILL,
+            KaraokeAtomLayer.SUNG_COMPOSITE -> fillColor
+            else -> Color.White
+        }
+        val activeBorder = when (layer) {
+            KaraokeAtomLayer.SUNG_COMPOSITE -> sungOuterColor
+            else -> unsungOuterColor
+        }
+        val baseNode: @Composable () -> Unit = {
+            KaraokeAtomText(
+                text = text,
+                style = baseStyle,
+                fillColor = activeFill,
+                borderColor = activeBorder,
+                strokeStyle = baseStrokeStyle,
+                hasBorder = hasBaseBorder,
+                layer = layer,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 1.dp),
+            )
+        }
+        val rubyNode: @Composable () -> Unit = {
+            if (showRubySlot) {
+                if (!hasVisibleRuby || safeRuby == null) {
+                    Text(
+                        text = " ",
+                        style = rubyStyle.copy(color = Color.Transparent),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 1.dp),
+                    )
+                } else {
+                    val keepSingle = safeRuby.length <= 10
+                    KaraokeAtomText(
+                        text = safeRuby,
+                        style = rubyStyle,
+                        fillColor = activeFill,
+                        borderColor = activeBorder,
+                        strokeStyle = rubyStrokeStyle,
+                        hasBorder = hasRubyBorder,
+                        layer = layer,
+                        maxLines = if (keepSingle) 1 else 2,
+                        softWrap = !keepSingle,
+                        modifier = Modifier.padding(horizontal = 2.dp),
+                    )
+                }
+            }
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = if (showRubySlot) Arrangement.spacedBy(rubySpacing) else Arrangement.Top,
+            modifier = Modifier.padding(horizontal = if (hasVisibleRuby) 2.dp else 0.dp),
+        ) {
+            if (rubyPosition == RubyPosition.UNDER) {
+                baseNode()
+                rubyNode()
             } else {
-                val keepSingle = safeRuby.length <= 10
-                KaraokeStrokedWipeText(
-                    text = safeRuby,
-                    progress = progress,
-                    fontSize = rubyFontSize,
-                    lineHeight = rubyLineHeight,
-                    fontWeight = rubyWeight,
-                    strokeWidthPx = rubyStrokeWidthPx,
-                    sungBorderColor = sungBorderColor,
-                    unsungBorderColor = unsungBorderColor,
-                    fillColor = fillColor,
-                    textAlign = TextAlign.Center,
-                    maxLines = if (keepSingle) 1 else 2,
-                    softWrap = !keepSingle,
-                    letterSpacing = 0.sp,
-                    alpha = previewAlpha,
-                    modifier = Modifier.padding(horizontal = 2.dp),
-                )
+                rubyNode()
+                baseNode()
             }
         }
     }
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = if (showRubySlot) Arrangement.spacedBy(rubySpacing) else Arrangement.Top,
-        modifier = Modifier.padding(horizontal = if (hasVisibleRuby) 2.dp else 0.dp),
+    // Treat ruby and base text as a single unified wipe unit with a soft feathered transition edge
+    val sweepModifier = Modifier.drawWithContent {
+        val featherPx = computeKaraokeFeatherPx(
+            widthPx = size.width,
+            strokeBleedPx = strokeBleedPx,
+            minPx = featherMinPx,
+            maxPx = featherMaxPx,
+        )
+        drawFeatheredSweep(
+            progress = progress,
+            strokeBleedPx = strokeBleedPx,
+            featherPx = featherPx,
+            layerPaint = layerPaint,
+        )
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.graphicsLayer {
+            val a = previewAlpha.coerceIn(0f, 1f)
+            alpha = a
+            compositingStrategy = if (a < 0.999f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+        },
     ) {
-        if (rubyPosition == RubyPosition.UNDER) {
-            baseComposable()
-            rubyComposable()
+        if (hasSplitBorderColors) {
+            AtomColumn(layer = KaraokeAtomLayer.UNSUNG_COMPOSITE)
+            Box(modifier = sweepModifier) {
+                AtomColumn(layer = KaraokeAtomLayer.SUNG_COMPOSITE)
+            }
         } else {
-            rubyComposable()
-            baseComposable()
+            if (hasAnyBorder) {
+                AtomColumn(layer = KaraokeAtomLayer.BORDER_ONLY)
+            }
+            AtomColumn(layer = KaraokeAtomLayer.UNSUNG_FILL)
+            Box(modifier = sweepModifier) {
+                AtomColumn(layer = KaraokeAtomLayer.SUNG_FILL)
+            }
         }
     }
 }
@@ -1217,6 +1453,7 @@ private fun KaraokeStrokedWipeText(
     alpha: Float,
     modifier: Modifier = Modifier,
 ) {
+    val density = LocalDensity.current
     val platformStyle = remember { PlatformTextStyle(includeFontPadding = true) }
     val lineHeightStyle = remember {
         LineHeightStyle(
@@ -1226,14 +1463,8 @@ private fun KaraokeStrokedWipeText(
     }
     val hasBorder = strokeWidthPx > 0.1f
     val hasSplitBorderColors = hasBorder && sungBorderColor != unsungBorderColor
-    val unsungOuterColor = remember(unsungBorderColor, alpha) {
-        unsungBorderColor.copy(alpha = 0.96f * alpha)
-    }
-    val sungOuterColor = remember(sungBorderColor, alpha) {
-        sungBorderColor.copy(alpha = 0.96f * alpha)
-    }
-    val unsungFillColor = remember(alpha) { Color.White.copy(alpha = alpha) }
-    val sungSolidColor = remember(fillColor, alpha) { fillColor.copy(alpha = alpha) }
+    val unsungOuterColor = remember(unsungBorderColor) { unsungBorderColor.copy(alpha = 0.96f) }
+    val sungOuterColor = remember(sungBorderColor) { sungBorderColor.copy(alpha = 0.96f) }
     val outerStrokeStyle = remember(strokeWidthPx) {
         Stroke(
             width = strokeWidthPx,
@@ -1241,8 +1472,6 @@ private fun KaraokeStrokedWipeText(
             cap = StrokeCap.Round,
         )
     }
-
-    val clampedProgress = progress.coerceIn(0f, 1f)
     val baseStyle = remember(fontSize, lineHeight, fontWeight, letterSpacing, platformStyle, lineHeightStyle) {
         TextStyle(
             fontFamily = FontFamily.Default,
@@ -1255,91 +1484,37 @@ private fun KaraokeStrokedWipeText(
         )
     }
     val strokeBleedPx = remember(strokeWidthPx) { strokeWidthPx + 4f }
-    val unsungClipModifier = Modifier.drawWithContent {
-        if (clampedProgress >= 0.999f) return@drawWithContent
-        if (clampedProgress <= 0.001f) {
-            drawContent()
-        } else {
-            clipRect(
-                left = size.width * clampedProgress,
-                top = -strokeBleedPx,
-                right = size.width + strokeBleedPx,
-                bottom = size.height + strokeBleedPx,
-            ) {
-                this@drawWithContent.drawContent()
-            }
-        }
-    }
-    val sungClipModifier = Modifier.drawWithContent {
-        if (clampedProgress <= 0.001f) return@drawWithContent
-        if (clampedProgress >= 0.999f) {
-            drawContent()
-        } else {
-            clipRect(
-                left = -strokeBleedPx,
-                top = -strokeBleedPx,
-                right = size.width * clampedProgress,
-                bottom = size.height + strokeBleedPx,
-            ) {
-                this@drawWithContent.drawContent()
-            }
-        }
+    val featherMinPx = remember(density) { with(density) { 10.dp.toPx() } }
+    val featherMaxPx = remember(density) { with(density) { 26.dp.toPx() } }
+    val layerPaint = remember { Paint() }
+    val sweepModifier = Modifier.drawWithContent {
+        val featherPx = computeKaraokeFeatherPx(
+            widthPx = size.width,
+            strokeBleedPx = strokeBleedPx,
+            minPx = featherMinPx,
+            maxPx = featherMaxPx,
+        )
+        drawFeatheredSweep(
+            progress = progress,
+            strokeBleedPx = strokeBleedPx,
+            featherPx = featherPx,
+            layerPaint = layerPaint,
+        )
     }
 
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.graphicsLayer {
+            val a = alpha.coerceIn(0f, 1f)
+            this.alpha = a
+            compositingStrategy = if (a < 0.999f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+        },
+    ) {
         if (hasSplitBorderColors) {
-            // Complementary non-overlapping wipe halves so contrasting sung/unsung borders never bleed or darken
-            Text(
-                text = text,
-                style = baseStyle.copy(
-                    color = unsungOuterColor,
-                    drawStyle = outerStrokeStyle,
-                ),
-                textAlign = textAlign,
-                maxLines = maxLines,
-                softWrap = softWrap,
-                overflow = TextOverflow.Visible,
-                modifier = unsungClipModifier,
-            )
-            Text(
-                text = text,
-                style = baseStyle.copy(color = unsungFillColor),
-                textAlign = textAlign,
-                maxLines = maxLines,
-                softWrap = softWrap,
-                overflow = TextOverflow.Visible,
-                modifier = unsungClipModifier,
-            )
-            Text(
-                text = text,
-                style = baseStyle.copy(
-                    color = sungOuterColor,
-                    drawStyle = outerStrokeStyle,
-                ),
-                textAlign = textAlign,
-                maxLines = maxLines,
-                softWrap = softWrap,
-                overflow = TextOverflow.Visible,
-                modifier = sungClipModifier,
-            )
-            Text(
-                text = text,
-                style = baseStyle.copy(color = sungSolidColor),
-                textAlign = textAlign,
-                maxLines = maxLines,
-                softWrap = softWrap,
-                overflow = TextOverflow.Visible,
-                modifier = sungClipModifier,
-            )
-        } else {
-            // Constant unclipped outer contour drawn once when sung/unsung borders share the same color
             if (hasBorder) {
                 Text(
                     text = text,
-                    style = baseStyle.copy(
-                        color = unsungOuterColor,
-                        drawStyle = outerStrokeStyle,
-                    ),
+                    style = baseStyle.copy(color = unsungOuterColor, drawStyle = outerStrokeStyle),
                     textAlign = textAlign,
                     maxLines = maxLines,
                     softWrap = softWrap,
@@ -1348,7 +1523,44 @@ private fun KaraokeStrokedWipeText(
             }
             Text(
                 text = text,
-                style = baseStyle.copy(color = unsungFillColor),
+                style = baseStyle.copy(color = Color.White),
+                textAlign = textAlign,
+                maxLines = maxLines,
+                softWrap = softWrap,
+                overflow = TextOverflow.Visible,
+            )
+            Box(modifier = sweepModifier) {
+                Text(
+                    text = text,
+                    style = baseStyle.copy(color = sungOuterColor, drawStyle = outerStrokeStyle),
+                    textAlign = textAlign,
+                    maxLines = maxLines,
+                    softWrap = softWrap,
+                    overflow = TextOverflow.Visible,
+                )
+                Text(
+                    text = text,
+                    style = baseStyle.copy(color = fillColor),
+                    textAlign = textAlign,
+                    maxLines = maxLines,
+                    softWrap = softWrap,
+                    overflow = TextOverflow.Visible,
+                )
+            }
+        } else {
+            if (hasBorder) {
+                Text(
+                    text = text,
+                    style = baseStyle.copy(color = unsungOuterColor, drawStyle = outerStrokeStyle),
+                    textAlign = textAlign,
+                    maxLines = maxLines,
+                    softWrap = softWrap,
+                    overflow = TextOverflow.Visible,
+                )
+            }
+            Text(
+                text = text,
+                style = baseStyle.copy(color = Color.White),
                 textAlign = textAlign,
                 maxLines = maxLines,
                 softWrap = softWrap,
@@ -1356,12 +1568,12 @@ private fun KaraokeStrokedWipeText(
             )
             Text(
                 text = text,
-                style = baseStyle.copy(color = sungSolidColor),
+                style = baseStyle.copy(color = fillColor),
                 textAlign = textAlign,
                 maxLines = maxLines,
                 softWrap = softWrap,
                 overflow = TextOverflow.Visible,
-                modifier = sungClipModifier,
+                modifier = sweepModifier,
             )
         }
     }

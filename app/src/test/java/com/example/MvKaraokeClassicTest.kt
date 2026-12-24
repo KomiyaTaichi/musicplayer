@@ -6,6 +6,8 @@ import com.example.ui.components.KARAOKE_SOLID_PRESETS
 import com.example.ui.components.KaraokeColorSource
 import com.example.ui.components.MvLyricEffectStyle
 import com.example.ui.components.computeKaraokeClassicSlots
+import com.example.ui.components.computeKaraokeFeatherPx
+import com.example.ui.components.computeKaraokeFeatherRange
 import com.example.ui.components.computeKaraokeStarAlphas
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -301,4 +303,30 @@ class MvKaraokeClassicTest {
         assertEquals(-1, afterEnd.topLineIndex)
         assertEquals(-1, afterEnd.bottomLineIndex)
     }
+
+    @Test
+    fun featheredSweep_boundsStayStrictlyOutsideGlyphAtEndpoints() {
+        val minFeather = 30f
+        val maxFeather = 78f
+        val bleed = 22f
+
+        val narrow = computeKaraokeFeatherPx(widthPx = 36f, strokeBleedPx = bleed, minPx = minFeather, maxPx = maxFeather)
+        assertEquals(minFeather, narrow, 0.001f)
+
+        val wide = computeKaraokeFeatherPx(widthPx = 600f, strokeBleedPx = bleed, minPx = minFeather, maxPx = maxFeather)
+        assertEquals(maxFeather, wide, 0.001f)
+
+        val (start0, end0) = computeKaraokeFeatherRange(progress = 0f, widthPx = 200f, strokeBleedPx = bleed, featherPx = 50f)
+        assertTrue(end0 <= -bleed + 0.001f)
+        assertTrue(start0 < end0)
+
+        val (startMid, endMid) = computeKaraokeFeatherRange(progress = 0.5f, widthPx = 200f, strokeBleedPx = bleed, featherPx = 50f)
+        assertEquals(100f, (startMid + endMid) / 2f, 0.001f)
+        assertEquals(50f, endMid - startMid, 0.001f)
+
+        val (start1, end1) = computeKaraokeFeatherRange(progress = 1f, widthPx = 200f, strokeBleedPx = bleed, featherPx = 50f)
+        assertTrue(start1 >= 200f + bleed - 0.001f)
+        assertTrue(start1 < end1)
+    }
 }
+

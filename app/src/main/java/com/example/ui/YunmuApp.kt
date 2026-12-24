@@ -757,6 +757,8 @@ fun YunmuApp(
                 isPlaying = isPlaying,
                 accentColor = palette.activeStart,
                 hasRemovedItems = hasRemovedQueueItems,
+                playbackMode = playbackMode,
+                onSelectPlaybackMode = viewModel::updatePlaybackMode,
                 onSelectTrack = { track ->
                     viewModel.selectTrack(track, autoPlay = true)
                 },
@@ -858,6 +860,7 @@ fun YunmuApp(
                     controlsAlwaysVisible = mvControlsAlwaysVisible,
                     trackInfoAlwaysVisible = mvTrackInfoAlwaysVisible,
                     controlsTimeoutSec = mvControlsTimeoutSec,
+                    isQueueOpen = showQueueSheet,
                     onToggleShowRuby = viewModel::updateMvShowRuby,
                     onToggleShowTranslation = viewModel::updateMvShowTranslation,
                     onToggleShowAgentLabel = viewModel::updateMvShowAgentLabel,
@@ -891,6 +894,7 @@ fun YunmuApp(
                     onPlayPause = viewModel::togglePlayPause,
                     onPrevious = viewModel::skipPrevious,
                     onNext = viewModel::skipNext,
+                    onOpenQueue = { showQueueSheet = true },
                     onExit = { showMvMode = false },
                     onShowMessage = showFeedback,
                 )

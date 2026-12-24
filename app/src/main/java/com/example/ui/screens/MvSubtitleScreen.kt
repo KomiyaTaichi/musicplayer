@@ -58,6 +58,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -221,6 +222,7 @@ fun MvSubtitleScreen(
     controlsAlwaysVisible: Boolean,
     trackInfoAlwaysVisible: Boolean = true,
     controlsTimeoutSec: Int,
+    isQueueOpen: Boolean = false,
     onToggleShowRuby: (Boolean) -> Unit,
     onToggleShowTranslation: (Boolean) -> Unit,
     onToggleShowAgentLabel: (Boolean) -> Unit = {},
@@ -254,6 +256,7 @@ fun MvSubtitleScreen(
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onOpenQueue: () -> Unit = {},
     onExit: () -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -345,8 +348,8 @@ fun MvSubtitleScreen(
     var isSeeking by remember { mutableStateOf(false) }
     var interactionToken by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(controlsAlwaysVisible, controlsTimeoutSec, showSettingsPanel, isSeeking, interactionToken) {
-        if (controlsAlwaysVisible || showSettingsPanel || isSeeking) {
+    LaunchedEffect(controlsAlwaysVisible, controlsTimeoutSec, showSettingsPanel, isSeeking, isQueueOpen, interactionToken) {
+        if (controlsAlwaysVisible || showSettingsPanel || isSeeking || isQueueOpen) {
             controlsVisible = true
             return@LaunchedEffect
         }
@@ -355,8 +358,8 @@ fun MvSubtitleScreen(
         controlsVisible = false
     }
 
-    LaunchedEffect(trackInfoAlwaysVisible, controlsTimeoutSec, showSettingsPanel, isSeeking, interactionToken) {
-        if (trackInfoAlwaysVisible || showSettingsPanel || isSeeking) {
+    LaunchedEffect(trackInfoAlwaysVisible, controlsTimeoutSec, showSettingsPanel, isSeeking, isQueueOpen, interactionToken) {
+        if (trackInfoAlwaysVisible || showSettingsPanel || isSeeking || isQueueOpen) {
             trackInfoVisible = true
             return@LaunchedEffect
         }
@@ -907,104 +910,158 @@ fun MvSubtitleScreen(
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                MvProgressBarCapsule(
-                    positionMsFlow = positionMsFlow,
-                    durationMs = durationMs,
-                    accentColor = mvAccent,
-                    isDarkTheme = isDarkTheme,
-                    onSeekStart = {
-                        isSeeking = true
-                        interactionToken++
-                    },
-                    onSeekFinished = { targetMs ->
-                        isSeeking = false
-                        interactionToken++
-                        onSeek(targetMs)
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = chromeBg,
-                    border = BorderStroke(1.dp, chromeBorder),
-                    shadowElevation = 8.dp,
-                    modifier = Modifier.testTag("mv_playback_controls_capsule"),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val controlsCapsule: @Composable () -> Unit = {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = chromeBg,
+                        border = BorderStroke(1.dp, chromeBorder),
+                        shadowElevation = 8.dp,
+                        modifier = Modifier.testTag("mv_playback_controls_capsule"),
                     ) {
-                        IconButton(
-                            onClick = {
-                                interactionToken++
-                                onPrevious()
-                            },
-                            modifier = Modifier.testTag("mv_prev_button"),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SkipPrevious,
-                                contentDescription = stringResource(R.string.cd_previous_track),
-                                tint = chromeInk.copy(alpha = 0.92f),
-                                modifier = Modifier.size(26.dp),
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(mvAccent.copy(alpha = if (isDarkTheme) 0.18f else 0.14f))
-                                .clickable {
+                            IconButton(
+                                onClick = {
                                     interactionToken++
-                                    onPlayPause()
-                                }
-                                .testTag("mv_play_pause_button"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (isPlaying) stringResource(R.string.action_pause) else stringResource(R.string.action_play),
-                                tint = mvAccent,
-                                modifier = Modifier.size(28.dp),
-                            )
-                        }
+                                    onOpenQueue()
+                                },
+                                modifier = Modifier.testTag("mv_queue_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                    contentDescription = stringResource(R.string.cd_open_queue),
+                                    tint = chromeInk.copy(alpha = 0.88f),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
 
-                        IconButton(
-                            onClick = {
-                                interactionToken++
-                                onNext()
-                            },
-                            modifier = Modifier.testTag("mv_next_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SkipNext,
-                                contentDescription = stringResource(R.string.cd_next_track),
-                                tint = chromeInk.copy(alpha = 0.92f),
-                                modifier = Modifier.size(26.dp),
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 2.dp)
+                                    .width(1.dp)
+                                    .height(20.dp)
+                                    .background(chromeInk.copy(alpha = 0.16f)),
                             )
-                        }
 
-                        IconButton(
-                            onClick = {
-                                interactionToken++
-                                showSettingsPanel = !showSettingsPanel
-                            },
-                            modifier = Modifier.testTag("mv_settings_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = stringResource(R.string.cd_mv_settings),
-                                tint = if (showSettingsPanel) mvAccent else chromeInk.copy(alpha = 0.84f),
-                                modifier = Modifier.size(22.dp),
-                            )
+                            IconButton(
+                                onClick = {
+                                    interactionToken++
+                                    onPrevious()
+                                },
+                                modifier = Modifier.testTag("mv_prev_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SkipPrevious,
+                                    contentDescription = stringResource(R.string.cd_previous_track),
+                                    tint = chromeInk.copy(alpha = 0.92f),
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(mvAccent.copy(alpha = if (isDarkTheme) 0.18f else 0.14f))
+                                    .clickable {
+                                        interactionToken++
+                                        onPlayPause()
+                                    }
+                                    .testTag("mv_play_pause_button"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (isPlaying) stringResource(R.string.action_pause) else stringResource(R.string.action_play),
+                                    tint = mvAccent,
+                                    modifier = Modifier.size(28.dp),
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    interactionToken++
+                                    onNext()
+                                },
+                                modifier = Modifier.testTag("mv_next_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SkipNext,
+                                    contentDescription = stringResource(R.string.cd_next_track),
+                                    tint = chromeInk.copy(alpha = 0.92f),
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    interactionToken++
+                                    showSettingsPanel = !showSettingsPanel
+                                },
+                                modifier = Modifier.testTag("mv_settings_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = stringResource(R.string.cd_mv_settings),
+                                    tint = if (showSettingsPanel) mvAccent else chromeInk.copy(alpha = 0.84f),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
                         }
+                    }
+                }
+
+                if (maxWidth < 520.dp) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        MvProgressBarCapsule(
+                            positionMsFlow = positionMsFlow,
+                            durationMs = durationMs,
+                            accentColor = mvAccent,
+                            isDarkTheme = isDarkTheme,
+                            onSeekStart = {
+                                isSeeking = true
+                                interactionToken++
+                            },
+                            onSeekFinished = { targetMs ->
+                                isSeeking = false
+                                interactionToken++
+                                onSeek(targetMs)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        controlsCapsule()
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        MvProgressBarCapsule(
+                            positionMsFlow = positionMsFlow,
+                            durationMs = durationMs,
+                            accentColor = mvAccent,
+                            isDarkTheme = isDarkTheme,
+                            onSeekStart = {
+                                isSeeking = true
+                                interactionToken++
+                            },
+                            onSeekFinished = { targetMs ->
+                                isSeeking = false
+                                interactionToken++
+                                onSeek(targetMs)
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        controlsCapsule()
                     }
                 }
             }
