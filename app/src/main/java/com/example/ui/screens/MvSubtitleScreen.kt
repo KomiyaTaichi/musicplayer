@@ -129,6 +129,7 @@ import com.example.parser.TtmlTimeParser
 import com.example.ui.components.AmbientAuraBackground
 import com.example.ui.components.MvBackgroundStyle
 import com.example.ui.components.MvDynamicStageOverlay
+import com.example.ui.components.MvKaraokeClassicStage
 import com.example.ui.components.MvKineticLyricLine
 import com.example.ui.components.MvLyricEffectStyle
 import com.example.ui.components.MvUpcomingLinePreview
@@ -427,6 +428,12 @@ fun MvSubtitleScreen(
             .testTag("mv_subtitle_fullscreen_root"),
     ) {
         val maxSettingsHeight = (maxHeight - 108.dp).coerceAtLeast(180.dp)
+        val isLandscapeStage = maxWidth >= maxHeight
+        val effectiveLyricEffectStyle = if (lyricEffectStyle.landscapeOnly && !isLandscapeStage) {
+            MvLyricEffectStyle.LUMINOUS_UNFOLD
+        } else {
+            lyricEffectStyle
+        }
 
         // Fullscreen cover backdrop: zoomed cleanly to fill screen, overlaid with a soft blur layer
         // and non-obscuring edge glow (no heavy wash hiding the artwork).
@@ -492,27 +499,49 @@ fun MvSubtitleScreen(
         // Full-bleed clean stage with zero edge darkening/vignette across all 18 MV backgrounds
 
         // Live lyric stage (collects positionMs locally so parent stays untouched at 30fps)
-        MvLiveLyricStage(
-            document = document,
-            positionMsFlow = positionMsFlow,
-            lyricOffsetMs = lyricOffsetMs,
-            rubyPosition = rubyPosition,
-            showRuby = showRuby,
-            showTranslation = showTranslation,
-            showAgentLabel = showAgentLabel,
-            mvFontSizeSp = mvFontSizeSp,
-            mvTranslationFontSizeSp = mvTranslationFontSizeSp,
-            mvFontWeight = mvFontWeight,
-            mvRubySpacingDp = mvRubySpacingDp,
-            effectStyle = lyricEffectStyle,
-            followCoverColor = followCoverColor,
-            palette = effectivePalette,
-            isDarkTheme = isDarkTheme,
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.displayCutout)
-                .padding(horizontal = 28.dp, vertical = 10.dp),
-        )
+        if (effectiveLyricEffectStyle == MvLyricEffectStyle.KARAOKE_CLASSIC && document != null && document.lines.isNotEmpty()) {
+            MvKaraokeClassicStage(
+                document = document,
+                positionMsFlow = positionMsFlow,
+                lyricOffsetMs = lyricOffsetMs,
+                rubyPosition = rubyPosition,
+                showRuby = showRuby,
+                showTranslation = showTranslation,
+                showAgentLabel = showAgentLabel,
+                mvFontSizeSp = mvFontSizeSp,
+                mvTranslationFontSizeSp = mvTranslationFontSizeSp,
+                mvFontWeight = mvFontWeight,
+                mvRubySpacingDp = mvRubySpacingDp,
+                followCoverColor = followCoverColor,
+                palette = effectivePalette,
+                controlsVisible = controlsVisible,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.displayCutout),
+            )
+        } else {
+            MvLiveLyricStage(
+                document = document,
+                positionMsFlow = positionMsFlow,
+                lyricOffsetMs = lyricOffsetMs,
+                rubyPosition = rubyPosition,
+                showRuby = showRuby,
+                showTranslation = showTranslation,
+                showAgentLabel = showAgentLabel,
+                mvFontSizeSp = mvFontSizeSp,
+                mvTranslationFontSizeSp = mvTranslationFontSizeSp,
+                mvFontWeight = mvFontWeight,
+                mvRubySpacingDp = mvRubySpacingDp,
+                effectStyle = effectiveLyricEffectStyle,
+                followCoverColor = followCoverColor,
+                palette = effectivePalette,
+                isDarkTheme = isDarkTheme,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.displayCutout)
+                    .padding(horizontal = 28.dp, vertical = 10.dp),
+            )
+        }
 
         val infoScale = trackInfoScale.coerceIn(
             StylePreferencesRepository.MIN_MV_TRACK_INFO_SCALE,
@@ -627,6 +656,7 @@ fun MvSubtitleScreen(
                 mvRubySpacingDp = mvRubySpacingDp,
                 trackInfoScale = trackInfoScale,
                 lyricEffectStyle = lyricEffectStyle,
+                isLandscapeStage = isLandscapeStage,
                 followCoverColor = followCoverColor,
                 controlsAlwaysVisible = controlsAlwaysVisible,
                 controlsTimeoutSec = controlsTimeoutSec,
@@ -1454,6 +1484,7 @@ private fun MvSettingsCard(
     mvRubySpacingDp: Float,
     trackInfoScale: Float,
     lyricEffectStyle: MvLyricEffectStyle,
+    isLandscapeStage: Boolean = true,
     followCoverColor: Boolean,
     controlsAlwaysVisible: Boolean,
     controlsTimeoutSec: Int,
@@ -1698,8 +1729,85 @@ private fun MvSettingsCard(
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                     color = ink.copy(alpha = 0.88f),
                 )
-                val effectRows = remember { MvLyricEffectStyle.entries.chunked(2) }
-                effectRows.forEach { pair ->
+                val karaokeStyle = MvLyricEffectStyle.KARAOKE_CLASSIC
+                val karaokeSelected = lyricEffectStyle == karaokeStyle
+                val karaokeEnabled = isLandscapeStage
+                Surface(
+                    onClick = {
+                        if (karaokeEnabled) {
+                            onSelectLyricEffectStyle(karaokeStyle)
+                        }
+                    },
+                    enabled = karaokeEnabled,
+                    shape = RoundedCornerShape(12.dp),
+                    color = when {
+                        karaokeSelected && karaokeEnabled -> accentColor.copy(alpha = if (isDarkTheme) 0.26f else 0.18f)
+                        !karaokeEnabled -> ink.copy(alpha = 0.03f)
+                        else -> ink.copy(alpha = 0.07f)
+                    },
+                    border = BorderStroke(
+                        width = if (karaokeSelected && karaokeEnabled) 1.2.dp else 0.6.dp,
+                        color = when {
+                            karaokeSelected && karaokeEnabled -> accentColor.copy(alpha = 0.90f)
+                            !karaokeEnabled -> ink.copy(alpha = 0.09f)
+                            else -> ink.copy(alpha = 0.18f)
+                        },
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("mv_effect_${karaokeStyle.name.lowercase()}"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(karaokeStyle.labelRes),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (karaokeSelected && karaokeEnabled) FontWeight.Bold else FontWeight.SemiBold,
+                            ),
+                            color = when {
+                                !karaokeEnabled -> ink.copy(alpha = 0.36f)
+                                karaokeSelected -> ink
+                                else -> ink.copy(alpha = 0.88f)
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.mv_effect_landscape_only_badge),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = when {
+                                !karaokeEnabled -> ink.copy(alpha = 0.38f)
+                                karaokeSelected -> accentColor
+                                else -> ink.copy(alpha = 0.62f)
+                            },
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    if (karaokeSelected && karaokeEnabled) {
+                                        accentColor.copy(alpha = 0.18f)
+                                    } else {
+                                        ink.copy(alpha = 0.08f)
+                                    }
+                                )
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+
+                val otherEffectRows = remember {
+                    MvLyricEffectStyle.entries
+                        .filterNot { it == MvLyricEffectStyle.KARAOKE_CLASSIC }
+                        .chunked(2)
+                }
+                otherEffectRows.forEach { pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

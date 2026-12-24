@@ -180,6 +180,8 @@
     <string name="mv_setting_follow_cover_color">跟随封面取色</string>
     <string name="mv_setting_follow_cover_color_desc">自动提取封面配色并维持高对比显示</string>
     <string name="mv_setting_lyric_effect">歌词走字效果</string>
+    <string name="mv_effect_karaoke_classic">精仿卡拉OK走字</string>
+    <string name="mv_effect_landscape_only_badge">横向限定</string>
     <string name="mv_effect_luminous">光晕浮现</string>
     <string name="mv_effect_aurora">极光流光</string>
     <string name="mv_effect_neon">霓虹脉动</string>

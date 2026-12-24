@@ -649,11 +649,18 @@ object TtmlParser {
     }
 
     /**
-     * Aligns Apple Music / AMLL `<transliteration>` timed `<span>` tokens onto body `<p>` `<span>` segments:
-     * 1. Exact timestamp match (±25ms tolerance) across ALL tokens first — prevents loose matches from stealing exact targets.
-     * 2. Multi-segment span match — merges 2+ consecutive body segments when a single ruby token spans their combined window.
-     * 3. Start-timestamp match (±25ms tolerance) for slight end-time drift.
-     * 4. Best temporal overlap fallback ignoring whitespace and punctuation-only segments.
+     * Aligns Apple Music / AMLL `<transliteration>` timed `<span>` tokens onto body `<p>` `<span>` segments
+     * using globally error-minimized matching (never naive `firstOrNull` order-dependent matching):
+     * 0. Strict exact single-segment match (±2ms) — guarantees fast consecutive spans (e.g., 22–25ms metadata
+     *    lines) lock onto their exact target before any tolerance pass runs.
+     * 1. Strict exact multi-segment span match (±2ms) — prevents a ±25ms single-segment pass from stealing
+     *    only the first character of a multi-segment word whose second character is short.
+     * 2. Near-exact single-segment match (±25ms) — sorted by minimum `(startErr + endErr)`, excluding
+     *    punctuation-only segments so quotes/hyphens cannot steal a ruby from an adjacent kanji/word.
+     * 3. Near-exact multi-segment span match (±35ms) — merges 2+ consecutive non-whitespace segments with
+     *    non-punctuation start/end boundaries, sorted by minimum boundary error.
+     * 4. Start-timestamp match (±25ms) — sorted by minimum `startErr`, excluding punctuation-only segments.
+     * 5. Maximum temporal overlap fallback — sorted by descending overlap duration (ignoring whitespace & punctuation-only).
      */
     private fun attachTransliterationRuby(
         segments: List<LyricSegment>,
@@ -673,95 +680,157 @@ object TtmlParser {
                 idx !in usedSegmentIndices
         }
 
-        // Pass 1: exact begin & end match (±25ms) across all tokens
-        for (tIdx in tokens.indices) {
-            val token = tokens[tIdx]
-            val matchedIdx = segments.indices.firstOrNull { idx ->
-                val seg = segments[idx]
-                isEligibleSingle(idx) &&
-                    abs(seg.startMs - token.startMs) <= 25L &&
-                    abs(seg.endMs - token.endMs) <= 25L
+        fun isEligibleNonPunct(idx: Int): Boolean {
+            return isEligibleSingle(idx) && !isPunctuationOnly(segments[idx].text)
+        }
+
+        data class SingleCandidate(
+            val tIdx: Int,
+            val sIdx: Int,
+            val primaryError: Long,
+            val secondaryError: Long,
+        )
+
+        data class SpanCandidate(
+            val tIdx: Int,
+            val startIdx: Int,
+            val endIdx: Int,
+            val error: Long,
+            val spanLen: Int,
+        )
+
+        fun applySinglePass(
+            toleranceStartMs: Long,
+            toleranceEndMs: Long?,
+        ) {
+            val candidates = mutableListOf<SingleCandidate>()
+            for (tIdx in tokens.indices) {
+                if (tIdx in usedTokenIndices) continue
+                val token = tokens[tIdx]
+                for (sIdx in segments.indices) {
+                    if (!isEligibleNonPunct(sIdx)) continue
+                    val seg = segments[sIdx]
+                    val startErr = abs(seg.startMs - token.startMs)
+                    val endErr = abs(seg.endMs - token.endMs)
+                    if (toleranceEndMs != null) {
+                        if (startErr <= toleranceStartMs && endErr <= toleranceEndMs) {
+                            candidates.add(SingleCandidate(tIdx, sIdx, startErr + endErr, startErr))
+                        }
+                    } else if (startErr <= toleranceStartMs) {
+                        candidates.add(SingleCandidate(tIdx, sIdx, startErr, endErr))
+                    }
+                }
             }
-            if (matchedIdx != null) {
-                assignedRubyBySeg[matchedIdx] = token.text
-                usedSegmentIndices.add(matchedIdx)
-                usedTokenIndices.add(tIdx)
+            candidates.sortWith(
+                compareBy<SingleCandidate> { it.primaryError }
+                    .thenBy { it.secondaryError }
+                    .thenBy { it.tIdx }
+                    .thenBy { it.sIdx }
+            )
+            for (c in candidates) {
+                if (c.tIdx in usedTokenIndices || c.sIdx in usedSegmentIndices) continue
+                assignedRubyBySeg[c.sIdx] = tokens[c.tIdx].text
+                usedSegmentIndices.add(c.sIdx)
+                usedTokenIndices.add(c.tIdx)
             }
         }
 
-        // Pass 2: multi-segment span match (merge consecutive non-whitespace segments matching token's begin..end window)
-        for (tIdx in tokens.indices) {
-            if (tIdx in usedTokenIndices) continue
-            val token = tokens[tIdx]
-            var foundSpan: Pair<Int, Int>? = null
-            for (startIdx in segments.indices) {
-                if (!isEligibleSingle(startIdx)) continue
-                val first = segments[startIdx]
-                if (abs(first.startMs - token.startMs) > 35L) continue
-                var endIdx = startIdx + 1
-                var nonWsCount = 1
-                while (endIdx < segments.size) {
-                    val seg = segments[endIdx]
-                    if (seg.isWhitespace || seg.hasRuby || endIdx in usedSegmentIndices) break
-                    nonWsCount++
-                    if (abs(seg.endMs - token.endMs) <= 35L && nonWsCount >= 2) {
-                        foundSpan = startIdx to endIdx
+        fun applySpanPass(toleranceMs: Long) {
+            val candidates = mutableListOf<SpanCandidate>()
+            for (tIdx in tokens.indices) {
+                if (tIdx in usedTokenIndices) continue
+                val token = tokens[tIdx]
+                for (startIdx in segments.indices) {
+                    if (!isEligibleNonPunct(startIdx)) continue
+                    val first = segments[startIdx]
+                    val startErr = abs(first.startMs - token.startMs)
+                    if (startErr > toleranceMs) continue
+                    var endIdx = startIdx + 1
+                    var nonWsCount = 1
+                    while (endIdx < segments.size) {
+                        val seg = segments[endIdx]
+                        if (seg.isWhitespace || seg.hasRuby || endIdx in usedSegmentIndices) break
+                        nonWsCount++
+                        val endErr = abs(seg.endMs - token.endMs)
+                        if (endErr <= toleranceMs && nonWsCount >= 2 && !isPunctuationOnly(seg.text)) {
+                            candidates.add(
+                                SpanCandidate(
+                                    tIdx = tIdx,
+                                    startIdx = startIdx,
+                                    endIdx = endIdx,
+                                    error = startErr + endErr,
+                                    spanLen = endIdx - startIdx + 1,
+                                )
+                            )
+                        }
+                        if (seg.endMs > token.endMs + toleranceMs) break
+                        endIdx++
+                    }
+                }
+            }
+            candidates.sortWith(
+                compareBy<SpanCandidate> { it.error }
+                    .thenBy { it.spanLen }
+                    .thenBy { it.tIdx }
+                    .thenBy { it.startIdx }
+            )
+            for (c in candidates) {
+                if (c.tIdx in usedTokenIndices) continue
+                var blocked = false
+                for (idx in c.startIdx..c.endIdx) {
+                    if (idx in usedSegmentIndices) {
+                        blocked = true
                         break
                     }
-                    if (seg.endMs > token.endMs + 35L) break
-                    endIdx++
                 }
-                if (foundSpan != null) break
-            }
-            if (foundSpan != null) {
-                val (s, e) = foundSpan
-                mergedSpans.add(Triple(s, e, token.text))
-                for (idx in s..e) usedSegmentIndices.add(idx)
-                usedTokenIndices.add(tIdx)
+                if (blocked) continue
+                mergedSpans.add(Triple(c.startIdx, c.endIdx, tokens[c.tIdx].text))
+                for (idx in c.startIdx..c.endIdx) usedSegmentIndices.add(idx)
+                usedTokenIndices.add(c.tIdx)
             }
         }
 
-        // Pass 3: match by startMs (±25ms) when endMs differs slightly (prefer non-punctuation segments)
-        for (tIdx in tokens.indices) {
-            if (tIdx in usedTokenIndices) continue
-            val token = tokens[tIdx]
-            val matchedIdx = segments.indices.firstOrNull { idx ->
-                val seg = segments[idx]
-                isEligibleSingle(idx) &&
-                    !isPunctuationOnly(seg.text) &&
-                    abs(seg.startMs - token.startMs) <= 25L
-            } ?: segments.indices.firstOrNull { idx ->
-                val seg = segments[idx]
-                isEligibleSingle(idx) &&
-                    abs(seg.startMs - token.startMs) <= 25L
-            }
-            if (matchedIdx != null) {
-                assignedRubyBySeg[matchedIdx] = token.text
-                usedSegmentIndices.add(matchedIdx)
-                usedTokenIndices.add(tIdx)
-            }
-        }
+        // Pass 0: strict exact single-segment match (±2ms)
+        applySinglePass(toleranceStartMs = 2L, toleranceEndMs = 2L)
 
-        // Pass 4: maximum temporal overlap fallback (skip whitespace & punctuation-only segments)
+        // Pass 1: strict exact multi-segment span match (±2ms)
+        applySpanPass(toleranceMs = 2L)
+
+        // Pass 2: near-exact single-segment match (±25ms), sorted by minimum total error
+        applySinglePass(toleranceStartMs = 25L, toleranceEndMs = 25L)
+
+        // Pass 3: near-exact multi-segment span match (±35ms), sorted by minimum boundary error
+        applySpanPass(toleranceMs = 35L)
+
+        // Pass 4: start-timestamp match (±25ms) when endMs differs slightly
+        applySinglePass(toleranceStartMs = 25L, toleranceEndMs = null)
+
+        // Pass 5: maximum temporal overlap fallback (sorted globally by largest overlap)
+        val overlapCandidates = mutableListOf<SingleCandidate>()
         for (tIdx in tokens.indices) {
             if (tIdx in usedTokenIndices) continue
             val token = tokens[tIdx]
-            var bestOverlap = 0L
-            var matchedIdx: Int? = null
-            for (idx in segments.indices) {
-                val seg = segments[idx]
-                if (!isEligibleSingle(idx) || isPunctuationOnly(seg.text)) continue
+            for (sIdx in segments.indices) {
+                if (!isEligibleNonPunct(sIdx)) continue
+                val seg = segments[sIdx]
                 val overlap = minOf(seg.endMs, token.endMs) - maxOf(seg.startMs, token.startMs)
-                if (overlap > bestOverlap) {
-                    bestOverlap = overlap
-                    matchedIdx = idx
+                if (overlap > 0L) {
+                    val boundaryErr = abs(seg.startMs - token.startMs) + abs(seg.endMs - token.endMs)
+                    overlapCandidates.add(SingleCandidate(tIdx, sIdx, -overlap, boundaryErr))
                 }
             }
-            if (matchedIdx != null) {
-                assignedRubyBySeg[matchedIdx] = token.text
-                usedSegmentIndices.add(matchedIdx)
-                usedTokenIndices.add(tIdx)
-            }
+        }
+        overlapCandidates.sortWith(
+            compareBy<SingleCandidate> { it.primaryError }
+                .thenBy { it.secondaryError }
+                .thenBy { it.tIdx }
+                .thenBy { it.sIdx }
+        )
+        for (c in overlapCandidates) {
+            if (c.tIdx in usedTokenIndices || c.sIdx in usedSegmentIndices) continue
+            assignedRubyBySeg[c.sIdx] = tokens[c.tIdx].text
+            usedSegmentIndices.add(c.sIdx)
+            usedTokenIndices.add(c.tIdx)
         }
 
         if (mergedSpans.isEmpty()) {

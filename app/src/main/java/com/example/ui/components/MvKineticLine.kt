@@ -49,7 +49,11 @@ import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sin
 
-enum class MvLyricEffectStyle(@StringRes val labelRes: Int) {
+enum class MvLyricEffectStyle(
+    @StringRes val labelRes: Int,
+    val landscapeOnly: Boolean = false,
+) {
+    KARAOKE_CLASSIC(R.string.mv_effect_karaoke_classic, landscapeOnly = true),
     LUMINOUS_UNFOLD(R.string.mv_effect_luminous),
     AURORA_SWEEP(R.string.mv_effect_aurora),
     NEON_PULSE(R.string.mv_effect_neon),
@@ -145,6 +149,7 @@ private fun computeAtomMotion(
     val dir = if (unitOrdinal % 2 == 0) 1f else -1f
 
     return when (style) {
+        MvLyricEffectStyle.KARAOKE_CLASSIC -> AtomMotion()
         MvLyricEffectStyle.LUMINOUS_UNFOLD -> {
             val emerge = easeOutCubic((p / 0.48f).coerceIn(0f, 1f))
             val heldBonus = if (unitDurationMs >= 650L) 0.48f else 0.25f
@@ -520,6 +525,7 @@ fun MvKineticLyricLine(
         MvLyricEffectStyle.SUNSET_EMBER -> if (isDarkTheme) Color(0xFFFFD09C) else Color(0xFFA64112)
         MvLyricEffectStyle.INK_BLOOM -> if (isDarkTheme) Color(0xFFD9F3EE) else Color(0xFF173F3B)
         MvLyricEffectStyle.HEARTBEAT_RHYTHM -> if (isDarkTheme) Color(0xFFFF88AA) else Color(0xFFB01746)
+        MvLyricEffectStyle.KARAOKE_CLASSIC -> if (isDarkTheme) Color(0xFF4CC3FF) else Color(0xFF0A66C2)
         MvLyricEffectStyle.LUMINOUS_UNFOLD -> if (isDarkTheme) {
             lerp(Color(0xFFFFFFFF), softTint, 0.35f)
         } else {
@@ -1379,6 +1385,11 @@ private fun MvRubyAtom(
 
     val sharedShadow = if (!isFadingOut && (isActive || (!useWordTiming && bloomEnergy > 0.05f))) {
         when (effectStyle) {
+            MvLyricEffectStyle.KARAOKE_CLASSIC -> Shadow(
+                color = Color.Black.copy(alpha = 0.72f),
+                offset = Offset(0f, 3f),
+                blurRadius = 6f,
+            )
             MvLyricEffectStyle.NEON_PULSE -> Shadow(
                 color = activeTint.copy(alpha = (0.62f + 0.36f * bloomEnergy).coerceIn(0f, 0.98f)),
                 offset = Offset.Zero,

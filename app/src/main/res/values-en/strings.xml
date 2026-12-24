@@ -180,6 +180,8 @@
     <string name="mv_setting_follow_cover_color">Follow cover colors</string>
     <string name="mv_setting_follow_cover_color_desc">Automatically extract cover colors with high contrast</string>
     <string name="mv_setting_lyric_effect">Lyric kinetic effect</string>
+    <string name="mv_effect_karaoke_classic">Classic Karaoke</string>
+    <string name="mv_effect_landscape_only_badge">Landscape only</string>
     <string name="mv_effect_luminous">Luminous Unfold</string>
     <string name="mv_effect_aurora">Aurora Sweep</string>
     <string name="mv_effect_neon">Neon Pulse</string>

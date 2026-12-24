@@ -533,4 +533,109 @@ class TtmlParserTest {
         assertEquals("夢", rubySegs[2].text)
         assertEquals("ゆめ", rubySegs[2].ruby)
     }
+
+    @Test
+    fun parseGacktFastMetadataRuby_alignsEveryKanjiExactlyWithoutLeftShift() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:tts="http://www.w3.org/ns/ttml#styling"
+                xmlns:amll="http://www.example.com/ns/amll"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name type="full">GACKT</ttm:name></ttm:agent>
+                  <ttm:agent type="other" xml:id="v2"/>
+                  <iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal">
+                    <translations>
+                      <translation type="subtitle" xml:lang="zh-Hans">
+                        <text for="L6">你說如果是那樣的話 從今以後你都無法再一個人生活</text>
+                      </translation>
+                    </translations>
+                    <transliterations>
+                      <transliteration xml:lang="en-Latn">
+                        <text for="L2"><span begin="0:01.782" end="0:01.828" xmlns="http://www.w3.org/ns/ttml">トリックスター</span><span begin="0:01.856" end="0:01.881" xmlns="http://www.w3.org/ns/ttml">え</span><span begin="0:01.881" end="0:01.906" xmlns="http://www.w3.org/ns/ttml">ど</span><span begin="0:01.906" end="0:01.931" xmlns="http://www.w3.org/ns/ttml">がわ</span><span begin="0:01.931" end="0:01.956" xmlns="http://www.w3.org/ns/ttml">らん</span><span begin="0:01.956" end="0:01.982" xmlns="http://www.w3.org/ns/ttml">ぽ</span><span begin="0:02.004" end="0:02.026" xmlns="http://www.w3.org/ns/ttml">しょう</span><span begin="0:02.026" end="0:02.048" xmlns="http://www.w3.org/ns/ttml">ねん</span><span begin="0:02.048" end="0:02.070" xmlns="http://www.w3.org/ns/ttml">たん</span><span begin="0:02.070" end="0:02.092" xmlns="http://www.w3.org/ns/ttml">てい</span><span begin="0:02.092" end="0:02.114" xmlns="http://www.w3.org/ns/ttml">だん</span></text>
+                        <text for="L6"><span begin="0:18.077" end="0:18.689" xmlns="http://www.w3.org/ns/ttml">ひとり</span></text>
+                      </transliteration>
+                    </transliterations>
+                  </iTunesMetadata>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:00.545" end="1:15.603">
+                  <p begin="0:01.688" end="0:02.307" itunes:key="L2" ttm:agent="v2"><span begin="0:01.688" end="0:01.716">TV</span><span begin="0:01.716" end="0:01.777">アニメ</span><span begin="0:01.777" end="0:01.782">『</span><span begin="0:01.782" end="0:01.828">TRICKSTER</span> <span begin="0:01.828" end="0:01.856">-</span><span begin="0:01.856" end="0:01.881">江</span><span begin="0:01.881" end="0:01.906">戸</span><span begin="0:01.906" end="0:01.931">川</span><span begin="0:01.931" end="0:01.956">乱</span><span begin="0:01.956" end="0:01.982">歩</span><span begin="0:01.982" end="0:02.004">「</span><span begin="0:02.004" end="0:02.026">少</span><span begin="0:02.026" end="0:02.048">年</span><span begin="0:02.048" end="0:02.070">探</span><span begin="0:02.070" end="0:02.092">偵</span><span begin="0:02.092" end="0:02.114">団</span><span begin="0:02.114" end="0:02.136">」</span><span begin="0:02.136" end="0:02.173">より</span><span begin="0:02.173" end="0:02.182">-</span><span begin="0:02.182" end="0:02.192">』</span><span begin="0:02.192" end="0:02.220">OP</span><span begin="0:02.220" end="0:02.307">テーマ</span></p>
+                  <p begin="0:14.850" end="0:21.035" itunes:key="L6" ttm:agent="v1"><span begin="0:14.850" end="0:14.975">“</span><span begin="0:14.975" end="0:15.226">そ</span><span begin="0:15.226" end="0:15.430">ん</span><span begin="0:15.430" end="0:15.532">な</span><span begin="0:15.532" end="0:15.747">こ</span><span begin="0:15.747" end="0:15.948">と</span><span begin="0:15.948" end="0:16.143">じゃ</span><span begin="0:16.143" end="0:16.356">こ</span><span begin="0:16.356" end="0:16.766">れ</span><span begin="0:16.766" end="0:16.969">か</span><span begin="0:16.969" end="0:17.379">ら</span> <span begin="0:18.077" end="0:18.689">一人</span><span begin="0:18.689" end="0:18.892">じゃ</span><span begin="0:18.892" end="0:18.995">や</span><span begin="0:18.995" end="0:19.197">っ</span><span begin="0:19.197" end="0:19.509">て</span><span begin="0:19.509" end="0:19.917">け</span><span begin="0:19.917" end="0:20.118">な</span><span begin="0:20.118" end="0:20.415">い</span><span begin="0:20.415" end="0:20.617">よ...”</span><span begin="0:20.617" end="0:21.035">と</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val lines = (result as TtmlParseResult.Success).document.lines
+        assertEquals(2, lines.size)
+
+        val l2 = lines[0].segments
+        val rubyByText = l2.associate { it.text to it.ruby }
+        assertEquals(null, l2.first { it.text == "『" }.ruby)
+        assertEquals("トリックスター", rubyByText["TRICKSTER"])
+        assertEquals(null, l2.first { it.text == "-" }.ruby)
+        assertEquals("え", rubyByText["江"])
+        assertEquals("ど", rubyByText["戸"])
+        assertEquals("がわ", rubyByText["川"])
+        assertEquals("らん", rubyByText["乱"])
+        assertEquals("ぽ", rubyByText["歩"])
+        assertEquals(null, l2.first { it.text == "「" }.ruby)
+        assertEquals("しょう", rubyByText["少"])
+        assertEquals("ねん", rubyByText["年"])
+        assertEquals("たん", rubyByText["探"])
+        assertEquals("てい", rubyByText["偵"])
+        assertEquals("だん", rubyByText["団"])
+        assertEquals(null, l2.first { it.text == "」" }.ruby)
+        assertEquals(11, l2.count { it.hasRuby })
+
+        val l6 = lines[1].segments
+        assertEquals("ひとり", l6.first { it.text == "一人" }.ruby)
+        assertEquals(1, l6.count { it.hasRuby })
+    }
+
+    @Test
+    fun attachTransliterationRuby_withSlightDriftStillMatchesBestErrorAndSkipsPunctuation() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal">
+                    <transliterations>
+                      <transliteration xml:lang="ja-Hira">
+                        <text for="L1">
+                          <span begin="0:02.008" end="0:02.030" xmlns="http://www.w3.org/ns/ttml">しょう</span>
+                          <span begin="0:02.030" end="0:02.052" xmlns="http://www.w3.org/ns/ttml">ねん</span>
+                        </text>
+                      </transliteration>
+                    </transliterations>
+                  </iTunesMetadata>
+                </metadata>
+              </head>
+              <body>
+                <div>
+                  <p begin="0:01.900" end="0:02.200" itunes:key="L1">
+                    <span begin="0:01.982" end="0:02.004">「</span><span begin="0:02.004" end="0:02.026">少</span><span begin="0:02.026" end="0:02.048">年</span>
+                  </p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val segs = (result as TtmlParseResult.Success).document.lines.first().segments
+        assertEquals(null, segs.first { it.text == "「" }.ruby)
+        assertEquals("しょう", segs.first { it.text == "少" }.ruby)
+        assertEquals("ねん", segs.first { it.text == "年" }.ruby)
+    }
 }
