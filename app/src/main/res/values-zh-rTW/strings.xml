@@ -73,6 +73,11 @@
     <string name="cd_open_queue">開啟播放佇列</string>
     <string name="cd_queue_drag_reorder">拖動排序</string>
     <string name="cd_queue_remove">從播放佇列移除</string>
+    <string name="cd_queue_search">搜尋播放佇列</string>
+    <string name="cd_queue_close">關閉播放佇列</string>
+    <string name="queue_search_hint">搜尋佇列中的歌曲、藝術家或專輯</string>
+    <string name="queue_search_results_subtitle">%1$d / %2$d 首符合</string>
+    <string name="queue_search_clear">清除搜尋</string>
     <string name="about_github_label">GitHub 專案位址</string>
     <string name="about_github_url">https://github.com/KomiyaTaichi/musicplayer</string>
     <string name="settings_toast_title">快顯提示樣式</string>

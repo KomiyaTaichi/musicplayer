@@ -2,10 +2,16 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,6 +95,7 @@ fun LyricStyleSheet(
     initialMiniTab: Boolean = false,
     showMiniLyricsSettings: Boolean = true,
     onCommitStyle: () -> Unit = {},
+    visible: Boolean = true,
 ) {
     val isDark = LocalIsDarkTheme.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -95,6 +103,15 @@ fun LyricStyleSheet(
         mutableStateOf(
             if (showMiniLyricsSettings && initialMiniTab) StyleSheetTab.MINI_LYRICS else StyleSheetTab.FULL_LYRICS
         )
+    }
+    LaunchedEffect(visible) {
+        if (visible) {
+            activeTab = if (showMiniLyricsSettings && initialMiniTab) {
+                StyleSheetTab.MINI_LYRICS
+            } else {
+                StyleSheetTab.FULL_LYRICS
+            }
+        }
     }
     val effectiveTab = if (showMiniLyricsSettings) activeTab else StyleSheetTab.FULL_LYRICS
 
@@ -297,50 +314,80 @@ fun LyricStyleSheet(
     }
 
     if (showMiniLyricsSettings) {
-        ModalBottomSheet(
-            onDismissRequest = onDismiss,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = onSurface,
-        ) {
-            sheetBody()
-        }
-    } else {
-        BackHandler(onBack = onDismiss)
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.14f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                ),
-        ) {
-            val panelWidth = minOf(maxWidth * 0.56f, 640.dp * (2f / 3f))
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDark) 0.94f else 0.96f),
+        if (visible) {
+            ModalBottomSheet(
+                onDismissRequest = onDismiss,
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 contentColor = onSurface,
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f),
-                ),
-                shadowElevation = 12.dp,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .windowInsetsPadding(WindowInsets.displayCutout)
-                    .windowInsetsPadding(WindowInsets.systemBars)
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-                    .width(panelWidth)
-                    .fillMaxHeight(0.92f)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) {}
-                    .testTag("lyric_style_sheet"),
             ) {
                 sheetBody()
+            }
+        }
+    } else {
+        if (visible) {
+            BackHandler(onBack = onDismiss)
+        }
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val panelWidth = minOf(maxWidth * 0.56f, 640.dp * (2f / 3f))
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)),
+                exit = fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.14f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismiss,
+                        ),
+                )
+            }
+            AnimatedVisibility(
+                visible = visible,
+                enter = slideInHorizontally(
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                    initialOffsetX = { -it },
+                ) + scaleIn(
+                    initialScale = 0.96f,
+                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                ) + fadeIn(animationSpec = tween(durationMillis = 200)),
+                exit = slideOutHorizontally(
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                    targetOffsetX = { -it },
+                ) + scaleOut(
+                    targetScale = 0.96f,
+                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                ) + fadeOut(animationSpec = tween(durationMillis = 160)),
+                modifier = Modifier.align(Alignment.CenterStart),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDark) 0.94f else 0.96f),
+                    contentColor = onSurface,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f),
+                    ),
+                    shadowElevation = 12.dp,
+                    modifier = Modifier
+                        .windowInsetsPadding(WindowInsets.displayCutout)
+                        .windowInsetsPadding(WindowInsets.systemBars)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .width(panelWidth)
+                        .fillMaxHeight(0.92f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {}
+                        .testTag("lyric_style_sheet"),
+                ) {
+                    sheetBody()
+                }
             }
         }
     }

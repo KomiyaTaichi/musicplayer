@@ -98,6 +98,11 @@
     <string name="cd_open_queue">Open playback queue</string>
     <string name="cd_queue_drag_reorder">Drag to reorder</string>
     <string name="cd_queue_remove">Remove from queue</string>
+    <string name="cd_queue_search">Search queue</string>
+    <string name="cd_queue_close">Close queue</string>
+    <string name="queue_search_hint">Search songs, artists, or albums in queue</string>
+    <string name="queue_search_results_subtitle">%1$d of %2$d matching</string>
+    <string name="queue_search_clear">Clear search</string>
     <string name="about_github_label">GitHub Repository</string>
     <string name="about_github_url">https://github.com/KomiyaTaichi/musicplayer</string>
     <string name="settings_toast_title">Toast Style</string>

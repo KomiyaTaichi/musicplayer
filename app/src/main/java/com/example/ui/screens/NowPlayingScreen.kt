@@ -69,6 +69,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
@@ -84,6 +86,7 @@ import com.example.model.TtmlDocument
 import com.example.R
 import com.example.ui.components.AudioQualityBadge
 import com.example.ui.components.ClickableArtistText
+import com.example.ui.components.CoverPaneBounds
 import com.example.ui.components.CoverPreviewDialog
 import com.example.ui.components.DynamicLyricsView
 import com.example.ui.components.HeroCoverStage
@@ -118,6 +121,7 @@ fun NowPlayingScreen(
     onOpenArtist: (String) -> Unit = {},
     onOpenAlbum: (String, String?) -> Unit = { _, _ -> },
     onOpenQueue: () -> Unit = {},
+    onCoverPaneBoundsChanged: (CoverPaneBounds?) -> Unit = {},
     onEnterMvMode: () -> Unit = {},
     onShowMessage: (String) -> Unit = {},
     positionMsFlow: StateFlow<Long>? = null,
@@ -154,6 +158,12 @@ fun NowPlayingScreen(
             }
         }
 
+        LaunchedEffect(isExpanded) {
+            if (!isExpanded) {
+                onCoverPaneBoundsChanged(null)
+            }
+        }
+
         if (isExpanded) {
             val isCompactHeight = maxHeight < 500.dp
             val leftColumnWeight = when {
@@ -175,7 +185,14 @@ fun NowPlayingScreen(
                 Column(
                     modifier = Modifier
                         .weight(leftColumnWeight)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .onGloballyPositioned { coords ->
+                            val startX = coords.positionInRoot().x
+                            val width = coords.size.width.toFloat()
+                            if (width > 0f) {
+                                onCoverPaneBoundsChanged(CoverPaneBounds(startPx = startX, widthPx = width))
+                            }
+                        },
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {

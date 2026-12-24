@@ -1070,4 +1070,42 @@ class TtmlParserTest {
         assertTrue(!doc.lines[5].isCredit)
         assertTrue(!doc.hasMultipleSoloArtists)
     }
+
+    @Test
+    fun parseMidSongCredits_luoHuaSlightlyOverOneSecondMarksAllThreeAsCredits() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name type="full">李小璐</ttm:name></ttm:agent>
+                  <ttm:agent type="other" xml:id="v2"/>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:00.780" end="0:43.930">
+                  <p begin="0:14.190" end="0:18.070" itunes:key="L4" ttm:agent="v1"><span begin="0:14.190" end="0:14.660">花</span><span begin="0:14.660" end="0:18.070">慰</span></p>
+                  <p begin="0:18.618" end="0:19.751" itunes:key="L5" ttm:agent="v2"><span begin="0:18.618" end="0:19.751">落花 - 李小璐</span></p>
+                  <p begin="0:19.751" end="0:20.782" itunes:key="L6" ttm:agent="v2"><span begin="0:19.751" end="0:20.782">词：于正</span></p>
+                  <p begin="0:20.782" end="0:21.875" itunes:key="L7" ttm:agent="v2"><span begin="0:20.782" end="0:21.875">曲：毛慧</span></p>
+                  <p begin="0:41.380" end="0:43.930" itunes:key="L8" ttm:agent="v1"><span begin="0:41.380" end="0:41.860">一</span><span begin="0:41.860" end="0:43.930">回</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+        assertEquals(5, doc.lines.size)
+
+        assertTrue(!doc.lines[0].isCredit)
+        val midCredits = doc.lines.subList(1, 4)
+        assertTrue("Expected L5..L7 marked as credits: ${midCredits.map { it.plainText to it.isCredit }}", midCredits.all { it.isCredit })
+        assertTrue(midCredits.all { !it.hasWordTiming && it.segments.size == 1 })
+        assertTrue(!doc.lines[4].isCredit)
+    }
 }

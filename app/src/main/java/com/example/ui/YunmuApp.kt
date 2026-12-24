@@ -90,11 +90,13 @@ import com.example.model.LibraryDetailTarget
 import com.example.model.LibraryNavRequest
 import com.example.model.LyricStylePresets
 import com.example.ui.components.AmbientAuraBackground
+import com.example.ui.components.CoverPaneBounds
 import com.example.ui.components.LocalLoadOriginalCover
 import com.example.ui.components.LyricStyleSheet
 import com.example.ui.components.MvBackgroundStyle
 import com.example.ui.components.MvLyricEffectStyle
 import com.example.ui.components.PlaybackQueueSheet
+import com.example.ui.components.QueueSheetPresentation
 import com.example.ui.components.TtmlInspectorDialog
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LyriconHubScreen
@@ -190,6 +192,7 @@ fun YunmuApp(
     var showStyleSheet by rememberSaveable { mutableStateOf(false) }
     var showTtmlInspector by rememberSaveable { mutableStateOf(false) }
     var showQueueSheet by rememberSaveable { mutableStateOf(false) }
+    var coverPaneBounds by remember { mutableStateOf<CoverPaneBounds?>(null) }
     var showMvMode by rememberSaveable { mutableStateOf(false) }
     var lastLibraryTapMs by remember { mutableLongStateOf(0L) }
     var libraryScrollToTopToken by remember { mutableIntStateOf(0) }
@@ -580,6 +583,7 @@ fun YunmuApp(
                                     onOpenArtist = openArtistInLibrary,
                                     onOpenAlbum = openAlbumInLibrary,
                                     onOpenQueue = { showQueueSheet = true },
+                                    onCoverPaneBoundsChanged = { coverPaneBounds = it },
                                     onEnterMvMode = {
                                         if (currentTrack != null) {
                                             showMvMode = true
@@ -722,24 +726,23 @@ fun YunmuApp(
             }
         }
 
-        if (showStyleSheet) {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val showMiniLyricsSettings = maxWidth < 700.dp
-                LyricStyleSheet(
-                    config = styleConfig,
-                    onUpdate = viewModel::updateStyleConfig,
-                    onReset = viewModel::resetStyleConfig,
-                    onDismiss = {
-                        viewModel.flushStyleConfig()
-                        showStyleSheet = false
-                    },
-                    resolvedPalette = palette,
-                    miniResolvedPalette = miniPalette,
-                    initialMiniTab = showMiniLyricsSettings && !showingLyrics,
-                    showMiniLyricsSettings = showMiniLyricsSettings,
-                    onCommitStyle = viewModel::flushStyleConfig,
-                )
-            }
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val showMiniLyricsSettings = maxWidth < 700.dp
+            LyricStyleSheet(
+                config = styleConfig,
+                onUpdate = viewModel::updateStyleConfig,
+                onReset = viewModel::resetStyleConfig,
+                onDismiss = {
+                    viewModel.flushStyleConfig()
+                    showStyleSheet = false
+                },
+                resolvedPalette = palette,
+                miniResolvedPalette = miniPalette,
+                initialMiniTab = showMiniLyricsSettings && !showingLyrics,
+                showMiniLyricsSettings = showMiniLyricsSettings,
+                onCommitStyle = viewModel::flushStyleConfig,
+                visible = showStyleSheet,
+            )
         }
 
         if (showTtmlInspector) {
@@ -759,24 +762,6 @@ fun YunmuApp(
             )
         }
 
-        if (showQueueSheet) {
-            PlaybackQueueSheet(
-                queue = playbackQueue,
-                currentTrackId = currentTrack?.id,
-                isPlaying = isPlaying,
-                accentColor = palette.activeStart,
-                hasRemovedItems = hasRemovedQueueItems,
-                playbackMode = playbackMode,
-                onSelectPlaybackMode = viewModel::updatePlaybackMode,
-                onSelectTrack = { track ->
-                    viewModel.selectTrack(track, autoPlay = true)
-                },
-                onMoveItem = viewModel::moveQueueItem,
-                onRemoveItem = viewModel::removeFromQueue,
-                onRestoreFullQueue = viewModel::restoreFullQueue,
-                onDismiss = { showQueueSheet = false },
-            )
-        }
 
         restoreSuccessSummary?.let { summary ->
             AlertDialog(
@@ -926,6 +911,34 @@ fun YunmuApp(
                     onShowMessage = showFeedback,
                 )
             }
+        }
+
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isExpandedLayout = maxWidth >= 700.dp
+            val queuePresentation = when {
+                showMvMode && currentTrack != null -> QueueSheetPresentation.RIGHT_SIDE_DRAWER
+                isExpandedLayout -> QueueSheetPresentation.COVER_PANE_BOTTOM
+                else -> QueueSheetPresentation.BOTTOM_SHEET
+            }
+            PlaybackQueueSheet(
+                queue = playbackQueue,
+                currentTrackId = currentTrack?.id,
+                isPlaying = isPlaying,
+                accentColor = palette.activeStart,
+                hasRemovedItems = hasRemovedQueueItems,
+                playbackMode = playbackMode,
+                visible = showQueueSheet,
+                presentation = queuePresentation,
+                coverPaneBounds = if (destination == AppDestination.PLAYER) coverPaneBounds else null,
+                onSelectPlaybackMode = viewModel::updatePlaybackMode,
+                onSelectTrack = { track ->
+                    viewModel.selectTrack(track, autoPlay = true)
+                },
+                onMoveItem = viewModel::moveQueueItem,
+                onRemoveItem = viewModel::removeFromQueue,
+                onRestoreFullQueue = viewModel::restoreFullQueue,
+                onDismiss = { showQueueSheet = false },
+            )
         }
 
         if (showMvMode) {

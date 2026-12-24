@@ -774,6 +774,24 @@ class MvKaraokeClassicTest {
             wordTimedLine(2, 9_500L, 14_000L, text = "Verse 2"),
         )
         assertTrue(computeKaraokeInfoCards(shortMidAll, filterKaraokeSingableLines(shortMidAll), "Song", "Artist").isEmpty())
+
+        // 《落花 - 李小璐》: L1 starts at 0.780s (no intro card), L4 ends 18.070s, credits 18.618..21.875s, L8 starts 41.380s -> 4.0s mid-song card
+        val luoHuaAll = listOf(
+            wordTimedLine(0, 780L, 4_710L, text = "花开的时候最珍贵"),
+            wordTimedLine(1, 14_190L, 18_070L, text = "花需要人安慰"),
+            LyricLine(2, 18_618L, 19_751L, listOf(LyricSegment("落花 - 李小璐", 18_618L, 19_751L)), isWordTimed = false, isCredit = true),
+            LyricLine(3, 19_751L, 20_782L, listOf(LyricSegment("词：于正", 19_751L, 20_782L)), isWordTimed = false, isCredit = true),
+            LyricLine(4, 20_782L, 21_875L, listOf(LyricSegment("曲：毛慧", 20_782L, 21_875L)), isWordTimed = false, isCredit = true),
+            wordTimedLine(5, 41_380L, 43_930L, text = "一生要哭多少回"),
+        )
+        val luoHuaCards = computeKaraokeInfoCards(luoHuaAll, filterKaraokeSingableLines(luoHuaAll), trackTitle = "落花", trackArtist = "李小璐")
+        assertEquals(1, luoHuaCards.size)
+        val luoHuaCard = luoHuaCards[0]
+        assertEquals("落花", luoHuaCard.title)
+        assertEquals("李小璐", luoHuaCard.artist)
+        assertEquals(listOf("词：于正", "曲：毛慧"), luoHuaCard.credits)
+        assertEquals(18_618L, luoHuaCard.displayStartMs)
+        assertEquals(22_618L, luoHuaCard.displayEndMs)
     }
 }
 

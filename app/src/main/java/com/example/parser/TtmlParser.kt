@@ -1626,9 +1626,14 @@ object TtmlParser {
                 }
                 val runEnd = i - 1
                 val run = lines.subList(runStart, runEnd + 1)
-                val allCreditLike = run.all { looksLikeCreditText(it.plainText) || CREDIT_SECTION_BANNER_REGEX.matches(it.plainText.trim()) }
+                val allCreditLike = run.withIndex().all { (offset, item) ->
+                    val trimmed = item.plainText.trim()
+                    looksLikeCreditText(trimmed) ||
+                        CREDIT_SECTION_BANNER_REGEX.matches(trimmed) ||
+                        (offset == 0 && (trimmed.contains(" - ") || trimmed.contains(" – ") || trimmed.contains(" — ")) && item.durationMs <= 3_500L)
+                }
                 val hasExplicitCreditLabel = run.any { CREDIT_LABEL_REGEX.containsMatchIn(it.plainText.trim()) || CREDIT_SECTION_BANNER_REGEX.matches(it.plainText.trim()) }
-                val isShortCreditRun = run.size >= 2 && run.map { it.durationMs }.average() <= 1_000.0 && hasExplicitCreditLabel
+                val isShortCreditRun = run.size >= 2 && run.map { it.durationMs }.average() <= 1_800.0 && hasExplicitCreditLabel
                 val leavesSingableLine = lines.indices.any { idx -> !creditFlags[idx] && idx !in runStart..runEnd }
                 if (leavesSingableLine && (allCreditLike && hasExplicitCreditLabel || isShortCreditRun)) {
                     for (idx in runStart..runEnd) {
