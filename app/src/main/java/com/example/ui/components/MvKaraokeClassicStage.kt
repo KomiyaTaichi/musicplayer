@@ -2,9 +2,10 @@ package com.example.ui.components
 
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -31,16 +32,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
@@ -77,20 +80,17 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.flow.StateFlow
 
-private const val KTV_PRELOAD_GAP_MS = 6_000L
-private const val KTV_INTRO_PRELOAD_MS = 6_000L
-private const val KTV_LONG_GAP_THRESHOLD_MS = 5_500L
-private const val KTV_TAIL_HOLD_MS = 1_800L
-private const val KTV_ENDING_HOLD_MS = 4_500L
+private const val KTV_INTRO_PRELOAD_MS = 4_500L
+internal const val KTV_CLEAR_GAP_THRESHOLD_MS = 5_000L
 
-internal const val KTV_COUNTDOWN_WINDOW_MS = 5_000L
-internal const val KTV_COUNTDOWN_LEAD_IN_MS = 2_000L
-internal const val KTV_COUNTDOWN_STAR_DURATION_MS = 1_000L
+internal const val KTV_COUNTDOWN_WINDOW_MS = 3_500L
+internal const val KTV_COUNTDOWN_LEAD_IN_MS = 1_100L
+internal const val KTV_COUNTDOWN_STAR_DURATION_MS = 800L
 internal const val KTV_COUNTDOWN_STAR_COUNT = 3
-internal const val KTV_COUNTDOWN_FADE_IN_MS = 500L
+internal const val KTV_COUNTDOWN_FADE_IN_MS = 400L
 
-private const val KTV_FADE_IN_MS = 340
-private const val KTV_FADE_OUT_MS = 280
+private const val KTV_FADE_OUT_MS = 360
+private const val KTV_FADE_IN_MS = 460
 private val KTV_CLASSIC_SOLID_BLUE = Color(0xFF1E90FF)
 
 val KARAOKE_SOLID_PRESETS: List<Int> = listOf(
@@ -132,13 +132,13 @@ internal data class KaraokeClassicSlotState(
 )
 
 /**
- * Computes per-star opacity for the 3-star 5-second KTV countdown:
- * - Total duration: exactly 5,000ms before line start (`remainingMs` in `1..5000`).
- * - Lead-in (`elapsed` in `0..2000ms`): all 3 stars fade in together over 500ms and hold at 1.0.
- * - Countdown (`elapsed` in `2000..5000ms`): stars fade out one by one from right to left (1s each):
- *   - star[2] (rightmost): fades out during `2000..3000ms`
- *   - star[1] (middle):    fades out during `3000..4000ms`
- *   - star[0] (leftmost):  fades out during `4000..5000ms`
+ * Computes per-star opacity for the 3-star 3.5-second KTV countdown:
+ * - Total duration: exactly 3,500ms before line start (`remainingMs` in `1..3500`).
+ * - Lead-in (`elapsed` in `0..1100ms`): all 3 stars fade in together over 400ms and hold at 1.0.
+ * - Countdown (`elapsed` in `1100..3500ms`): stars fade out one by one from right to left (800ms each):
+ *   - star[2] (rightmost): fades out during `1100..1900ms`
+ *   - star[1] (middle):    fades out during `1900..2700ms`
+ *   - star[0] (leftmost):  fades out during `2700..3500ms`
  */
 internal fun computeKaraokeStarAlphas(remainingMs: Long): List<Float> {
     if (remainingMs <= 0L || remainingMs > KTV_COUNTDOWN_WINDOW_MS) {
@@ -165,10 +165,41 @@ internal fun computeKaraokeStarAlphas(remainingMs: Long): List<Float> {
 }
 
 /**
+ * Returns the start index of the current alternating phrase.
+ * Line 0 starts a phrase; any line preceded by a gap >= [KTV_COUNTDOWN_WINDOW_MS] (countdown break)
+ * resets the phrase so that countdown stars and their corresponding lyric line ALWAYS appear on the left.
+ */
+internal fun findKaraokePhraseStartIndex(
+    lines: List<LyricLine>,
+    lineIdx: Int,
+): Int {
+    if (lineIdx <= 0 || lines.isEmpty()) return 0
+    val safeIdx = lineIdx.coerceAtMost(lines.lastIndex)
+    var i = safeIdx
+    while (i > 0) {
+        val gapMs = lines[i].startMs - lines[i - 1].endMs
+        if (gapMs >= KTV_COUNTDOWN_WINDOW_MS) {
+            return i
+        }
+        i--
+    }
+    return 0
+}
+
+internal fun isKaraokeLeftSlot(
+    lines: List<LyricLine>,
+    lineIdx: Int,
+): Boolean {
+    val phraseStart = findKaraokePhraseStartIndex(lines, lineIdx)
+    return (lineIdx - phraseStart) % 2 == 0
+}
+
+/**
  * Pure dual-buffer KTV slot scheduler that strictly alternates word-timed lines:
- * first line (index 0) and all even indices -> Top-Left slot,
- * odd indices -> Bottom-Right slot,
- * completely independent of TTML artist/chorus alignment metadata.
+ * - First line (index 0) and EVERY line following a countdown break (gap >= 3.5s) -> Top-Left slot
+ *   so countdown stars and their lyric ALWAYS appear on the left.
+ * - Subsequent lines within the same phrase alternate strictly Left -> Right -> Left -> Right,
+ *   completely independent of TTML artist/chorus alignment metadata.
  */
 internal fun computeKaraokeClassicSlots(
     lines: List<LyricLine>,
@@ -185,7 +216,9 @@ internal fun computeKaraokeClassicSlots(
 
     val relevantLine = when {
         activeIdx >= 0 -> lines[activeIdx]
-        nextIdx >= 0 && (prevIdx < 0 || adjustedPosMs - lines[prevIdx].endMs > KTV_TAIL_HOLD_MS) -> lines[nextIdx]
+        prevIdx >= 0 && (nextIdx < 0 || (lines[nextIdx].startMs - lines[prevIdx].endMs >= KTV_CLEAR_GAP_THRESHOLD_MS &&
+            lines[nextIdx].startMs - adjustedPosMs > KTV_COUNTDOWN_WINDOW_MS)) -> lines[prevIdx]
+        nextIdx >= 0 -> lines[nextIdx]
         prevIdx >= 0 -> lines[prevIdx]
         else -> lines.first()
     }
@@ -195,19 +228,21 @@ internal fun computeKaraokeClassicSlots(
     if (lineTimedMode) {
         val currentIdx = when {
             activeIdx >= 0 -> activeIdx
+            nextIdx < 0 -> -1 // Finished all lyrics -> fade out
             prevIdx >= 0 -> {
-                val gapToNext = if (nextIdx >= 0) lines[nextIdx].startMs - lines[prevIdx].endMs else Long.MAX_VALUE
-                if (gapToNext >= KTV_LONG_GAP_THRESHOLD_MS && adjustedPosMs - lines[prevIdx].endMs > KTV_TAIL_HOLD_MS) {
-                    if (nextIdx >= 0 && lines[nextIdx].startMs - adjustedPosMs <= KTV_INTRO_PRELOAD_MS) nextIdx else -1
-                } else {
-                    prevIdx
+                val gapToNext = lines[nextIdx].startMs - lines[prevIdx].endMs
+                val timeToNext = lines[nextIdx].startMs - adjustedPosMs
+                when {
+                    gapToNext >= KTV_CLEAR_GAP_THRESHOLD_MS && timeToNext > KTV_COUNTDOWN_WINDOW_MS -> -1
+                    gapToNext >= KTV_CLEAR_GAP_THRESHOLD_MS -> nextIdx
+                    else -> prevIdx
                 }
             }
             nextIdx == 0 && lines[0].startMs - adjustedPosMs <= KTV_INTRO_PRELOAD_MS -> 0
             else -> -1
         }
         val nextPreviewIdx = if (currentIdx >= 0 && currentIdx + 1 < lines.size &&
-            lines[currentIdx + 1].startMs - lines[currentIdx].endMs < KTV_PRELOAD_GAP_MS
+            lines[currentIdx + 1].startMs - lines[currentIdx].endMs < KTV_COUNTDOWN_WINDOW_MS
         ) {
             currentIdx + 1
         } else {
@@ -221,15 +256,17 @@ internal fun computeKaraokeClassicSlots(
         )
     }
 
-    // Word-timed classic KTV dual-line alternating stage (line 0 strictly locked left)
+    // Word-timed classic KTV dual-line alternating stage
     if (activeIdx >= 0) {
         val currentLine = lines[activeIdx]
         val nextCand = activeIdx + 1
+        // Never preload a line that has a >= 3.5s gap — it will enter on Top-Left with its countdown
         val preloadNext = nextCand < lines.size &&
-            lines[nextCand].startMs - currentLine.endMs < KTV_PRELOAD_GAP_MS
+            lines[nextCand].startMs - currentLine.endMs < KTV_COUNTDOWN_WINDOW_MS
+        val activeOnLeft = isKaraokeLeftSlot(lines, activeIdx)
         val topIdx: Int
         val bottomIdx: Int
-        if (activeIdx % 2 == 0) {
+        if (activeOnLeft) {
             topIdx = activeIdx
             bottomIdx = if (preloadNext) nextCand else -1
         } else {
@@ -251,7 +288,8 @@ internal fun computeKaraokeClassicSlots(
         if (timeToStart > KTV_INTRO_PRELOAD_MS) {
             return KaraokeClassicSlotState(isLineTimedMode = false)
         }
-        val preloadSecond = lines.size > 1 && lines[1].startMs - firstLine.endMs < KTV_PRELOAD_GAP_MS
+        val preloadSecond = lines.size > 1 &&
+            lines[1].startMs - firstLine.endMs < KTV_COUNTDOWN_WINDOW_MS
         return KaraokeClassicSlotState(
             topLineIndex = 0,
             bottomLineIndex = if (preloadSecond) 1 else -1,
@@ -262,71 +300,68 @@ internal fun computeKaraokeClassicSlots(
         )
     }
 
-    // After last line
+    // After last line finishes -> immediately fade out all lyrics
     if (nextIdx < 0 && prevIdx >= 0) {
-        val lastLine = lines[prevIdx]
-        if (adjustedPosMs - lastLine.endMs > KTV_ENDING_HOLD_MS) {
-            return KaraokeClassicSlotState(isLineTimedMode = false)
-        }
-        return KaraokeClassicSlotState(
-            topLineIndex = if (prevIdx % 2 == 0) prevIdx else -1,
-            bottomLineIndex = if (prevIdx % 2 == 1) prevIdx else -1,
-            primaryLineIndex = prevIdx,
-            isLineTimedMode = false,
-        )
+        return KaraokeClassicSlotState(isLineTimedMode = false)
     }
 
-    // Between lines (short breath or long instrumental break)
+    // Between lines (short breath, 3.5s..5s countdown, or >=5s full fade-out break)
     if (prevIdx >= 0 && nextIdx >= 0) {
         val prevLine = lines[prevIdx]
         val nextLine = lines[nextIdx]
         val gapMs = nextLine.startMs - prevLine.endMs
         val timeToNext = nextLine.startMs - adjustedPosMs
 
-        if (gapMs >= KTV_LONG_GAP_THRESHOLD_MS) {
-            // Always yield to the upcoming 5s countdown on time even if the gap is right around 5.5-6.8s
-            if (adjustedPosMs - prevLine.endMs <= KTV_TAIL_HOLD_MS && timeToNext > KTV_COUNTDOWN_WINDOW_MS) {
-                return KaraokeClassicSlotState(
-                    topLineIndex = if (prevIdx % 2 == 0) prevIdx else -1,
-                    bottomLineIndex = if (prevIdx % 2 == 1) prevIdx else -1,
-                    primaryLineIndex = prevIdx,
-                    isLineTimedMode = false,
-                )
+        // >= 5s gap: immediately fade out all lyrics, keep stage clean until T-3.5s countdown
+        if (gapMs >= KTV_CLEAR_GAP_THRESHOLD_MS) {
+            if (timeToNext > KTV_COUNTDOWN_WINDOW_MS) {
+                return KaraokeClassicSlotState(isLineTimedMode = false)
             }
-            if (timeToNext <= KTV_INTRO_PRELOAD_MS) {
+            val preloadFollowing = nextIdx + 1 < lines.size &&
+                lines[nextIdx + 1].startMs - nextLine.endMs < KTV_COUNTDOWN_WINDOW_MS
+            return KaraokeClassicSlotState(
+                topLineIndex = nextIdx,
+                bottomLineIndex = if (preloadFollowing) nextIdx + 1 else -1,
+                primaryLineIndex = -1,
+                countdownTargetIndex = if (timeToNext in 1L..KTV_COUNTDOWN_WINDOW_MS) nextIdx else -1,
+                countdownRemainingMs = timeToNext.coerceAtLeast(0L),
+                isLineTimedMode = false,
+            )
+        }
+
+        // 3.5s <= gap < 5s: countdown phrase enters Top-Left slot right at T-3.5s
+        if (gapMs >= KTV_COUNTDOWN_WINDOW_MS) {
+            if (timeToNext <= KTV_COUNTDOWN_WINDOW_MS) {
                 val preloadFollowing = nextIdx + 1 < lines.size &&
-                    lines[nextIdx + 1].startMs - nextLine.endMs < KTV_PRELOAD_GAP_MS
-                val topIdx = when {
-                    nextIdx % 2 == 0 -> nextIdx
-                    preloadFollowing -> nextIdx + 1
-                    else -> -1
-                }
-                val bottomIdx = when {
-                    nextIdx % 2 == 1 -> nextIdx
-                    preloadFollowing -> nextIdx + 1
-                    else -> -1
-                }
+                    lines[nextIdx + 1].startMs - nextLine.endMs < KTV_COUNTDOWN_WINDOW_MS
                 return KaraokeClassicSlotState(
-                    topLineIndex = topIdx,
-                    bottomLineIndex = bottomIdx,
+                    topLineIndex = nextIdx,
+                    bottomLineIndex = if (preloadFollowing) nextIdx + 1 else -1,
                     primaryLineIndex = -1,
                     countdownTargetIndex = if (timeToNext in 1L..KTV_COUNTDOWN_WINDOW_MS) nextIdx else -1,
                     countdownRemainingMs = timeToNext.coerceAtLeast(0L),
                     isLineTimedMode = false,
                 )
             }
-            return KaraokeClassicSlotState(isLineTimedMode = false)
+            val prevOnLeft = isKaraokeLeftSlot(lines, prevIdx)
+            return KaraokeClassicSlotState(
+                topLineIndex = if (prevOnLeft) prevIdx else -1,
+                bottomLineIndex = if (!prevOnLeft) prevIdx else -1,
+                primaryLineIndex = prevIdx,
+                isLineTimedMode = false,
+            )
         }
 
-        // Normal short gap: keep just-sung line + next line in opposite parity slots
-        val topIdx = if (prevIdx % 2 == 0) prevIdx else nextIdx
-        val bottomIdx = if (prevIdx % 2 == 1) prevIdx else nextIdx
+        // Normal short gap (< 3.5s): keep just-sung line + next line in opposite parity slots (no countdown)
+        val prevOnLeft = isKaraokeLeftSlot(lines, prevIdx)
+        val topIdx = if (prevOnLeft) prevIdx else nextIdx
+        val bottomIdx = if (!prevOnLeft) prevIdx else nextIdx
         return KaraokeClassicSlotState(
             topLineIndex = topIdx,
             bottomLineIndex = bottomIdx,
             primaryLineIndex = prevIdx,
-            countdownTargetIndex = if (gapMs >= KTV_COUNTDOWN_WINDOW_MS && timeToNext in 1L..KTV_COUNTDOWN_WINDOW_MS) nextIdx else -1,
-            countdownRemainingMs = timeToNext.coerceAtLeast(0L),
+            countdownTargetIndex = -1,
+            countdownRemainingMs = 0L,
             isLineTimedMode = false,
         )
     }
@@ -355,6 +390,7 @@ fun MvKaraokeClassicStage(
     palette: LyricThemePalette,
     controlsVisible: Boolean,
     modifier: Modifier = Modifier,
+    lineTimedFallback: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val isDarkTheme = LocalIsDarkTheme.current
@@ -428,199 +464,247 @@ fun MvKaraokeClassicStage(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 30.dp)
-            .graphicsLayer {
-                translationY = -subtitleLiftDp.toPx()
-            }
             .testTag("mv_karaoke_classic_stage"),
     ) {
         val stageMaxHeight = maxHeight
         val isCompactStage = stageMaxHeight < 300.dp
 
-        if (slotState.isLineTimedMode) {
-            // Line-timed lyrics: centered classic karaoke display with smooth fade-in/fade-out
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = if (isCompactStage) 6.dp else 22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(if (isCompactStage) 10.dp else 16.dp),
-            ) {
-                val activeLineIdx = slotState.topLineIndex
-                AnimatedContent(
-                    targetState = activeLineIdx,
-                    transitionSpec = {
-                        (fadeIn(tween(KTV_FADE_IN_MS, easing = FastOutSlowInEasing)) togetherWith
-                            fadeOut(tween(KTV_FADE_OUT_MS, easing = FastOutSlowInEasing)))
-                            .using(SizeTransform(clip = false))
-                    },
-                    contentAlignment = Alignment.Center,
-                    label = "ktv_centered_active_line",
-                ) { idx ->
-                    val line = lines.getOrNull(idx)
-                    if (line != null) {
-                        KaraokeClassicLineBlock(
-                            line = line,
-                            lineIndex = idx,
-                            allLines = lines,
-                            adjustedPosMs = adjustedPos,
-                            isActiveSlot = idx == slotState.primaryLineIndex || adjustedPos >= line.startMs,
-                            isLineTimedCentered = true,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            showRuby = showRuby,
-                            showTranslation = showTranslation,
-                            showAgentLabel = showAgentLabel,
-                            rubyPosition = karaokeRubyPosition,
-                            heroFontSp = heroFontSp,
-                            translationFontSp = clampedTranslationSp,
-                            borderWidthDp = clampedBorderDp,
-                            rubySpacingDp = karaokeRubySpacingDp,
-                            baseWeight = baseWeight,
-                            rubyWeight = rubyWeight,
-                            fillColor = fillColor,
-                            showCountdownStars = false,
-                            countdownRemainingMs = 0L,
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.height(1.dp))
-                    }
-                }
-
-                val nextIdx = slotState.bottomLineIndex
-                AnimatedVisibility(
-                    visible = nextIdx in lines.indices,
-                    enter = fadeIn(tween(KTV_FADE_IN_MS, easing = FastOutSlowInEasing)),
-                    exit = fadeOut(tween(KTV_FADE_OUT_MS, easing = FastOutSlowInEasing)),
-                ) {
-                    val nextLine = lines.getOrNull(nextIdx)
-                    if (nextLine != null) {
-                        KaraokeClassicLineBlock(
-                            line = nextLine,
-                            lineIndex = nextIdx,
-                            allLines = lines,
-                            adjustedPosMs = adjustedPos,
-                            isActiveSlot = false,
-                            isLineTimedCentered = true,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            showRuby = showRuby,
-                            showTranslation = showTranslation,
-                            showAgentLabel = showAgentLabel,
-                            rubyPosition = karaokeRubyPosition,
-                            heroFontSp = heroFontSp * 0.72f,
-                            translationFontSp = clampedTranslationSp * 0.78f,
-                            borderWidthDp = clampedBorderDp * 0.85f,
-                            rubySpacingDp = karaokeRubySpacingDp,
-                            baseWeight = baseWeight,
-                            rubyWeight = rubyWeight,
-                            fillColor = fillColor,
-                            showCountdownStars = false,
-                            countdownRemainingMs = 0L,
-                            previewAlpha = 0.76f,
-                        )
-                    }
-                }
-            }
-        } else {
-            // Word-timed lyrics: first line strictly locked left; even -> Top-Left, odd -> Bottom-Right
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = if (isCompactStage) 4.dp else 20.dp),
-                verticalArrangement = Arrangement.spacedBy(if (isCompactStage) 12.dp else 22.dp),
-            ) {
-                // Slot 0: ALWAYS Left-aligned (index 0 locked left + even indices)
+        AnimatedContent(
+            targetState = slotState.isLineTimedMode,
+            transitionSpec = {
+                (fadeIn(tween(KTV_FADE_IN_MS, easing = LinearOutSlowInEasing)) togetherWith
+                    fadeOut(tween(KTV_FADE_OUT_MS, easing = FastOutLinearInEasing)))
+                    .using(SizeTransform(clip = false))
+            },
+            contentAlignment = Alignment.BottomCenter,
+            modifier = Modifier.fillMaxSize(),
+            label = "ktv_layout_mode_fade",
+        ) { isLineTimed ->
+            if (isLineTimed && lineTimedFallback != null) {
+                lineTimedFallback()
+            } else {
                 Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    AnimatedContent(
-                        targetState = slotState.topLineIndex,
-                        transitionSpec = {
-                            (fadeIn(tween(KTV_FADE_IN_MS, easing = FastOutSlowInEasing)) togetherWith
-                                fadeOut(tween(KTV_FADE_OUT_MS, easing = FastOutSlowInEasing)))
-                                .using(SizeTransform(clip = false))
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 30.dp)
+                        .graphicsLayer {
+                            translationY = -subtitleLiftDp.toPx()
                         },
-                        contentAlignment = Alignment.CenterStart,
-                        label = "ktv_top_left_slot",
-                    ) { idx ->
-                        val line = lines.getOrNull(idx)
-                        if (line != null) {
-                            KaraokeClassicLineBlock(
-                                line = line,
-                                lineIndex = idx,
-                                allLines = lines,
-                                adjustedPosMs = adjustedPos,
-                                isActiveSlot = idx == slotState.primaryLineIndex || adjustedPos >= line.startMs,
-                                isLineTimedCentered = false,
-                                horizontalAlignment = Alignment.Start,
-                                showRuby = showRuby,
-                                showTranslation = showTranslation,
-                                showAgentLabel = showAgentLabel,
-                                rubyPosition = karaokeRubyPosition,
-                                heroFontSp = heroFontSp,
-                                translationFontSp = clampedTranslationSp,
-                                borderWidthDp = clampedBorderDp,
-                                rubySpacingDp = karaokeRubySpacingDp,
-                                baseWeight = baseWeight,
-                                rubyWeight = rubyWeight,
-                                fillColor = fillColor,
-                                showCountdownStars = slotState.countdownTargetIndex == idx,
-                                countdownRemainingMs = if (slotState.countdownTargetIndex == idx) slotState.countdownRemainingMs else 0L,
-                            )
-                        } else {
-                            Spacer(modifier = Modifier.height(1.dp))
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    if (isLineTimed) {
+                        // Fallback centered line-timed display if no default stage lambda is supplied
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = if (isCompactStage) 6.dp else 22.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(if (isCompactStage) 10.dp else 16.dp),
+                        ) {
+                            KaraokeFadeSlot(
+                                targetLineIndex = slotState.topLineIndex,
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { idx ->
+                                val line = lines.getOrNull(idx)
+                                if (line != null) {
+                                    KaraokeClassicLineBlock(
+                                        line = line,
+                                        lineIndex = idx,
+                                        allLines = lines,
+                                        adjustedPosMs = adjustedPos,
+                                        isActiveSlot = idx == slotState.primaryLineIndex || adjustedPos >= line.startMs,
+                                        isLineTimedCentered = true,
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        showRuby = showRuby,
+                                        showTranslation = showTranslation,
+                                        showAgentLabel = showAgentLabel,
+                                        rubyPosition = karaokeRubyPosition,
+                                        heroFontSp = heroFontSp,
+                                        translationFontSp = clampedTranslationSp,
+                                        borderWidthDp = clampedBorderDp,
+                                        rubySpacingDp = karaokeRubySpacingDp,
+                                        baseWeight = baseWeight,
+                                        rubyWeight = rubyWeight,
+                                        fillColor = fillColor,
+                                        showCountdownStars = false,
+                                        countdownRemainingMs = 0L,
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.height(1.dp))
+                                }
+                            }
+
+                            KaraokeFadeSlot(
+                                targetLineIndex = slotState.bottomLineIndex,
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { idx ->
+                                val nextLine = lines.getOrNull(idx)
+                                if (nextLine != null) {
+                                    KaraokeClassicLineBlock(
+                                        line = nextLine,
+                                        lineIndex = idx,
+                                        allLines = lines,
+                                        adjustedPosMs = adjustedPos,
+                                        isActiveSlot = false,
+                                        isLineTimedCentered = true,
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        showRuby = showRuby,
+                                        showTranslation = showTranslation,
+                                        showAgentLabel = showAgentLabel,
+                                        rubyPosition = karaokeRubyPosition,
+                                        heroFontSp = heroFontSp * 0.72f,
+                                        translationFontSp = clampedTranslationSp * 0.78f,
+                                        borderWidthDp = clampedBorderDp * 0.85f,
+                                        rubySpacingDp = karaokeRubySpacingDp,
+                                        baseWeight = baseWeight,
+                                        rubyWeight = rubyWeight,
+                                        fillColor = fillColor,
+                                        showCountdownStars = false,
+                                        countdownRemainingMs = 0L,
+                                        previewAlpha = 0.76f,
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.height(1.dp))
+                                }
+                            }
                         }
-                    }
-                }
+                    } else {
+                        // Word-timed lyrics: first line & every countdown phrase strictly Top-Left; alternates Left / Right
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = if (isCompactStage) 4.dp else 20.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (isCompactStage) 12.dp else 22.dp),
+                        ) {
+                        // Slot 0: ALWAYS Left-aligned (index 0 + every countdown line + alternating even offsets)
+                        KaraokeFadeSlot(
+                            targetLineIndex = slotState.topLineIndex,
+                            contentAlignment = Alignment.CenterStart,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { idx ->
+                            val line = lines.getOrNull(idx)
+                            if (line != null) {
+                                KaraokeClassicLineBlock(
+                                    line = line,
+                                    lineIndex = idx,
+                                    allLines = lines,
+                                    adjustedPosMs = adjustedPos,
+                                    isActiveSlot = idx == slotState.primaryLineIndex || adjustedPos >= line.startMs,
+                                    isLineTimedCentered = false,
+                                    horizontalAlignment = Alignment.Start,
+                                    showRuby = showRuby,
+                                    showTranslation = showTranslation,
+                                    showAgentLabel = showAgentLabel,
+                                    rubyPosition = karaokeRubyPosition,
+                                    heroFontSp = heroFontSp,
+                                    translationFontSp = clampedTranslationSp,
+                                    borderWidthDp = clampedBorderDp,
+                                    rubySpacingDp = karaokeRubySpacingDp,
+                                    baseWeight = baseWeight,
+                                    rubyWeight = rubyWeight,
+                                    fillColor = fillColor,
+                                    showCountdownStars = slotState.countdownTargetIndex == idx,
+                                    countdownRemainingMs = if (slotState.countdownTargetIndex == idx) slotState.countdownRemainingMs else 0L,
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.height(1.dp))
+                            }
+                        }
 
-                // Slot 1: ALWAYS Right-aligned (odd indices)
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    AnimatedContent(
-                        targetState = slotState.bottomLineIndex,
-                        transitionSpec = {
-                            (fadeIn(tween(KTV_FADE_IN_MS, easing = FastOutSlowInEasing)) togetherWith
-                                fadeOut(tween(KTV_FADE_OUT_MS, easing = FastOutSlowInEasing)))
-                                .using(SizeTransform(clip = false))
-                        },
-                        contentAlignment = Alignment.CenterEnd,
-                        label = "ktv_bottom_right_slot",
-                    ) { idx ->
-                        val line = lines.getOrNull(idx)
-                        if (line != null) {
-                            KaraokeClassicLineBlock(
-                                line = line,
-                                lineIndex = idx,
-                                allLines = lines,
-                                adjustedPosMs = adjustedPos,
-                                isActiveSlot = idx == slotState.primaryLineIndex || adjustedPos >= line.startMs,
-                                isLineTimedCentered = false,
-                                horizontalAlignment = Alignment.End,
-                                showRuby = showRuby,
-                                showTranslation = showTranslation,
-                                showAgentLabel = showAgentLabel,
-                                rubyPosition = karaokeRubyPosition,
-                                heroFontSp = heroFontSp,
-                                translationFontSp = clampedTranslationSp,
-                                borderWidthDp = clampedBorderDp,
-                                rubySpacingDp = karaokeRubySpacingDp,
-                                baseWeight = baseWeight,
-                                rubyWeight = rubyWeight,
-                                fillColor = fillColor,
-                                showCountdownStars = slotState.countdownTargetIndex == idx,
-                                countdownRemainingMs = if (slotState.countdownTargetIndex == idx) slotState.countdownRemainingMs else 0L,
-                            )
-                        } else {
-                            Spacer(modifier = Modifier.height(1.dp))
+                        // Slot 1: ALWAYS Right-aligned (never displays countdown stars)
+                        KaraokeFadeSlot(
+                            targetLineIndex = slotState.bottomLineIndex,
+                            contentAlignment = Alignment.CenterEnd,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { idx ->
+                            val line = lines.getOrNull(idx)
+                            if (line != null) {
+                                KaraokeClassicLineBlock(
+                                    line = line,
+                                    lineIndex = idx,
+                                    allLines = lines,
+                                    adjustedPosMs = adjustedPos,
+                                    isActiveSlot = idx == slotState.primaryLineIndex || adjustedPos >= line.startMs,
+                                    isLineTimedCentered = false,
+                                    horizontalAlignment = Alignment.End,
+                                    showRuby = showRuby,
+                                    showTranslation = showTranslation,
+                                    showAgentLabel = showAgentLabel,
+                                    rubyPosition = karaokeRubyPosition,
+                                    heroFontSp = heroFontSp,
+                                    translationFontSp = clampedTranslationSp,
+                                    borderWidthDp = clampedBorderDp,
+                                    rubySpacingDp = karaokeRubySpacingDp,
+                                    baseWeight = baseWeight,
+                                    rubyWeight = rubyWeight,
+                                    fillColor = fillColor,
+                                    showCountdownStars = false,
+                                    countdownRemainingMs = 0L,
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.height(1.dp))
+                            }
+                        }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * Sequential fade-out -> swap -> fade-in container with offscreen compositing during transitions,
+ * ensuring stroked KTV lyrics never overlap, ghost, or snap when switching lines.
+ */
+@Composable
+private fun KaraokeFadeSlot(
+    targetLineIndex: Int,
+    contentAlignment: Alignment,
+    modifier: Modifier = Modifier,
+    content: @Composable (Int) -> Unit,
+) {
+    var displayedIndex by remember { mutableIntStateOf(-1) }
+    val alphaAnim = remember { Animatable(0f) }
+
+    LaunchedEffect(targetLineIndex) {
+        if (targetLineIndex == displayedIndex) {
+            if (targetLineIndex >= 0 && alphaAnim.value < 0.999f) {
+                alphaAnim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = KTV_FADE_IN_MS, easing = LinearOutSlowInEasing),
+                )
+            }
+            return@LaunchedEffect
+        }
+        if (displayedIndex >= 0 && alphaAnim.value > 0.005f) {
+            alphaAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = KTV_FADE_OUT_MS, easing = FastOutLinearInEasing),
+            )
+        } else {
+            alphaAnim.snapTo(0f)
+        }
+        displayedIndex = targetLineIndex
+        if (targetLineIndex >= 0) {
+            alphaAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = KTV_FADE_IN_MS, easing = LinearOutSlowInEasing),
+            )
+        }
+    }
+
+    Box(
+        modifier = modifier.graphicsLayer {
+            val a = alphaAnim.value.coerceIn(0f, 1f)
+            alpha = a
+            compositingStrategy = if (a < 0.999f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+        },
+        contentAlignment = contentAlignment,
+    ) {
+        content(displayedIndex)
     }
 }
 

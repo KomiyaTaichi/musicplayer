@@ -534,7 +534,38 @@ fun MvSubtitleScreen(
             animationSpec = spring(dampingRatio = 0.88f, stiffness = 260f),
             label = "mv_live_lyric_lift",
         )
-        if (effectiveLyricEffectStyle == MvLyricEffectStyle.KARAOKE_CLASSIC && document != null && document.lines.isNotEmpty()) {
+        val hasWordTimedLyrics = remember(document) {
+            document?.lines?.any { it.hasWordTiming } == true
+        }
+        val isKaraokeSelected = effectiveLyricEffectStyle == MvLyricEffectStyle.KARAOKE_CLASSIC
+        val defaultStageContent: @Composable (Boolean) -> Unit = { forceCenter ->
+            MvLiveLyricStage(
+                document = document,
+                positionMsFlow = positionMsFlow,
+                lyricOffsetMs = lyricOffsetMs,
+                rubyPosition = rubyPosition,
+                showRuby = showRuby,
+                showTranslation = showTranslation,
+                showAgentLabel = showAgentLabel,
+                mvFontSizeSp = mvFontSizeSp,
+                mvTranslationFontSizeSp = mvTranslationFontSizeSp,
+                mvFontWeight = mvFontWeight,
+                mvRubySpacingDp = mvRubySpacingDp,
+                effectStyle = if (isKaraokeSelected) MvLyricEffectStyle.LUMINOUS_UNFOLD else effectiveLyricEffectStyle,
+                followCoverColor = followCoverColor,
+                palette = effectivePalette,
+                isDarkTheme = isDarkTheme,
+                forceCenterAlignment = forceCenter,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.displayCutout)
+                    .padding(horizontal = 28.dp, vertical = 10.dp)
+                    .graphicsLayer {
+                        translationY = -liveLyricLiftDp.toPx()
+                    },
+            )
+        }
+        if (isKaraokeSelected && document != null && document.lines.isNotEmpty() && hasWordTimedLyrics) {
             MvKaraokeClassicStage(
                 document = document,
                 positionMsFlow = positionMsFlow,
@@ -554,35 +585,13 @@ fun MvSubtitleScreen(
                 globalMonetSource = globalMonetSource,
                 palette = effectivePalette,
                 controlsVisible = controlsVisible,
+                lineTimedFallback = { defaultStageContent(true) },
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.displayCutout),
             )
         } else {
-            MvLiveLyricStage(
-                document = document,
-                positionMsFlow = positionMsFlow,
-                lyricOffsetMs = lyricOffsetMs,
-                rubyPosition = rubyPosition,
-                showRuby = showRuby,
-                showTranslation = showTranslation,
-                showAgentLabel = showAgentLabel,
-                mvFontSizeSp = mvFontSizeSp,
-                mvTranslationFontSizeSp = mvTranslationFontSizeSp,
-                mvFontWeight = mvFontWeight,
-                mvRubySpacingDp = mvRubySpacingDp,
-                effectStyle = effectiveLyricEffectStyle,
-                followCoverColor = followCoverColor,
-                palette = effectivePalette,
-                isDarkTheme = isDarkTheme,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.displayCutout)
-                    .padding(horizontal = 28.dp, vertical = 10.dp)
-                    .graphicsLayer {
-                        translationY = -liveLyricLiftDp.toPx()
-                    },
-            )
+            defaultStageContent(isKaraokeSelected)
         }
 
         val infoScale = trackInfoScale.coerceIn(
@@ -1037,6 +1046,7 @@ private fun MvLiveLyricStage(
     palette: LyricThemePalette,
     isDarkTheme: Boolean,
     modifier: Modifier = Modifier,
+    forceCenterAlignment: Boolean = false,
 ) {
     if (document == null || document.lines.isEmpty()) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
@@ -1068,6 +1078,7 @@ private fun MvLiveLyricStage(
     }
 
     fun horizontalAlignmentFor(line: LyricLine): Alignment.Horizontal = when {
+        forceCenterAlignment -> Alignment.CenterHorizontally
         line.isCentered -> Alignment.CenterHorizontally
         line.isRightAligned -> Alignment.End
         hasMultipleSoloArtists -> Alignment.Start
