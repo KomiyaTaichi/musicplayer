@@ -122,16 +122,20 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     val authorizedFolderUris by viewModel.authorizedFolderUris.collectAsStateWithLifecycle()
     val lyriconStatus by viewModel.lyriconStatus.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val screenOrientationMode by viewModel.screenOrientationMode.collectAsStateWithLifecycle()
+    val globalDisplayScale by viewModel.globalDisplayScale.collectAsStateWithLifecycle()
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val audioDecoderMode by viewModel.audioDecoderMode.collectAsStateWithLifecycle()
     val replayGainEnabled by viewModel.replayGainEnabled.collectAsStateWithLifecycle()
     val autoRefreshLibraryOnStart by viewModel.autoRefreshLibraryOnStart.collectAsStateWithLifecycle()
     val mvShowRuby by viewModel.mvShowRuby.collectAsStateWithLifecycle()
     val mvShowTranslation by viewModel.mvShowTranslation.collectAsStateWithLifecycle()
+    val mvShowAgentLabel by viewModel.mvShowAgentLabel.collectAsStateWithLifecycle()
     val mvDynamicBackground by viewModel.mvDynamicBackground.collectAsStateWithLifecycle()
     val mvBackgroundStyleId by viewModel.mvBackgroundStyle.collectAsStateWithLifecycle()
     val mvUseCoverAsBg by viewModel.mvUseCoverAsBg.collectAsStateWithLifecycle()
     val mvFontSizeSp by viewModel.mvFontSizeSp.collectAsStateWithLifecycle()
+    val mvTranslationFontSizeSp by viewModel.mvTranslationFontSizeSp.collectAsStateWithLifecycle()
     val mvFontWeight by viewModel.mvFontWeight.collectAsStateWithLifecycle()
     val mvRubySpacingDp by viewModel.mvRubySpacingDp.collectAsStateWithLifecycle()
     val mvTrackInfoScale by viewModel.mvTrackInfoScale.collectAsStateWithLifecycle()
@@ -591,6 +595,10 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     resolvedPalette = palette,
                                     themeMode = themeMode,
                                     onSelectThemeMode = viewModel::updateThemeMode,
+                                    screenOrientationMode = screenOrientationMode,
+                                    onSelectScreenOrientationMode = viewModel::updateScreenOrientationMode,
+                                    globalDisplayScale = globalDisplayScale,
+                                    onUpdateGlobalDisplayScale = viewModel::updateGlobalDisplayScale,
                                     appLanguage = appLanguage,
                                     onSelectAppLanguage = { selected ->
                                         if (selected != appLanguage) {
@@ -767,10 +775,12 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                     glowIntensity = styleConfig.glowIntensity,
                     showRuby = mvShowRuby,
                     showTranslation = mvShowTranslation,
+                    showAgentLabel = mvShowAgentLabel,
                     dynamicBackgroundEnabled = mvDynamicBackground,
                     backgroundStyle = MvBackgroundStyle.fromId(mvBackgroundStyleId),
                     useCoverAsBg = mvUseCoverAsBg,
                     mvFontSizeSp = mvFontSizeSp,
+                    mvTranslationFontSizeSp = mvTranslationFontSizeSp,
                     mvFontWeight = mvFontWeight,
                     mvRubySpacingDp = mvRubySpacingDp,
                     trackInfoScale = mvTrackInfoScale,
@@ -780,10 +790,12 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                     controlsTimeoutSec = mvControlsTimeoutSec,
                     onToggleShowRuby = viewModel::updateMvShowRuby,
                     onToggleShowTranslation = viewModel::updateMvShowTranslation,
+                    onToggleShowAgentLabel = viewModel::updateMvShowAgentLabel,
                     onToggleDynamicBackground = viewModel::updateMvDynamicBackground,
                     onSelectBackgroundStyle = { viewModel.updateMvBackgroundStyle(it.name) },
                     onToggleUseCoverAsBg = viewModel::updateMvUseCoverAsBg,
                     onUpdateMvFontSizeSp = viewModel::updateMvFontSizeSp,
+                    onUpdateMvTranslationFontSizeSp = viewModel::updateMvTranslationFontSizeSp,
                     onUpdateMvFontWeight = viewModel::updateMvFontWeight,
                     onUpdateMvRubySpacingDp = viewModel::updateMvRubySpacingDp,
                     onUpdateTrackInfoScale = viewModel::updateMvTrackInfoScale,
@@ -1028,6 +1040,10 @@ private fun LyriconHubPreviewHost(
     resolvedPalette: com.example.model.LyricThemePalette,
     themeMode: com.example.model.ThemeMode,
     onSelectThemeMode: (com.example.model.ThemeMode) -> Unit,
+    screenOrientationMode: com.example.model.ScreenOrientationMode,
+    onSelectScreenOrientationMode: (com.example.model.ScreenOrientationMode) -> Unit,
+    globalDisplayScale: Float,
+    onUpdateGlobalDisplayScale: (Float) -> Unit,
     appLanguage: com.example.data.AppLanguage,
     onSelectAppLanguage: (com.example.data.AppLanguage) -> Unit,
     audioDecoderMode: com.example.model.AudioDecoderMode,
@@ -1085,6 +1101,10 @@ private fun LyriconHubPreviewHost(
         resolvedPalette = resolvedPalette,
         themeMode = themeMode,
         onSelectThemeMode = onSelectThemeMode,
+        screenOrientationMode = screenOrientationMode,
+        onSelectScreenOrientationMode = onSelectScreenOrientationMode,
+        globalDisplayScale = globalDisplayScale,
+        onUpdateGlobalDisplayScale = onUpdateGlobalDisplayScale,
         appLanguage = appLanguage,
         onSelectAppLanguage = onSelectAppLanguage,
         audioDecoderMode = audioDecoderMode,

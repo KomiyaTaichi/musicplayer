@@ -49,6 +49,7 @@ data class LyricLine(
     val romanization: String? = null,
     val songPart: String? = null,
     val agentId: String? = null,
+    val agentLabel: String? = null,
     val isRightAligned: Boolean = false,
     val isCentered: Boolean = false,
     val isBackground: Boolean = false,
@@ -87,6 +88,7 @@ data class TtmlMetadata(
     val copyright: String? = null,
     val durationMs: Long? = null,
     val agents: Map<String, String> = emptyMap(),
+    val primaryAgentId: String? = null,
 )
 
 @Immutable
@@ -268,6 +270,12 @@ enum class ThemeMode {
     LIGHT,
 }
 
+enum class ScreenOrientationMode {
+    SYSTEM,
+    LANDSCAPE,
+    PORTRAIT,
+}
+
 enum class AudioDecoderMode {
     HARDWARE,
     SOFTWARE,
@@ -276,6 +284,7 @@ enum class AudioDecoderMode {
 @Immutable
 data class LyricVisualStyle(
     val fontSizeSp: Float = 26f,
+    val translationFontSizeSp: Float = DEFAULT_TRANSLATION_FONT_SIZE_SP,
     val fontWeight: Int = 600,
     val rubySizeRatio: Float = 0.44f,
     val rubySpacingDp: Float = 0f,
@@ -285,6 +294,7 @@ data class LyricVisualStyle(
     val showTranslation: Boolean = true,
     val showRomanization: Boolean = false,
     val showSongPart: Boolean = true,
+    val showAgentLabel: Boolean = true,
     val karaokeSweepEnabled: Boolean = true,
     val blurInactiveLines: Boolean = true,
     val glowIntensity: Float = 0.72f,
@@ -297,6 +307,8 @@ data class LyricVisualStyle(
         const val MIN_FONT_SIZE_SP = 18f
         const val MIN_MINI_FONT_SIZE_SP = 12f
         const val MAX_FONT_SIZE_SP = 75f
+        const val DEFAULT_TRANSLATION_FONT_SIZE_SP = 18f
+        const val DEFAULT_MINI_TRANSLATION_FONT_SIZE_SP = 12f
         const val MIN_FONT_WEIGHT = 100
         const val MAX_FONT_WEIGHT = 900
         const val MIN_RUBY_RATIO = 0.25f
@@ -332,6 +344,7 @@ data class LyricVisualStyle(
 
         fun defaultMini(): LyricVisualStyle = LyricVisualStyle(
             fontSizeSp = 19f,
+            translationFontSizeSp = DEFAULT_MINI_TRANSLATION_FONT_SIZE_SP,
             lineSpacingDp = 12f,
             showSongPart = false,
             blurInactiveLines = false,
@@ -343,6 +356,7 @@ data class LyricVisualStyle(
 @Immutable
 data class LyricStyleConfig(
     val fontSizeSp: Float = 26f,
+    val translationFontSizeSp: Float = LyricVisualStyle.DEFAULT_TRANSLATION_FONT_SIZE_SP,
     val fontWeight: Int = 600,
     val rubySizeRatio: Float = 0.44f,
     val rubySpacingDp: Float = 0f,
@@ -352,6 +366,7 @@ data class LyricStyleConfig(
     val showTranslation: Boolean = true,
     val showRomanization: Boolean = false,
     val showSongPart: Boolean = true,
+    val showAgentLabel: Boolean = true,
     val karaokeSweepEnabled: Boolean = true,
     val blurInactiveLines: Boolean = true,
     val keepScreenOnOnLyrics: Boolean = false,
@@ -375,6 +390,7 @@ data class LyricStyleConfig(
 ) {
     fun extractFullVisualStyle(): LyricVisualStyle = LyricVisualStyle(
         fontSizeSp = fontSizeSp,
+        translationFontSizeSp = translationFontSizeSp,
         fontWeight = fontWeight,
         rubySizeRatio = rubySizeRatio,
         rubySpacingDp = rubySpacingDp,
@@ -384,6 +400,7 @@ data class LyricStyleConfig(
         showTranslation = showTranslation,
         showRomanization = showRomanization,
         showSongPart = showSongPart,
+        showAgentLabel = showAgentLabel,
         karaokeSweepEnabled = karaokeSweepEnabled,
         blurInactiveLines = blurInactiveLines,
         glowIntensity = glowIntensity,
@@ -395,6 +412,7 @@ data class LyricStyleConfig(
 
     fun withFullVisualStyle(style: LyricVisualStyle): LyricStyleConfig = copy(
         fontSizeSp = style.fontSizeSp,
+        translationFontSizeSp = style.translationFontSizeSp,
         fontWeight = style.fontWeight,
         rubySizeRatio = style.rubySizeRatio,
         rubySpacingDp = style.rubySpacingDp,
@@ -404,6 +422,7 @@ data class LyricStyleConfig(
         showTranslation = style.showTranslation,
         showRomanization = style.showRomanization,
         showSongPart = style.showSongPart,
+        showAgentLabel = style.showAgentLabel,
         karaokeSweepEnabled = style.karaokeSweepEnabled,
         blurInactiveLines = style.blurInactiveLines,
         glowIntensity = style.glowIntensity,
@@ -496,11 +515,33 @@ data class LyriconStatus(
 /**
  * Global lyric alignment rule based on singing artist:
  * - Chorus / group / multi-agent lines (`isCentered`) are ALWAYS centered.
- * - Solo lines alternate left/right (`Start <-> End`) every time the active solo artist changes;
+ * - When solo lines have artist annotations ([LyricLine.agentLabel] is non-blank), the first/primary
+ *   solo artist ([primaryAgentId] when present among solo lines, otherwise the first solo artist
+ *   appearing in [lines]) is locked to left-aligned (`isRightAligned = false`).
+ * - Without artist annotations (e.g. raw `v1`/`v2` alignment-only markers), solo lines simply
+ *   alternate left/right starting from left on the first solo line.
+ * - Other solo lines alternate left/right (`Start <-> End`) every time the active solo artist changes;
  *   consecutive lines by the same artist stay on the same side.
  */
-fun applyArtistAlternatingAlignment(lines: List<LyricLine>): List<LyricLine> {
+fun applyArtistAlternatingAlignment(
+    lines: List<LyricLine>,
+    primaryAgentId: String? = null,
+): List<LyricLine> {
     if (lines.isEmpty()) return lines
+    val hasAnnotatedArtist = lines.any { !it.isCentered && !it.agentLabel.isNullOrBlank() }
+    val lockedLeftAgentKey = if (!hasAnnotatedArtist) {
+        null
+    } else {
+        val trimmedPrimary = primaryAgentId?.trim()?.takeIf { it.isNotEmpty() }
+        if (
+            trimmedPrimary != null &&
+            lines.any { !it.isCentered && it.agentId?.trim() == trimmedPrimary }
+        ) {
+            trimmedPrimary
+        } else {
+            lines.firstOrNull { !it.isCentered && !it.agentId.isNullOrBlank() }?.agentId?.trim()
+        }
+    }
     var lastSoloAgentKey: String? = null
     var lastSoloRightAligned = false
     return lines.map { line ->
@@ -512,7 +553,8 @@ fun applyArtistAlternatingAlignment(lines: List<LyricLine>): List<LyricLine> {
                 if (line.isRightAligned) line.copy(isRightAligned = false) else line
             } else {
                 val nextRightAligned = when {
-                    lastSoloAgentKey == null -> false
+                    lockedLeftAgentKey != null && agentKey == lockedLeftAgentKey -> false
+                    lastSoloAgentKey == null -> lockedLeftAgentKey != null
                     agentKey != lastSoloAgentKey -> !lastSoloRightAligned
                     else -> lastSoloRightAligned
                 }

@@ -20,6 +20,7 @@ import com.example.model.LyricStyleConfig
 import com.example.model.LyricVisualStyle
 import com.example.model.PlaybackMode
 import com.example.model.RubyPosition
+import com.example.model.ScreenOrientationMode
 import com.example.model.SortDirection
 import com.example.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -34,6 +35,7 @@ class StylePreferencesRepository(private val context: Context) {
 
     private object Keys {
         val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
+        val TRANSLATION_FONT_SIZE_SP = floatPreferencesKey("translation_font_size_sp")
         val FONT_WEIGHT = intPreferencesKey("font_weight")
         val RUBY_SIZE_RATIO = floatPreferencesKey("ruby_size_ratio")
         val RUBY_SPACING_DP = floatPreferencesKey("ruby_spacing_dp")
@@ -43,6 +45,7 @@ class StylePreferencesRepository(private val context: Context) {
         val SHOW_TRANSLATION = booleanPreferencesKey("show_translation")
         val SHOW_ROMANIZATION = booleanPreferencesKey("show_romanization")
         val SHOW_SONG_PART = booleanPreferencesKey("show_song_part")
+        val SHOW_AGENT_LABEL = booleanPreferencesKey("show_agent_label")
         val KARAOKE_SWEEP = booleanPreferencesKey("karaoke_sweep")
         val BLUR_INACTIVE = booleanPreferencesKey("blur_inactive")
         val KEEP_SCREEN_ON_LYRICS = booleanPreferencesKey("keep_screen_on_lyrics")
@@ -60,6 +63,7 @@ class StylePreferencesRepository(private val context: Context) {
 
         val MINI_FOLLOW_FULL = booleanPreferencesKey("mini_follow_full")
         val MINI_FONT_SIZE_SP = floatPreferencesKey("mini_font_size_sp")
+        val MINI_TRANSLATION_FONT_SIZE_SP = floatPreferencesKey("mini_translation_font_size_sp")
         val MINI_FONT_WEIGHT = intPreferencesKey("mini_font_weight")
         val MINI_RUBY_SIZE_RATIO = floatPreferencesKey("mini_ruby_size_ratio")
         val MINI_RUBY_SPACING_DP = floatPreferencesKey("mini_ruby_spacing_dp")
@@ -69,6 +73,7 @@ class StylePreferencesRepository(private val context: Context) {
         val MINI_SHOW_TRANSLATION = booleanPreferencesKey("mini_show_translation")
         val MINI_SHOW_ROMANIZATION = booleanPreferencesKey("mini_show_romanization")
         val MINI_SHOW_SONG_PART = booleanPreferencesKey("mini_show_song_part")
+        val MINI_SHOW_AGENT_LABEL = booleanPreferencesKey("mini_show_agent_label")
         val MINI_KARAOKE_SWEEP = booleanPreferencesKey("mini_karaoke_sweep")
         val MINI_BLUR_INACTIVE = booleanPreferencesKey("mini_blur_inactive")
         val MINI_GLOW_INTENSITY = floatPreferencesKey("mini_glow_intensity")
@@ -82,6 +87,8 @@ class StylePreferencesRepository(private val context: Context) {
         val SORT_DIRECTION = stringPreferencesKey("library_sort_direction")
         val PLAYBACK_MODE = stringPreferencesKey("playback_mode")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val SCREEN_ORIENTATION_MODE = stringPreferencesKey("screen_orientation_mode")
+        val GLOBAL_DISPLAY_SCALE = floatPreferencesKey("global_display_scale")
         val AUDIO_DECODER_MODE = stringPreferencesKey("audio_decoder_mode")
         val REPLAY_GAIN_ENABLED = booleanPreferencesKey("replay_gain_enabled")
         val HAS_UNSEEN_TRASH = booleanPreferencesKey("has_unseen_trash")
@@ -95,10 +102,12 @@ class StylePreferencesRepository(private val context: Context) {
         val AUTO_REFRESH_LIBRARY_ON_START = booleanPreferencesKey("auto_refresh_library_on_start")
         val MV_SHOW_RUBY = booleanPreferencesKey("mv_show_ruby")
         val MV_SHOW_TRANSLATION = booleanPreferencesKey("mv_show_translation")
+        val MV_SHOW_AGENT_LABEL = booleanPreferencesKey("mv_show_agent_label")
         val MV_CONTROLS_ALWAYS_VISIBLE = booleanPreferencesKey("mv_controls_always_visible")
         val MV_CONTROLS_TIMEOUT_SEC = intPreferencesKey("mv_controls_timeout_sec")
         val MV_DYNAMIC_BG = booleanPreferencesKey("mv_dynamic_bg")
         val MV_FONT_SIZE_SP = floatPreferencesKey("mv_font_size_sp")
+        val MV_TRANSLATION_FONT_SIZE_SP = floatPreferencesKey("mv_translation_font_size_sp")
         val MV_FONT_WEIGHT = intPreferencesKey("mv_font_weight")
         val MV_RUBY_SPACING_DP = floatPreferencesKey("mv_ruby_spacing_dp")
         val MV_BACKGROUND_STYLE = stringPreferencesKey("mv_background_style")
@@ -112,6 +121,8 @@ class StylePreferencesRepository(private val context: Context) {
         val defaultMini = LyricVisualStyle.defaultMini()
         LyricStyleConfig(
             fontSizeSp = (prefs[Keys.FONT_SIZE_SP] ?: 26f).coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            translationFontSizeSp = (prefs[Keys.TRANSLATION_FONT_SIZE_SP] ?: LyricVisualStyle.DEFAULT_TRANSLATION_FONT_SIZE_SP)
+                .coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
             fontWeight = (prefs[Keys.FONT_WEIGHT] ?: 600).coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
             rubySizeRatio = (prefs[Keys.RUBY_SIZE_RATIO] ?: 0.44f).coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
             rubySpacingDp = (prefs[Keys.RUBY_SPACING_DP] ?: 0f).coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
@@ -123,6 +134,7 @@ class StylePreferencesRepository(private val context: Context) {
             showTranslation = prefs[Keys.SHOW_TRANSLATION] ?: true,
             showRomanization = prefs[Keys.SHOW_ROMANIZATION] ?: false,
             showSongPart = prefs[Keys.SHOW_SONG_PART] ?: true,
+            showAgentLabel = prefs[Keys.SHOW_AGENT_LABEL] ?: true,
             karaokeSweepEnabled = prefs[Keys.KARAOKE_SWEEP] ?: true,
             blurInactiveLines = prefs[Keys.BLUR_INACTIVE] ?: true,
             keepScreenOnOnLyrics = prefs[Keys.KEEP_SCREEN_ON_LYRICS] ?: false,
@@ -146,6 +158,8 @@ class StylePreferencesRepository(private val context: Context) {
             miniStyle = LyricVisualStyle(
                 fontSizeSp = (prefs[Keys.MINI_FONT_SIZE_SP] ?: defaultMini.fontSizeSp)
                     .coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+                translationFontSizeSp = (prefs[Keys.MINI_TRANSLATION_FONT_SIZE_SP] ?: defaultMini.translationFontSizeSp)
+                    .coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
                 fontWeight = (prefs[Keys.MINI_FONT_WEIGHT] ?: defaultMini.fontWeight)
                     .coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
                 rubySizeRatio = (prefs[Keys.MINI_RUBY_SIZE_RATIO] ?: defaultMini.rubySizeRatio)
@@ -161,6 +175,7 @@ class StylePreferencesRepository(private val context: Context) {
                 showTranslation = prefs[Keys.MINI_SHOW_TRANSLATION] ?: defaultMini.showTranslation,
                 showRomanization = prefs[Keys.MINI_SHOW_ROMANIZATION] ?: defaultMini.showRomanization,
                 showSongPart = prefs[Keys.MINI_SHOW_SONG_PART] ?: defaultMini.showSongPart,
+                showAgentLabel = prefs[Keys.MINI_SHOW_AGENT_LABEL] ?: defaultMini.showAgentLabel,
                 karaokeSweepEnabled = prefs[Keys.MINI_KARAOKE_SWEEP] ?: defaultMini.karaokeSweepEnabled,
                 blurInactiveLines = prefs[Keys.MINI_BLUR_INACTIVE] ?: defaultMini.blurInactiveLines,
                 glowIntensity = (prefs[Keys.MINI_GLOW_INTENSITY] ?: defaultMini.glowIntensity)
@@ -187,6 +202,7 @@ class StylePreferencesRepository(private val context: Context) {
         val mini = config.miniStyle
         context.styleDataStore.edit { prefs ->
             prefs[Keys.FONT_SIZE_SP] = config.fontSizeSp.coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP)
+            prefs[Keys.TRANSLATION_FONT_SIZE_SP] = config.translationFontSizeSp.coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP)
             prefs[Keys.FONT_WEIGHT] = config.fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT)
             prefs[Keys.RUBY_SIZE_RATIO] = config.rubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO)
             prefs[Keys.RUBY_SPACING_DP] = config.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP)
@@ -196,6 +212,7 @@ class StylePreferencesRepository(private val context: Context) {
             prefs[Keys.SHOW_TRANSLATION] = config.showTranslation
             prefs[Keys.SHOW_ROMANIZATION] = config.showRomanization
             prefs[Keys.SHOW_SONG_PART] = config.showSongPart
+            prefs[Keys.SHOW_AGENT_LABEL] = config.showAgentLabel
             prefs[Keys.KARAOKE_SWEEP] = config.karaokeSweepEnabled
             prefs[Keys.BLUR_INACTIVE] = config.blurInactiveLines
             prefs[Keys.KEEP_SCREEN_ON_LYRICS] = config.keepScreenOnOnLyrics
@@ -214,6 +231,7 @@ class StylePreferencesRepository(private val context: Context) {
 
             prefs[Keys.MINI_FOLLOW_FULL] = config.miniFollowFullStyle
             prefs[Keys.MINI_FONT_SIZE_SP] = mini.fontSizeSp.coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP)
+            prefs[Keys.MINI_TRANSLATION_FONT_SIZE_SP] = mini.translationFontSizeSp.coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP)
             prefs[Keys.MINI_FONT_WEIGHT] = mini.fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT)
             prefs[Keys.MINI_RUBY_SIZE_RATIO] = mini.rubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO)
             prefs[Keys.MINI_RUBY_SPACING_DP] = mini.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP)
@@ -223,6 +241,7 @@ class StylePreferencesRepository(private val context: Context) {
             prefs[Keys.MINI_SHOW_TRANSLATION] = mini.showTranslation
             prefs[Keys.MINI_SHOW_ROMANIZATION] = mini.showRomanization
             prefs[Keys.MINI_SHOW_SONG_PART] = mini.showSongPart
+            prefs[Keys.MINI_SHOW_AGENT_LABEL] = mini.showAgentLabel
             prefs[Keys.MINI_KARAOKE_SWEEP] = mini.karaokeSweepEnabled
             prefs[Keys.MINI_BLUR_INACTIVE] = mini.blurInactiveLines
             prefs[Keys.MINI_GLOW_INTENSITY] = mini.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY)
@@ -276,6 +295,30 @@ class StylePreferencesRepository(private val context: Context) {
     suspend fun saveThemeMode(mode: ThemeMode) {
         context.styleDataStore.edit { prefs ->
             prefs[Keys.THEME_MODE] = mode.name
+        }
+    }
+
+    val screenOrientationModeFlow: Flow<ScreenOrientationMode> = context.styleDataStore.data.map { prefs ->
+        runCatching {
+            ScreenOrientationMode.valueOf(prefs[Keys.SCREEN_ORIENTATION_MODE] ?: ScreenOrientationMode.SYSTEM.name)
+        }.getOrDefault(ScreenOrientationMode.SYSTEM)
+    }
+
+    suspend fun saveScreenOrientationMode(mode: ScreenOrientationMode) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.SCREEN_ORIENTATION_MODE] = mode.name
+        }
+    }
+
+    val globalDisplayScaleFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.GLOBAL_DISPLAY_SCALE] ?: DEFAULT_GLOBAL_DISPLAY_SCALE)
+            .coerceIn(MIN_GLOBAL_DISPLAY_SCALE, MAX_GLOBAL_DISPLAY_SCALE)
+    }
+
+    suspend fun saveGlobalDisplayScale(scale: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.GLOBAL_DISPLAY_SCALE] = scale
+                .coerceIn(MIN_GLOBAL_DISPLAY_SCALE, MAX_GLOBAL_DISPLAY_SCALE)
         }
     }
 
@@ -390,6 +433,16 @@ class StylePreferencesRepository(private val context: Context) {
         }
     }
 
+    val mvShowAgentLabelFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.MV_SHOW_AGENT_LABEL] ?: true
+    }
+
+    suspend fun saveMvShowAgentLabel(enabled: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_SHOW_AGENT_LABEL] = enabled
+        }
+    }
+
     val mvControlsAlwaysVisibleFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
         prefs[Keys.MV_CONTROLS_ALWAYS_VISIBLE] ?: true
     }
@@ -430,6 +483,18 @@ class StylePreferencesRepository(private val context: Context) {
     suspend fun saveMvFontSizeSp(sizeSp: Float) {
         context.styleDataStore.edit { prefs ->
             prefs[Keys.MV_FONT_SIZE_SP] = sizeSp
+                .coerceIn(MIN_MV_FONT_SIZE_SP, MAX_MV_FONT_SIZE_SP)
+        }
+    }
+
+    val mvTranslationFontSizeSpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_TRANSLATION_FONT_SIZE_SP] ?: DEFAULT_MV_TRANSLATION_FONT_SIZE_SP)
+            .coerceIn(MIN_MV_FONT_SIZE_SP, MAX_MV_FONT_SIZE_SP)
+    }
+
+    suspend fun saveMvTranslationFontSizeSp(sizeSp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_TRANSLATION_FONT_SIZE_SP] = sizeSp
                 .coerceIn(MIN_MV_FONT_SIZE_SP, MAX_MV_FONT_SIZE_SP)
         }
     }
@@ -579,6 +644,9 @@ class StylePreferencesRepository(private val context: Context) {
     }
 
     companion object {
+        const val MIN_GLOBAL_DISPLAY_SCALE = 0.5f
+        const val MAX_GLOBAL_DISPLAY_SCALE = 2.0f
+        const val DEFAULT_GLOBAL_DISPLAY_SCALE = 1.0f
         const val MIN_TOAST_FONT_SIZE_SP = 10f
         const val MAX_TOAST_FONT_SIZE_SP = 16f
         const val DEFAULT_TOAST_FONT_SIZE_SP = 12f
@@ -591,6 +659,7 @@ class StylePreferencesRepository(private val context: Context) {
         const val MIN_MV_FONT_SIZE_SP = 24f
         const val MAX_MV_FONT_SIZE_SP = 200f
         const val DEFAULT_MV_FONT_SIZE_SP = 42f
+        const val DEFAULT_MV_TRANSLATION_FONT_SIZE_SP = 24f
         const val MIN_MV_FONT_WEIGHT = 100
         const val MAX_MV_FONT_WEIGHT = 900
         const val DEFAULT_MV_FONT_WEIGHT = 600

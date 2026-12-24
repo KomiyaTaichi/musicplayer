@@ -5,6 +5,7 @@ import com.example.model.LyricSegment
 import com.example.model.TtmlDocument
 import com.example.model.TtmlMetadata
 import com.example.model.TtmlParseResult
+import com.example.model.applyArtistAlternatingAlignment
 
 /**
  * Parses LRC lyric variants into [TtmlDocument] so all downstream rendering, karaoke sweep,
@@ -20,12 +21,14 @@ object LrcParser {
     private val enhancedWordTagRegex = Regex("""<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>""")
     private val trailingBracketTagRegex = Regex("""\[(\d{1,2}:\d{2}(?:[.:]\d{1,3})?)]\s*$""")
     private val metaTagRegex = Regex("""^\[([a-zA-Z]+):([^]]*)]$""")
+    private val speakerPrefixRegex = Regex("""^(v\d+)\s*:\s*""", RegexOption.IGNORE_CASE)
 
     private data class TimedRawLine(
         val startMs: Long,
         val explicitEndMs: Long?,
         val rawBody: String,
         val inlineWordSegments: List<LyricSegment>? = null,
+        val agentId: String? = null,
     )
 
     fun looksLikeLrc(text: String): Boolean {
@@ -77,7 +80,14 @@ object LrcParser {
             }
 
             if (leadingTimes.isEmpty()) continue
-            val content = trimmed.substring(cursor)
+            val rawContent = trimmed.substring(cursor)
+            val speakerMatch = speakerPrefixRegex.find(rawContent.trimStart())
+            val lineAgentId = speakerMatch?.groupValues?.getOrNull(1)?.lowercase()
+            val content = if (speakerMatch != null) {
+                rawContent.trimStart().substring(speakerMatch.range.last + 1)
+            } else {
+                rawContent
+            }
 
             // Parse enhanced <mm:ss.xx> or inline [mm:ss.xx] word-by-word LRC tags
             val hasEnhancedAngleTags = enhancedWordTagRegex.containsMatchIn(content)
@@ -101,6 +111,7 @@ object LrcParser {
                         explicitEndMs = enhancedSegments?.lastOrNull()?.endMs,
                         rawBody = normalizedContent.trim(),
                         inlineWordSegments = enhancedSegments,
+                        agentId = lineAgentId,
                     )
                 )
             }
@@ -269,6 +280,7 @@ object LrcParser {
             }
 
             if (segments.any { !it.isWhitespace }) {
+                val agentId = item.agentId
                 finalLines.add(
                     LyricLine(
                         index = finalLines.size,
@@ -276,18 +288,22 @@ object LrcParser {
                         endMs = lineEnd,
                         segments = segments,
                         translation = translation?.takeIf { it.isNotBlank() },
+                        agentId = agentId,
+                        agentLabel = null,
+                        isCentered = agentId.equals("v1000", ignoreCase = true),
                         isWordTimed = !item.inlineWordSegments.isNullOrEmpty(),
                     )
                 )
             }
         }
 
+        val alignedLines = applyArtistAlternatingAlignment(finalLines)
         return TtmlParseResult.Success(
             TtmlDocument(
                 metadata = metadata.copy(
-                    durationMs = finalLines.maxOfOrNull { it.endMs } ?: fallbackDurationMs.takeIf { it > 0 },
+                    durationMs = alignedLines.maxOfOrNull { it.endMs } ?: fallbackDurationMs.takeIf { it > 0 },
                 ),
-                lines = finalLines,
+                lines = alignedLines,
                 rawXml = rawText,
             )
         )

@@ -101,6 +101,14 @@
     <string name="about_github_label">GitHub Repository</string>
     <string name="about_github_url">https://github.com/KomiyaTaichi/musicplayer</string>
     <string name="settings_toast_title">Toast Style</string>
+    <string name="settings_orientation_title">Screen orientation</string>
+    <string name="orientation_system">Follow system</string>
+    <string name="orientation_landscape">Landscape (sensor flip only)</string>
+    <string name="orientation_portrait">Portrait</string>
+    <string name="settings_display_scale_title">Global display scale</string>
+    <string name="settings_display_scale_desc">Scale UI and text proportionally (default is 1, range 0.5–2; applied on release)</string>
+    <string name="settings_display_scale_value">%1$s×</string>
+    <string name="settings_display_scale_reset">Reset to 1</string>
     <string name="settings_toast_font_size">Toast font size</string>
     <string name="settings_toast_duration">Display duration</string>
     <string name="settings_toast_duration_value">%1$d s</string>
@@ -123,6 +131,8 @@
     <string name="mv_setting_ruby_desc">Show furigana/zhuyin/pinyin above lyrics</string>
     <string name="mv_setting_translation">Translation</string>
     <string name="mv_setting_translation_desc">Show translation below the lyric line</string>
+    <string name="mv_setting_agent_label">Vocalist labels</string>
+    <string name="mv_setting_agent_label_desc">Show TTML singer name(s) in small text above the line</string>
     <string name="mv_setting_controls_always">Always show controls</string>
     <string name="mv_setting_controls_always_desc">When off, fades out after inactivity; tap screen to show</string>
     <string name="mv_setting_controls_timeout">Display duration</string>
@@ -131,6 +141,7 @@
     <string name="mv_setting_dynamic_bg_desc">Enable sweeping stage beams, soft waves, and depth particles</string>
     <string name="mv_setting_font_size">Font size</string>
     <string name="mv_setting_font_size_value">%1$d sp</string>
+    <string name="mv_setting_translation_font_size">Translation font size</string>
     <string name="mv_setting_font_weight">Font weight</string>
     <string name="mv_setting_ruby_spacing">Ruby spacing</string>
     <string name="mv_setting_ruby_spacing_value">%1$d dp</string>
@@ -214,6 +225,7 @@
     <string name="style_copy_full_to_mini">Copy current lyrics page style as starting point</string>
     <string name="style_active_line_pos">Active line position</string>
     <string name="style_font_size">Font size</string>
+    <string name="style_translation_font_size">Translation font size</string>
     <string name="style_font_weight">Font weight</string>
     <string name="style_ruby_ratio">Ruby ratio</string>
     <string name="style_ruby_spacing">Ruby spacing</string>
@@ -226,6 +238,7 @@
     <string name="style_align_start">Left</string>
     <string name="style_align_center">Center</string>
     <string name="style_show_song_part">Show TTML section labels</string>
+    <string name="style_show_agent_label">Show vocalist labels</string>
     <string name="style_show_ruby">Show ruby</string>
     <string name="style_show_translation">Show translation</string>
     <string name="style_show_romanization">Show romanization / pinyin</string>

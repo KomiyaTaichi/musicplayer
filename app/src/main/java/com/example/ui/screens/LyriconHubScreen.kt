@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Bolt
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Sync
@@ -54,7 +56,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,12 +80,14 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppLanguage
+import com.example.data.StylePreferencesRepository
 import com.example.model.AudioDecoderMode
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
 import com.example.model.LyriconConnectionState
 import com.example.model.LyriconStatus
+import com.example.model.ScreenOrientationMode
 import com.example.model.ThemeMode
 import com.example.parser.SameFolderTtmlFinder
 import com.example.ui.FolderScanProgress
@@ -97,6 +108,10 @@ fun LyriconHubScreen(
     resolvedPalette: LyricThemePalette? = null,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onSelectThemeMode: (ThemeMode) -> Unit = {},
+    screenOrientationMode: ScreenOrientationMode = ScreenOrientationMode.SYSTEM,
+    onSelectScreenOrientationMode: (ScreenOrientationMode) -> Unit = {},
+    globalDisplayScale: Float = StylePreferencesRepository.DEFAULT_GLOBAL_DISPLAY_SCALE,
+    onUpdateGlobalDisplayScale: (Float) -> Unit = {},
     appLanguage: AppLanguage = AppLanguage.SYSTEM,
     onSelectAppLanguage: (AppLanguage) -> Unit = {},
     audioDecoderMode: AudioDecoderMode = AudioDecoderMode.HARDWARE,
@@ -400,6 +415,130 @@ fun LyriconHubScreen(
                             style = MaterialTheme.typography.bodyLarge,
                             color = onSurface,
                         )
+                    }
+                }
+                HorizontalDivider(color = dividerColor)
+                Row(
+                    modifier = Modifier.padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.ScreenRotation, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    Text(stringResource(R.string.settings_orientation_title), style = MaterialTheme.typography.titleMedium, color = onSurface)
+                }
+                val orientationOptions = listOf(
+                    ScreenOrientationMode.SYSTEM to R.string.orientation_system,
+                    ScreenOrientationMode.LANDSCAPE to R.string.orientation_landscape,
+                    ScreenOrientationMode.PORTRAIT to R.string.orientation_portrait,
+                )
+                orientationOptions.forEach { (mode, labelRes) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onSelectScreenOrientationMode(mode) }
+                            .padding(horizontal = 4.dp)
+                            .testTag("orientation_option_${mode.name.lowercase()}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RadioButton(
+                            selected = screenOrientationMode == mode,
+                            onClick = { onSelectScreenOrientationMode(mode) },
+                        )
+                        Text(
+                            text = stringResource(labelRes),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = onSurface,
+                        )
+                    }
+                }
+                HorizontalDivider(color = dividerColor)
+                val minScale = StylePreferencesRepository.MIN_GLOBAL_DISPLAY_SCALE
+                val maxScale = StylePreferencesRepository.MAX_GLOBAL_DISPLAY_SCALE
+                val defaultScale = StylePreferencesRepository.DEFAULT_GLOBAL_DISPLAY_SCALE
+                var draftScale by remember {
+                    mutableFloatStateOf(globalDisplayScale.coerceIn(minScale, maxScale))
+                }
+                var isDraggingScale by remember { mutableStateOf(false) }
+                LaunchedEffect(globalDisplayScale, isDraggingScale) {
+                    if (!isDraggingScale) {
+                        draftScale = globalDisplayScale.coerceIn(minScale, maxScale)
+                    }
+                }
+                val snappedDraftScale = ((draftScale * 20f).roundToInt() / 20f).coerceIn(minScale, maxScale)
+                val formattedScale = remember(snappedDraftScale) {
+                    val raw = String.format(Locale.US, "%.2f", snappedDraftScale)
+                    raw.trimEnd('0').trimEnd('.')
+                }
+                Column(
+                    modifier = Modifier.padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.AspectRatio, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = stringResource(R.string.settings_display_scale_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = onSurface,
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.settings_display_scale_value, formattedScale),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = accent,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_display_scale_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Slider(
+                        value = snappedDraftScale,
+                        onValueChange = { value ->
+                            isDraggingScale = true
+                            draftScale = ((value * 20f).roundToInt() / 20f).coerceIn(minScale, maxScale)
+                        },
+                        onValueChangeFinished = {
+                            val committed = ((draftScale * 20f).roundToInt() / 20f).coerceIn(minScale, maxScale)
+                            isDraggingScale = false
+                            onUpdateGlobalDisplayScale(committed)
+                        },
+                        valueRange = minScale..maxScale,
+                        steps = 29,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_display_scale_slider"),
+                    )
+                    if (abs(globalDisplayScale - defaultScale) > 0.001f || abs(snappedDraftScale - defaultScale) > 0.001f) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    isDraggingScale = false
+                                    draftScale = defaultScale
+                                    onUpdateGlobalDisplayScale(defaultScale)
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_display_scale_reset_button"),
+                            ) {
+                                Text(stringResource(R.string.settings_display_scale_reset))
+                            }
+                        }
                     }
                 }
                 HorizontalDivider(color = dividerColor)

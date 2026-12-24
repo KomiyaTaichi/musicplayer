@@ -100,15 +100,18 @@ object TtmlParser {
                 frameRate = frameRate,
                 primaryAgentId = primaryAgentId,
                 groupAgentIds = groupAgentIds,
+                agents = metadata.agents,
                 itunesBundle = itunesBundle,
                 outLines = parsedLines,
             )
 
             val normalized = applyArtistAlternatingAlignment(
-                normalizeTimelines(parsedLines, metadata.durationMs ?: bodyDur),
+                lines = normalizeTimelines(parsedLines, metadata.durationMs ?: bodyDur),
+                primaryAgentId = primaryAgentId,
             )
             val finalMetadata = metadata.copy(
                 durationMs = metadata.durationMs ?: normalized.maxOfOrNull { it.endMs } ?: bodyDur,
+                primaryAgentId = primaryAgentId,
             )
 
             TtmlParseResult.Success(
@@ -206,6 +209,20 @@ object TtmlParser {
         if (tokens.size > 1) return true
         return tokens.any { it in groupAgentIds || it.equals("v1000", ignoreCase = true) }
     }
+
+    internal fun resolveAgentLabel(agentId: String?, agents: Map<String, String>): String? {
+        val raw = agentId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val tokens = raw.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return null
+        val names = tokens.mapNotNull { token ->
+            val resolved = agents[token]?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            if (GENERIC_AGENT_ID_REGEX.matches(resolved)) return@mapNotNull null
+            resolved
+        }.distinct()
+        return names.takeIf { it.isNotEmpty() }?.joinToString("/")
+    }
+
+    private val GENERIC_AGENT_ID_REGEX = Regex("""(?i)^v\d+$""")
 
     private val CHORUS_AGENT_NAME_REGEX = Regex(
         """(?i)(\b(chorus|unison|ensemble|all|both|together|group)\b|合唱|全員|全員合唱|齐唱|合聲)""",
@@ -363,6 +380,7 @@ object TtmlParser {
         frameRate: Double,
         primaryAgentId: String?,
         groupAgentIds: Set<String>,
+        agents: Map<String, String>,
         itunesBundle: ITunesMetadataBundle,
         outLines: MutableList<LyricLine>,
     ) {
@@ -389,6 +407,7 @@ object TtmlParser {
                         frameRate = frameRate,
                         primaryAgentId = primaryAgentId,
                         groupAgentIds = groupAgentIds,
+                        agents = agents,
                         itunesBundle = itunesBundle,
                         outLines = outLines,
                     )
@@ -405,6 +424,7 @@ object TtmlParser {
                         frameRate = frameRate,
                         primaryAgentId = primaryAgentId,
                         groupAgentIds = groupAgentIds,
+                        agents = agents,
                         itunesBundle = itunesBundle,
                     )
                     if (line != null && (line.segments.isNotEmpty() || line.plainText.isNotBlank())) {
@@ -445,6 +465,7 @@ object TtmlParser {
         frameRate: Double,
         primaryAgentId: String?,
         groupAgentIds: Set<String>,
+        agents: Map<String, String>,
         itunesBundle: ITunesMetadataBundle,
     ): LyricLine? {
         val beginMs = TtmlTimeParser.parseToMillis(attrAny(p, "begin"), tickRate, frameRate) ?: inheritedBeginMs
@@ -454,6 +475,7 @@ object TtmlParser {
 
         val itunesKey = attrAny(p, "key")?.trim()
         val agentId = attrAny(p, "agent")
+        val agentLabel = resolveAgentLabel(agentId, agents)
         val songPart = attrAny(p, "songPart") ?: inheritedSongPart
         val isCentered = isChorusAgentRef(agentId, groupAgentIds)
         val isRightAligned = !isCentered && primaryAgentId != null && agentId != null && agentId != primaryAgentId
@@ -524,6 +546,7 @@ object TtmlParser {
             romanization = finalRomanization,
             songPart = songPart?.trim()?.takeIf { it.isNotEmpty() },
             agentId = agentId,
+            agentLabel = agentLabel,
             isRightAligned = isRightAligned,
             isCentered = isCentered,
             isBackground = isBackgroundLine,

@@ -197,6 +197,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = ThemeMode.SYSTEM,
     )
 
+    val screenOrientationMode: StateFlow<com.example.model.ScreenOrientationMode> =
+        styleRepository.screenOrientationModeFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = com.example.model.ScreenOrientationMode.SYSTEM,
+        )
+
+    val globalDisplayScale: StateFlow<Float> =
+        styleRepository.globalDisplayScaleFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = StylePreferencesRepository.DEFAULT_GLOBAL_DISPLAY_SCALE,
+        )
+
     private val _appLanguage = MutableStateFlow(
         com.example.data.AppLanguageManager.getSavedLanguage(application)
     )
@@ -232,6 +246,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = true,
     )
 
+    val mvShowAgentLabel: StateFlow<Boolean> = styleRepository.mvShowAgentLabelFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = true,
+    )
+
     val mvControlsAlwaysVisible: StateFlow<Boolean> = styleRepository.mvControlsAlwaysVisibleFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -254,6 +274,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = StylePreferencesRepository.DEFAULT_MV_FONT_SIZE_SP,
+    )
+
+    val mvTranslationFontSizeSp: StateFlow<Float> = styleRepository.mvTranslationFontSizeSpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_TRANSLATION_FONT_SIZE_SP,
     )
 
     val mvFontWeight: StateFlow<Int> = styleRepository.mvFontWeightFlow.stateIn(
@@ -990,6 +1016,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun updateScreenOrientationMode(mode: com.example.model.ScreenOrientationMode) {
+        viewModelScope.launch {
+            styleRepository.saveScreenOrientationMode(mode)
+        }
+    }
+
+    fun updateGlobalDisplayScale(scale: Float) {
+        val clamped = scale.coerceIn(
+            StylePreferencesRepository.MIN_GLOBAL_DISPLAY_SCALE,
+            StylePreferencesRepository.MAX_GLOBAL_DISPLAY_SCALE,
+        )
+        viewModelScope.launch {
+            styleRepository.saveGlobalDisplayScale(clamped)
+        }
+    }
+
     fun updateAppLanguage(language: com.example.data.AppLanguage) {
         com.example.data.AppLanguageManager.saveLanguage(getApplication(), language)
         _appLanguage.value = language
@@ -1203,6 +1245,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun updateMvShowAgentLabel(enabled: Boolean) {
+        viewModelScope.launch {
+            styleRepository.saveMvShowAgentLabel(enabled)
+        }
+    }
+
     fun updateMvControlsAlwaysVisible(enabled: Boolean) {
         viewModelScope.launch {
             styleRepository.saveMvControlsAlwaysVisible(enabled)
@@ -1224,6 +1272,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateMvFontSizeSp(sizeSp: Float) {
         viewModelScope.launch {
             styleRepository.saveMvFontSizeSp(sizeSp)
+        }
+    }
+
+    fun updateMvTranslationFontSizeSp(sizeSp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveMvTranslationFontSizeSp(sizeSp)
         }
     }
 

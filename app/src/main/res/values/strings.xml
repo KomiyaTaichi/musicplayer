@@ -101,6 +101,14 @@
     <string name="about_github_label">GitHub 專案位址</string>
     <string name="about_github_url">https://github.com/KomiyaTaichi/musicplayer</string>
     <string name="settings_toast_title">快顯提示樣式</string>
+    <string name="settings_orientation_title">螢幕方向</string>
+    <string name="orientation_system">跟隨系統</string>
+    <string name="orientation_landscape">橫向螢幕（僅橫向重力翻轉）</string>
+    <string name="orientation_portrait">縱向螢幕</string>
+    <string name="settings_display_scale_title">全局顯示大小</string>
+    <string name="settings_display_scale_desc">等比縮放介面與文字（原始大小計為 1，範圍 0.5–2；放開滑桿後套用）</string>
+    <string name="settings_display_scale_value">%1$s×</string>
+    <string name="settings_display_scale_reset">重設為 1</string>
     <string name="settings_toast_font_size">提示字體大小</string>
     <string name="settings_toast_duration">顯示時間</string>
     <string name="settings_toast_duration_value">%1$d 秒</string>
@@ -123,6 +131,8 @@
     <string name="mv_setting_ruby_desc">在歌詞上方顯示注音／假名／拼音</string>
     <string name="mv_setting_translation">翻譯</string>
     <string name="mv_setting_translation_desc">在原文下方顯示譯文</string>
+    <string name="mv_setting_agent_label">演唱藝術家標識</string>
+    <string name="mv_setting_agent_label_desc">TTML 附帶演唱藝術家時在歌詞上方以小字標示</string>
     <string name="mv_setting_controls_always">播放控制常顯</string>
     <string name="mv_setting_controls_always_desc">關閉後無操作自動淡出，輕點畫面喚出</string>
     <string name="mv_setting_controls_timeout">顯示時間</string>
@@ -131,6 +141,7 @@
     <string name="mv_setting_dynamic_bg_desc">開啟流光舞台光束、柔波與景深微粒動畫</string>
     <string name="mv_setting_font_size">字體大小</string>
     <string name="mv_setting_font_size_value">%1$d sp</string>
+    <string name="mv_setting_translation_font_size">翻譯字體大小</string>
     <string name="mv_setting_font_weight">字體粗細</string>
     <string name="mv_setting_ruby_spacing">注音與原文間距</string>
     <string name="mv_setting_ruby_spacing_value">%1$d dp</string>
@@ -214,6 +225,7 @@
     <string name="style_copy_full_to_mini">從歌詞頁複製目前參數作為起點</string>
     <string name="style_active_line_pos">當前行位置</string>
     <string name="style_font_size">字體大小</string>
+    <string name="style_translation_font_size">翻譯字體大小</string>
     <string name="style_font_weight">字體粗細</string>
     <string name="style_ruby_ratio">注音比例</string>
     <string name="style_ruby_spacing">注音與原文間距</string>
@@ -226,6 +238,7 @@
     <string name="style_align_start">靠左</string>
     <string name="style_align_center">置中</string>
     <string name="style_show_song_part">顯示 TTML 段落注釋</string>
+    <string name="style_show_agent_label">顯示演唱藝術家標識</string>
     <string name="style_show_ruby">顯示注音</string>
     <string name="style_show_translation">顯示翻譯</string>
     <string name="style_show_romanization">顯示羅馬字 / 拼音副行</string>

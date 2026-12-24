@@ -367,6 +367,8 @@ fun MvKineticLyricLine(
     showRuby: Boolean,
     showTranslation: Boolean,
     palette: LyricThemePalette,
+    showAgentLabel: Boolean = true,
+    translationFontSizeSp: Float = 24f,
     fontWeight: Int = 600,
     isDarkTheme: Boolean = true,
     effectStyle: MvLyricEffectStyle = MvLyricEffectStyle.LUMINOUS_UNFOLD,
@@ -716,6 +718,27 @@ fun MvKineticLyricLine(
                 .padding(horizontal = kineticMarginDp.dp),
             horizontalAlignment = horizontalAlignment,
         ) {
+            val vocalistLabel = line.agentLabel?.takeIf { it.isNotBlank() }
+            if (showAgentLabel && vocalistLabel != null) {
+                Text(
+                    text = vocalistLabel,
+                    fontSize = (effectiveBaseSp * 0.28f).coerceIn(11f, 20f).sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.6.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = lineTextAlign,
+                    color = softTint.copy(alpha = if (isFadingBetweenLines) 0.44f else 0.82f),
+                    style = TextStyle(
+                        shadow = Shadow(
+                            color = dropShadowColor,
+                            offset = Offset(0f, 1.5f),
+                            blurRadius = 8f,
+                        ),
+                    ),
+                    modifier = Modifier.padding(bottom = (6.dp * animatedScale).coerceAtLeast(3.dp)),
+                )
+            }
             SpacePreferredWrapLayout(
                 horizontalAlignment = horizontalAlignment,
                 rowSpacing = ((if (lineHasRuby) 11.dp else 8.dp) * animatedScale).coerceAtLeast(5.dp),
@@ -866,16 +889,17 @@ fun MvKineticLyricLine(
             val translation = line.distinctTranslation
             if (showTranslation && translation != null) {
                 Spacer(modifier = Modifier.height((14.dp * animatedScale).coerceAtLeast(8.dp)))
-                val transSp = (effectiveBaseSp * 0.46f).coerceIn(13f, 34f)
+                val transSp = (translationFontSizeSp * animatedScale).coerceIn(10f, 200f)
                 Text(
                     text = translation,
                     textAlign = lineTextAlign,
-                    maxLines = 2,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
                         color = (if (isDarkTheme) Color(0xFFEFF2F9) else Color(0xFF1E263A))
                             .copy(alpha = if (isFadingBetweenLines) 0.40f else 0.78f),
                         fontSize = transSp.sp,
-                        lineHeight = (transSp * 1.42f).sp,
+                        lineHeight = (transSp * 1.35f).sp,
                         fontWeight = FontWeight.Normal,
                         letterSpacing = 0.6.sp,
                         shadow = Shadow(
@@ -903,6 +927,8 @@ fun MvUpcomingLinePreview(
     showRuby: Boolean,
     showTranslation: Boolean,
     remainingSec: Int,
+    showAgentLabel: Boolean = true,
+    translationFontSizeSp: Float = 24f,
     isDarkTheme: Boolean = true,
     rubyPosition: RubyPosition = RubyPosition.OVER,
     rubySpacingDp: Float = 0f,
@@ -974,6 +1000,21 @@ fun MvUpcomingLinePreview(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = horizontalAlignment,
         ) {
+            val vocalistLabel = line.agentLabel?.takeIf { it.isNotBlank() }
+            if (showAgentLabel && vocalistLabel != null) {
+                Text(
+                    text = vocalistLabel,
+                    fontSize = (effectiveSp * 0.34f).coerceIn(10f, 18f).sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.4.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = previewTextAlign,
+                    color = inkBase.copy(alpha = (animatedAlpha * 0.72f).coerceIn(0f, 0.6f)),
+                    style = TextStyle(shadow = previewShadow),
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
             SpacePreferredWrapLayout(
                 horizontalAlignment = horizontalAlignment,
                 rowSpacing = 4.dp,
@@ -1060,6 +1101,7 @@ fun MvUpcomingLinePreview(
             val translation = line.distinctTranslation
             if (showTranslation && translation != null) {
                 Spacer(modifier = Modifier.height(6.dp))
+                val previewTransSp = (translationFontSizeSp * 0.62f).coerceIn(11f, 120f)
                 Text(
                     text = translation,
                     textAlign = previewTextAlign,
@@ -1067,7 +1109,8 @@ fun MvUpcomingLinePreview(
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
                         color = inkBase.copy(alpha = (animatedAlpha * 0.72f).coerceIn(0f, 0.6f)),
-                        fontSize = (effectiveSp * 0.50f).coerceIn(11f, 24f).sp,
+                        fontSize = previewTransSp.sp,
+                        lineHeight = (previewTransSp * 1.35f).sp,
                         fontWeight = FontWeight.Normal,
                         letterSpacing = 0.4.sp,
                         shadow = previewShadow,

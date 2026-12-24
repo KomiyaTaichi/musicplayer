@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,14 +10,20 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.Coil
 import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.example.data.AppLanguageManager
+import com.example.data.StylePreferencesRepository
+import com.example.model.ScreenOrientationMode
 import com.example.model.ThemeMode
 import com.example.ui.PlayerViewModel
 import com.example.ui.YunmuApp
@@ -40,11 +47,21 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val themeMode by playerViewModel.themeMode.collectAsStateWithLifecycle()
+            val screenOrientationMode by playerViewModel.screenOrientationMode.collectAsStateWithLifecycle()
+            val globalDisplayScale by playerViewModel.globalDisplayScale.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
             val useDarkTheme = when (themeMode) {
                 ThemeMode.SYSTEM -> systemDark
                 ThemeMode.DARK -> true
                 ThemeMode.LIGHT -> false
+            }
+
+            LaunchedEffect(screenOrientationMode) {
+                requestedOrientation = when (screenOrientationMode) {
+                    ScreenOrientationMode.SYSTEM -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    ScreenOrientationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    ScreenOrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
             }
 
             LaunchedEffect(useDarkTheme) {
@@ -63,8 +80,22 @@ class MainActivity : ComponentActivity() {
                 playerViewModel.markStartupComplete()
             }
 
-            YunmuTheme(darkTheme = useDarkTheme) {
-                YunmuApp(viewModel = playerViewModel)
+            val baseDensity = LocalDensity.current
+            val clampedScale = globalDisplayScale.coerceIn(
+                StylePreferencesRepository.MIN_GLOBAL_DISPLAY_SCALE,
+                StylePreferencesRepository.MAX_GLOBAL_DISPLAY_SCALE,
+            )
+            val scaledDensity = remember(baseDensity, clampedScale) {
+                Density(
+                    density = baseDensity.density * clampedScale,
+                    fontScale = baseDensity.fontScale,
+                )
+            }
+
+            CompositionLocalProvider(LocalDensity provides scaledDensity) {
+                YunmuTheme(darkTheme = useDarkTheme) {
+                    YunmuApp(viewModel = playerViewModel)
+                }
             }
         }
     }

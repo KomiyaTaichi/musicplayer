@@ -175,10 +175,12 @@ fun MvSubtitleScreen(
     glowIntensity: Float,
     showRuby: Boolean,
     showTranslation: Boolean,
+    showAgentLabel: Boolean = true,
     dynamicBackgroundEnabled: Boolean,
     backgroundStyle: MvBackgroundStyle,
     useCoverAsBg: Boolean,
     mvFontSizeSp: Float,
+    mvTranslationFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_TRANSLATION_FONT_SIZE_SP,
     mvFontWeight: Int,
     mvRubySpacingDp: Float,
     trackInfoScale: Float,
@@ -188,10 +190,12 @@ fun MvSubtitleScreen(
     controlsTimeoutSec: Int,
     onToggleShowRuby: (Boolean) -> Unit,
     onToggleShowTranslation: (Boolean) -> Unit,
+    onToggleShowAgentLabel: (Boolean) -> Unit = {},
     onToggleDynamicBackground: (Boolean) -> Unit,
     onSelectBackgroundStyle: (MvBackgroundStyle) -> Unit,
     onToggleUseCoverAsBg: (Boolean) -> Unit,
     onUpdateMvFontSizeSp: (Float) -> Unit,
+    onUpdateMvTranslationFontSizeSp: (Float) -> Unit = {},
     onUpdateMvFontWeight: (Int) -> Unit,
     onUpdateMvRubySpacingDp: (Float) -> Unit,
     onUpdateTrackInfoScale: (Float) -> Unit,
@@ -470,7 +474,9 @@ fun MvSubtitleScreen(
             rubyPosition = rubyPosition,
             showRuby = showRuby,
             showTranslation = showTranslation,
+            showAgentLabel = showAgentLabel,
             mvFontSizeSp = mvFontSizeSp,
+            mvTranslationFontSizeSp = mvTranslationFontSizeSp,
             mvFontWeight = mvFontWeight,
             mvRubySpacingDp = mvRubySpacingDp,
             effectStyle = lyricEffectStyle,
@@ -585,10 +591,12 @@ fun MvSubtitleScreen(
             MvSettingsCard(
                 showRuby = showRuby,
                 showTranslation = showTranslation,
+                showAgentLabel = showAgentLabel,
                 useCoverAsBg = useCoverAsBg,
                 dynamicBackgroundEnabled = dynamicBackgroundEnabled,
                 backgroundStyle = backgroundStyle,
                 mvFontSizeSp = mvFontSizeSp,
+                mvTranslationFontSizeSp = mvTranslationFontSizeSp,
                 mvFontWeight = mvFontWeight,
                 mvRubySpacingDp = mvRubySpacingDp,
                 trackInfoScale = trackInfoScale,
@@ -607,6 +615,10 @@ fun MvSubtitleScreen(
                     onToggleShowTranslation(it)
                     interactionToken++
                 },
+                onToggleShowAgentLabel = {
+                    onToggleShowAgentLabel(it)
+                    interactionToken++
+                },
                 onToggleUseCoverAsBg = {
                     onToggleUseCoverAsBg(it)
                     interactionToken++
@@ -621,6 +633,10 @@ fun MvSubtitleScreen(
                 },
                 onUpdateMvFontSizeSp = {
                     onUpdateMvFontSizeSp(it)
+                    interactionToken++
+                },
+                onUpdateMvTranslationFontSizeSp = {
+                    onUpdateMvTranslationFontSizeSp(it)
                     interactionToken++
                 },
                 onUpdateMvFontWeight = {
@@ -865,7 +881,9 @@ private fun MvLiveLyricStage(
     rubyPosition: RubyPosition,
     showRuby: Boolean,
     showTranslation: Boolean,
+    showAgentLabel: Boolean,
     mvFontSizeSp: Float,
+    mvTranslationFontSizeSp: Float,
     mvFontWeight: Int,
     mvRubySpacingDp: Float,
     effectStyle: MvLyricEffectStyle,
@@ -897,7 +915,7 @@ private fun MvLiveLyricStage(
     }
 
     val alignedDocument = remember(document) {
-        document.copy(lines = applyArtistAlternatingAlignment(document.lines))
+        document.copy(lines = applyArtistAlternatingAlignment(document.lines, document.metadata.primaryAgentId))
     }
     val hasMultipleSoloArtists = remember(alignedDocument) {
         alignedDocument.hasMultipleSoloArtists
@@ -1060,6 +1078,8 @@ private fun MvLiveLyricStage(
                             fontWeight = mvFontWeight,
                             showRuby = showRuby,
                             showTranslation = showTranslation,
+                            showAgentLabel = showAgentLabel,
+                            translationFontSizeSp = mvTranslationFontSizeSp,
                             remainingSec = gap.remainingSeconds(livePos),
                             isDarkTheme = isDarkTheme,
                             rubyPosition = rubyPosition,
@@ -1153,6 +1173,8 @@ private fun MvLiveLyricStage(
                     heroFontSp = heroFontSp,
                     showRuby = showRuby,
                     showTranslation = showTranslation,
+                    showAgentLabel = showAgentLabel,
+                    translationFontSizeSp = mvTranslationFontSizeSp,
                     palette = palette,
                     fontWeight = mvFontWeight,
                     isDarkTheme = isDarkTheme,
@@ -1218,6 +1240,8 @@ private fun MvStageAnimatedLineSlot(
     heroFontSp: Float,
     showRuby: Boolean,
     showTranslation: Boolean,
+    showAgentLabel: Boolean,
+    translationFontSizeSp: Float,
     palette: LyricThemePalette,
     fontWeight: Int,
     isDarkTheme: Boolean,
@@ -1295,6 +1319,8 @@ private fun MvStageAnimatedLineSlot(
             overlapScale = 1.0f,
             showRuby = showRuby,
             showTranslation = showTranslation,
+            showAgentLabel = showAgentLabel,
+            translationFontSizeSp = translationFontSizeSp,
             palette = palette,
             fontWeight = fontWeight,
             isDarkTheme = isDarkTheme,
@@ -1384,10 +1410,12 @@ private fun MvInterludeCountdown(
 private fun MvSettingsCard(
     showRuby: Boolean,
     showTranslation: Boolean,
+    showAgentLabel: Boolean,
     useCoverAsBg: Boolean,
     dynamicBackgroundEnabled: Boolean,
     backgroundStyle: MvBackgroundStyle,
     mvFontSizeSp: Float,
+    mvTranslationFontSizeSp: Float,
     mvFontWeight: Int,
     mvRubySpacingDp: Float,
     trackInfoScale: Float,
@@ -1400,10 +1428,12 @@ private fun MvSettingsCard(
     isDarkTheme: Boolean,
     onToggleShowRuby: (Boolean) -> Unit,
     onToggleShowTranslation: (Boolean) -> Unit,
+    onToggleShowAgentLabel: (Boolean) -> Unit,
     onToggleUseCoverAsBg: (Boolean) -> Unit,
     onToggleDynamicBackground: (Boolean) -> Unit,
     onSelectBackgroundStyle: (MvBackgroundStyle) -> Unit,
     onUpdateMvFontSizeSp: (Float) -> Unit,
+    onUpdateMvTranslationFontSizeSp: (Float) -> Unit,
     onUpdateMvFontWeight: (Int) -> Unit,
     onUpdateMvRubySpacingDp: (Float) -> Unit,
     onUpdateTrackInfoScale: (Float) -> Unit,
@@ -1462,6 +1492,16 @@ private fun MvSettingsCard(
                 isDarkTheme = isDarkTheme,
                 onCheckedChange = onToggleShowTranslation,
                 testTag = "mv_setting_translation_switch",
+            )
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+            MvSettingToggleRow(
+                title = stringResource(R.string.mv_setting_agent_label),
+                subtitle = stringResource(R.string.mv_setting_agent_label_desc),
+                checked = showAgentLabel,
+                accentColor = accentColor,
+                isDarkTheme = isDarkTheme,
+                onCheckedChange = onToggleShowAgentLabel,
+                testTag = "mv_setting_agent_label_switch",
             )
             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
             // Always-visible background style gallery (18 styles)
@@ -1705,6 +1745,49 @@ private fun MvSettingsCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("mv_setting_font_size_slider"),
+                )
+            }
+
+            // Translation font size slider (same range as MV main font size)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp, bottom = 2.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.mv_setting_translation_font_size),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = ink.copy(alpha = 0.88f),
+                    )
+                    Text(
+                        text = stringResource(R.string.mv_setting_font_size_value, mvTranslationFontSizeSp.roundToInt()),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = accentColor,
+                    )
+                }
+                Slider(
+                    value = mvTranslationFontSizeSp.coerceIn(
+                        StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
+                        StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                    ),
+                    onValueChange = { onUpdateMvTranslationFontSizeSp(it.roundToInt().toFloat()) },
+                    valueRange = StylePreferencesRepository.MIN_MV_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                    colors = SliderDefaults.colors(
+                        thumbColor = if (isDarkTheme) Color.White else accentColor,
+                        activeTrackColor = accentColor,
+                        inactiveTrackColor = ink.copy(alpha = 0.20f),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("mv_setting_translation_font_size_slider"),
                 )
             }
 

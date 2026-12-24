@@ -271,12 +271,12 @@ class TtmlParserTest {
         assertTrue(!lines[2].isCentered && lines[2].isRightAligned)
         // C -> Left (switched from B)
         assertTrue(!lines[3].isCentered && !lines[3].isRightAligned)
-        // A -> Right (switched from C)
-        assertTrue(!lines[4].isCentered && lines[4].isRightAligned)
+        // A -> Left (locked primary artist)
+        assertTrue(!lines[4].isCentered && !lines[4].isRightAligned)
         // Chorus -> Centered
         assertTrue(lines[5].isCentered && !lines[5].isRightAligned)
-        // B -> Left (switched from last solo A)
-        assertTrue(!lines[6].isCentered && !lines[6].isRightAligned)
+        // B -> Right (switched from last solo A on Left)
+        assertTrue(!lines[6].isCentered && lines[6].isRightAligned)
     }
 
     @Test
@@ -306,5 +306,68 @@ class TtmlParserTest {
         assertTrue(lines[0].hasWordTiming)
         assertEquals("星", lines[1].plainText)
         assertTrue(lines[1].hasWordTiming)
+    }
+
+    @Test
+    fun parseAgentLabels_joinsMultipleWithSlashAndSuppressesGenericIds() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name type="full">Artist A</ttm:name></ttm:agent>
+                  <ttm:agent type="person" xml:id="v2"><ttm:name type="full">Artist B</ttm:name></ttm:agent>
+                  <ttm:agent type="person" xml:id="v3"></ttm:agent>
+                </metadata>
+              </head>
+              <body>
+                <div>
+                  <p begin="00:01.000" end="00:03.000" ttm:agent="v1">Solo A</p>
+                  <p begin="00:03.000" end="00:05.000" ttm:agent="v1 v2">Duet AB</p>
+                  <p begin="00:05.000" end="00:07.000" ttm:agent="v3">Unnamed</p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val result = TtmlParser.parse(xml)
+        assertTrue(result is TtmlParseResult.Success)
+        val lines = (result as TtmlParseResult.Success).document.lines
+        assertEquals(3, lines.size)
+        assertEquals("Artist A", lines[0].agentLabel)
+        assertEquals("Artist A/Artist B", lines[1].agentLabel)
+        assertTrue(lines[1].isCentered)
+        assertEquals(null, lines[2].agentLabel)
+    }
+
+    @Test
+    fun parseUnnamedAgents_alternatesWithoutLockingPrimaryLeft() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"></ttm:agent>
+                  <ttm:agent type="person" xml:id="v2"></ttm:agent>
+                  <ttm:agent type="person" xml:id="v3"></ttm:agent>
+                </metadata>
+              </head>
+              <body>
+                <div>
+                  <p begin="00:00.000" end="00:02.000" ttm:agent="v1">L1</p>
+                  <p begin="00:02.000" end="00:04.000" ttm:agent="v2">L2</p>
+                  <p begin="00:04.000" end="00:06.000" ttm:agent="v3">L3</p>
+                  <p begin="00:06.000" end="00:08.000" ttm:agent="v1">L4</p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val result = TtmlParser.parse(xml)
+        assertTrue(result is TtmlParseResult.Success)
+        val lines = (result as TtmlParseResult.Success).document.lines
+        assertEquals(4, lines.size)
+        assertTrue(lines.all { it.agentLabel == null })
+        // Pure alternating without artist name annotations: L -> R -> L -> R
+        assertTrue(!lines[0].isRightAligned)
+        assertTrue(lines[1].isRightAligned)
+        assertTrue(!lines[2].isRightAligned)
+        assertTrue(lines[3].isRightAligned)
     }
 }

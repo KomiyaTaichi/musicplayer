@@ -125,7 +125,9 @@ fun DynamicLyricsView(
     }
 
     val effectiveConfig = styleConfig
-    val alignedLines = remember(document.lines) { applyArtistAlternatingAlignment(document.lines) }
+    val alignedLines = remember(document.lines, document.metadata.primaryAgentId) {
+        applyArtistAlternatingAlignment(document.lines, document.metadata.primaryAgentId)
+    }
     val hasMultipleSoloArtists = remember(alignedLines) {
         var firstAgent: String? = null
         var multi = false
@@ -196,7 +198,7 @@ fun DynamicLyricsView(
                         effectiveFontSizeSp = effectiveConfig.fontSizeSp,
                     )
             } else 0f) +
-            (if (effectiveConfig.showTranslation) effectiveConfig.fontSizeSp * 0.65f else 0f) +
+            (if (effectiveConfig.showTranslation) effectiveConfig.translationFontSizeSp * 1.38f else 0f) +
             effectiveConfig.lineSpacingDp
 
         BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -448,6 +450,20 @@ fun DynamicLyricsView(
                                 color = palette.activeStart,
                             )
                         }
+                    }
+
+                    val vocalistLabel = line.agentLabel?.takeIf { it.isNotBlank() }
+                    if (effectiveConfig.showAgentLabel && vocalistLabel != null) {
+                        Text(
+                            text = vocalistLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.activeStart.copy(alpha = if (isActive) 0.82f else 0.56f),
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .padding(bottom = 4.dp)
+                                .testTag(if (compactMode) "cover_lyric_agent_label_$index" else "lyric_agent_label_$index"),
+                        )
                     }
 
                     val linePositionMs = if (isActive && effectiveConfig.karaokeSweepEnabled && line.hasWordTiming) {

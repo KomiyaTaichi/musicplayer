@@ -686,13 +686,17 @@ fun RubyLyricLineContent(
             } else {
                 if (isActive) 0.92f else 0.72f
             }
+            val transSp = styleConfig.translationFontSizeSp.coerceIn(
+                com.example.model.LyricVisualStyle.MIN_MINI_FONT_SIZE_SP,
+                com.example.model.LyricVisualStyle.MAX_FONT_SIZE_SP,
+            )
             Spacer(modifier = Modifier.height(5.dp))
             Text(
                 text = displayTranslation,
                 textAlign = textAlign,
                 color = resolvedTranslationColor.copy(alpha = translationAlpha),
-                fontSize = (effectiveFontSizeSp * 0.58f).coerceIn(12f, 24f).sp,
-                lineHeight = (effectiveFontSizeSp * 0.80f).coerceIn(17f, 32f).sp,
+                fontSize = transSp.sp,
+                lineHeight = (transSp * 1.38f).sp,
                 fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
                 modifier = Modifier.fillMaxWidth(),
             )

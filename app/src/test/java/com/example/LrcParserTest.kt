@@ -291,4 +291,34 @@ class LrcParserTest {
             LyricFormatParser.detectLibraryBadgeLabel(id3Parsed.lyrics, com.example.model.TrackItem.LYRICS_SOURCE_EMBEDDED),
         )
     }
+
+    @Test
+    fun parseEnhancedWordLrc_v1v2MarkersAlignOnlyWithoutAgentLabel() {
+        val elrc = """
+            [00:01.00]v1:<00:01.00>First <00:01.50>line
+            [00:03.00]v2: <00:03.00>Second <00:03.50>line
+            [00:05.00]v1000:<00:05.00>Chorus
+        """.trimIndent()
+        val result = LyricFormatParser.parse(elrc)
+        assertTrue(result is TtmlParseResult.Success)
+        val lines = (result as TtmlParseResult.Success).document.lines
+        assertEquals(3, lines.size)
+
+        assertEquals("First line", lines[0].plainText)
+        assertEquals("v1", lines[0].agentId)
+        assertEquals(null, lines[0].agentLabel)
+        assertFalse(lines[0].isRightAligned)
+        assertFalse(lines[0].isCentered)
+
+        assertEquals("Second line", lines[1].plainText)
+        assertEquals("v2", lines[1].agentId)
+        assertEquals(null, lines[1].agentLabel)
+        assertTrue(lines[1].isRightAligned)
+        assertFalse(lines[1].isCentered)
+
+        assertEquals("Chorus", lines[2].plainText)
+        assertEquals("v1000", lines[2].agentId)
+        assertEquals(null, lines[2].agentLabel)
+        assertTrue(lines[2].isCentered)
+    }
 }

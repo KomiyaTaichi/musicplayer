@@ -15,6 +15,7 @@ data class PlayerStateCheckpoint(
     val destination: String = "PLAYER",
     val showingLyrics: Boolean = true,
     val fontSizeSp: Float = 26f,
+    val translationFontSizeSp: Float = LyricVisualStyle.DEFAULT_TRANSLATION_FONT_SIZE_SP,
     val fontWeight: Int = 600,
     val rubySizeRatio: Float = 0.44f,
     val rubySpacingDp: Float = 0f,
@@ -22,6 +23,7 @@ data class PlayerStateCheckpoint(
     val lineSpacingDp: Float = 26f,
     val glowIntensity: Float = 0.72f,
     val showSongPart: Boolean = true,
+    val showAgentLabel: Boolean = true,
     val showRuby: Boolean = true,
     val showTranslation: Boolean = true,
     val showRomanization: Boolean = false,
@@ -36,6 +38,7 @@ data class PlayerStateCheckpoint(
 ) {
     fun applyStyleOverrides(base: LyricStyleConfig): LyricStyleConfig = base.copy(
         fontSizeSp = fontSizeSp.coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+        translationFontSizeSp = translationFontSizeSp.coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
         fontWeight = fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
         rubySizeRatio = rubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
         rubySpacingDp = rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
@@ -43,6 +46,7 @@ data class PlayerStateCheckpoint(
         lineSpacingDp = lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP),
         glowIntensity = glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
         showSongPart = showSongPart,
+        showAgentLabel = showAgentLabel,
         showRuby = showRuby,
         showTranslation = showTranslation,
         showRomanization = showRomanization,
@@ -56,6 +60,7 @@ data class PlayerStateCheckpoint(
         miniFollowFullStyle = miniFollowFullStyle,
         miniStyle = miniStyle.copy(
             fontSizeSp = miniStyle.fontSizeSp.coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            translationFontSizeSp = miniStyle.translationFontSizeSp.coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
             fontWeight = miniStyle.fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
             rubySizeRatio = miniStyle.rubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
             rubySpacingDp = miniStyle.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
@@ -80,6 +85,7 @@ data class PlayerStateCheckpoint(
             destination = destination,
             showingLyrics = showingLyrics,
             fontSizeSp = style.fontSizeSp.coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            translationFontSizeSp = style.translationFontSizeSp.coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
             fontWeight = style.fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
             rubySizeRatio = style.rubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
             rubySpacingDp = style.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
@@ -87,6 +93,7 @@ data class PlayerStateCheckpoint(
             lineSpacingDp = style.lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP),
             glowIntensity = style.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
             showSongPart = style.showSongPart,
+            showAgentLabel = style.showAgentLabel,
             showRuby = style.showRuby,
             showTranslation = style.showTranslation,
             showRomanization = style.showRomanization,
@@ -293,6 +300,7 @@ class PlayerStateCheckpointStore(context: Context) {
         val mini = cp.miniStyle
         val miniJson = JSONObject().apply {
             put("fontSizeSp", mini.fontSizeSp.toDouble())
+            put("translationFontSizeSp", mini.translationFontSizeSp.toDouble())
             put("fontWeight", mini.fontWeight)
             put("rubySizeRatio", mini.rubySizeRatio.toDouble())
             put("rubySpacingDp", mini.rubySpacingDp.toDouble())
@@ -300,6 +308,7 @@ class PlayerStateCheckpointStore(context: Context) {
             put("lineSpacingDp", mini.lineSpacingDp.toDouble())
             put("glowIntensity", mini.glowIntensity.toDouble())
             put("showSongPart", mini.showSongPart)
+            put("showAgentLabel", mini.showAgentLabel)
             put("showRuby", mini.showRuby)
             put("showTranslation", mini.showTranslation)
             put("showRomanization", mini.showRomanization)
@@ -316,6 +325,7 @@ class PlayerStateCheckpointStore(context: Context) {
             put("destination", cp.destination)
             put("showingLyrics", cp.showingLyrics)
             put("fontSizeSp", cp.fontSizeSp.toDouble())
+            put("translationFontSizeSp", cp.translationFontSizeSp.toDouble())
             put("fontWeight", cp.fontWeight)
             put("rubySizeRatio", cp.rubySizeRatio.toDouble())
             put("rubySpacingDp", cp.rubySpacingDp.toDouble())
@@ -323,6 +333,7 @@ class PlayerStateCheckpointStore(context: Context) {
             put("lineSpacingDp", cp.lineSpacingDp.toDouble())
             put("glowIntensity", cp.glowIntensity.toDouble())
             put("showSongPart", cp.showSongPart)
+            put("showAgentLabel", cp.showAgentLabel)
             put("showRuby", cp.showRuby)
             put("showTranslation", cp.showTranslation)
             put("showRomanization", cp.showRomanization)
@@ -343,6 +354,7 @@ class PlayerStateCheckpointStore(context: Context) {
         val mini = if (miniObj != null) {
             LyricVisualStyle(
                 fontSizeSp = miniObj.optDouble("fontSizeSp", defaultMini.fontSizeSp.toDouble()).toFloat(),
+                translationFontSizeSp = miniObj.optDouble("translationFontSizeSp", defaultMini.translationFontSizeSp.toDouble()).toFloat(),
                 fontWeight = miniObj.optInt("fontWeight", defaultMini.fontWeight),
                 rubySizeRatio = miniObj.optDouble("rubySizeRatio", defaultMini.rubySizeRatio.toDouble()).toFloat(),
                 rubySpacingDp = miniObj.optDouble("rubySpacingDp", defaultMini.rubySpacingDp.toDouble()).toFloat(),
@@ -352,6 +364,7 @@ class PlayerStateCheckpointStore(context: Context) {
                 lineSpacingDp = miniObj.optDouble("lineSpacingDp", defaultMini.lineSpacingDp.toDouble()).toFloat(),
                 glowIntensity = miniObj.optDouble("glowIntensity", defaultMini.glowIntensity.toDouble()).toFloat(),
                 showSongPart = miniObj.optBoolean("showSongPart", defaultMini.showSongPart),
+                showAgentLabel = miniObj.optBoolean("showAgentLabel", defaultMini.showAgentLabel),
                 showRuby = miniObj.optBoolean("showRuby", defaultMini.showRuby),
                 showTranslation = miniObj.optBoolean("showTranslation", defaultMini.showTranslation),
                 showRomanization = miniObj.optBoolean("showRomanization", defaultMini.showRomanization),
@@ -378,6 +391,7 @@ class PlayerStateCheckpointStore(context: Context) {
             destination = obj.optString("destination", "PLAYER").ifBlank { "PLAYER" },
             showingLyrics = obj.optBoolean("showingLyrics", true),
             fontSizeSp = obj.optDouble("fontSizeSp", 26.0).toFloat(),
+            translationFontSizeSp = obj.optDouble("translationFontSizeSp", LyricVisualStyle.DEFAULT_TRANSLATION_FONT_SIZE_SP.toDouble()).toFloat(),
             fontWeight = obj.optInt("fontWeight", 600),
             rubySizeRatio = obj.optDouble("rubySizeRatio", 0.44).toFloat(),
             rubySpacingDp = obj.optDouble("rubySpacingDp", 0.0).toFloat(),
@@ -385,6 +399,7 @@ class PlayerStateCheckpointStore(context: Context) {
             lineSpacingDp = obj.optDouble("lineSpacingDp", 26.0).toFloat(),
             glowIntensity = obj.optDouble("glowIntensity", 0.72).toFloat(),
             showSongPart = obj.optBoolean("showSongPart", true),
+            showAgentLabel = obj.optBoolean("showAgentLabel", true),
             showRuby = obj.optBoolean("showRuby", true),
             showTranslation = obj.optBoolean("showTranslation", true),
             showRomanization = obj.optBoolean("showRomanization", false),
@@ -410,6 +425,7 @@ class PlayerStateCheckpointStore(context: Context) {
         editor.putString(prefix + KEY_DESTINATION, cp.destination)
         editor.putBoolean(prefix + KEY_SHOWING_LYRICS, cp.showingLyrics)
         editor.putFloat(prefix + KEY_FONT_SIZE_SP, cp.fontSizeSp.coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP))
+        editor.putFloat(prefix + KEY_TRANSLATION_FONT_SIZE_SP, cp.translationFontSizeSp.coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP))
         editor.putInt(prefix + KEY_FONT_WEIGHT, cp.fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT))
         editor.putFloat(prefix + KEY_RUBY_RATIO, cp.rubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO))
         editor.putFloat(prefix + KEY_RUBY_SPACING_DP, cp.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP))
@@ -417,6 +433,7 @@ class PlayerStateCheckpointStore(context: Context) {
         editor.putFloat(prefix + KEY_LINE_SPACING_DP, cp.lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP))
         editor.putFloat(prefix + KEY_GLOW_INTENSITY, cp.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY))
         editor.putBoolean(prefix + KEY_SHOW_SONG_PART, cp.showSongPart)
+        editor.putBoolean(prefix + KEY_SHOW_AGENT_LABEL, cp.showAgentLabel)
         editor.putBoolean(prefix + KEY_SHOW_RUBY, cp.showRuby)
         editor.putBoolean(prefix + KEY_SHOW_TRANSLATION, cp.showTranslation)
         editor.putBoolean(prefix + KEY_SHOW_ROMANIZATION, cp.showRomanization)
@@ -431,6 +448,7 @@ class PlayerStateCheckpointStore(context: Context) {
         )
         editor.putBoolean(prefix + KEY_MINI_FOLLOW_FULL, cp.miniFollowFullStyle)
         editor.putFloat(prefix + KEY_MINI_FONT_SIZE_SP, mini.fontSizeSp.coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP))
+        editor.putFloat(prefix + KEY_MINI_TRANSLATION_FONT_SIZE_SP, mini.translationFontSizeSp.coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP))
         editor.putInt(prefix + KEY_MINI_FONT_WEIGHT, mini.fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT))
         editor.putFloat(prefix + KEY_MINI_RUBY_RATIO, mini.rubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO))
         editor.putFloat(prefix + KEY_MINI_RUBY_SPACING_DP, mini.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP))
@@ -438,6 +456,7 @@ class PlayerStateCheckpointStore(context: Context) {
         editor.putFloat(prefix + KEY_MINI_LINE_SPACING_DP, mini.lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP))
         editor.putFloat(prefix + KEY_MINI_GLOW_INTENSITY, mini.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY))
         editor.putBoolean(prefix + KEY_MINI_SHOW_SONG_PART, mini.showSongPart)
+        editor.putBoolean(prefix + KEY_MINI_SHOW_AGENT_LABEL, mini.showAgentLabel)
         editor.putBoolean(prefix + KEY_MINI_SHOW_RUBY, mini.showRuby)
         editor.putBoolean(prefix + KEY_MINI_SHOW_TRANSLATION, mini.showTranslation)
         editor.putBoolean(prefix + KEY_MINI_SHOW_ROMANIZATION, mini.showRomanization)
@@ -463,6 +482,8 @@ class PlayerStateCheckpointStore(context: Context) {
             destination = prefs.getString(prefix + KEY_DESTINATION, "PLAYER") ?: "PLAYER",
             showingLyrics = prefs.getBoolean(prefix + KEY_SHOWING_LYRICS, true),
             fontSizeSp = prefs.getFloat(prefix + KEY_FONT_SIZE_SP, 26f).coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            translationFontSizeSp = prefs.getFloat(prefix + KEY_TRANSLATION_FONT_SIZE_SP, LyricVisualStyle.DEFAULT_TRANSLATION_FONT_SIZE_SP)
+                .coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
             fontWeight = prefs.getInt(prefix + KEY_FONT_WEIGHT, 600).coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
             rubySizeRatio = prefs.getFloat(prefix + KEY_RUBY_RATIO, 0.44f).coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
             rubySpacingDp = prefs.getFloat(prefix + KEY_RUBY_SPACING_DP, 0f).coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
@@ -470,6 +491,7 @@ class PlayerStateCheckpointStore(context: Context) {
             lineSpacingDp = prefs.getFloat(prefix + KEY_LINE_SPACING_DP, 26f).coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP),
             glowIntensity = prefs.getFloat(prefix + KEY_GLOW_INTENSITY, 0.72f).coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
             showSongPart = prefs.getBoolean(prefix + KEY_SHOW_SONG_PART, true),
+            showAgentLabel = prefs.getBoolean(prefix + KEY_SHOW_AGENT_LABEL, true),
             showRuby = prefs.getBoolean(prefix + KEY_SHOW_RUBY, true),
             showTranslation = prefs.getBoolean(prefix + KEY_SHOW_TRANSLATION, true),
             showRomanization = prefs.getBoolean(prefix + KEY_SHOW_ROMANIZATION, false),
@@ -483,6 +505,8 @@ class PlayerStateCheckpointStore(context: Context) {
             miniFollowFullStyle = prefs.getBoolean(prefix + KEY_MINI_FOLLOW_FULL, true),
             miniStyle = LyricVisualStyle(
                 fontSizeSp = prefs.getFloat(prefix + KEY_MINI_FONT_SIZE_SP, defaultMini.fontSizeSp)
+                    .coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+                translationFontSizeSp = prefs.getFloat(prefix + KEY_MINI_TRANSLATION_FONT_SIZE_SP, defaultMini.translationFontSizeSp)
                     .coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
                 fontWeight = prefs.getInt(prefix + KEY_MINI_FONT_WEIGHT, defaultMini.fontWeight)
                     .coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
@@ -498,6 +522,7 @@ class PlayerStateCheckpointStore(context: Context) {
                 glowIntensity = prefs.getFloat(prefix + KEY_MINI_GLOW_INTENSITY, defaultMini.glowIntensity)
                     .coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
                 showSongPart = prefs.getBoolean(prefix + KEY_MINI_SHOW_SONG_PART, defaultMini.showSongPart),
+                showAgentLabel = prefs.getBoolean(prefix + KEY_MINI_SHOW_AGENT_LABEL, defaultMini.showAgentLabel),
                 showRuby = prefs.getBoolean(prefix + KEY_MINI_SHOW_RUBY, defaultMini.showRuby),
                 showTranslation = prefs.getBoolean(prefix + KEY_MINI_SHOW_TRANSLATION, defaultMini.showTranslation),
                 showRomanization = prefs.getBoolean(prefix + KEY_MINI_SHOW_ROMANIZATION, defaultMini.showRomanization),
@@ -528,6 +553,7 @@ class PlayerStateCheckpointStore(context: Context) {
         private const val KEY_DESTINATION = "destination"
         private const val KEY_SHOWING_LYRICS = "showing_lyrics"
         private const val KEY_FONT_SIZE_SP = "font_size_sp"
+        private const val KEY_TRANSLATION_FONT_SIZE_SP = "translation_font_size_sp"
         private const val KEY_FONT_WEIGHT = "font_weight"
         private const val KEY_RUBY_RATIO = "ruby_ratio"
         private const val KEY_RUBY_SPACING_DP = "ruby_spacing_dp"
@@ -535,6 +561,7 @@ class PlayerStateCheckpointStore(context: Context) {
         private const val KEY_LINE_SPACING_DP = "line_spacing_dp"
         private const val KEY_GLOW_INTENSITY = "glow_intensity"
         private const val KEY_SHOW_SONG_PART = "show_song_part"
+        private const val KEY_SHOW_AGENT_LABEL = "show_agent_label"
         private const val KEY_SHOW_RUBY = "show_ruby"
         private const val KEY_SHOW_TRANSLATION = "show_translation"
         private const val KEY_SHOW_ROMANIZATION = "show_romanization"
@@ -547,6 +574,7 @@ class PlayerStateCheckpointStore(context: Context) {
 
         private const val KEY_MINI_FOLLOW_FULL = "mini_follow_full"
         private const val KEY_MINI_FONT_SIZE_SP = "mini_font_size_sp"
+        private const val KEY_MINI_TRANSLATION_FONT_SIZE_SP = "mini_translation_font_size_sp"
         private const val KEY_MINI_FONT_WEIGHT = "mini_font_weight"
         private const val KEY_MINI_RUBY_RATIO = "mini_ruby_ratio"
         private const val KEY_MINI_RUBY_SPACING_DP = "mini_ruby_spacing_dp"
@@ -554,6 +582,7 @@ class PlayerStateCheckpointStore(context: Context) {
         private const val KEY_MINI_LINE_SPACING_DP = "mini_line_spacing_dp"
         private const val KEY_MINI_GLOW_INTENSITY = "mini_glow_intensity"
         private const val KEY_MINI_SHOW_SONG_PART = "mini_show_song_part"
+        private const val KEY_MINI_SHOW_AGENT_LABEL = "mini_show_agent_label"
         private const val KEY_MINI_SHOW_RUBY = "mini_show_ruby"
         private const val KEY_MINI_SHOW_TRANSLATION = "mini_show_translation"
         private const val KEY_MINI_SHOW_ROMANIZATION = "mini_show_romanization"

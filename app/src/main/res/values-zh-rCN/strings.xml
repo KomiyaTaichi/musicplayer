@@ -101,6 +101,14 @@
     <string name="about_github_label">GitHub 项目地址</string>
     <string name="about_github_url">https://github.com/KomiyaTaichi/musicplayer</string>
     <string name="settings_toast_title">提示弹窗样式</string>
+    <string name="settings_orientation_title">屏幕方向</string>
+    <string name="orientation_system">跟随系统</string>
+    <string name="orientation_landscape">横向屏幕（仅横向重力翻转）</string>
+    <string name="orientation_portrait">纵向屏幕</string>
+    <string name="settings_display_scale_title">全局显示大小</string>
+    <string name="settings_display_scale_desc">等比缩放界面与文字（原始大小计为 1，范围 0.5–2；松开滑块后应用）</string>
+    <string name="settings_display_scale_value">%1$s×</string>
+    <string name="settings_display_scale_reset">重置为 1</string>
     <string name="settings_toast_font_size">提示字体大小</string>
     <string name="settings_toast_duration">显示时间</string>
     <string name="settings_toast_duration_value">%1$d 秒</string>
@@ -123,6 +131,8 @@
     <string name="mv_setting_ruby_desc">在歌词上方显示注音／假名／拼音</string>
     <string name="mv_setting_translation">翻译</string>
     <string name="mv_setting_translation_desc">在原文下方显示译文</string>
+    <string name="mv_setting_agent_label">演唱艺术家标识</string>
+    <string name="mv_setting_agent_label_desc">TTML 附带演唱艺术家时在歌词上方以小字标示</string>
     <string name="mv_setting_controls_always">播放控制常显</string>
     <string name="mv_setting_controls_always_desc">关闭后无操作自动淡出，轻点画面唤出</string>
     <string name="mv_setting_controls_timeout">显示时间</string>
@@ -131,6 +141,7 @@
     <string name="mv_setting_dynamic_bg_desc">开启流光舞台光束、柔波与景深微粒动画</string>
     <string name="mv_setting_font_size">字体大小</string>
     <string name="mv_setting_font_size_value">%1$d sp</string>
+    <string name="mv_setting_translation_font_size">翻译字体大小</string>
     <string name="mv_setting_font_weight">字体粗细</string>
     <string name="mv_setting_ruby_spacing">注音与原文间距</string>
     <string name="mv_setting_ruby_spacing_value">%1$d dp</string>
@@ -214,6 +225,7 @@
     <string name="style_copy_full_to_mini">从歌词页复制当前参数作为起点</string>
     <string name="style_active_line_pos">当前行位置</string>
     <string name="style_font_size">字体大小</string>
+    <string name="style_translation_font_size">翻译字体大小</string>
     <string name="style_font_weight">字体粗细</string>
     <string name="style_ruby_ratio">注音比例</string>
     <string name="style_ruby_spacing">注音与原文间距</string>
@@ -226,6 +238,7 @@
     <string name="style_align_start">靠左</string>
     <string name="style_align_center">居中</string>
     <string name="style_show_song_part">显示 TTML 段落注释</string>
+    <string name="style_show_agent_label">显示演唱艺术家标识</string>
     <string name="style_show_ruby">显示注音</string>
     <string name="style_show_translation">显示翻译</string>
     <string name="style_show_romanization">显示罗马字 / 拼音副行</string>
@@ -270,7 +283,7 @@
     <string name="lyricon_external_apps_title">歌曲长按菜单 · 外部应用</string>
     <string name="lyricon_ext_lyrico">使用 Lyrico 编辑歌曲信息</string>
     <string name="lyricon_ext_music_tag">使用音乐标签编辑歌曲信息</string>
-    <string name="lyricon_ext_salt_analyzer">使用椒盐音频解析查看信息</string>
+    <string name="lyricon_ext_salt_analyzer">使用椒盐音频分析查看信息</string>
     <string name="lyricon_ext_hearusy">使用 Hearusy Spectrum 查看频谱</string>
     <string name="lyricon_provider_info_title">Provider 模块信息</string>
     <string name="lyricon_sdk_package">SDK 套件</string>

@@ -498,6 +498,29 @@ private fun LyricVisualStyleEditor(
             onValueChangeFinished = onCommitStyle,
         )
 
+        // Translation font size slider (range follows main lyric font size)
+        val translationFontSizeInt = style.translationFontSizeSp
+            .coerceIn(minFontSizeSp, LyricVisualStyle.MAX_FONT_SIZE_SP)
+            .roundToInt()
+        StyleSliderRow(
+            label = stringResource(R.string.style_translation_font_size),
+            valueLabel = "$translationFontSizeInt sp",
+            value = style.translationFontSizeSp.coerceIn(minFontSizeSp, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            range = minFontSizeSp..LyricVisualStyle.MAX_FONT_SIZE_SP,
+            accent = accent,
+            testTag = "${testTagPrefix}slider_translation_font_size",
+            inputSpec = NumericInputSpec(
+                displayValue = translationFontSizeInt.toString(),
+                minDisplay = minFontSizeSp,
+                maxDisplay = LyricVisualStyle.MAX_FONT_SIZE_SP,
+                unit = "sp",
+                isInteger = true,
+                parseAndApply = { it },
+            ),
+            onValueChange = { onUpdateStyle(style.copy(translationFontSizeSp = it)) },
+            onValueChangeFinished = onCommitStyle,
+        )
+
         // Font weight slider (100 - 900)
         StyleSliderRow(
             label = stringResource(R.string.style_font_weight),
@@ -691,6 +714,10 @@ private fun LyricVisualStyleEditor(
 
         StyleSwitchRow(stringResource(R.string.style_show_song_part), style.showSongPart, testTag = "${testTagPrefix}switch_song_part") {
             onUpdateStyle(style.copy(showSongPart = it))
+            onCommitStyle()
+        }
+        StyleSwitchRow(stringResource(R.string.style_show_agent_label), style.showAgentLabel, testTag = "${testTagPrefix}switch_agent_label") {
+            onUpdateStyle(style.copy(showAgentLabel = it))
             onCommitStyle()
         }
         StyleSwitchRow(stringResource(R.string.style_show_ruby), style.showRuby, testTag = "${testTagPrefix}switch_ruby") {
