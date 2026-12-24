@@ -1897,6 +1897,18 @@ internal fun computeKaraokeFeatherRange(
 }
 
 /**
+ * Caps the mask feather width proportionally to the atom's visible width so large user feather
+ * or glow-blur values never consume most of a narrow single-character CJK syllable's duration.
+ */
+internal fun computeEffectiveAtomFeatherPx(
+    requestedFeatherPx: Float,
+    visibleWidthPx: Float,
+): Float {
+    val maxForSpan = (visibleWidthPx * 0.38f).coerceAtLeast(1f)
+    return requestedFeatherPx.coerceIn(1f, maxForSpan)
+}
+
+/**
  * Reusable zero-allocation-per-frame feathered sweep mask cache.
  * Translates a single cached [android.graphics.LinearGradient] via [android.graphics.Matrix]
  * instead of allocating a new shader on every display frame.
@@ -1990,20 +2002,27 @@ private fun ContentDrawScope.drawFeatheredSweep(
         drawClippedSweep(progress = clamped, strokeBleedPx = strokeBleedPx, extraPadPx = extraPadPx)
         return
     }
-    val bleed = strokeBleedPx + extraPadPx
+    val visibleWidthPx = size.width + strokeBleedPx * 2f
+    val drawFeatherPx = computeEffectiveAtomFeatherPx(
+        requestedFeatherPx = featherPx,
+        visibleWidthPx = visibleWidthPx,
+    )
+    // Keep extraPadPx strictly on saveLayer bounds for glow halos — NEVER in the sweep travel
+    // range, otherwise blurred syllables waste most of their duration sweeping empty air.
     val (fadeStartX, fadeEndX) = computeKaraokeFeatherRange(
         progress = clamped,
         widthPx = size.width,
-        bleedPx = bleed,
-        featherPx = featherPx,
+        bleedPx = strokeBleedPx,
+        featherPx = drawFeatherPx,
     )
-    val left = -bleed
-    val top = -bleed - 2f
-    val right = (fadeEndX).coerceAtMost(size.width + bleed)
-    val bottom = size.height + bleed + 2f
+    val layerBleed = strokeBleedPx + extraPadPx
+    val left = -layerBleed
+    val top = -layerBleed - 2f
+    val right = (fadeEndX + extraPadPx).coerceAtMost(size.width + layerBleed)
+    val bottom = size.height + layerBleed + 2f
     if (right <= left) return
 
-    cache.shaderFor(featherPx = featherPx, fadeStartX = fadeStartX)
+    cache.shaderFor(featherPx = drawFeatherPx, fadeStartX = fadeStartX)
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
         val saveId = native.saveLayer(left, top, right, bottom, cache.getLayerPaint())
@@ -2174,7 +2193,7 @@ private fun KaraokeWordAtom(
         if (clampedFeatherDp <= 0.05f) 0f else with(density) { clampedFeatherDp.dp.toPx() }
     }
     val effectiveFeatherPx = remember(featherPx, blurPx) {
-        maxOf(featherPx, blurPx * 1.6f)
+        maxOf(featherPx, blurPx * 0.85f)
     }
     val featherCache = remember(useFastClip) {
         if (useFastClip) null else FeatheredSweepCache()
@@ -2384,7 +2403,7 @@ private fun KaraokeStrokedWipeText(
     val featherPx = remember(density, clampedFeatherDp) {
         if (clampedFeatherDp <= 0.05f) 0f else with(density) { clampedFeatherDp.dp.toPx() }
     }
-    val effectiveFeatherPx = remember(featherPx, blurPx) { maxOf(featherPx, blurPx * 1.6f) }
+    val effectiveFeatherPx = remember(featherPx, blurPx) { maxOf(featherPx, blurPx * 0.85f) }
     val featherCache = remember(useFastClip) { if (useFastClip) null else FeatheredSweepCache() }
     val sungFillStyle = remember(baseStyle, blurPx, clampedBlurDp, fillColor) {
         if (blurPx <= 0.5f) {

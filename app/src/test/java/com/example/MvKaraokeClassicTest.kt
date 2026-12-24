@@ -18,6 +18,7 @@ import com.example.ui.components.computeKaraokeClassicSlots
 import com.example.ui.components.computeKaraokeCountdownSizeDp
 import com.example.ui.components.computeKaraokeCountdownSpacingDp
 import com.example.ui.components.computeKaraokeCountdownStrokePx
+import com.example.ui.components.computeEffectiveAtomFeatherPx
 import com.example.ui.components.computeKaraokeFeatherRange
 import com.example.ui.components.computeKaraokeIntroCardData
 import com.example.ui.components.computeKaraokeScaledFontSizes
@@ -705,6 +706,26 @@ class MvKaraokeClassicTest {
         assertEquals("倉木麻衣", card?.artist)
         assertEquals(listOf("词：倉木麻衣", "曲：大野愛果"), card?.credits)
         assertEquals(5_000L, card?.displayEndMs)
+    }
+
+    @Test
+    fun effectiveAtomFeather_capsNarrowGlyphsAndPreservesWidePhrases() {
+        // Narrow 100px CJK glyph caps large 72px feather to 38px so sweep stays responsive
+        assertEquals(38f, computeEffectiveAtomFeatherPx(requestedFeatherPx = 72f, visibleWidthPx = 100f), 0.001f)
+        // Small requested feather (12px) on 100px glyph is preserved
+        assertEquals(12f, computeEffectiveAtomFeatherPx(requestedFeatherPx = 12f, visibleWidthPx = 100f), 0.001f)
+        // Wide 400px phrase keeps the full 72px feather uncapped
+        assertEquals(72f, computeEffectiveAtomFeatherPx(requestedFeatherPx = 72f, visibleWidthPx = 400f), 0.001f)
+
+        // Without blur padding in sweep range, progress 0.5 hits exact glyph midpoint (50px)
+        val clampedFeather = computeEffectiveAtomFeatherPx(requestedFeatherPx = 72f, visibleWidthPx = 100f)
+        val (sMid, eMid) = computeKaraokeFeatherRange(progress = 0.5f, widthPx = 100f, bleedPx = 0f, featherPx = clampedFeather)
+        val midPoint = (sMid + eMid) * 0.5f
+        assertEquals(50f, midPoint, 0.001f)
+
+        // And progress 0.15 already shows lit edge inside the glyph (no dead-air stall)
+        val (_, eEarly) = computeKaraokeFeatherRange(progress = 0.15f, widthPx = 100f, bleedPx = 0f, featherPx = clampedFeather)
+        assertTrue("Expected early feather edge well inside glyph, got $eEarly", eEarly > 15f)
     }
 }
 
