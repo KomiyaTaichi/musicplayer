@@ -88,6 +88,7 @@ class StylePreferencesRepository(private val context: Context) {
         val SORT_DIRECTION = stringPreferencesKey("library_sort_direction")
         val PLAYBACK_MODE = stringPreferencesKey("playback_mode")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val PURE_BLACK_BG = booleanPreferencesKey("pure_black_bg")
         val MONET_COLOR_ENABLED = booleanPreferencesKey("monet_color_enabled")
         val MONET_COLOR_SOURCE = stringPreferencesKey("monet_color_source")
         val SCREEN_ORIENTATION_MODE = stringPreferencesKey("screen_orientation_mode")
@@ -119,6 +120,14 @@ class StylePreferencesRepository(private val context: Context) {
         val MV_LYRIC_EFFECT_STYLE = stringPreferencesKey("mv_lyric_effect_style")
         val MV_FOLLOW_COVER_COLOR = booleanPreferencesKey("mv_follow_cover_color")
         val MV_ORIENTATION_MODE = stringPreferencesKey("mv_orientation_mode")
+        val KARAOKE_FONT_SIZE_SP = floatPreferencesKey("karaoke_font_size_sp")
+        val KARAOKE_TRANSLATION_FONT_SIZE_SP = floatPreferencesKey("karaoke_translation_font_size_sp")
+        val KARAOKE_FONT_WEIGHT = intPreferencesKey("karaoke_font_weight")
+        val KARAOKE_BORDER_WIDTH_DP = floatPreferencesKey("karaoke_border_width_dp")
+        val KARAOKE_RUBY_SPACING_DP = floatPreferencesKey("karaoke_ruby_spacing_dp")
+        val KARAOKE_RUBY_POSITION = stringPreferencesKey("karaoke_ruby_position")
+        val KARAOKE_COLOR_SOURCE = stringPreferencesKey("karaoke_color_source")
+        val KARAOKE_CUSTOM_COLOR_ARGB = intPreferencesKey("karaoke_custom_color_argb")
     }
 
     val styleConfigFlow: Flow<LyricStyleConfig> = context.styleDataStore.data.map { prefs ->
@@ -299,6 +308,16 @@ class StylePreferencesRepository(private val context: Context) {
     suspend fun saveThemeMode(mode: ThemeMode) {
         context.styleDataStore.edit { prefs ->
             prefs[Keys.THEME_MODE] = mode.name
+        }
+    }
+
+    val pureBlackBgFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.PURE_BLACK_BG] ?: false
+    }
+
+    suspend fun savePureBlackBg(enabled: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.PURE_BLACK_BG] = enabled
         }
     }
 
@@ -614,6 +633,98 @@ class StylePreferencesRepository(private val context: Context) {
         }
     }
 
+    val karaokeFontSizeSpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.KARAOKE_FONT_SIZE_SP] ?: DEFAULT_KARAOKE_FONT_SIZE_SP)
+            .coerceIn(MIN_MV_FONT_SIZE_SP, MAX_MV_FONT_SIZE_SP)
+    }
+
+    suspend fun saveKaraokeFontSizeSp(sizeSp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_FONT_SIZE_SP] = sizeSp
+                .coerceIn(MIN_MV_FONT_SIZE_SP, MAX_MV_FONT_SIZE_SP)
+        }
+    }
+
+    val karaokeTranslationFontSizeSpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.KARAOKE_TRANSLATION_FONT_SIZE_SP] ?: DEFAULT_KARAOKE_TRANSLATION_FONT_SIZE_SP)
+            .coerceIn(MIN_MV_FONT_SIZE_SP, MAX_MV_FONT_SIZE_SP)
+    }
+
+    suspend fun saveKaraokeTranslationFontSizeSp(sizeSp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_TRANSLATION_FONT_SIZE_SP] = sizeSp
+                .coerceIn(MIN_MV_FONT_SIZE_SP, MAX_MV_FONT_SIZE_SP)
+        }
+    }
+
+    val karaokeFontWeightFlow: Flow<Int> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.KARAOKE_FONT_WEIGHT] ?: DEFAULT_KARAOKE_FONT_WEIGHT)
+            .coerceIn(MIN_MV_FONT_WEIGHT, MAX_MV_FONT_WEIGHT)
+    }
+
+    suspend fun saveKaraokeFontWeight(weight: Int) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_FONT_WEIGHT] = ((weight / 100) * 100)
+                .coerceIn(MIN_MV_FONT_WEIGHT, MAX_MV_FONT_WEIGHT)
+        }
+    }
+
+    val karaokeBorderWidthDpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.KARAOKE_BORDER_WIDTH_DP] ?: DEFAULT_KARAOKE_BORDER_WIDTH_DP)
+            .coerceIn(MIN_KARAOKE_BORDER_WIDTH_DP, MAX_KARAOKE_BORDER_WIDTH_DP)
+    }
+
+    suspend fun saveKaraokeBorderWidthDp(widthDp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_BORDER_WIDTH_DP] = widthDp
+                .coerceIn(MIN_KARAOKE_BORDER_WIDTH_DP, MAX_KARAOKE_BORDER_WIDTH_DP)
+        }
+    }
+
+    val karaokeRubySpacingDpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.KARAOKE_RUBY_SPACING_DP] ?: DEFAULT_KARAOKE_RUBY_SPACING_DP)
+            .coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP)
+    }
+
+    suspend fun saveKaraokeRubySpacingDp(spacingDp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_RUBY_SPACING_DP] = spacingDp
+                .coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP)
+        }
+    }
+
+    val karaokeRubyPositionFlow: Flow<RubyPosition> = context.styleDataStore.data.map { prefs ->
+        runCatching {
+            RubyPosition.valueOf(prefs[Keys.KARAOKE_RUBY_POSITION] ?: RubyPosition.OVER.name)
+        }.getOrDefault(RubyPosition.OVER)
+    }
+
+    suspend fun saveKaraokeRubyPosition(position: RubyPosition) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_RUBY_POSITION] = position.name
+        }
+    }
+
+    val karaokeColorSourceFlow: Flow<String> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.KARAOKE_COLOR_SOURCE] ?: DEFAULT_KARAOKE_COLOR_SOURCE
+    }
+
+    suspend fun saveKaraokeColorSource(sourceId: String) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_COLOR_SOURCE] = sourceId
+        }
+    }
+
+    val karaokeCustomColorArgbFlow: Flow<Int> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.KARAOKE_CUSTOM_COLOR_ARGB] ?: DEFAULT_KARAOKE_CUSTOM_COLOR_ARGB) or 0xFF000000.toInt()
+    }
+
+    suspend fun saveKaraokeCustomColorArgb(argb: Int) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_CUSTOM_COLOR_ARGB] = argb or 0xFF000000.toInt()
+        }
+    }
+
     suspend fun exportAllToJson(): JSONObject {
         val prefs = context.styleDataStore.data.first()
         val entries = JSONObject()
@@ -708,5 +819,14 @@ class StylePreferencesRepository(private val context: Context) {
         const val MAX_MV_TRACK_INFO_SCALE = 3.0f
         const val DEFAULT_MV_TRACK_INFO_SCALE = 1.0f
         const val DEFAULT_MV_LYRIC_EFFECT_STYLE = "LUMINOUS_UNFOLD"
+        const val DEFAULT_KARAOKE_FONT_SIZE_SP = 52f
+        const val DEFAULT_KARAOKE_TRANSLATION_FONT_SIZE_SP = 28f
+        const val DEFAULT_KARAOKE_FONT_WEIGHT = 800
+        const val MIN_KARAOKE_BORDER_WIDTH_DP = 0f
+        const val MAX_KARAOKE_BORDER_WIDTH_DP = 14f
+        const val DEFAULT_KARAOKE_BORDER_WIDTH_DP = 6f
+        const val DEFAULT_KARAOKE_RUBY_SPACING_DP = 0f
+        const val DEFAULT_KARAOKE_COLOR_SOURCE = "FOLLOW_GLOBAL"
+        const val DEFAULT_KARAOKE_CUSTOM_COLOR_ARGB = 0xFF1E90FF.toInt()
     }
 }

@@ -40,6 +40,7 @@ fun AmbientAuraBackground(
     tertiaryAccent: Color = secondaryAccent,
     dimForDarkMode: Boolean = true,
     showVignette: Boolean = true,
+    pureBlack: Boolean = false,
 ) {
     val animPrimary by animateColorAsState(
         targetValue = primaryAccent,
@@ -71,7 +72,13 @@ fun AmbientAuraBackground(
     }
 
     val intensity = glowIntensity.coerceIn(0.15f, 2.0f)
-    val baseBg = remember(dimForDarkMode) { if (dimForDarkMode) ObsidianBg else Color(0xFFF6F7FB) }
+    val baseBg = remember(dimForDarkMode, pureBlack) {
+        when {
+            dimForDarkMode && pureBlack -> Color.Black
+            dimForDarkMode -> ObsidianBg
+            else -> Color(0xFFF6F7FB)
+        }
+    }
     val darkScale = if (dimForDarkMode) 0.72f else 0.52f
     val factor = intensity * darkScale
 

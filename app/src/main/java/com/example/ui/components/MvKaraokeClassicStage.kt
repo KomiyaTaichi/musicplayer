@@ -1,8 +1,12 @@
 package com.example.ui.components
 
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -24,6 +28,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -32,14 +38,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.PlatformTextStyle
@@ -49,17 +57,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.data.StylePreferencesRepository
 import com.example.model.LyricLine
 import com.example.model.LyricThemePalette
 import com.example.model.LyricVisualStyle
+import com.example.model.MonetColorSource
 import com.example.model.RubyPosition
 import com.example.model.TtmlDocument
 import com.example.model.shouldShowAgentLabelAt
+import com.example.ui.theme.LocalIsDarkTheme
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.flow.StateFlow
 
 private const val KTV_PRELOAD_GAP_MS = 6_000L
@@ -67,8 +82,45 @@ private const val KTV_INTRO_PRELOAD_MS = 6_000L
 private const val KTV_LONG_GAP_THRESHOLD_MS = 5_500L
 private const val KTV_TAIL_HOLD_MS = 1_800L
 private const val KTV_ENDING_HOLD_MS = 4_500L
-private const val KTV_COUNTDOWN_WINDOW_MS = 3_200L
-private const val KTV_COUNTDOWN_DOT_COUNT = 4
+
+internal const val KTV_COUNTDOWN_WINDOW_MS = 5_000L
+internal const val KTV_COUNTDOWN_LEAD_IN_MS = 2_000L
+internal const val KTV_COUNTDOWN_STAR_DURATION_MS = 1_000L
+internal const val KTV_COUNTDOWN_STAR_COUNT = 3
+internal const val KTV_COUNTDOWN_FADE_IN_MS = 500L
+
+private const val KTV_FADE_IN_MS = 340
+private const val KTV_FADE_OUT_MS = 280
+private val KTV_CLASSIC_SOLID_BLUE = Color(0xFF1E90FF)
+
+val KARAOKE_SOLID_PRESETS: List<Int> = listOf(
+    0xFF1E90FF.toInt(), // Classic KTV blue
+    0xFF2F6BFF.toInt(), // Royal blue
+    0xFF00D4FF.toInt(), // Electric cyan
+    0xFF2EE6A6.toInt(), // Mint green
+    0xFF22C55E.toInt(), // Emerald
+    0xFFFFE033.toInt(), // Classic KTV yellow
+    0xFFFFB300.toInt(), // Amber gold
+    0xFFFF6D00.toInt(), // Vivid orange
+    0xFFFF4D5A.toInt(), // Coral red
+    0xFFFF6BB5.toInt(), // Sakura pink
+    0xFFA855F7.toInt(), // Violet purple
+    0xFFF5F7FF.toInt(), // Pure white
+)
+
+enum class KaraokeColorSource(val labelRes: Int) {
+    FOLLOW_GLOBAL(R.string.mv_karaoke_color_follow_global),
+    COVER(R.string.mv_karaoke_color_cover),
+    SYSTEM(R.string.mv_karaoke_color_system),
+    CUSTOM(R.string.mv_karaoke_color_custom),
+    ;
+
+    companion object {
+        fun fromId(raw: String?): KaraokeColorSource {
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: FOLLOW_GLOBAL
+        }
+    }
+}
 
 internal data class KaraokeClassicSlotState(
     val topLineIndex: Int = -1,
@@ -80,8 +132,42 @@ internal data class KaraokeClassicSlotState(
 )
 
 /**
+ * Computes per-star opacity for the 3-star 5-second KTV countdown:
+ * - Total duration: exactly 5,000ms before line start (`remainingMs` in `1..5000`).
+ * - Lead-in (`elapsed` in `0..2000ms`): all 3 stars fade in together over 500ms and hold at 1.0.
+ * - Countdown (`elapsed` in `2000..5000ms`): stars fade out one by one from right to left (1s each):
+ *   - star[2] (rightmost): fades out during `2000..3000ms`
+ *   - star[1] (middle):    fades out during `3000..4000ms`
+ *   - star[0] (leftmost):  fades out during `4000..5000ms`
+ */
+internal fun computeKaraokeStarAlphas(remainingMs: Long): List<Float> {
+    if (remainingMs <= 0L || remainingMs > KTV_COUNTDOWN_WINDOW_MS) {
+        return List(KTV_COUNTDOWN_STAR_COUNT) { 0f }
+    }
+    val elapsedMs = (KTV_COUNTDOWN_WINDOW_MS - remainingMs).coerceIn(0L, KTV_COUNTDOWN_WINDOW_MS)
+    if (elapsedMs < KTV_COUNTDOWN_LEAD_IN_MS) {
+        val rawIn = (elapsedMs.toFloat() / KTV_COUNTDOWN_FADE_IN_MS.toFloat()).coerceIn(0f, 1f)
+        val easedIn = 1f - (1f - rawIn) * (1f - rawIn)
+        return List(KTV_COUNTDOWN_STAR_COUNT) { easedIn }
+    }
+    return List(KTV_COUNTDOWN_STAR_COUNT) { idx ->
+        val fadeStartMs = KTV_COUNTDOWN_LEAD_IN_MS + (KTV_COUNTDOWN_STAR_COUNT - 1 - idx) * KTV_COUNTDOWN_STAR_DURATION_MS
+        val fadeEndMs = fadeStartMs + KTV_COUNTDOWN_STAR_DURATION_MS
+        when {
+            elapsedMs <= fadeStartMs -> 1f
+            elapsedMs >= fadeEndMs -> 0f
+            else -> {
+                val t = ((elapsedMs - fadeStartMs).toFloat() / KTV_COUNTDOWN_STAR_DURATION_MS.toFloat()).coerceIn(0f, 1f)
+                (1f - t * t).coerceIn(0f, 1f)
+            }
+        }
+    }
+}
+
+/**
  * Pure dual-buffer KTV slot scheduler that strictly alternates word-timed lines:
- * even indices -> Top-Left slot, odd indices -> Bottom-Right slot,
+ * first line (index 0) and all even indices -> Top-Left slot,
+ * odd indices -> Bottom-Right slot,
  * completely independent of TTML artist/chorus alignment metadata.
  */
 internal fun computeKaraokeClassicSlots(
@@ -135,7 +221,7 @@ internal fun computeKaraokeClassicSlots(
         )
     }
 
-    // Word-timed classic KTV dual-line alternating stage
+    // Word-timed classic KTV dual-line alternating stage (line 0 strictly locked left)
     if (activeIdx >= 0) {
         val currentLine = lines[activeIdx]
         val nextCand = activeIdx + 1
@@ -158,7 +244,7 @@ internal fun computeKaraokeClassicSlots(
         )
     }
 
-    // Intro before first line
+    // Intro before first line (locked strictly to Top-Left slot)
     if (prevIdx < 0 && nextIdx == 0) {
         val firstLine = lines[0]
         val timeToStart = firstLine.startMs - adjustedPosMs
@@ -198,7 +284,8 @@ internal fun computeKaraokeClassicSlots(
         val timeToNext = nextLine.startMs - adjustedPosMs
 
         if (gapMs >= KTV_LONG_GAP_THRESHOLD_MS) {
-            if (adjustedPosMs - prevLine.endMs <= KTV_TAIL_HOLD_MS) {
+            // Always yield to the upcoming 5s countdown on time even if the gap is right around 5.5-6.8s
+            if (adjustedPosMs - prevLine.endMs <= KTV_TAIL_HOLD_MS && timeToNext > KTV_COUNTDOWN_WINDOW_MS) {
                 return KaraokeClassicSlotState(
                     topLineIndex = if (prevIdx % 2 == 0) prevIdx else -1,
                     bottomLineIndex = if (prevIdx % 2 == 1) prevIdx else -1,
@@ -238,7 +325,7 @@ internal fun computeKaraokeClassicSlots(
             topLineIndex = topIdx,
             bottomLineIndex = bottomIdx,
             primaryLineIndex = prevIdx,
-            countdownTargetIndex = if (gapMs >= 2_800L && timeToNext in 1L..KTV_COUNTDOWN_WINDOW_MS) nextIdx else -1,
+            countdownTargetIndex = if (gapMs >= KTV_COUNTDOWN_WINDOW_MS && timeToNext in 1L..KTV_COUNTDOWN_WINDOW_MS) nextIdx else -1,
             countdownRemainingMs = timeToNext.coerceAtLeast(0L),
             isLineTimedMode = false,
         )
@@ -252,19 +339,25 @@ fun MvKaraokeClassicStage(
     document: TtmlDocument,
     positionMsFlow: StateFlow<Long>,
     lyricOffsetMs: Long,
-    rubyPosition: RubyPosition,
     showRuby: Boolean,
     showTranslation: Boolean,
     showAgentLabel: Boolean,
-    mvFontSizeSp: Float,
-    mvTranslationFontSizeSp: Float,
-    mvFontWeight: Int,
-    mvRubySpacingDp: Float,
-    followCoverColor: Boolean,
+    karaokeFontSizeSp: Float,
+    karaokeTranslationFontSizeSp: Float,
+    karaokeFontWeight: Int,
+    karaokeBorderWidthDp: Float,
+    karaokeRubySpacingDp: Float,
+    karaokeRubyPosition: RubyPosition,
+    karaokeColorSource: KaraokeColorSource,
+    karaokeCustomColorArgb: Int = StylePreferencesRepository.DEFAULT_KARAOKE_CUSTOM_COLOR_ARGB,
+    globalMonetEnabled: Boolean,
+    globalMonetSource: MonetColorSource,
     palette: LyricThemePalette,
     controlsVisible: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val isDarkTheme = LocalIsDarkTheme.current
     val rawPos by positionMsFlow.collectAsStateWithLifecycle()
     val adjustedPos = (rawPos + lyricOffsetMs).coerceAtLeast(0L)
 
@@ -273,53 +366,79 @@ fun MvKaraokeClassicStage(
         computeKaraokeClassicSlots(lines, adjustedPos)
     }
 
-    val heroFontSp = mvFontSizeSp.coerceIn(
+    val heroFontSp = karaokeFontSizeSp.coerceIn(
         StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
         StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
     )
-    val clampedTranslationSp = mvTranslationFontSizeSp.coerceIn(
+    val clampedTranslationSp = karaokeTranslationFontSizeSp.coerceIn(
         StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
         StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
     )
-    val baseWeight = remember(mvFontWeight) { FontWeight(mvFontWeight.coerceIn(400, 900)) }
-    val rubyWeight = remember(mvFontWeight) {
-        FontWeight((mvFontWeight.coerceIn(400, 900) - 100).coerceIn(400, 800))
+    val clampedBorderDp = karaokeBorderWidthDp.coerceIn(
+        StylePreferencesRepository.MIN_KARAOKE_BORDER_WIDTH_DP,
+        StylePreferencesRepository.MAX_KARAOKE_BORDER_WIDTH_DP,
+    )
+    val baseWeight = remember(karaokeFontWeight) { FontWeight(karaokeFontWeight.coerceIn(100, 900)) }
+    val rubyWeight = remember(karaokeFontWeight) {
+        FontWeight((karaokeFontWeight.coerceIn(100, 900) - 100).coerceIn(100, 800))
     }
 
-    // Authentic DAM/JOYSOUND glossy blue wipe by default; cover-derived sheen when toggled on
-    val fillBrush = remember(followCoverColor, palette.activeStart, palette.activeEnd) {
-        if (followCoverColor) {
-            val top = lerp(palette.activeStart, Color.White, 0.28f)
-            val mid = palette.activeStart
-            val bottom = lerp(palette.activeEnd, Color.Black, 0.14f)
-            Brush.verticalGradient(listOf(top, mid, bottom))
-        } else {
-            Brush.verticalGradient(
-                listOf(
-                    Color(0xFF7BE8FF),
-                    Color(0xFF1A8CFF),
-                    Color(0xFF005BD4),
-                )
-            )
+    // Pure solid fill color (NO gradient) resolved from Karaoke color source selector
+    val coverSolidColor = palette.activeStart
+    val systemSolidColor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        remember(context, isDarkTheme) {
+            val scheme = if (isDarkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            scheme.primary
+        }
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+    val fillColor = remember(
+        karaokeColorSource,
+        karaokeCustomColorArgb,
+        globalMonetEnabled,
+        globalMonetSource,
+        coverSolidColor,
+        systemSolidColor,
+    ) {
+        when (karaokeColorSource) {
+            KaraokeColorSource.COVER -> coverSolidColor
+            KaraokeColorSource.SYSTEM -> systemSolidColor
+            KaraokeColorSource.CUSTOM -> Color(karaokeCustomColorArgb or 0xFF000000.toInt())
+            KaraokeColorSource.FOLLOW_GLOBAL -> {
+                if (globalMonetEnabled) {
+                    when (globalMonetSource) {
+                        MonetColorSource.WALLPAPER -> systemSolidColor
+                        MonetColorSource.COVER -> coverSolidColor
+                    }
+                } else {
+                    KTV_CLASSIC_SOLID_BLUE
+                }
+            }
         }
     }
-    val cueDotColor = remember(followCoverColor, palette.activeStart) {
-        if (followCoverColor) lerp(palette.activeStart, Color.White, 0.22f) else Color(0xFF42C4FF)
-    }
 
-    val bottomClearance = if (controlsVisible) 84.dp else 30.dp
+    // GPU-accelerated smooth vertical elevation/descent in sync with the bottom bar (no relayout stutter)
+    val subtitleLiftDp by animateDpAsState(
+        targetValue = if (controlsVisible) 58.dp else 0.dp,
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = 260f),
+        label = "ktv_subtitle_lift",
+    )
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = bottomClearance)
+            .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 30.dp)
+            .graphicsLayer {
+                translationY = -subtitleLiftDp.toPx()
+            }
             .testTag("mv_karaoke_classic_stage"),
     ) {
         val stageMaxHeight = maxHeight
         val isCompactStage = stageMaxHeight < 300.dp
 
         if (slotState.isLineTimedMode) {
-            // Line-timed lyrics: centered classic karaoke display
+            // Line-timed lyrics: centered classic karaoke display with smooth fade-in/fade-out
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -332,9 +451,11 @@ fun MvKaraokeClassicStage(
                 AnimatedContent(
                     targetState = activeLineIdx,
                     transitionSpec = {
-                        fadeIn(tween(240, easing = FastOutSlowInEasing)) togetherWith
-                            fadeOut(tween(180, easing = FastOutSlowInEasing))
+                        (fadeIn(tween(KTV_FADE_IN_MS, easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(tween(KTV_FADE_OUT_MS, easing = FastOutSlowInEasing)))
+                            .using(SizeTransform(clip = false))
                     },
+                    contentAlignment = Alignment.Center,
                     label = "ktv_centered_active_line",
                 ) { idx ->
                     val line = lines.getOrNull(idx)
@@ -350,16 +471,16 @@ fun MvKaraokeClassicStage(
                             showRuby = showRuby,
                             showTranslation = showTranslation,
                             showAgentLabel = showAgentLabel,
-                            rubyPosition = rubyPosition,
+                            rubyPosition = karaokeRubyPosition,
                             heroFontSp = heroFontSp,
                             translationFontSp = clampedTranslationSp,
-                            rubySpacingDp = mvRubySpacingDp,
+                            borderWidthDp = clampedBorderDp,
+                            rubySpacingDp = karaokeRubySpacingDp,
                             baseWeight = baseWeight,
                             rubyWeight = rubyWeight,
-                            fillBrush = fillBrush,
-                            showCountdownDots = false,
+                            fillColor = fillColor,
+                            showCountdownStars = false,
                             countdownRemainingMs = 0L,
-                            cueDotColor = cueDotColor,
                         )
                     } else {
                         Spacer(modifier = Modifier.height(1.dp))
@@ -369,8 +490,8 @@ fun MvKaraokeClassicStage(
                 val nextIdx = slotState.bottomLineIndex
                 AnimatedVisibility(
                     visible = nextIdx in lines.indices,
-                    enter = fadeIn(tween(260)),
-                    exit = fadeOut(tween(180)),
+                    enter = fadeIn(tween(KTV_FADE_IN_MS, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(KTV_FADE_OUT_MS, easing = FastOutSlowInEasing)),
                 ) {
                     val nextLine = lines.getOrNull(nextIdx)
                     if (nextLine != null) {
@@ -385,23 +506,23 @@ fun MvKaraokeClassicStage(
                             showRuby = showRuby,
                             showTranslation = showTranslation,
                             showAgentLabel = showAgentLabel,
-                            rubyPosition = rubyPosition,
+                            rubyPosition = karaokeRubyPosition,
                             heroFontSp = heroFontSp * 0.72f,
                             translationFontSp = clampedTranslationSp * 0.78f,
-                            rubySpacingDp = mvRubySpacingDp,
+                            borderWidthDp = clampedBorderDp * 0.85f,
+                            rubySpacingDp = karaokeRubySpacingDp,
                             baseWeight = baseWeight,
                             rubyWeight = rubyWeight,
-                            fillBrush = fillBrush,
-                            showCountdownDots = false,
+                            fillColor = fillColor,
+                            showCountdownStars = false,
                             countdownRemainingMs = 0L,
-                            cueDotColor = cueDotColor,
                             previewAlpha = 0.76f,
                         )
                     }
                 }
             }
         } else {
-            // Word-timed lyrics: authentic KTV two-slot alternating Top-Left / Bottom-Right layout
+            // Word-timed lyrics: first line strictly locked left; even -> Top-Left, odd -> Bottom-Right
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -409,7 +530,7 @@ fun MvKaraokeClassicStage(
                     .padding(bottom = if (isCompactStage) 4.dp else 20.dp),
                 verticalArrangement = Arrangement.spacedBy(if (isCompactStage) 12.dp else 22.dp),
             ) {
-                // Slot 0: ALWAYS Left-aligned (even indices)
+                // Slot 0: ALWAYS Left-aligned (index 0 locked left + even indices)
                 Box(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.CenterStart,
@@ -417,9 +538,11 @@ fun MvKaraokeClassicStage(
                     AnimatedContent(
                         targetState = slotState.topLineIndex,
                         transitionSpec = {
-                            fadeIn(tween(260, easing = FastOutSlowInEasing)) togetherWith
-                                fadeOut(tween(180, easing = FastOutSlowInEasing))
+                            (fadeIn(tween(KTV_FADE_IN_MS, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(KTV_FADE_OUT_MS, easing = FastOutSlowInEasing)))
+                                .using(SizeTransform(clip = false))
                         },
+                        contentAlignment = Alignment.CenterStart,
                         label = "ktv_top_left_slot",
                     ) { idx ->
                         val line = lines.getOrNull(idx)
@@ -435,16 +558,16 @@ fun MvKaraokeClassicStage(
                                 showRuby = showRuby,
                                 showTranslation = showTranslation,
                                 showAgentLabel = showAgentLabel,
-                                rubyPosition = rubyPosition,
+                                rubyPosition = karaokeRubyPosition,
                                 heroFontSp = heroFontSp,
                                 translationFontSp = clampedTranslationSp,
-                                rubySpacingDp = mvRubySpacingDp,
+                                borderWidthDp = clampedBorderDp,
+                                rubySpacingDp = karaokeRubySpacingDp,
                                 baseWeight = baseWeight,
                                 rubyWeight = rubyWeight,
-                                fillBrush = fillBrush,
-                                showCountdownDots = slotState.countdownTargetIndex == idx,
+                                fillColor = fillColor,
+                                showCountdownStars = slotState.countdownTargetIndex == idx,
                                 countdownRemainingMs = if (slotState.countdownTargetIndex == idx) slotState.countdownRemainingMs else 0L,
-                                cueDotColor = cueDotColor,
                             )
                         } else {
                             Spacer(modifier = Modifier.height(1.dp))
@@ -460,9 +583,11 @@ fun MvKaraokeClassicStage(
                     AnimatedContent(
                         targetState = slotState.bottomLineIndex,
                         transitionSpec = {
-                            fadeIn(tween(260, easing = FastOutSlowInEasing)) togetherWith
-                                fadeOut(tween(180, easing = FastOutSlowInEasing))
+                            (fadeIn(tween(KTV_FADE_IN_MS, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(KTV_FADE_OUT_MS, easing = FastOutSlowInEasing)))
+                                .using(SizeTransform(clip = false))
                         },
+                        contentAlignment = Alignment.CenterEnd,
                         label = "ktv_bottom_right_slot",
                     ) { idx ->
                         val line = lines.getOrNull(idx)
@@ -478,16 +603,16 @@ fun MvKaraokeClassicStage(
                                 showRuby = showRuby,
                                 showTranslation = showTranslation,
                                 showAgentLabel = showAgentLabel,
-                                rubyPosition = rubyPosition,
+                                rubyPosition = karaokeRubyPosition,
                                 heroFontSp = heroFontSp,
                                 translationFontSp = clampedTranslationSp,
-                                rubySpacingDp = mvRubySpacingDp,
+                                borderWidthDp = clampedBorderDp,
+                                rubySpacingDp = karaokeRubySpacingDp,
                                 baseWeight = baseWeight,
                                 rubyWeight = rubyWeight,
-                                fillBrush = fillBrush,
-                                showCountdownDots = slotState.countdownTargetIndex == idx,
+                                fillColor = fillColor,
+                                showCountdownStars = slotState.countdownTargetIndex == idx,
                                 countdownRemainingMs = if (slotState.countdownTargetIndex == idx) slotState.countdownRemainingMs else 0L,
-                                cueDotColor = cueDotColor,
                             )
                         } else {
                             Spacer(modifier = Modifier.height(1.dp))
@@ -514,27 +639,27 @@ private fun KaraokeClassicLineBlock(
     rubyPosition: RubyPosition,
     heroFontSp: Float,
     translationFontSp: Float,
+    borderWidthDp: Float,
     rubySpacingDp: Float,
     baseWeight: FontWeight,
     rubyWeight: FontWeight,
-    fillBrush: Brush,
-    showCountdownDots: Boolean,
+    fillColor: Color,
+    showCountdownStars: Boolean,
     countdownRemainingMs: Long,
-    cueDotColor: Color,
     previewAlpha: Float = 1f,
 ) {
     val density = LocalDensity.current
     val lengthScale = remember(line.plainText) {
         computeMvLineLengthScale(line.plainText)
     }
-    val effectiveBaseSp = (heroFontSp * 0.90f * lengthScale).coerceIn(18f, 128f)
+    val effectiveBaseSp = (heroFontSp * 0.90f * lengthScale).coerceIn(18f, 160f)
     val baseFontSize = effectiveBaseSp.sp
-    val rubyFontSize = (effectiveBaseSp * 0.38f).coerceIn(10f, 44f).sp
-    val baseStrokeWidthPx = remember(density, effectiveBaseSp) {
-        with(density) { (effectiveBaseSp * 0.145f).dp.toPx() }.coerceIn(4.5f, 16f)
+    val rubyFontSize = (effectiveBaseSp * 0.38f).coerceIn(10f, 52f).sp
+    val baseStrokeWidthPx = remember(density, borderWidthDp) {
+        if (borderWidthDp <= 0.05f) 0f else with(density) { borderWidthDp.dp.toPx() }.coerceIn(0.5f, 40f)
     }
     val rubyStrokeWidthPx = remember(baseStrokeWidthPx) {
-        (baseStrokeWidthPx * 0.56f).coerceIn(2.6f, 9f)
+        if (baseStrokeWidthPx <= 0f) 0f else (baseStrokeWidthPx * 0.56f).coerceIn(0.5f, baseStrokeWidthPx)
     }
     val scaledRubySpacing = remember(rubySpacingDp, effectiveBaseSp) {
         LyricVisualStyle.computeScaledRubySpacingDp(
@@ -559,10 +684,11 @@ private fun KaraokeClassicLineBlock(
         verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        if (showCountdownDots && countdownRemainingMs > 0L) {
-            KaraokeCountdownDots(
+        if (showCountdownStars && countdownRemainingMs > 0L) {
+            KaraokeCountdownStars(
                 remainingMs = countdownRemainingMs,
-                dotColor = cueDotColor,
+                starColor = fillColor,
+                hasBorder = borderWidthDp > 0.05f,
                 modifier = Modifier.padding(bottom = 2.dp),
             )
         }
@@ -572,7 +698,7 @@ private fun KaraokeClassicLineBlock(
                 text = agentLabel,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = (effectiveBaseSp * 0.30f).coerceIn(11f, 20f).sp,
+                    fontSize = (effectiveBaseSp * 0.30f).coerceIn(11f, 22f).sp,
                 ),
                 color = Color.White.copy(alpha = 0.92f * previewAlpha),
                 maxLines = 1,
@@ -586,7 +712,6 @@ private fun KaraokeClassicLineBlock(
         }
 
         if (isLineTimedCentered) {
-            val activeTintProgress = if (isActiveSlot) 1f else 0f
             KaraokeCenteredLineContent(
                 line = line,
                 showRuby = showRuby,
@@ -599,8 +724,8 @@ private fun KaraokeClassicLineBlock(
                 rubyWeight = rubyWeight,
                 baseStrokeWidthPx = baseStrokeWidthPx,
                 rubyStrokeWidthPx = rubyStrokeWidthPx,
-                fillBrush = fillBrush,
-                wipeProgress = if (isActiveSlot && previewAlpha >= 0.99f) lineProgress.coerceAtLeast(activeTintProgress * 0.0f) else 0f,
+                fillColor = fillColor,
+                wipeProgress = if (isActiveSlot && previewAlpha >= 0.99f) lineProgress else 0f,
                 previewAlpha = previewAlpha,
             )
         } else {
@@ -639,7 +764,7 @@ private fun KaraokeClassicLineBlock(
                             rubyWeight = rubyWeight,
                             baseStrokeWidthPx = baseStrokeWidthPx,
                             rubyStrokeWidthPx = rubyStrokeWidthPx,
-                            fillBrush = fillBrush,
+                            fillColor = fillColor,
                             previewAlpha = previewAlpha,
                         )
                     }
@@ -648,9 +773,9 @@ private fun KaraokeClassicLineBlock(
         }
 
         if (translation != null) {
-            val transSp = (translationFontSp * 0.62f * lengthScale.coerceAtLeast(0.82f)).coerceIn(13f, 84f)
-            val transStrokePx = remember(density, transSp) {
-                with(density) { (transSp * 0.16f).dp.toPx() }.coerceIn(3f, 10f)
+            val transSp = (translationFontSp * 0.72f * lengthScale.coerceAtLeast(0.84f)).coerceIn(13f, 120f)
+            val transStrokePx = remember(baseStrokeWidthPx) {
+                if (baseStrokeWidthPx <= 0f) 0f else (baseStrokeWidthPx * 0.62f).coerceIn(0.5f, 16f)
             }
             KaraokeTranslationText(
                 text = translation,
@@ -674,14 +799,14 @@ private fun KaraokeCenteredLineContent(
     showRuby: Boolean,
     lineHasRuby: Boolean,
     rubyPosition: RubyPosition,
-    rubySpacingDp: androidx.compose.ui.unit.Dp,
+    rubySpacingDp: Dp,
     baseFontSize: TextUnit,
     rubyFontSize: TextUnit,
     baseWeight: FontWeight,
     rubyWeight: FontWeight,
     baseStrokeWidthPx: Float,
     rubyStrokeWidthPx: Float,
-    fillBrush: Brush,
+    fillColor: Color,
     wipeProgress: Float,
     previewAlpha: Float,
 ) {
@@ -716,7 +841,7 @@ private fun KaraokeCenteredLineContent(
                         rubyWeight = rubyWeight,
                         baseStrokeWidthPx = baseStrokeWidthPx,
                         rubyStrokeWidthPx = rubyStrokeWidthPx,
-                        fillBrush = fillBrush,
+                        fillColor = fillColor,
                         previewAlpha = previewAlpha,
                     )
                 }
@@ -730,7 +855,7 @@ private fun KaraokeCenteredLineContent(
             lineHeight = (baseFontSize.value * 1.24f).sp,
             fontWeight = baseWeight,
             strokeWidthPx = baseStrokeWidthPx,
-            fillBrush = fillBrush,
+            fillColor = fillColor,
             textAlign = TextAlign.Center,
             maxLines = 2,
             softWrap = true,
@@ -745,7 +870,7 @@ private fun KaraokeWordAtom(
     text: String,
     ruby: String?,
     rubyPosition: RubyPosition,
-    rubySpacing: androidx.compose.ui.unit.Dp,
+    rubySpacing: Dp,
     showRubySlot: Boolean,
     showRubyText: Boolean,
     progress: Float,
@@ -755,7 +880,7 @@ private fun KaraokeWordAtom(
     rubyWeight: FontWeight,
     baseStrokeWidthPx: Float,
     rubyStrokeWidthPx: Float,
-    fillBrush: Brush,
+    fillColor: Color,
     previewAlpha: Float,
 ) {
     val safeRuby = ruby
@@ -771,7 +896,7 @@ private fun KaraokeWordAtom(
             lineHeight = baseLineHeight,
             fontWeight = baseWeight,
             strokeWidthPx = baseStrokeWidthPx,
-            fillBrush = fillBrush,
+            fillColor = fillColor,
             textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false,
@@ -805,7 +930,7 @@ private fun KaraokeWordAtom(
                     lineHeight = rubyLineHeight,
                     fontWeight = rubyWeight,
                     strokeWidthPx = rubyStrokeWidthPx,
-                    fillBrush = fillBrush,
+                    fillColor = fillColor,
                     textAlign = TextAlign.Center,
                     maxLines = if (keepSingle) 1 else 2,
                     softWrap = !keepSingle,
@@ -840,7 +965,7 @@ private fun KaraokeStrokedWipeText(
     lineHeight: TextUnit,
     fontWeight: FontWeight,
     strokeWidthPx: Float,
-    fillBrush: Brush,
+    fillColor: Color,
     textAlign: TextAlign,
     maxLines: Int,
     softWrap: Boolean,
@@ -855,148 +980,81 @@ private fun KaraokeStrokedWipeText(
             trim = LineHeightStyle.Trim.None,
         )
     }
-    val unsungOuterColor = Color(0xFF0A0F1B).copy(alpha = 0.96f * alpha)
-    val unsungFillColor = Color.White.copy(alpha = alpha)
-    val sungOuterColor = Color(0xFF071226).copy(alpha = 0.92f * alpha)
-    val sungWhiteStrokeColor = Color.White.copy(alpha = alpha)
-    val dropShadow = remember(alpha) {
-        Shadow(
-            color = Color.Black.copy(alpha = 0.62f * alpha),
-            offset = Offset(0f, 3f),
-            blurRadius = 6f,
-        )
-    }
-    val unsungStrokeStyle = remember(strokeWidthPx) {
+    val hasBorder = strokeWidthPx > 0.1f
+    val unsungOuterColor = remember(alpha) { Color(0xFF0A0F1B).copy(alpha = 0.96f * alpha) }
+    val unsungFillColor = remember(alpha) { Color.White.copy(alpha = alpha) }
+    val sungSolidColor = remember(fillColor, alpha) { fillColor.copy(alpha = alpha) }
+    val outerStrokeStyle = remember(strokeWidthPx) {
         Stroke(
             width = strokeWidthPx,
             join = StrokeJoin.Round,
             cap = StrokeCap.Round,
         )
     }
-    val sungOuterStrokeStyle = remember(strokeWidthPx) {
-        Stroke(
-            width = strokeWidthPx * 1.24f,
-            join = StrokeJoin.Round,
-            cap = StrokeCap.Round,
-        )
-    }
-    val sungWhiteStrokeStyle = remember(strokeWidthPx) {
-        Stroke(
-            width = strokeWidthPx * 0.88f,
-            join = StrokeJoin.Round,
-            cap = StrokeCap.Round,
-        )
-    }
 
     val clampedProgress = progress.coerceIn(0f, 1f)
+    val baseStyle = remember(fontSize, lineHeight, fontWeight, letterSpacing, platformStyle, lineHeightStyle) {
+        TextStyle(
+            fontFamily = FontFamily.Default,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            fontWeight = fontWeight,
+            letterSpacing = letterSpacing,
+            platformStyle = platformStyle,
+            lineHeightStyle = lineHeightStyle,
+        )
+    }
+    val strokeBleedPx = remember(strokeWidthPx) { strokeWidthPx + 4f }
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        // Base unsung layer: thick dark contour stroke + crisp white fill
+        // Constant unclipped outer contour drawn once so borders never shift, pop, or flicker during sweep
+        if (hasBorder) {
+            Text(
+                text = text,
+                style = baseStyle.copy(
+                    color = unsungOuterColor,
+                    drawStyle = outerStrokeStyle,
+                ),
+                textAlign = textAlign,
+                maxLines = maxLines,
+                softWrap = softWrap,
+                overflow = TextOverflow.Visible,
+            )
+        }
+        // Constant unclipped crisp white unsung fill
         Text(
             text = text,
-            style = TextStyle(
-                fontFamily = FontFamily.Default,
-                color = unsungOuterColor,
-                fontSize = fontSize,
-                lineHeight = lineHeight,
-                fontWeight = fontWeight,
-                letterSpacing = letterSpacing,
-                drawStyle = unsungStrokeStyle,
-                shadow = dropShadow,
-                platformStyle = platformStyle,
-                lineHeightStyle = lineHeightStyle,
-            ),
-            textAlign = textAlign,
-            maxLines = maxLines,
-            softWrap = softWrap,
-            overflow = TextOverflow.Visible,
-        )
-        Text(
-            text = text,
-            style = TextStyle(
-                fontFamily = FontFamily.Default,
-                color = unsungFillColor,
-                fontSize = fontSize,
-                lineHeight = lineHeight,
-                fontWeight = fontWeight,
-                letterSpacing = letterSpacing,
-                platformStyle = platformStyle,
-                lineHeightStyle = lineHeightStyle,
-            ),
+            style = baseStyle.copy(color = unsungFillColor),
             textAlign = textAlign,
             maxLines = maxLines,
             softWrap = softWrap,
             overflow = TextOverflow.Visible,
         )
 
-        // Sung wipe layer: clipped strictly left-to-right at exact syllable progress
-        if (clampedProgress > 0.001f) {
-            val clipModifier = if (clampedProgress >= 0.999f) {
-                Modifier
-            } else {
-                Modifier.drawWithContent {
-                    clipRect(right = size.width * clampedProgress) {
+        // Stable sung solid-fill sweep layer (NO border redraw, NO modifier swapping, generous top/bottom/left bleed)
+        Text(
+            text = text,
+            style = baseStyle.copy(color = sungSolidColor),
+            textAlign = textAlign,
+            maxLines = maxLines,
+            softWrap = softWrap,
+            overflow = TextOverflow.Visible,
+            modifier = Modifier.drawWithContent {
+                if (clampedProgress <= 0.001f) return@drawWithContent
+                if (clampedProgress >= 0.999f) {
+                    drawContent()
+                } else {
+                    clipRect(
+                        left = -strokeBleedPx,
+                        top = -strokeBleedPx,
+                        right = size.width * clampedProgress,
+                        bottom = size.height + strokeBleedPx,
+                    ) {
                         this@drawWithContent.drawContent()
                     }
                 }
-            }
-            Box(modifier = clipModifier, contentAlignment = Alignment.Center) {
-                Text(
-                    text = text,
-                    style = TextStyle(
-                        fontFamily = FontFamily.Default,
-                        color = sungOuterColor,
-                        fontSize = fontSize,
-                        lineHeight = lineHeight,
-                        fontWeight = fontWeight,
-                        letterSpacing = letterSpacing,
-                        drawStyle = sungOuterStrokeStyle,
-                        platformStyle = platformStyle,
-                        lineHeightStyle = lineHeightStyle,
-                    ),
-                    textAlign = textAlign,
-                    maxLines = maxLines,
-                    softWrap = softWrap,
-                    overflow = TextOverflow.Visible,
-                )
-                Text(
-                    text = text,
-                    style = TextStyle(
-                        fontFamily = FontFamily.Default,
-                        color = sungWhiteStrokeColor,
-                        fontSize = fontSize,
-                        lineHeight = lineHeight,
-                        fontWeight = fontWeight,
-                        letterSpacing = letterSpacing,
-                        drawStyle = sungWhiteStrokeStyle,
-                        platformStyle = platformStyle,
-                        lineHeightStyle = lineHeightStyle,
-                    ),
-                    textAlign = textAlign,
-                    maxLines = maxLines,
-                    softWrap = softWrap,
-                    overflow = TextOverflow.Visible,
-                )
-                Text(
-                    text = text,
-                    style = TextStyle(
-                        fontFamily = FontFamily.Default,
-                        brush = fillBrush,
-                        fontSize = fontSize,
-                        lineHeight = lineHeight,
-                        fontWeight = fontWeight,
-                        letterSpacing = letterSpacing,
-                        alpha = alpha,
-                        platformStyle = platformStyle,
-                        lineHeightStyle = lineHeightStyle,
-                    ),
-                    textAlign = textAlign,
-                    maxLines = maxLines,
-                    softWrap = softWrap,
-                    overflow = TextOverflow.Visible,
-                )
-            }
-        }
+            },
+        )
     }
 }
 
@@ -1010,6 +1068,7 @@ private fun KaraokeTranslationText(
     modifier: Modifier = Modifier,
 ) {
     val platformStyle = remember { PlatformTextStyle(includeFontPadding = true) }
+    val hasBorder = strokeWidthPx > 0.1f
     val strokeStyle = remember(strokeWidthPx) {
         Stroke(
             width = strokeWidthPx,
@@ -1018,21 +1077,23 @@ private fun KaraokeTranslationText(
         )
     }
     Box(modifier = modifier) {
-        Text(
-            text = text,
-            style = TextStyle(
-                fontFamily = FontFamily.Default,
-                color = Color(0xFF0A0F1B).copy(alpha = 0.90f * alpha),
-                fontSize = fontSize,
-                lineHeight = (fontSize.value * 1.28f).sp,
-                fontWeight = FontWeight.SemiBold,
-                drawStyle = strokeStyle,
-                platformStyle = platformStyle,
-            ),
-            textAlign = textAlign,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (hasBorder) {
+            Text(
+                text = text,
+                style = TextStyle(
+                    fontFamily = FontFamily.Default,
+                    color = Color(0xFF0A0F1B).copy(alpha = 0.90f * alpha),
+                    fontSize = fontSize,
+                    lineHeight = (fontSize.value * 1.28f).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    drawStyle = strokeStyle,
+                    platformStyle = platformStyle,
+                ),
+                textAlign = textAlign,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Text(
             text = text,
             style = TextStyle(
@@ -1051,38 +1112,66 @@ private fun KaraokeTranslationText(
 }
 
 @Composable
-private fun KaraokeCountdownDots(
+private fun KaraokeCountdownStars(
     remainingMs: Long,
-    dotColor: Color,
+    starColor: Color,
+    hasBorder: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val activeDots = ((remainingMs.toFloat() / KTV_COUNTDOWN_WINDOW_MS.toFloat()) * KTV_COUNTDOWN_DOT_COUNT)
-        .let { kotlin.math.ceil(it).toInt() }
-        .coerceIn(0, KTV_COUNTDOWN_DOT_COUNT)
+    val alphas = remember(remainingMs) { computeKaraokeStarAlphas(remainingMs) }
+    val starPaths = remember { List(KTV_COUNTDOWN_STAR_COUNT) { Path() } }
+    val outerStarStroke = remember {
+        Stroke(width = 5.0f, join = StrokeJoin.Round, cap = StrokeCap.Round)
+    }
+    val innerStarStroke = remember {
+        Stroke(width = 2.6f, join = StrokeJoin.Round, cap = StrokeCap.Round)
+    }
 
     Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.testTag("mv_karaoke_countdown_dots"),
+        modifier = modifier.testTag("mv_karaoke_countdown_stars"),
     ) {
-        for (i in 0 until KTV_COUNTDOWN_DOT_COUNT) {
-            val isLit = i < activeDots
-            Canvas(modifier = Modifier.size(12.dp)) {
-                val radius = size.minDimension / 2f
-                drawCircle(
-                    color = Color(0xFF071022).copy(alpha = if (isLit) 0.95f else 0.35f),
-                    radius = radius,
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = if (isLit) 0.96f else 0.28f),
-                    radius = radius * 0.80f,
-                )
-                if (isLit) {
-                    drawCircle(
-                        color = dotColor,
-                        radius = radius * 0.56f,
+        for (i in 0 until KTV_COUNTDOWN_STAR_COUNT) {
+            val starAlpha = alphas[i]
+            val starPath = starPaths[i]
+            Canvas(
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer { alpha = starAlpha },
+            ) {
+                if (starAlpha <= 0.005f) return@Canvas
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val outerR = size.minDimension * 0.45f
+                val innerR = outerR * 0.44f
+                starPath.reset()
+                for (p in 0 until 10) {
+                    val angle = -PI / 2.0 + p * (PI / 5.0)
+                    val r = if (p % 2 == 0) outerR else innerR
+                    val x = cx + (cos(angle) * r).toFloat()
+                    val y = cy + (sin(angle) * r).toFloat()
+                    if (p == 0) starPath.moveTo(x, y) else starPath.lineTo(x, y)
+                }
+                starPath.close()
+
+                if (hasBorder) {
+                    drawPath(
+                        path = starPath,
+                        color = Color(0xFF071022).copy(alpha = 0.94f),
+                        style = outerStarStroke,
+                    )
+                    drawPath(
+                        path = starPath,
+                        color = Color.White.copy(alpha = 0.96f),
+                        style = innerStarStroke,
                     )
                 }
+                drawPath(
+                    path = starPath,
+                    color = starColor,
+                    style = Fill,
+                )
             }
         }
     }

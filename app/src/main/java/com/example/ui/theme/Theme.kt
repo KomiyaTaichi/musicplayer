@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.example.model.MonetColorSource
 
 val LocalIsDarkTheme = compositionLocalOf { true }
+val LocalPureBlack = compositionLocalOf { false }
 
 private val YunmuDarkColorScheme = darkColorScheme(
     primary = AuroraCyan,
@@ -165,9 +166,21 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(32.dp),
 )
 
+internal fun applyPureBlackSurface(scheme: ColorScheme): ColorScheme {
+    return scheme.copy(
+        background = Color.Black,
+        surface = Color.Black,
+        surfaceContainerLowest = Color.Black,
+        surfaceContainerLow = Color(0xFF0A0A0A),
+        surfaceContainer = Color(0xFF101010),
+        surfaceContainerHigh = Color(0xFF161616),
+    )
+}
+
 @Composable
 fun YunmuTheme(
     darkTheme: Boolean = true,
+    pureBlack: Boolean = false,
     monetEnabled: Boolean = false,
     monetSource: MonetColorSource = MonetColorSource.WALLPAPER,
     coverColors: ExtractedCoverColors? = null,
@@ -176,8 +189,10 @@ fun YunmuTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    val effectivePureBlack = darkTheme && pureBlack
     val scheme = remember(
         darkTheme,
+        effectivePureBlack,
         monetEnabled,
         monetSource,
         coverColors,
@@ -185,7 +200,7 @@ fun YunmuTheme(
         coverSecondaryFallback,
         context,
     ) {
-        when {
+        val baseScheme = when {
             monetEnabled && monetSource == MonetColorSource.WALLPAPER && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
                 if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             }
@@ -200,8 +215,12 @@ fun YunmuTheme(
             darkTheme -> YunmuDarkColorScheme
             else -> YunmuLightColorScheme
         }
+        if (effectivePureBlack) applyPureBlackSurface(baseScheme) else baseScheme
     }
-    CompositionLocalProvider(LocalIsDarkTheme provides darkTheme) {
+    CompositionLocalProvider(
+        LocalIsDarkTheme provides darkTheme,
+        LocalPureBlack provides effectivePureBlack,
+    ) {
         MaterialTheme(
             colorScheme = scheme,
             typography = AppTypography,

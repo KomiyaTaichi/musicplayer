@@ -126,6 +126,7 @@ fun YunmuApp(
     val authorizedFolderUris by viewModel.authorizedFolderUris.collectAsStateWithLifecycle()
     val lyriconStatus by viewModel.lyriconStatus.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val pureBlackBg by viewModel.pureBlackBg.collectAsStateWithLifecycle()
     val monetColorEnabled by viewModel.monetColorEnabled.collectAsStateWithLifecycle()
     val monetColorSource by viewModel.monetColorSource.collectAsStateWithLifecycle()
     val screenOrientationMode by viewModel.screenOrientationMode.collectAsStateWithLifecycle()
@@ -150,6 +151,14 @@ fun YunmuApp(
     val mvFollowCoverColor by viewModel.mvFollowCoverColor.collectAsStateWithLifecycle()
     val mvControlsAlwaysVisible by viewModel.mvControlsAlwaysVisible.collectAsStateWithLifecycle()
     val mvControlsTimeoutSec by viewModel.mvControlsTimeoutSec.collectAsStateWithLifecycle()
+    val karaokeFontSizeSp by viewModel.karaokeFontSizeSp.collectAsStateWithLifecycle()
+    val karaokeTranslationFontSizeSp by viewModel.karaokeTranslationFontSizeSp.collectAsStateWithLifecycle()
+    val karaokeFontWeight by viewModel.karaokeFontWeight.collectAsStateWithLifecycle()
+    val karaokeBorderWidthDp by viewModel.karaokeBorderWidthDp.collectAsStateWithLifecycle()
+    val karaokeRubySpacingDp by viewModel.karaokeRubySpacingDp.collectAsStateWithLifecycle()
+    val karaokeRubyPosition by viewModel.karaokeRubyPosition.collectAsStateWithLifecycle()
+    val karaokeColorSourceId by viewModel.karaokeColorSource.collectAsStateWithLifecycle()
+    val karaokeCustomColorArgb by viewModel.karaokeCustomColorArgb.collectAsStateWithLifecycle()
     val toastFontSizeSp by viewModel.toastFontSizeSp.collectAsStateWithLifecycle()
     val toastDurationSec by viewModel.toastDurationSec.collectAsStateWithLifecycle()
     val crashRecoveryEnabled by viewModel.crashRecoveryEnabled.collectAsStateWithLifecycle()
@@ -374,6 +383,7 @@ fun YunmuApp(
 
     YunmuTheme(
         darkTheme = isDarkTheme,
+        pureBlack = pureBlackBg,
         monetEnabled = monetColorEnabled,
         monetSource = monetColorSource,
         coverColors = coverColors,
@@ -418,6 +428,7 @@ fun YunmuApp(
                 glowIntensity = styleConfig.glowIntensity,
                 isPlaying = isPlaying,
                 dimForDarkMode = isDarkTheme,
+                pureBlack = pureBlackBg,
             )
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -625,6 +636,8 @@ fun YunmuApp(
                                     resolvedPalette = palette,
                                     themeMode = themeMode,
                                     onSelectThemeMode = viewModel::updateThemeMode,
+                                    pureBlackBg = pureBlackBg,
+                                    onTogglePureBlackBg = viewModel::updatePureBlackBg,
                                     monetColorEnabled = monetColorEnabled,
                                     onToggleMonetColor = viewModel::updateMonetColorEnabled,
                                     monetColorSource = monetColorSource,
@@ -822,6 +835,17 @@ fun YunmuApp(
                     trackInfoScale = mvTrackInfoScale,
                     lyricEffectStyle = MvLyricEffectStyle.fromId(mvLyricEffectStyleId),
                     followCoverColor = mvFollowCoverColor,
+                    pureBlackBg = pureBlackBg,
+                    globalMonetEnabled = monetColorEnabled,
+                    globalMonetSource = monetColorSource,
+                    karaokeFontSizeSp = karaokeFontSizeSp,
+                    karaokeTranslationFontSizeSp = karaokeTranslationFontSizeSp,
+                    karaokeFontWeight = karaokeFontWeight,
+                    karaokeBorderWidthDp = karaokeBorderWidthDp,
+                    karaokeRubySpacingDp = karaokeRubySpacingDp,
+                    karaokeRubyPosition = karaokeRubyPosition,
+                    karaokeColorSource = com.example.ui.components.KaraokeColorSource.fromId(karaokeColorSourceId),
+                    karaokeCustomColorArgb = karaokeCustomColorArgb,
                     controlsAlwaysVisible = mvControlsAlwaysVisible,
                     controlsTimeoutSec = mvControlsTimeoutSec,
                     onToggleShowRuby = viewModel::updateMvShowRuby,
@@ -838,6 +862,14 @@ fun YunmuApp(
                     onUpdateTrackInfoScale = viewModel::updateMvTrackInfoScale,
                     onSelectLyricEffectStyle = { viewModel.updateMvLyricEffectStyle(it.name) },
                     onToggleFollowCoverColor = viewModel::updateMvFollowCoverColor,
+                    onUpdateKaraokeFontSizeSp = viewModel::updateKaraokeFontSizeSp,
+                    onUpdateKaraokeTranslationFontSizeSp = viewModel::updateKaraokeTranslationFontSizeSp,
+                    onUpdateKaraokeFontWeight = viewModel::updateKaraokeFontWeight,
+                    onUpdateKaraokeBorderWidthDp = viewModel::updateKaraokeBorderWidthDp,
+                    onUpdateKaraokeRubySpacingDp = viewModel::updateKaraokeRubySpacingDp,
+                    onSelectKaraokeRubyPosition = viewModel::updateKaraokeRubyPosition,
+                    onSelectKaraokeColorSource = { viewModel.updateKaraokeColorSource(it.name) },
+                    onUpdateKaraokeCustomColorArgb = viewModel::updateKaraokeCustomColorArgb,
                     onToggleControlsAlwaysVisible = viewModel::updateMvControlsAlwaysVisible,
                     onUpdateControlsTimeoutSec = viewModel::updateMvControlsTimeoutSec,
                     onSeek = viewModel::seekTo,
@@ -1080,6 +1112,8 @@ private fun LyriconHubPreviewHost(
     resolvedPalette: com.example.model.LyricThemePalette,
     themeMode: com.example.model.ThemeMode,
     onSelectThemeMode: (com.example.model.ThemeMode) -> Unit,
+    pureBlackBg: Boolean,
+    onTogglePureBlackBg: (Boolean) -> Unit,
     monetColorEnabled: Boolean,
     onToggleMonetColor: (Boolean) -> Unit,
     monetColorSource: com.example.model.MonetColorSource,
@@ -1145,6 +1179,8 @@ private fun LyriconHubPreviewHost(
         resolvedPalette = resolvedPalette,
         themeMode = themeMode,
         onSelectThemeMode = onSelectThemeMode,
+        pureBlackBg = pureBlackBg,
+        onTogglePureBlackBg = onTogglePureBlackBg,
         monetColorEnabled = monetColorEnabled,
         onToggleMonetColor = onToggleMonetColor,
         monetColorSource = monetColorSource,

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Language
@@ -112,6 +113,8 @@ fun LyriconHubScreen(
     resolvedPalette: LyricThemePalette? = null,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onSelectThemeMode: (ThemeMode) -> Unit = {},
+    pureBlackBg: Boolean = false,
+    onTogglePureBlackBg: (Boolean) -> Unit = {},
     monetColorEnabled: Boolean = false,
     onToggleMonetColor: (Boolean) -> Unit = {},
     monetColorSource: MonetColorSource = MonetColorSource.WALLPAPER,
@@ -149,11 +152,28 @@ fun LyriconHubScreen(
     onClearAuthorizedFolders: () -> Unit = {},
 ) {
     val isDark = LocalIsDarkTheme.current
+    val isPureBlack = isDark && pureBlackBg
     val onSurface = MaterialTheme.colorScheme.onSurface
-    val cardBg = if (isDark) Color.White.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.88f)
-    val cardBgSubtle = if (isDark) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.80f)
-    val cardBorder = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f)
-    val dividerColor = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.08f)
+    val cardBg = when {
+        isPureBlack -> Color(0xFF0B0B0D)
+        isDark -> Color.White.copy(alpha = 0.05f)
+        else -> Color.White.copy(alpha = 0.88f)
+    }
+    val cardBgSubtle = when {
+        isPureBlack -> Color(0xFF08080A)
+        isDark -> Color.White.copy(alpha = 0.04f)
+        else -> Color.White.copy(alpha = 0.80f)
+    }
+    val cardBorder = when {
+        isPureBlack -> Color.White.copy(alpha = 0.12f)
+        isDark -> Color.White.copy(alpha = 0.09f)
+        else -> Color.Black.copy(alpha = 0.08f)
+    }
+    val dividerColor = when {
+        isPureBlack -> Color.White.copy(alpha = 0.10f)
+        isDark -> Color.White.copy(alpha = 0.07f)
+        else -> Color.Black.copy(alpha = 0.08f)
+    }
     val palette = resolvedPalette ?: LyricStylePresets.byId(styleConfig.preset)
     val uriHandler = LocalUriHandler.current
     val accent = if (monetColorEnabled || !isDark) MaterialTheme.colorScheme.primary else palette.activeStart
@@ -424,6 +444,48 @@ fun LyriconHubScreen(
                             color = onSurface,
                         )
                     }
+                }
+                HorizontalDivider(color = dividerColor)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(enabled = isDark) { onTogglePureBlackBg(!pureBlackBg) }
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DarkMode,
+                        contentDescription = null,
+                        tint = if (isDark) accent else onSurface.copy(alpha = 0.38f),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_pure_black_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (isDark) onSurface else onSurface.copy(alpha = 0.45f),
+                        )
+                        Text(
+                            text = stringResource(
+                                if (isDark) R.string.settings_pure_black_desc else R.string.settings_pure_black_light_hint
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isDark) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                            },
+                        )
+                    }
+                    Switch(
+                        checked = isDark && pureBlackBg,
+                        onCheckedChange = onTogglePureBlackBg,
+                        enabled = isDark,
+                        modifier = Modifier.testTag("settings_pure_black_switch"),
+                    )
                 }
                 HorizontalDivider(color = dividerColor)
                 Row(
@@ -973,7 +1035,13 @@ fun LyriconHubScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(if (isDark) ObsidianSurface.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.90f))
+                    .background(
+                        when {
+                            isPureBlack -> Color(0xFF0B0B0D)
+                            isDark -> ObsidianSurface.copy(alpha = 0.85f)
+                            else -> Color.White.copy(alpha = 0.90f)
+                        }
+                    )
                     .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

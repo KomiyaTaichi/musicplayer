@@ -208,6 +208,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = ThemeMode.SYSTEM,
     )
 
+    val pureBlackBg: StateFlow<Boolean> = styleRepository.pureBlackBgFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = false,
+    )
+
     val monetColorEnabled: StateFlow<Boolean> = styleRepository.monetColorEnabledFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
@@ -353,6 +359,54 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = true,
+    )
+
+    val karaokeFontSizeSp: StateFlow<Float> = styleRepository.karaokeFontSizeSpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_FONT_SIZE_SP,
+    )
+
+    val karaokeTranslationFontSizeSp: StateFlow<Float> = styleRepository.karaokeTranslationFontSizeSpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_TRANSLATION_FONT_SIZE_SP,
+    )
+
+    val karaokeFontWeight: StateFlow<Int> = styleRepository.karaokeFontWeightFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_FONT_WEIGHT,
+    )
+
+    val karaokeBorderWidthDp: StateFlow<Float> = styleRepository.karaokeBorderWidthDpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_BORDER_WIDTH_DP,
+    )
+
+    val karaokeRubySpacingDp: StateFlow<Float> = styleRepository.karaokeRubySpacingDpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_RUBY_SPACING_DP,
+    )
+
+    val karaokeRubyPosition: StateFlow<com.example.model.RubyPosition> = styleRepository.karaokeRubyPositionFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = com.example.model.RubyPosition.OVER,
+    )
+
+    val karaokeColorSource: StateFlow<String> = styleRepository.karaokeColorSourceFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_COLOR_SOURCE,
+    )
+
+    val karaokeCustomColorArgb: StateFlow<Int> = styleRepository.karaokeCustomColorArgbFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_CUSTOM_COLOR_ARGB,
     )
 
     val toastFontSizeSp: StateFlow<Float> = styleRepository.toastFontSizeSpFlow.stateIn(
@@ -1106,6 +1160,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun updatePureBlackBg(enabled: Boolean) {
+        viewModelScope.launch {
+            styleRepository.savePureBlackBg(enabled)
+        }
+    }
+
     fun updateMonetColorEnabled(enabled: Boolean) {
         viewModelScope.launch {
             styleRepository.saveMonetColorEnabled(enabled)
@@ -1428,6 +1488,54 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateMvFollowCoverColor(enabled: Boolean) {
         viewModelScope.launch {
             styleRepository.saveMvFollowCoverColor(enabled)
+        }
+    }
+
+    fun updateKaraokeFontSizeSp(sizeSp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeFontSizeSp(sizeSp)
+        }
+    }
+
+    fun updateKaraokeTranslationFontSizeSp(sizeSp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeTranslationFontSizeSp(sizeSp)
+        }
+    }
+
+    fun updateKaraokeFontWeight(weight: Int) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeFontWeight(weight)
+        }
+    }
+
+    fun updateKaraokeBorderWidthDp(widthDp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeBorderWidthDp(widthDp)
+        }
+    }
+
+    fun updateKaraokeRubySpacingDp(spacingDp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeRubySpacingDp(spacingDp)
+        }
+    }
+
+    fun updateKaraokeRubyPosition(position: com.example.model.RubyPosition) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeRubyPosition(position)
+        }
+    }
+
+    fun updateKaraokeColorSource(sourceId: String) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeColorSource(sourceId)
+        }
+    }
+
+    fun updateKaraokeCustomColorArgb(argb: Int) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeCustomColorArgb(argb)
         }
     }
 
