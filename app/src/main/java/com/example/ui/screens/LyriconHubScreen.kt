@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.ScreenRotation
@@ -87,6 +90,7 @@ import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
 import com.example.model.LyriconConnectionState
 import com.example.model.LyriconStatus
+import com.example.model.MonetColorSource
 import com.example.model.ScreenOrientationMode
 import com.example.model.ThemeMode
 import com.example.parser.SameFolderTtmlFinder
@@ -108,6 +112,10 @@ fun LyriconHubScreen(
     resolvedPalette: LyricThemePalette? = null,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onSelectThemeMode: (ThemeMode) -> Unit = {},
+    monetColorEnabled: Boolean = false,
+    onToggleMonetColor: (Boolean) -> Unit = {},
+    monetColorSource: MonetColorSource = MonetColorSource.WALLPAPER,
+    onSelectMonetColorSource: (MonetColorSource) -> Unit = {},
     screenOrientationMode: ScreenOrientationMode = ScreenOrientationMode.SYSTEM,
     onSelectScreenOrientationMode: (ScreenOrientationMode) -> Unit = {},
     globalDisplayScale: Float = StylePreferencesRepository.DEFAULT_GLOBAL_DISPLAY_SCALE,
@@ -148,7 +156,7 @@ fun LyriconHubScreen(
     val dividerColor = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.08f)
     val palette = resolvedPalette ?: LyricStylePresets.byId(styleConfig.preset)
     val uriHandler = LocalUriHandler.current
-    val accent = if (isDark) palette.activeStart else MaterialTheme.colorScheme.primary
+    val accent = if (monetColorEnabled || !isDark) MaterialTheme.colorScheme.primary else palette.activeStart
     val stateColor = when (lyriconStatus.connectionState) {
         LyriconConnectionState.CONNECTED -> MintEmerald
         LyriconConnectionState.WAITING_FOR_HOST -> WarmAmber
@@ -415,6 +423,75 @@ fun LyriconHubScreen(
                             style = MaterialTheme.typography.bodyLarge,
                             color = onSurface,
                         )
+                    }
+                }
+                HorizontalDivider(color = dividerColor)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onToggleMonetColor(!monetColorEnabled) }
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Rounded.Palette, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_monet_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_monet_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = monetColorEnabled,
+                        onCheckedChange = onToggleMonetColor,
+                        modifier = Modifier.testTag("settings_monet_switch"),
+                    )
+                }
+                AnimatedVisibility(visible = monetColorEnabled) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val monetOptions = listOf(
+                            MonetColorSource.WALLPAPER to R.string.monet_source_wallpaper,
+                            MonetColorSource.COVER to R.string.monet_source_cover,
+                        )
+                        monetOptions.forEach { (source, labelRes) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSelectMonetColorSource(source) }
+                                    .padding(horizontal = 4.dp)
+                                    .testTag("monet_source_option_${source.name.lowercase()}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                RadioButton(
+                                    selected = monetColorSource == source,
+                                    onClick = { onSelectMonetColorSource(source) },
+                                )
+                                Text(
+                                    text = stringResource(labelRes),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = onSurface,
+                                )
+                            }
+                        }
+                        if (monetColorSource == MonetColorSource.WALLPAPER && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                            Text(
+                                text = stringResource(R.string.settings_monet_wallpaper_api_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
                 HorizontalDivider(color = dividerColor)

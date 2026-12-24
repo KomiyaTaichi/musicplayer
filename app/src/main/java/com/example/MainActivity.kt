@@ -27,7 +27,6 @@ import com.example.model.ScreenOrientationMode
 import com.example.model.ThemeMode
 import com.example.ui.PlayerViewModel
 import com.example.ui.YunmuApp
-import com.example.ui.theme.YunmuTheme
 
 class MainActivity : ComponentActivity() {
 
@@ -93,9 +92,10 @@ class MainActivity : ComponentActivity() {
             }
 
             CompositionLocalProvider(LocalDensity provides scaledDensity) {
-                YunmuTheme(darkTheme = useDarkTheme) {
-                    YunmuApp(viewModel = playerViewModel)
-                }
+                YunmuApp(
+                    viewModel = playerViewModel,
+                    darkTheme = useDarkTheme,
+                )
             }
         }
     }

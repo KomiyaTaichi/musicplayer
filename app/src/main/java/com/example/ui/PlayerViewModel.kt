@@ -197,6 +197,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = ThemeMode.SYSTEM,
     )
 
+    val monetColorEnabled: StateFlow<Boolean> = styleRepository.monetColorEnabledFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = false,
+    )
+
+    val monetColorSource: StateFlow<com.example.model.MonetColorSource> =
+        styleRepository.monetColorSourceFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = com.example.model.MonetColorSource.WALLPAPER,
+        )
+
     val screenOrientationMode: StateFlow<com.example.model.ScreenOrientationMode> =
         styleRepository.screenOrientationModeFlow.stateIn(
             scope = viewModelScope,
@@ -1013,6 +1026,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
             styleRepository.saveThemeMode(mode)
+        }
+    }
+
+    fun updateMonetColorEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            styleRepository.saveMonetColorEnabled(enabled)
+        }
+    }
+
+    fun updateMonetColorSource(source: com.example.model.MonetColorSource) {
+        viewModelScope.launch {
+            styleRepository.saveMonetColorSource(source)
         }
     }
 

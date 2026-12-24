@@ -103,10 +103,14 @@ import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.theme.CoverPaletteExtractor
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.YunmuTheme
 import com.example.ui.theme.rememberCoverColors
 
 @Composable
-fun YunmuApp(viewModel: PlayerViewModel) {
+fun YunmuApp(
+    viewModel: PlayerViewModel,
+    darkTheme: Boolean = true,
+) {
     val context = LocalContext.current
     val playbackQueue by viewModel.playbackQueue.collectAsStateWithLifecycle()
     val hasRemovedQueueItems by viewModel.hasRemovedQueueItems.collectAsStateWithLifecycle()
@@ -122,6 +126,8 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     val authorizedFolderUris by viewModel.authorizedFolderUris.collectAsStateWithLifecycle()
     val lyriconStatus by viewModel.lyriconStatus.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val monetColorEnabled by viewModel.monetColorEnabled.collectAsStateWithLifecycle()
+    val monetColorSource by viewModel.monetColorSource.collectAsStateWithLifecycle()
     val screenOrientationMode by viewModel.screenOrientationMode.collectAsStateWithLifecycle()
     val globalDisplayScale by viewModel.globalDisplayScale.collectAsStateWithLifecycle()
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
@@ -149,7 +155,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
     val backupBusy by viewModel.backupBusy.collectAsStateWithLifecycle()
     val restoreSuccessSummary by viewModel.restoreSuccessSummary.collectAsStateWithLifecycle()
     val recoveryNotice by viewModel.recoveryNotice.collectAsStateWithLifecycle()
-    val isDarkTheme = LocalIsDarkTheme.current
+    val isDarkTheme = darkTheme
 
     val initialDestination = remember(viewModel.initialCheckpoint.destination) {
         runCatching { AppDestination.valueOf(viewModel.initialCheckpoint.destination) }
@@ -362,35 +368,56 @@ fun YunmuApp(viewModel: PlayerViewModel) {
             LyricStylePresets.resolve(styleConfig.miniStyle.preset, coverColors)
         }
     }
-    val useCoverAura = styleConfig.preset == com.example.model.LyricPresetId.COVER_DYNAMIC
-    val auraPrimary = when {
-        useCoverAura && coverColors != null -> coverColors.auraPrimary
-        useCoverAura && currentTrack != null -> CoverPaletteExtractor.dimFallbackColor(Color(currentTrack!!.accentHex))
-        else -> CoverPaletteExtractor.dimFallbackColor(palette.activeStart)
-    }
-    val auraSecondary = when {
-        useCoverAura && coverColors != null -> coverColors.auraSecondary
-        useCoverAura && currentTrack != null -> CoverPaletteExtractor.dimFallbackColor(Color(currentTrack!!.secondaryAccentHex), maxValue = 0.36f)
-        else -> CoverPaletteExtractor.dimFallbackColor(palette.activeEnd, maxValue = 0.36f)
-    }
-    val auraTertiary = when {
-        useCoverAura && coverColors != null -> coverColors.auraTertiary
-        else -> CoverPaletteExtractor.dimFallbackColor(palette.glowColor, maxValue = 0.32f)
-    }
+    val coverAccentFallback = currentTrack?.let { Color(it.accentHex) }
+    val coverSecondaryFallback = currentTrack?.let { Color(it.secondaryAccentHex) }
 
-    // Position ticks are collected locally inside NowPlayingScreen / LyriconHubPreviewHost
-    // so Library and the root scaffold never recompose every 32ms during playback.
+    YunmuTheme(
+        darkTheme = isDarkTheme,
+        monetEnabled = monetColorEnabled,
+        monetSource = monetColorSource,
+        coverColors = coverColors,
+        coverAccentFallback = coverAccentFallback,
+        coverSecondaryFallback = coverSecondaryFallback,
+    ) {
+        val useWallpaperMonet = monetColorEnabled &&
+            monetColorSource == com.example.model.MonetColorSource.WALLPAPER &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val useCoverAura = styleConfig.preset == com.example.model.LyricPresetId.COVER_DYNAMIC
+        val themePrimary = androidx.compose.material3.MaterialTheme.colorScheme.primary
+        val themeSecondary = androidx.compose.material3.MaterialTheme.colorScheme.secondary
+        val themeTertiary = androidx.compose.material3.MaterialTheme.colorScheme.tertiary
+        val auraPrimary = when {
+            useWallpaperMonet -> CoverPaletteExtractor.dimFallbackColor(themePrimary)
+            useCoverAura && coverColors != null -> coverColors.auraPrimary
+            useCoverAura && coverAccentFallback != null -> CoverPaletteExtractor.dimFallbackColor(coverAccentFallback)
+            else -> CoverPaletteExtractor.dimFallbackColor(palette.activeStart)
+        }
+        val auraSecondary = when {
+            useWallpaperMonet -> CoverPaletteExtractor.dimFallbackColor(themeSecondary, maxValue = 0.36f)
+            useCoverAura && coverColors != null -> coverColors.auraSecondary
+            useCoverAura && coverSecondaryFallback != null -> CoverPaletteExtractor.dimFallbackColor(coverSecondaryFallback, maxValue = 0.36f)
+            else -> CoverPaletteExtractor.dimFallbackColor(palette.activeEnd, maxValue = 0.36f)
+        }
+        val auraTertiary = when {
+            useWallpaperMonet -> CoverPaletteExtractor.dimFallbackColor(themeTertiary, maxValue = 0.32f)
+            useCoverAura && coverColors != null -> coverColors.auraTertiary
+            else -> CoverPaletteExtractor.dimFallbackColor(palette.glowColor, maxValue = 0.32f)
+        }
+        val navAccent = if (monetColorEnabled) themePrimary else palette.activeStart
 
-    CompositionLocalProvider(LocalLoadOriginalCover provides styleConfig.loadOriginalCover) {
-        Box(modifier = Modifier.fillMaxSize()) {
-        AmbientAuraBackground(
-            primaryAccent = auraPrimary,
-            secondaryAccent = auraSecondary,
-            tertiaryAccent = auraTertiary,
-            glowIntensity = styleConfig.glowIntensity,
-            isPlaying = isPlaying,
-            dimForDarkMode = isDarkTheme,
-        )
+        // Position ticks are collected locally inside NowPlayingScreen / LyriconHubPreviewHost
+        // so Library and the root scaffold never recompose every 32ms during playback.
+
+        CompositionLocalProvider(LocalLoadOriginalCover provides styleConfig.loadOriginalCover) {
+            Box(modifier = Modifier.fillMaxSize()) {
+            AmbientAuraBackground(
+                primaryAccent = auraPrimary,
+                secondaryAccent = auraSecondary,
+                tertiaryAccent = auraTertiary,
+                glowIntensity = styleConfig.glowIntensity,
+                isPlaying = isPlaying,
+                dimForDarkMode = isDarkTheme,
+            )
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 700.dp
@@ -434,7 +461,8 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                     if (!useRail) {
                         YunmuNavigationBar(
                             current = destination,
-                            accent = palette.activeStart,
+                            accent = navAccent,
+                            useMonetAccent = monetColorEnabled,
                             onSelect = onSelectDestination,
                         )
                     }
@@ -448,7 +476,8 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                     if (useRail) {
                         YunmuNavigationRail(
                             current = destination,
-                            accent = palette.activeStart,
+                            accent = navAccent,
+                            useMonetAccent = monetColorEnabled,
                             onSelect = onSelectDestination,
                             modifier = Modifier.fillMaxHeight(),
                         )
@@ -595,6 +624,10 @@ fun YunmuApp(viewModel: PlayerViewModel) {
                                     resolvedPalette = palette,
                                     themeMode = themeMode,
                                     onSelectThemeMode = viewModel::updateThemeMode,
+                                    monetColorEnabled = monetColorEnabled,
+                                    onToggleMonetColor = viewModel::updateMonetColorEnabled,
+                                    monetColorSource = monetColorSource,
+                                    onSelectMonetColorSource = viewModel::updateMonetColorSource,
                                     screenOrientationMode = screenOrientationMode,
                                     onSelectScreenOrientationMode = viewModel::updateScreenOrientationMode,
                                     globalDisplayScale = globalDisplayScale,
@@ -831,6 +864,7 @@ fun YunmuApp(viewModel: PlayerViewModel) {
         }
     }
     }
+    }
 }
 
 @Composable
@@ -881,12 +915,13 @@ private fun CompactToastBanner(
 private fun YunmuNavigationBar(
     current: AppDestination,
     accent: Color,
+    useMonetAccent: Boolean = false,
     onSelect: (AppDestination) -> Unit,
 ) {
     val isDark = LocalIsDarkTheme.current
     val containerColor = if (isDark) Color.Black else Color.White
-    val selectedColor = if (isDark) accent else Color.Black
-    val indicatorColor = if (isDark) accent.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.10f)
+    val selectedColor = if (isDark || useMonetAccent) accent else Color.Black
+    val indicatorColor = if (isDark || useMonetAccent) accent.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.10f)
     val unselectedColor = if (isDark) Color.White.copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.60f)
     val dividerColor = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f)
 
@@ -954,13 +989,14 @@ private fun YunmuNavigationBar(
 private fun YunmuNavigationRail(
     current: AppDestination,
     accent: Color,
+    useMonetAccent: Boolean = false,
     onSelect: (AppDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isDark = LocalIsDarkTheme.current
     val containerColor = if (isDark) Color.Black else Color.White
-    val selectedColor = if (isDark) accent else Color.Black
-    val indicatorColor = if (isDark) accent.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.10f)
+    val selectedColor = if (isDark || useMonetAccent) accent else Color.Black
+    val indicatorColor = if (isDark || useMonetAccent) accent.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.10f)
     val unselectedColor = if (isDark) Color.White.copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.60f)
     val dividerColor = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f)
 
@@ -1040,6 +1076,10 @@ private fun LyriconHubPreviewHost(
     resolvedPalette: com.example.model.LyricThemePalette,
     themeMode: com.example.model.ThemeMode,
     onSelectThemeMode: (com.example.model.ThemeMode) -> Unit,
+    monetColorEnabled: Boolean,
+    onToggleMonetColor: (Boolean) -> Unit,
+    monetColorSource: com.example.model.MonetColorSource,
+    onSelectMonetColorSource: (com.example.model.MonetColorSource) -> Unit,
     screenOrientationMode: com.example.model.ScreenOrientationMode,
     onSelectScreenOrientationMode: (com.example.model.ScreenOrientationMode) -> Unit,
     globalDisplayScale: Float,
@@ -1101,6 +1141,10 @@ private fun LyriconHubPreviewHost(
         resolvedPalette = resolvedPalette,
         themeMode = themeMode,
         onSelectThemeMode = onSelectThemeMode,
+        monetColorEnabled = monetColorEnabled,
+        onToggleMonetColor = onToggleMonetColor,
+        monetColorSource = monetColorSource,
+        onSelectMonetColorSource = onSelectMonetColorSource,
         screenOrientationMode = screenOrientationMode,
         onSelectScreenOrientationMode = onSelectScreenOrientationMode,
         globalDisplayScale = globalDisplayScale,

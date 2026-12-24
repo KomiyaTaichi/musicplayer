@@ -18,6 +18,7 @@ import com.example.model.LyricAlignment
 import com.example.model.LyricPresetId
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricVisualStyle
+import com.example.model.MonetColorSource
 import com.example.model.PlaybackMode
 import com.example.model.RubyPosition
 import com.example.model.ScreenOrientationMode
@@ -87,6 +88,8 @@ class StylePreferencesRepository(private val context: Context) {
         val SORT_DIRECTION = stringPreferencesKey("library_sort_direction")
         val PLAYBACK_MODE = stringPreferencesKey("playback_mode")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val MONET_COLOR_ENABLED = booleanPreferencesKey("monet_color_enabled")
+        val MONET_COLOR_SOURCE = stringPreferencesKey("monet_color_source")
         val SCREEN_ORIENTATION_MODE = stringPreferencesKey("screen_orientation_mode")
         val GLOBAL_DISPLAY_SCALE = floatPreferencesKey("global_display_scale")
         val AUDIO_DECODER_MODE = stringPreferencesKey("audio_decoder_mode")
@@ -295,6 +298,28 @@ class StylePreferencesRepository(private val context: Context) {
     suspend fun saveThemeMode(mode: ThemeMode) {
         context.styleDataStore.edit { prefs ->
             prefs[Keys.THEME_MODE] = mode.name
+        }
+    }
+
+    val monetColorEnabledFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.MONET_COLOR_ENABLED] ?: false
+    }
+
+    suspend fun saveMonetColorEnabled(enabled: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MONET_COLOR_ENABLED] = enabled
+        }
+    }
+
+    val monetColorSourceFlow: Flow<MonetColorSource> = context.styleDataStore.data.map { prefs ->
+        runCatching {
+            MonetColorSource.valueOf(prefs[Keys.MONET_COLOR_SOURCE] ?: MonetColorSource.WALLPAPER.name)
+        }.getOrDefault(MonetColorSource.WALLPAPER)
+    }
+
+    suspend fun saveMonetColorSource(source: MonetColorSource) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MONET_COLOR_SOURCE] = source.name
         }
     }
 

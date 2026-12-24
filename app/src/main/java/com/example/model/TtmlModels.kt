@@ -270,6 +270,11 @@ enum class ThemeMode {
     LIGHT,
 }
 
+enum class MonetColorSource {
+    WALLPAPER,
+    COVER,
+}
+
 enum class ScreenOrientationMode {
     SYSTEM,
     LANDSCAPE,

@@ -101,6 +101,11 @@
     <string name="about_github_label">GitHub 專案位址</string>
     <string name="about_github_url">https://github.com/KomiyaTaichi/musicplayer</string>
     <string name="settings_toast_title">快顯提示樣式</string>
+    <string name="settings_monet_title">莫奈取色</string>
+    <string name="settings_monet_desc">依據桌布或目前播放封面自動產生介面配色</string>
+    <string name="settings_monet_wallpaper_api_hint">系統桌布取色需 Android 12 以上，目前裝置將維持預設配色</string>
+    <string name="monet_source_wallpaper">桌布（跟隨系統）</string>
+    <string name="monet_source_cover">專輯封面</string>
     <string name="settings_orientation_title">螢幕方向</string>
     <string name="orientation_system">跟隨系統</string>
     <string name="orientation_landscape">橫向螢幕（僅橫向重力翻轉）</string>

@@ -101,6 +101,11 @@
     <string name="about_github_label">GitHub Repository</string>
     <string name="about_github_url">https://github.com/KomiyaTaichi/musicplayer</string>
     <string name="settings_toast_title">Toast Style</string>
+    <string name="settings_monet_title">Monet dynamic color</string>
+    <string name="settings_monet_desc">Generate interface colors automatically from wallpaper or album cover</string>
+    <string name="settings_monet_wallpaper_api_hint">Wallpaper colors require Android 12+; using default colors on this device</string>
+    <string name="monet_source_wallpaper">Wallpaper (follow system)</string>
+    <string name="monet_source_cover">Album cover</string>
     <string name="settings_orientation_title">Screen orientation</string>
     <string name="orientation_system">Follow system</string>
     <string name="orientation_landscape">Landscape (sensor flip only)</string>
