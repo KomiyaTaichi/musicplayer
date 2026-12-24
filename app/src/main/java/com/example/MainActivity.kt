@@ -100,7 +100,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        playerViewModel.onAppResumed()
+    }
+
     override fun onStop() {
+        playerViewModel.onAppStopped()
         playerViewModel.saveCheckpointOnBackground()
         super.onStop()
     }

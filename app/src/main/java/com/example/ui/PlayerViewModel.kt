@@ -1,9 +1,17 @@
 package com.example.ui
 
+import android.Manifest
 import android.app.Application
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import android.provider.OpenableColumns
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppBackupManager
@@ -36,6 +44,8 @@ import com.example.parser.MediaStoreAudioScanner
 import com.example.parser.SameFolderTtmlFinder
 import com.example.playback.AudioPlaybackController
 import com.example.playback.PlaybackQueueController
+import com.example.util.TrackLiveSyncHelper
+import com.example.util.TrackSourceSignature
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,6 +67,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -425,7 +436,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val folderScanProgress: StateFlow<FolderScanProgress> = _folderScanProgress.asStateFlow()
 
     private var loadedTrackKey: String? = null
+    private var loadedTrackMetaKey: String? = null
+    private var loadedTrackDurationMs: Long = 0L
     private var loadedTrackCanonicalPath: String? = null
+    private var lastObservedTrackId: String? = null
+    private var lastObservedSignature: TrackSourceSignature? = null
+    private var liveSyncJob: Job? = null
+    private var mediaStoreDebounceJob: Job? = null
+    private var liveMediaStoreRefreshJob: Job? = null
+    private var isAppForeground: Boolean = true
     private var sameFolderLookupJob: Job? = null
     private var lazyEnrichJob: Job? = null
     private var lazyReplayGainJob: Job? = null
@@ -442,7 +461,34 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var lastShowingLyrics: Boolean = initialCheckpoint.showingLyrics
     private var lastPeriodicSaveMs: Long = 0L
 
+    private val mediaStoreObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
+            scheduleMediaStoreLiveRefresh()
+        }
+    }
+
     init {
+        runCatching {
+            getApplication<Application>().contentResolver.registerContentObserver(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                true,
+                mediaStoreObserver,
+            )
+        }
+        viewModelScope.launch {
+            while (isActive) {
+                delay(ACTIVE_TRACK_POLL_INTERVAL_MS)
+                if (!isAppForeground && !isPlaying.value) continue
+                if (liveSyncJob?.isActive == true) continue
+                val track = currentTrack.value ?: continue
+                if (track.isDemo) continue
+                checkActiveTrackForLiveChanges(
+                    track = track,
+                    forceDeepCheck = false,
+                    checkSafLyrics = false,
+                )
+            }
+        }
         viewModelScope.launch {
             trackRepository.clearLegacyDemoTracks()
         }
@@ -490,12 +536,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 if (track == null) {
                     if (!isPlaying.value && !playbackController.hasLoadedMediaItem()) {
                         loadedTrackKey = null
+                        loadedTrackMetaKey = null
+                        loadedTrackDurationMs = 0L
                         loadedTrackCanonicalPath = null
+                        lastObservedTrackId = null
+                        lastObservedSignature = null
                         _currentDocument.value = null
                     }
                     return@collect
                 }
                 val trackKey = "${track.id}|${track.ttmlXml.hashCode()}"
+                val metaKey = buildTrackMetaKey(track)
                 val newPath = TrackDeduplicator.canonicalPathOf(track)
                 val isSamePhysicalFile = loadedTrackCanonicalPath != null &&
                     newPath != null &&
@@ -504,8 +555,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 if (isSamePhysicalFile && loadedTrackKey != null && !loadedTrackKey!!.startsWith("${track.id}|")) {
                     // Track ID changed due to path-based deduplication merge; keep audio playing uninterrupted!
                     loadedTrackKey = trackKey
+                    loadedTrackMetaKey = metaKey
+                    loadedTrackDurationMs = track.durationMs
                     _currentTrackId.value = track.id
                     playbackController.remapCurrentMediaId(track.id)
+                    playbackController.updateCurrentCover(track)
                     parseAndPublishTtml(track.ttmlXml, track.durationMs)
                     lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
                     return@collect
@@ -525,6 +579,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         pendingRestorePositionMs = 0L
                     }
                     loadedTrackKey = trackKey
+                    loadedTrackMetaKey = metaKey
+                    loadedTrackDurationMs = track.durationMs
                     loadedTrackCanonicalPath = newPath
                     _currentTrackId.value = track.id
                     val playbackTrack = effectiveTrackForPlayback(track)
@@ -539,13 +595,27 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     tryAutoLoadSameFolderTtml(playbackTrack, force = false)
                 } else if (loadedTrackKey != trackKey) {
                     loadedTrackKey = trackKey
+                    loadedTrackMetaKey = metaKey
+                    loadedTrackDurationMs = track.durationMs
                     loadedTrackCanonicalPath = newPath
                     parseAndPublishTtml(track.ttmlXml, track.durationMs)
+                    playbackController.updateCurrentCover(track)
                     lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
                 } else {
                     loadedTrackCanonicalPath = newPath
-                    // Ensure updated cover artwork propagates to the media notification
-                    playbackController.updateCurrentCover(track)
+                    if (loadedTrackMetaKey != metaKey) {
+                        val durationChanged = loadedTrackDurationMs != track.durationMs
+                        loadedTrackMetaKey = metaKey
+                        loadedTrackDurationMs = track.durationMs
+                        if (durationChanged) {
+                            parseAndPublishTtml(track.ttmlXml, track.durationMs)
+                        }
+                        playbackController.updateCurrentCover(track)
+                        lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
+                    } else {
+                        // Ensure updated cover artwork propagates to the media notification
+                        playbackController.updateCurrentCover(track)
+                    }
                 }
             }
         }
@@ -2208,9 +2278,200 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }.getOrDefault(null to 0L)
     }
 
+    fun onAppResumed() {
+        isAppForeground = true
+        refreshCurrentTrackLiveNow(checkSafLyrics = true)
+    }
+
+    fun onAppStopped() {
+        isAppForeground = false
+    }
+
+    fun refreshCurrentTrackLiveNow(checkSafLyrics: Boolean = false) {
+        val track = currentTrack.value ?: return
+        if (track.isDemo) return
+        liveSyncJob?.cancel()
+        liveSyncJob = viewModelScope.launch {
+            checkActiveTrackForLiveChanges(
+                track = track,
+                forceDeepCheck = checkSafLyrics,
+                checkSafLyrics = checkSafLyrics,
+            )
+        }
+    }
+
+    private fun buildTrackMetaKey(track: TrackItem): String {
+        return buildString {
+            append(track.id)
+            append('|').append(track.title)
+            append('|').append(track.artist)
+            append('|').append(track.album)
+            append('|').append(track.albumArtist)
+            append('|').append(track.durationMs)
+            append('|').append(track.coverUri.orEmpty())
+            append('|').append(track.lyricsSource)
+            append('|').append(track.audioFormat)
+            append('|').append(track.bitrateKbps)
+            append('|').append(track.sampleRateHz)
+            append('|').append(track.bitDepth)
+            append('|').append(track.trackNumber)
+            append('|').append(track.discNumber)
+        }
+    }
+
+    private fun scheduleMediaStoreLiveRefresh() {
+        mediaStoreDebounceJob?.cancel()
+        mediaStoreDebounceJob = viewModelScope.launch {
+            delay(MEDIASTORE_DEBOUNCE_MS)
+            refreshCurrentTrackLiveNow(checkSafLyrics = true)
+            executeSilentMediaStoreLiveRefresh()
+        }
+    }
+
+    private fun hasAudioReadPermission(): Boolean {
+        val app = getApplication<Application>()
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        return ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private suspend fun checkActiveTrackForLiveChanges(
+        track: TrackItem,
+        forceDeepCheck: Boolean,
+        checkSafLyrics: Boolean,
+    ) {
+        val app = getApplication<Application>()
+        val folderUris = authorizedFolderUris.value
+        val newSig = withContext(Dispatchers.IO) {
+            TrackLiveSyncHelper.readSourceSignature(app, track)
+        }
+        if (_currentTrackId.value != track.id) return
+
+        val isNewObservation = lastObservedTrackId != track.id || lastObservedSignature == null
+        val prevSig = lastObservedSignature
+        val refreshMetadata: Boolean
+        val refreshLyric: Boolean
+        val externalLyricRemoved: Boolean
+
+        if (isNewObservation || prevSig == null) {
+            lastObservedTrackId = track.id
+            lastObservedSignature = newSig
+            val audioStale = TrackLiveSyncHelper.isAudioFileStaleComparedToTrack(newSig, track)
+            refreshMetadata = audioStale || forceDeepCheck
+            refreshLyric = newSig.lyricFilePath != null || checkSafLyrics
+            externalLyricRemoved = false
+            if (!refreshMetadata && !refreshLyric) return
+        } else {
+            val audioChanged = newSig.hasAudioChangedFrom(prevSig)
+            val msChanged = newSig.hasMediaStoreChangedFrom(prevSig)
+            val lyricChanged = newSig.hasLyricChangedFrom(prevSig)
+            // Treat a sibling lyric as deleted only when the previous file no longer exists on disk
+            // (avoids clearing lyrics during a transient 0-byte rewrite).
+            val prevLyricPath = prevSig.lyricFilePath
+            val genuinelyRemoved = prevLyricPath != null &&
+                newSig.lyricFilePath == null &&
+                withContext(Dispatchers.IO) { !runCatching { File(prevLyricPath).exists() }.getOrDefault(false) }
+
+            if (!forceDeepCheck && !audioChanged && !msChanged && !lyricChanged) return
+
+            lastObservedSignature = newSig
+            refreshMetadata = audioChanged || msChanged || forceDeepCheck
+            refreshLyric = lyricChanged || audioChanged || checkSafLyrics || genuinelyRemoved
+            externalLyricRemoved = genuinelyRemoved
+        }
+
+        val result = withContext(Dispatchers.IO) {
+            TrackLiveSyncHelper.refreshTrackFromSource(
+                context = app,
+                track = track,
+                authorizedFolderUris = folderUris,
+                refreshMetadata = refreshMetadata,
+                refreshLyric = refreshLyric,
+                checkSafLyrics = checkSafLyrics,
+                externalLyricRemoved = externalLyricRemoved,
+                audioModifiedMsHint = newSig.audioModifiedMs,
+                audioSizeBytesHint = newSig.audioSizeBytes,
+            )
+        } ?: return
+
+        if (_currentTrackId.value != track.id) return
+        val updated = result.updatedTrack
+        trackRepository.addTrack(updated)
+
+        loadedTrackKey = "${updated.id}|${updated.ttmlXml.hashCode()}"
+        loadedTrackMetaKey = buildTrackMetaKey(updated)
+        loadedTrackDurationMs = updated.durationMs
+        loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(updated)
+
+        if (result.lyricsChanged || result.durationChanged) {
+            parseAndPublishTtml(updated.ttmlXml, updated.durationMs)
+        }
+        playbackController.updateCurrentCover(updated)
+        lyriconBridge.syncSong(updated, _currentDocument.value, styleConfig.value)
+    }
+
+    private fun executeSilentMediaStoreLiveRefresh() {
+        if (!hasAudioReadPermission()) return
+        if (folderScanJob?.isActive == true || liveMediaStoreRefreshJob?.isActive == true) return
+        val app = getApplication<Application>()
+        liveMediaStoreRefreshJob = viewModelScope.launch {
+            val scanned = withContext(Dispatchers.IO) {
+                MediaStoreAudioScanner.scanAllAudio(app)
+            }
+            if (scanned.isEmpty()) return@launch
+            val existingList = rawTracks.value
+            val removedSnapshot = withContext(Dispatchers.IO) { trackRepository.getRemovedTrackItems() }
+            val removedIds = removedSnapshot.mapTo(HashSet()) { it.id }
+            val removedUris = removedSnapshot.mapNotNullTo(HashSet()) { it.audioUri }
+            val activeId = _currentTrackId.value
+
+            val existingById = existingList.associateBy { it.id }
+            val existingByPath = HashMap<String, TrackItem>()
+            for (item in existingList) {
+                TrackDeduplicator.canonicalPathOf(item)?.let { existingByPath[it] = item }
+            }
+
+            val toUpsert = mutableListOf<TrackItem>()
+            for (fresh in scanned) {
+                val isRemoved = fresh.id in removedIds ||
+                    (fresh.audioUri != null && fresh.audioUri in removedUris) ||
+                    removedSnapshot.any { removed -> TrackDeduplicator.areSameSong(removed, fresh) }
+                if (isRemoved) continue
+
+                val existing = existingById[fresh.id]
+                    ?: TrackDeduplicator.canonicalPathOf(fresh)?.let { existingByPath[it] }
+                if (existing == null) {
+                    toUpsert.add(fresh)
+                } else if (existing.id != activeId) {
+                    TrackLiveSyncHelper.mergeMediaStoreLibraryUpdate(existing, fresh)?.let { updated ->
+                        toUpsert.add(updated)
+                    }
+                }
+            }
+
+            if (toUpsert.isNotEmpty()) {
+                trackRepository.addTracks(toUpsert.distinctBy { it.id })
+            }
+        }
+    }
+
     override fun onCleared() {
+        runCatching {
+            getApplication<Application>().contentResolver.unregisterContentObserver(mediaStoreObserver)
+        }
+        liveSyncJob?.cancel()
+        mediaStoreDebounceJob?.cancel()
+        liveMediaStoreRefreshJob?.cancel()
         lyriconBridge.release()
         playbackController.release()
         super.onCleared()
+    }
+
+    companion object {
+        private const val ACTIVE_TRACK_POLL_INTERVAL_MS = 2_000L
+        private const val MEDIASTORE_DEBOUNCE_MS = 600L
     }
 }

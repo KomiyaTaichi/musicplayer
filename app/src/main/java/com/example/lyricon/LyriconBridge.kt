@@ -214,11 +214,15 @@ class LyriconBridge(private val context: Context) {
 
         val syncKey = buildString {
             append(track.id)
+            append('|').append(track.title)
+            append('|').append(track.artist)
+            append('|').append(track.durationMs)
             append('|').append(config.lyriconPushRuby)
             append('|').append(config.lyriconPushTranslation)
             append('|').append(config.lyriconWordByWord)
             append('|').append(config.showRomanization)
             append('|').append(document?.lines?.size ?: 0)
+            append('|').append(document?.rawXml?.length ?: 0)
             append('|').append(document?.rawXml?.hashCode() ?: 0)
         }
         if (lastSyncedSongKey == syncKey) return
