@@ -63,7 +63,6 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -1289,73 +1288,12 @@ private fun rememberSmoothPlaybackPositionMs(
 }
 
 /**
- * Reusable zero-allocation GPU gradient mask for silky feathered Karaoke sweeps.
+ * Pure GPU hardware scissor-clip horizontal sweep with zero offscreen saveLayer overhead.
+ * Sweeps ruby and base text together smoothly at full display refresh rate.
  */
-private class FeatheredSweepState {
-    private var cachedFeatherPx: Float = -1f
-    private var cachedShader: android.graphics.LinearGradient? = null
-    private val localMatrix = android.graphics.Matrix()
-    val maskPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
-    }
-
-    fun prepareMask(featherPx: Float, gradStart: Float) {
-        val safeFeather = featherPx.coerceAtLeast(1f)
-        var shader = cachedShader
-        if (shader == null || abs(safeFeather - cachedFeatherPx) > 0.5f) {
-            cachedFeatherPx = safeFeather
-            shader = android.graphics.LinearGradient(
-                0f, 0f, safeFeather, 0f,
-                intArrayOf(
-                    android.graphics.Color.argb(255, 0, 0, 0),
-                    android.graphics.Color.argb(217, 0, 0, 0),
-                    android.graphics.Color.argb(128, 0, 0, 0),
-                    android.graphics.Color.argb(38, 0, 0, 0),
-                    android.graphics.Color.argb(0, 0, 0, 0),
-                ),
-                floatArrayOf(0f, 0.25f, 0.50f, 0.75f, 1f),
-                android.graphics.Shader.TileMode.CLAMP,
-            )
-            cachedShader = shader
-            maskPaint.shader = shader
-        }
-        localMatrix.setTranslate(gradStart, 0f)
-        shader.setLocalMatrix(localMatrix)
-    }
-}
-
-internal fun computeKaraokeFeatherPx(
-    widthPx: Float,
-    strokeBleedPx: Float,
-    minPx: Float,
-    maxPx: Float,
-): Float {
-    val safeMin = minPx.coerceAtLeast(1f)
-    val safeMax = maxPx.coerceAtLeast(safeMin)
-    return (widthPx.coerceAtLeast(0f) * 0.10f + strokeBleedPx.coerceAtLeast(0f) * 0.15f)
-        .coerceIn(safeMin, safeMax)
-}
-
-internal fun computeKaraokeFeatherRange(
-    progress: Float,
-    widthPx: Float,
-    strokeBleedPx: Float,
-    featherPx: Float,
-): Pair<Float, Float> {
-    val clamped = progress.coerceIn(0f, 1f)
-    val safeFeather = featherPx.coerceAtLeast(1f)
-    val halfFeather = safeFeather * 0.5f
-    val startCenter = -strokeBleedPx - halfFeather
-    val endCenter = widthPx + strokeBleedPx + halfFeather
-    val edgeCenter = startCenter + (endCenter - startCenter) * clamped
-    return (edgeCenter - halfFeather) to (edgeCenter + halfFeather)
-}
-
-private fun ContentDrawScope.drawFeatheredSweep(
+private fun ContentDrawScope.drawClippedSweep(
     progress: Float,
     strokeBleedPx: Float,
-    featherPx: Float,
-    sweepState: FeatheredSweepState,
 ) {
     val clamped = progress.coerceIn(0f, 1f)
     if (clamped <= 0.001f) return
@@ -1363,23 +1301,21 @@ private fun ContentDrawScope.drawFeatheredSweep(
         drawContent()
         return
     }
-    val (gradStart, _) = computeKaraokeFeatherRange(
-        progress = clamped,
-        widthPx = size.width,
-        strokeBleedPx = strokeBleedPx,
-        featherPx = featherPx,
-    )
-    val left = -strokeBleedPx
-    val top = -strokeBleedPx
-    val right = size.width + strokeBleedPx
-    val bottom = size.height + strokeBleedPx
-    sweepState.prepareMask(featherPx = featherPx, gradStart = gradStart)
+    val clipRight = if (strokeBleedPx <= 0f) {
+        size.width * clamped
+    } else {
+        -strokeBleedPx + (size.width + strokeBleedPx * 2f) * clamped
+    }
     drawIntoCanvas { canvas ->
-        val native = canvas.nativeCanvas
-        val saveCount = native.saveLayer(left, top, right, bottom, null)
-        this@drawFeatheredSweep.drawContent()
-        native.drawRect(left, top, right, bottom, sweepState.maskPaint)
-        native.restoreToCount(saveCount)
+        canvas.save()
+        canvas.clipRect(
+            left = -strokeBleedPx,
+            top = -strokeBleedPx - 2f,
+            right = clipRight,
+            bottom = size.height + strokeBleedPx + 2f,
+        )
+        this@drawClippedSweep.drawContent()
+        canvas.restore()
     }
 }
 
@@ -1519,12 +1455,9 @@ private fun KaraokeWordAtom(
         if (hasSplitBorderColors) {
             maxOf(baseStrokeWidthPx, rubyStrokeWidthPx) * 0.5f + 1f
         } else {
-            1f
+            0f
         }
     }
-    val featherMinPx = remember(density) { with(density) { 2.dp.toPx() } }
-    val featherMaxPx = remember(density) { with(density) { 6.dp.toPx() } }
-    val sweepState = remember { FeatheredSweepState() }
 
     @Composable
     fun AtomColumn(layer: KaraokeAtomLayer) {
@@ -1593,19 +1526,11 @@ private fun KaraokeWordAtom(
         }
     }
 
-    // Treat ruby and base text as a single unified wipe unit with a crisp, subtle feathered seam
+    // Treat ruby and base text as a single unified wipe unit using silky hardware clipRect
     val sweepModifier = Modifier.drawWithContent {
-        val featherPx = computeKaraokeFeatherPx(
-            widthPx = size.width,
-            strokeBleedPx = strokeBleedPx,
-            minPx = featherMinPx,
-            maxPx = featherMaxPx,
-        )
-        drawFeatheredSweep(
+        drawClippedSweep(
             progress = progressProvider(),
             strokeBleedPx = strokeBleedPx,
-            featherPx = featherPx,
-            sweepState = sweepState,
         )
     }
 
@@ -1683,23 +1608,12 @@ private fun KaraokeStrokedWipeText(
         )
     }
     val strokeBleedPx = remember(hasSplitBorderColors, strokeWidthPx) {
-        if (hasSplitBorderColors) strokeWidthPx * 0.5f + 1f else 1f
+        if (hasSplitBorderColors) strokeWidthPx * 0.5f + 1f else 0f
     }
-    val featherMinPx = remember(density) { with(density) { 2.dp.toPx() } }
-    val featherMaxPx = remember(density) { with(density) { 6.dp.toPx() } }
-    val sweepState = remember { FeatheredSweepState() }
     val sweepModifier = Modifier.drawWithContent {
-        val featherPx = computeKaraokeFeatherPx(
-            widthPx = size.width,
-            strokeBleedPx = strokeBleedPx,
-            minPx = featherMinPx,
-            maxPx = featherMaxPx,
-        )
-        drawFeatheredSweep(
+        drawClippedSweep(
             progress = progress,
             strokeBleedPx = strokeBleedPx,
-            featherPx = featherPx,
-            sweepState = sweepState,
         )
     }
 
