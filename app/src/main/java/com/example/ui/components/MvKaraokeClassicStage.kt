@@ -414,31 +414,39 @@ private fun buildKaraokeInfoCard(
     )
 }
 
+internal data class KaraokeInfoCardsResult(
+    val cards: List<KaraokeIntroCardData>,
+    val coveredLineIndices: Set<Int>,
+)
+
 /**
  * Builds both the classic KTV intro title card (when the opening has enough room before the
  * `T - 4.5s` lyric preload) and any mid-song info cards for credit runs seated inside roomy
  * interlude gaps (after the previous line fades out and before the `T - 3.5s` countdown).
  * Every card is strictly capped to [KTV_INTRO_CARD_MAX_DURATION_MS] (5.0s).
+ * Also returns [KaraokeInfoCardsResult.coveredLineIndices] so credit lines NOT represented
+ * by any generated info card can fall back to default Karaoke sweeping.
  */
-internal fun computeKaraokeInfoCards(
+internal fun computeKaraokeInfoCardsWithCoverage(
     allLines: List<LyricLine>,
     singableLines: List<LyricLine>,
     trackTitle: String,
     trackArtist: String,
     metadataTitle: String? = null,
     metadataArtist: String? = null,
-): List<KaraokeIntroCardData> {
-    val firstSingable = singableLines.firstOrNull() ?: return emptyList()
+): KaraokeInfoCardsResult {
+    val firstSingable = singableLines.firstOrNull() ?: return KaraokeInfoCardsResult(emptyList(), emptySet())
     val singableIndices = singableLines.mapTo(hashSetOf()) { it.index }
     val allCreditLines = allLines.filter { it.isCredit || it.index !in singableIndices }
     val cards = mutableListOf<KaraokeIntroCardData>()
+    val coveredLineIndices = mutableSetOf<Int>()
 
     // 1. Intro card before the first singable line
     val introDisplayEndMs = (firstSingable.startMs - KTV_INTRO_PRELOAD_MS)
         .coerceAtMost(KTV_INTRO_CARD_MAX_DURATION_MS)
     if (introDisplayEndMs >= KTV_INTRO_CARD_MIN_DURATION_MS) {
         val leadingCredits = allLines.takeWhile { it.isCredit || it.index !in singableIndices }
-        buildKaraokeInfoCard(
+        val card = buildKaraokeInfoCard(
             creditPool = leadingCredits.ifEmpty { allCreditLines },
             fallbackCreditPool = allCreditLines,
             trackTitle = trackTitle,
@@ -447,7 +455,11 @@ internal fun computeKaraokeInfoCards(
             metadataArtist = metadataArtist,
             displayStartMs = 0L,
             displayEndMs = introDisplayEndMs,
-        )?.let { cards.add(it) }
+        )
+        if (card != null) {
+            cards.add(card)
+            leadingCredits.forEach { coveredLineIndices.add(it.index) }
+        }
     }
 
     // 2. Mid-song cards for credit runs inside interlude gaps between singable lines
@@ -471,7 +483,7 @@ internal fun computeKaraokeInfoCards(
                     val durationMs = availableMs.coerceAtMost(KTV_MID_CARD_MAX_DURATION_MS)
                     val latestStartMs = windowEndMs - durationMs
                     val displayStartMs = pendingRun.first().startMs.coerceIn(windowStartMs, latestStartMs)
-                    buildKaraokeInfoCard(
+                    val card = buildKaraokeInfoCard(
                         creditPool = pendingRun.toList(),
                         fallbackCreditPool = allCreditLines,
                         trackTitle = trackTitle,
@@ -480,7 +492,11 @@ internal fun computeKaraokeInfoCards(
                         metadataArtist = metadataArtist,
                         displayStartMs = displayStartMs,
                         displayEndMs = displayStartMs + durationMs,
-                    )?.let { cards.add(it) }
+                    )
+                    if (card != null) {
+                        cards.add(card)
+                        pendingRun.forEach { coveredLineIndices.add(it.index) }
+                    }
                 }
             }
             pendingRun.clear()
@@ -488,7 +504,54 @@ internal fun computeKaraokeInfoCards(
         prevSingable = line
     }
 
-    return cards
+    return KaraokeInfoCardsResult(
+        cards = cards,
+        coveredLineIndices = coveredLineIndices,
+    )
+}
+
+internal fun computeKaraokeInfoCards(
+    allLines: List<LyricLine>,
+    singableLines: List<LyricLine>,
+    trackTitle: String,
+    trackArtist: String,
+    metadataTitle: String? = null,
+    metadataArtist: String? = null,
+): List<KaraokeIntroCardData> = computeKaraokeInfoCardsWithCoverage(
+    allLines = allLines,
+    singableLines = singableLines,
+    trackTitle = trackTitle,
+    trackArtist = trackArtist,
+    metadataTitle = metadataTitle,
+    metadataArtist = metadataArtist,
+).cards
+
+/**
+ * Resolves the lines rendered by the Karaoke stage:
+ * - Credit/metadata runs covered by a generated info card stay hidden so the card owns that window.
+ * - Any credit/metadata lines NOT matched by an info card (intro too short, gap too tight,
+ *   empty card data, or outro credits) stay in the timeline and sweep using the default Karaoke
+ *   rendering rules (promoted to word-timed sweep when the song itself is word-timed).
+ */
+internal fun resolveKaraokeDisplayLines(
+    allLines: List<LyricLine>,
+    singableLines: List<LyricLine>,
+    coveredLineIndices: Set<Int>,
+): List<LyricLine> {
+    if (allLines.isEmpty()) return emptyList()
+    val hasWordTimedSingable = singableLines.any { it.hasWordTiming }
+    val singableIndices = singableLines.mapTo(hashSetOf()) { it.index }
+    val resolved = allLines.mapNotNull { line ->
+        if (line.index in coveredLineIndices) return@mapNotNull null
+        if (line.index in singableIndices && !line.isCredit) {
+            line
+        } else if (hasWordTimedSingable && !line.hasWordTiming) {
+            line.copy(isWordTimed = true)
+        } else {
+            line
+        }
+    }
+    return resolved.ifEmpty { singableLines }
 }
 
 /**
@@ -867,15 +930,23 @@ fun MvKaraokeClassicStage(
     }
 
     val allLines = document.lines
-    val lines = remember(allLines) { filterKaraokeSingableLines(allLines) }
-    val infoCards = remember(allLines, lines, trackTitle, trackArtist, document.metadata.title, document.metadata.artist) {
-        computeKaraokeInfoCards(
+    val singableLines = remember(allLines) { filterKaraokeSingableLines(allLines) }
+    val infoCardsResult = remember(allLines, singableLines, trackTitle, trackArtist, document.metadata.title, document.metadata.artist) {
+        computeKaraokeInfoCardsWithCoverage(
             allLines = allLines,
-            singableLines = lines,
+            singableLines = singableLines,
             trackTitle = trackTitle,
             trackArtist = trackArtist,
             metadataTitle = document.metadata.title,
             metadataArtist = document.metadata.artist,
+        )
+    }
+    val infoCards = infoCardsResult.cards
+    val lines = remember(allLines, singableLines, infoCardsResult.coveredLineIndices) {
+        resolveKaraokeDisplayLines(
+            allLines = allLines,
+            singableLines = singableLines,
+            coveredLineIndices = infoCardsResult.coveredLineIndices,
         )
     }
     val slotState = remember(lines, adjustedPos) {

@@ -21,7 +21,9 @@ import com.example.ui.components.computeKaraokeCountdownStrokePx
 import com.example.ui.components.computeEffectiveAtomFeatherPx
 import com.example.ui.components.computeKaraokeFeatherRange
 import com.example.ui.components.computeKaraokeInfoCards
+import com.example.ui.components.computeKaraokeInfoCardsWithCoverage
 import com.example.ui.components.computeKaraokeIntroCardData
+import com.example.ui.components.resolveKaraokeDisplayLines
 import com.example.ui.components.KTV_MID_CARD_MAX_DURATION_MS
 import com.example.ui.components.computeKaraokeScaledFontSizes
 import com.example.ui.components.computeKaraokeStarAlphas
@@ -792,6 +794,66 @@ class MvKaraokeClassicTest {
         assertEquals(listOf("词：于正", "曲：毛慧"), luoHuaCard.credits)
         assertEquals(18_618L, luoHuaCard.displayStartMs)
         assertEquals(22_618L, luoHuaCard.displayEndMs)
+    }
+
+    @Test
+    fun unmatchedCreditLines_fallBackToDefaultKaraokeSweepWhileCardedCreditsStayHidden() {
+        // 1. Tight intro (《雕琢》): no intro card generated -> leading credit lines MUST remain and sweep as Karaoke
+        val tightAll = listOf(
+            LyricLine(0, 456L, 962L, listOf(LyricSegment("雕琢 - 杜婧荧", 456L, 962L)), isWordTimed = false, isCredit = true),
+            LyricLine(1, 962L, 1_764L, listOf(LyricSegment("词：刘昭", 962L, 1_764L)), isWordTimed = false, isCredit = true),
+            LyricLine(2, 1_764L, 2_578L, listOf(LyricSegment("曲：钱琦", 1_764L, 2_578L)), isWordTimed = false, isCredit = true),
+            wordTimedLine(3, 3_889L, 5_086L, text = "岁月辽阔"),
+            wordTimedLine(4, 5_086L, 8_982L, text = "漫天桃花燃尽沉默"),
+        )
+        val tightSingable = filterKaraokeSingableLines(tightAll)
+        val tightResult = computeKaraokeInfoCardsWithCoverage(tightAll, tightSingable, "雕琢", "杜婧荧")
+        assertTrue(tightResult.cards.isEmpty())
+        assertTrue(tightResult.coveredLineIndices.isEmpty())
+        val tightDisplay = resolveKaraokeDisplayLines(tightAll, tightSingable, tightResult.coveredLineIndices)
+        assertEquals(5, tightDisplay.size)
+        assertTrue(tightDisplay.take(3).all { it.hasWordTiming })
+        val slotDuringIntroCredit = computeKaraokeClassicSlots(tightDisplay, 600L)
+        assertFalse(slotDuringIntroCredit.isLineTimedMode)
+        assertEquals(0, slotDuringIntroCredit.topLineIndex)
+        assertEquals(1, slotDuringIntroCredit.bottomLineIndex)
+
+        // 2. Roomy intro with matched card: credit lines MUST stay hidden behind the info card
+        val cardedAll = listOf(
+            LyricLine(0, 1L, 534L, listOf(LyricSegment("天地龙鳞 - 王力宏", 1L, 534L)), isWordTimed = false, isCredit = true),
+            LyricLine(1, 534L, 710L, listOf(LyricSegment("词：方文山", 534L, 710L)), isWordTimed = false, isCredit = true),
+            wordTimedLine(2, 19_039L, 23_500L, text = "这江山"),
+        )
+        val cardedSingable = filterKaraokeSingableLines(cardedAll)
+        val cardedResult = computeKaraokeInfoCardsWithCoverage(cardedAll, cardedSingable, "", "")
+        assertEquals(1, cardedResult.cards.size)
+        assertEquals(setOf(0, 1), cardedResult.coveredLineIndices)
+        val cardedDisplay = resolveKaraokeDisplayLines(cardedAll, cardedSingable, cardedResult.coveredLineIndices)
+        assertEquals(listOf(2), cardedDisplay.map { it.index })
+
+        // 3. Unmatched mid-song credit (gap 4.5s) AND unmatched outro credit MUST both remain in Karaoke timeline
+        val mixedFallbackAll = listOf(
+            wordTimedLine(0, 1_000L, 5_000L, text = "Verse 1"),
+            LyricLine(1, 5_200L, 6_000L, listOf(LyricSegment("词：Test", 5_200L, 6_000L)), isWordTimed = false, isCredit = true),
+            wordTimedLine(2, 9_500L, 14_000L, text = "Verse 2"),
+            LyricLine(3, 14_500L, 16_000L, listOf(LyricSegment("曲：Test", 14_500L, 16_000L)), isWordTimed = false, isCredit = true),
+        )
+        val mixedSingable = filterKaraokeSingableLines(mixedFallbackAll)
+        val mixedResult = computeKaraokeInfoCardsWithCoverage(mixedFallbackAll, mixedSingable, "Song", "Artist")
+        assertTrue(mixedResult.cards.isEmpty())
+        val mixedDisplay = resolveKaraokeDisplayLines(mixedFallbackAll, mixedSingable, mixedResult.coveredLineIndices)
+        assertEquals(listOf(0, 1, 2, 3), mixedDisplay.map { it.index })
+        assertTrue(mixedDisplay[1].hasWordTiming)
+        assertTrue(mixedDisplay[3].hasWordTiming)
+
+        // 4. Pure line-timed song stays line-timed even when unmatched credit lines are restored
+        val lineOnlyAll = listOf(
+            LyricLine(0, 200L, 1_200L, listOf(LyricSegment("词：Test", 200L, 1_200L)), isWordTimed = false, isCredit = true),
+            lineTimedLine(1, 2_000L, 5_000L, text = "LRC 1"),
+        )
+        val lineOnlySingable = filterKaraokeSingableLines(lineOnlyAll)
+        val lineOnlyDisplay = resolveKaraokeDisplayLines(lineOnlyAll, lineOnlySingable, emptySet())
+        assertTrue(lineOnlyDisplay.none { it.hasWordTiming })
     }
 }
 
