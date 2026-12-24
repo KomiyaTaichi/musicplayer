@@ -32,6 +32,7 @@ private const val MV_BG_CYCLE_NANOS = 24_000_000_000.0
 
 enum class MvBackgroundStyle(@StringRes val labelRes: Int) {
     COVER_GLOW(R.string.mv_bg_cover_glow),
+    COVER_CLEAR_GLOW(R.string.mv_bg_cover_clear_glow),
     GEOMETRIC(R.string.mv_bg_geometric),
     AURORA_RIBBONS(R.string.mv_bg_aurora),
     PRISM_BEAMS(R.string.mv_bg_prism),
@@ -220,7 +221,8 @@ fun MvDynamicStageOverlay(
 
     Canvas(modifier = modifier) {
         when (style) {
-            MvBackgroundStyle.COVER_GLOW -> drawCoverGlowAura(effectivePhase, primaryColor, secondaryColor, glowColor, spark, isDarkTheme)
+            MvBackgroundStyle.COVER_GLOW,
+            MvBackgroundStyle.COVER_CLEAR_GLOW -> drawCoverGlowAura(effectivePhase, primaryColor, secondaryColor, glowColor, spark, isDarkTheme)
             MvBackgroundStyle.GEOMETRIC -> drawGeometricShapes(effectivePhase, primaryColor, secondaryColor, glowColor, spark, isDarkTheme)
             MvBackgroundStyle.AURORA_RIBBONS -> drawAuroraRibbons(effectivePhase, primaryColor, secondaryColor, glowColor, spark, isDarkTheme)
             MvBackgroundStyle.PRISM_BEAMS -> drawPrismBeams(effectivePhase, primaryColor, secondaryColor, glowColor, spark, isDarkTheme)

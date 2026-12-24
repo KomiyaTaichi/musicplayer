@@ -117,6 +117,7 @@ class StylePreferencesRepository(private val context: Context) {
         val MV_RUBY_SPACING_DP = floatPreferencesKey("mv_ruby_spacing_dp")
         val MV_BACKGROUND_STYLE = stringPreferencesKey("mv_background_style")
         val MV_USE_COVER_BG = booleanPreferencesKey("mv_use_cover_bg")
+        val MV_BG_DIM_PERCENT = intPreferencesKey("mv_bg_dim_percent")
         val MV_TRACK_INFO_SCALE = floatPreferencesKey("mv_track_info_scale")
         val MV_LYRIC_EFFECT_STYLE = stringPreferencesKey("mv_lyric_effect_style")
         val MV_FOLLOW_COVER_COLOR = booleanPreferencesKey("mv_follow_cover_color")
@@ -615,6 +616,18 @@ class StylePreferencesRepository(private val context: Context) {
         }
     }
 
+    val mvBgDimPercentFlow: Flow<Int> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_BG_DIM_PERCENT] ?: DEFAULT_MV_BG_DIM_PERCENT)
+            .coerceIn(MIN_MV_BG_DIM_PERCENT, MAX_MV_BG_DIM_PERCENT)
+    }
+
+    suspend fun saveMvBgDimPercent(percent: Int) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_BG_DIM_PERCENT] = percent
+                .coerceIn(MIN_MV_BG_DIM_PERCENT, MAX_MV_BG_DIM_PERCENT)
+        }
+    }
+
     val mvTrackInfoScaleFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
         (prefs[Keys.MV_TRACK_INFO_SCALE] ?: DEFAULT_MV_TRACK_INFO_SCALE)
             .coerceIn(MIN_MV_TRACK_INFO_SCALE, MAX_MV_TRACK_INFO_SCALE)
@@ -861,6 +874,9 @@ class StylePreferencesRepository(private val context: Context) {
         const val DEFAULT_MV_FONT_WEIGHT = 600
         const val DEFAULT_MV_RUBY_SPACING_DP = 0f
         const val DEFAULT_MV_BACKGROUND_STYLE = "AURORA_RIBBONS"
+        const val MIN_MV_BG_DIM_PERCENT = 0
+        const val MAX_MV_BG_DIM_PERCENT = 100
+        const val DEFAULT_MV_BG_DIM_PERCENT = 0
         const val MIN_MV_TRACK_INFO_SCALE = 1.0f
         const val MAX_MV_TRACK_INFO_SCALE = 3.0f
         const val DEFAULT_MV_TRACK_INFO_SCALE = 1.0f

@@ -172,7 +172,10 @@
     <string name="mv_bg_silk">Liquid Silk</string>
     <string name="mv_bg_kaleidoscope">Kaleido Prism</string>
     <string name="mv_bg_fireflies">Firefly Drift</string>
-    <string name="mv_bg_cover_glow">Cover Glow</string>
+    <string name="mv_bg_cover_glow">Cover Blur Glow</string>
+    <string name="mv_bg_cover_clear_glow">Cover Glow</string>
+    <string name="mv_setting_bg_dim">Background dim</string>
+    <string name="mv_setting_bg_dim_value">%1$d%%</string>
     <string name="mv_bg_geometric">Geometric</string>
     <string name="mv_bg_hyper_warp">Hyper Warp</string>
     <string name="mv_bg_cyber_tunnel">Neon Tunnel</string>

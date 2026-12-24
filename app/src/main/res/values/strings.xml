@@ -173,6 +173,9 @@
     <string name="mv_bg_kaleidoscope">萬花稜光</string>
     <string name="mv_bg_fireflies">流螢星海</string>
     <string name="mv_bg_cover_glow">封面模糊發光</string>
+    <string name="mv_bg_cover_clear_glow">封面發光</string>
+    <string name="mv_setting_bg_dim">背景壓暗</string>
+    <string name="mv_setting_bg_dim_value">%1$d%%</string>
     <string name="mv_bg_geometric">幾何圖形</string>
     <string name="mv_bg_hyper_warp">超空間躍遷</string>
     <string name="mv_bg_cyber_tunnel">霓虹隧道</string>

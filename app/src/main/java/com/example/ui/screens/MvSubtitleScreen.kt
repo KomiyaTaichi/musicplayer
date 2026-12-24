@@ -196,6 +196,7 @@ fun MvSubtitleScreen(
     dynamicBackgroundEnabled: Boolean,
     backgroundStyle: MvBackgroundStyle,
     useCoverAsBg: Boolean,
+    mvBgDimPercent: Int = StylePreferencesRepository.DEFAULT_MV_BG_DIM_PERCENT,
     mvFontSizeSp: Float,
     mvTranslationFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_TRANSLATION_FONT_SIZE_SP,
     mvFontWeight: Int,
@@ -227,6 +228,7 @@ fun MvSubtitleScreen(
     onToggleDynamicBackground: (Boolean) -> Unit,
     onSelectBackgroundStyle: (MvBackgroundStyle) -> Unit,
     onToggleUseCoverAsBg: (Boolean) -> Unit,
+    onUpdateMvBgDimPercent: (Int) -> Unit = {},
     onUpdateMvFontSizeSp: (Float) -> Unit,
     onUpdateMvTranslationFontSizeSp: (Float) -> Unit = {},
     onUpdateMvFontWeight: (Int) -> Unit,
@@ -441,8 +443,9 @@ fun MvSubtitleScreen(
     val chromeBorder = if (isDarkTheme) Color.White.copy(alpha = 0.14f) else Color(0xFF18223A).copy(alpha = 0.10f)
     val chromeInk = if (isDarkTheme) Color.White else Color(0xFF151C2E)
     val isCoverGlowStyle = backgroundStyle == MvBackgroundStyle.COVER_GLOW
+    val isCoverClearGlowStyle = backgroundStyle == MvBackgroundStyle.COVER_CLEAR_GLOW
     val hasCoverArt = !track.coverUri.isNullOrBlank()
-    val showFullscreenCover = isCoverGlowStyle && hasCoverArt
+    val showFullscreenCover = (isCoverGlowStyle || isCoverClearGlowStyle) && hasCoverArt
 
     val bgMotionActive = dynamicBackgroundEnabled && isPlaying
     val coverBreathTransition = rememberInfiniteTransition(label = "mv_cover_bg_breath")
@@ -506,7 +509,7 @@ fun MvSubtitleScreen(
                         scaleY = coverZoom
                     }
                     .then(
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        if (isCoverGlowStyle && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             Modifier.blur(18.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
                         } else {
                             Modifier
@@ -540,7 +543,7 @@ fun MvSubtitleScreen(
             )
         }
 
-        // Selectable animated stage theme (12 styles: Cover Glow, Geometric, Aurora, etc.)
+        // Selectable animated stage theme (Cover Blur Glow, Cover Glow, Geometric, Aurora, etc.)
         MvDynamicStageOverlay(
             style = backgroundStyle,
             primaryColor = mvAccent,
@@ -551,6 +554,20 @@ fun MvSubtitleScreen(
             isDarkTheme = isDarkTheme,
             modifier = Modifier.fillMaxSize(),
         )
+
+        // Dark-mode-only background dimming veil (0%-100%)
+        if (isDarkTheme && mvBgDimPercent > 0) {
+            val dimAlpha = mvBgDimPercent.coerceIn(
+                StylePreferencesRepository.MIN_MV_BG_DIM_PERCENT,
+                StylePreferencesRepository.MAX_MV_BG_DIM_PERCENT,
+            ) / 100f
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = dimAlpha))
+                    .testTag("mv_bg_dim_overlay"),
+            )
+        }
 
         // Full-bleed clean stage with zero edge darkening/vignette across all 18 MV backgrounds
 
@@ -730,6 +747,7 @@ fun MvSubtitleScreen(
                 showAgentLabel = showAgentLabel,
                 mvOrientationMode = mvOrientationMode,
                 useCoverAsBg = useCoverAsBg,
+                mvBgDimPercent = mvBgDimPercent,
                 dynamicBackgroundEnabled = dynamicBackgroundEnabled,
                 backgroundStyle = backgroundStyle,
                 mvFontSizeSp = mvFontSizeSp,
@@ -775,6 +793,10 @@ fun MvSubtitleScreen(
                 },
                 onToggleUseCoverAsBg = {
                     onToggleUseCoverAsBg(it)
+                    interactionToken++
+                },
+                onUpdateMvBgDimPercent = {
+                    onUpdateMvBgDimPercent(it)
                     interactionToken++
                 },
                 onToggleDynamicBackground = {
@@ -1622,6 +1644,7 @@ private fun MvSettingsCard(
     showAgentLabel: Boolean,
     mvOrientationMode: ScreenOrientationMode,
     useCoverAsBg: Boolean,
+    mvBgDimPercent: Int,
     dynamicBackgroundEnabled: Boolean,
     backgroundStyle: MvBackgroundStyle,
     mvFontSizeSp: Float,
@@ -1654,6 +1677,7 @@ private fun MvSettingsCard(
     onToggleShowAgentLabel: (Boolean) -> Unit,
     onSelectMvOrientationMode: (ScreenOrientationMode) -> Unit,
     onToggleUseCoverAsBg: (Boolean) -> Unit,
+    onUpdateMvBgDimPercent: (Int) -> Unit,
     onToggleDynamicBackground: (Boolean) -> Unit,
     onSelectBackgroundStyle: (MvBackgroundStyle) -> Unit,
     onUpdateMvFontSizeSp: (Float) -> Unit,
@@ -1804,7 +1828,7 @@ private fun MvSettingsCard(
                 }
             }
             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
-            // Always-visible background style gallery (18 styles)
+            // Background style gallery
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1866,6 +1890,58 @@ private fun MvSettingsCard(
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }
+                }
+            }
+            if (isDarkTheme) {
+                HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+                val clampedDim = mvBgDimPercent.coerceIn(
+                    StylePreferencesRepository.MIN_MV_BG_DIM_PERCENT,
+                    StylePreferencesRepository.MAX_MV_BG_DIM_PERCENT,
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 2.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.mv_setting_bg_dim),
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = ink.copy(alpha = 0.88f),
+                        )
+                        Text(
+                            text = stringResource(R.string.mv_setting_bg_dim_value, clampedDim),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = JetBrainsMono,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = accentColor,
+                        )
+                    }
+                    Slider(
+                        value = clampedDim.toFloat(),
+                        onValueChange = { raw ->
+                            onUpdateMvBgDimPercent(
+                                raw.roundToInt().coerceIn(
+                                    StylePreferencesRepository.MIN_MV_BG_DIM_PERCENT,
+                                    StylePreferencesRepository.MAX_MV_BG_DIM_PERCENT,
+                                ),
+                            )
+                        },
+                        valueRange = StylePreferencesRepository.MIN_MV_BG_DIM_PERCENT.toFloat()..StylePreferencesRepository.MAX_MV_BG_DIM_PERCENT.toFloat(),
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = accentColor,
+                            inactiveTrackColor = ink.copy(alpha = 0.20f),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mv_setting_bg_dim_slider"),
+                    )
                 }
             }
             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
