@@ -439,6 +439,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_CUSTOM_COLOR_ARGB,
     )
 
+    val karaokeOverflowMode: StateFlow<String> = styleRepository.karaokeOverflowModeFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_OVERFLOW_MODE,
+    )
+
+    val karaokeCountdownStyle: StateFlow<String> = styleRepository.karaokeCountdownStyleFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_STYLE,
+    )
+
+    val karaokeCountdownScale: StateFlow<Float> = styleRepository.karaokeCountdownScaleFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_SCALE,
+    )
+
     val toastFontSizeSp: StateFlow<Float> = styleRepository.toastFontSizeSpFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -1596,6 +1614,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateKaraokeCustomColorArgb(argb: Int) {
         viewModelScope.launch {
             styleRepository.saveKaraokeCustomColorArgb(argb)
+        }
+    }
+
+    fun updateKaraokeOverflowMode(modeId: String) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeOverflowMode(modeId)
+        }
+    }
+
+    fun updateKaraokeCountdownStyle(styleId: String) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeCountdownStyle(styleId)
+        }
+    }
+
+    fun updateKaraokeCountdownScale(scale: Float) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeCountdownScale(scale)
         }
     }
 

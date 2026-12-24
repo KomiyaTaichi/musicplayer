@@ -164,6 +164,9 @@ fun YunmuApp(
     val karaokeRubyPosition by viewModel.karaokeRubyPosition.collectAsStateWithLifecycle()
     val karaokeColorSourceId by viewModel.karaokeColorSource.collectAsStateWithLifecycle()
     val karaokeCustomColorArgb by viewModel.karaokeCustomColorArgb.collectAsStateWithLifecycle()
+    val karaokeOverflowModeId by viewModel.karaokeOverflowMode.collectAsStateWithLifecycle()
+    val karaokeCountdownStyleId by viewModel.karaokeCountdownStyle.collectAsStateWithLifecycle()
+    val karaokeCountdownScale by viewModel.karaokeCountdownScale.collectAsStateWithLifecycle()
     val toastFontSizeSp by viewModel.toastFontSizeSp.collectAsStateWithLifecycle()
     val toastDurationSec by viewModel.toastDurationSec.collectAsStateWithLifecycle()
     val crashRecoveryEnabled by viewModel.crashRecoveryEnabled.collectAsStateWithLifecycle()
@@ -857,6 +860,9 @@ fun YunmuApp(
                     karaokeRubyPosition = karaokeRubyPosition,
                     karaokeColorSource = com.example.ui.components.KaraokeColorSource.fromId(karaokeColorSourceId),
                     karaokeCustomColorArgb = karaokeCustomColorArgb,
+                    karaokeOverflowMode = com.example.ui.components.KaraokeOverflowMode.fromId(karaokeOverflowModeId),
+                    karaokeCountdownStyle = com.example.ui.components.KaraokeCountdownStyle.fromId(karaokeCountdownStyleId),
+                    karaokeCountdownScale = karaokeCountdownScale,
                     controlsAlwaysVisible = mvControlsAlwaysVisible,
                     trackInfoAlwaysVisible = mvTrackInfoAlwaysVisible,
                     controlsTimeoutSec = mvControlsTimeoutSec,
@@ -887,6 +893,9 @@ fun YunmuApp(
                     onSelectKaraokeRubyPosition = viewModel::updateKaraokeRubyPosition,
                     onSelectKaraokeColorSource = { viewModel.updateKaraokeColorSource(it.name) },
                     onUpdateKaraokeCustomColorArgb = viewModel::updateKaraokeCustomColorArgb,
+                    onSelectKaraokeOverflowMode = { viewModel.updateKaraokeOverflowMode(it.name) },
+                    onSelectKaraokeCountdownStyle = { viewModel.updateKaraokeCountdownStyle(it.name) },
+                    onUpdateKaraokeCountdownScale = viewModel::updateKaraokeCountdownScale,
                     onToggleControlsAlwaysVisible = viewModel::updateMvControlsAlwaysVisible,
                     onToggleTrackInfoAlwaysVisible = viewModel::updateMvTrackInfoAlwaysVisible,
                     onUpdateControlsTimeoutSec = viewModel::updateMvControlsTimeoutSec,

@@ -133,6 +133,9 @@ class StylePreferencesRepository(private val context: Context) {
         val KARAOKE_RUBY_POSITION = stringPreferencesKey("karaoke_ruby_position")
         val KARAOKE_COLOR_SOURCE = stringPreferencesKey("karaoke_color_source")
         val KARAOKE_CUSTOM_COLOR_ARGB = intPreferencesKey("karaoke_custom_color_argb")
+        val KARAOKE_OVERFLOW_MODE = stringPreferencesKey("karaoke_overflow_mode")
+        val KARAOKE_COUNTDOWN_STYLE = stringPreferencesKey("karaoke_countdown_style")
+        val KARAOKE_COUNTDOWN_SCALE = floatPreferencesKey("karaoke_countdown_scale")
     }
 
     val styleConfigFlow: Flow<LyricStyleConfig> = context.styleDataStore.data.map { prefs ->
@@ -784,6 +787,38 @@ class StylePreferencesRepository(private val context: Context) {
         }
     }
 
+    val karaokeOverflowModeFlow: Flow<String> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.KARAOKE_OVERFLOW_MODE] ?: DEFAULT_KARAOKE_OVERFLOW_MODE
+    }
+
+    suspend fun saveKaraokeOverflowMode(modeId: String) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_OVERFLOW_MODE] = modeId
+        }
+    }
+
+    val karaokeCountdownStyleFlow: Flow<String> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.KARAOKE_COUNTDOWN_STYLE] ?: DEFAULT_KARAOKE_COUNTDOWN_STYLE
+    }
+
+    suspend fun saveKaraokeCountdownStyle(styleId: String) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_COUNTDOWN_STYLE] = styleId
+        }
+    }
+
+    val karaokeCountdownScaleFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.KARAOKE_COUNTDOWN_SCALE] ?: DEFAULT_KARAOKE_COUNTDOWN_SCALE)
+            .coerceIn(MIN_KARAOKE_COUNTDOWN_SCALE, MAX_KARAOKE_COUNTDOWN_SCALE)
+    }
+
+    suspend fun saveKaraokeCountdownScale(scale: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_COUNTDOWN_SCALE] = scale
+                .coerceIn(MIN_KARAOKE_COUNTDOWN_SCALE, MAX_KARAOKE_COUNTDOWN_SCALE)
+        }
+    }
+
     suspend fun exportAllToJson(): JSONObject {
         val prefs = context.styleDataStore.data.first()
         val entries = JSONObject()
@@ -895,5 +930,10 @@ class StylePreferencesRepository(private val context: Context) {
         const val DEFAULT_KARAOKE_RUBY_SPACING_DP = 0f
         const val DEFAULT_KARAOKE_COLOR_SOURCE = "FOLLOW_GLOBAL"
         const val DEFAULT_KARAOKE_CUSTOM_COLOR_ARGB = 0xFF1E90FF.toInt()
+        const val DEFAULT_KARAOKE_OVERFLOW_MODE = "WRAP"
+        const val DEFAULT_KARAOKE_COUNTDOWN_STYLE = "STAR"
+        const val MIN_KARAOKE_COUNTDOWN_SCALE = 1.0f
+        const val MAX_KARAOKE_COUNTDOWN_SCALE = 5.0f
+        const val DEFAULT_KARAOKE_COUNTDOWN_SCALE = 1.5f
     }
 }

@@ -139,6 +139,9 @@ import com.example.ui.components.AmbientAuraBackground
 import com.example.ui.components.KARAOKE_BORDER_PRESETS
 import com.example.ui.components.KARAOKE_SOLID_PRESETS
 import com.example.ui.components.KaraokeColorSource
+import com.example.ui.components.KaraokeCountdownEmblem
+import com.example.ui.components.KaraokeCountdownStyle
+import com.example.ui.components.KaraokeOverflowMode
 import com.example.ui.components.MvBackgroundStyle
 import com.example.ui.components.MvDynamicStageOverlay
 import com.example.ui.components.MvKaraokeClassicStage
@@ -219,6 +222,9 @@ fun MvSubtitleScreen(
     karaokeRubyPosition: RubyPosition = RubyPosition.OVER,
     karaokeColorSource: KaraokeColorSource = KaraokeColorSource.FOLLOW_GLOBAL,
     karaokeCustomColorArgb: Int = StylePreferencesRepository.DEFAULT_KARAOKE_CUSTOM_COLOR_ARGB,
+    karaokeOverflowMode: KaraokeOverflowMode = KaraokeOverflowMode.WRAP,
+    karaokeCountdownStyle: KaraokeCountdownStyle = KaraokeCountdownStyle.STAR,
+    karaokeCountdownScale: Float = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_SCALE,
     controlsAlwaysVisible: Boolean,
     trackInfoAlwaysVisible: Boolean = true,
     controlsTimeoutSec: Int,
@@ -249,6 +255,9 @@ fun MvSubtitleScreen(
     onSelectKaraokeRubyPosition: (RubyPosition) -> Unit = {},
     onSelectKaraokeColorSource: (KaraokeColorSource) -> Unit = {},
     onUpdateKaraokeCustomColorArgb: (Int) -> Unit = {},
+    onSelectKaraokeOverflowMode: (KaraokeOverflowMode) -> Unit = {},
+    onSelectKaraokeCountdownStyle: (KaraokeCountdownStyle) -> Unit = {},
+    onUpdateKaraokeCountdownScale: (Float) -> Unit = {},
     onToggleControlsAlwaysVisible: (Boolean) -> Unit,
     onToggleTrackInfoAlwaysVisible: (Boolean) -> Unit = {},
     onUpdateControlsTimeoutSec: (Int) -> Unit,
@@ -630,6 +639,9 @@ fun MvSubtitleScreen(
                 karaokeRubyPosition = karaokeRubyPosition,
                 karaokeColorSource = karaokeColorSource,
                 karaokeCustomColorArgb = karaokeCustomColorArgb,
+                karaokeOverflowMode = karaokeOverflowMode,
+                karaokeCountdownStyle = karaokeCountdownStyle,
+                karaokeCountdownScale = karaokeCountdownScale,
                 globalMonetEnabled = globalMonetEnabled,
                 globalMonetSource = globalMonetSource,
                 palette = effectivePalette,
@@ -772,6 +784,9 @@ fun MvSubtitleScreen(
                 karaokeRubyPosition = karaokeRubyPosition,
                 karaokeColorSource = karaokeColorSource,
                 karaokeCustomColorArgb = karaokeCustomColorArgb,
+                karaokeOverflowMode = karaokeOverflowMode,
+                karaokeCountdownStyle = karaokeCountdownStyle,
+                karaokeCountdownScale = karaokeCountdownScale,
                 controlsAlwaysVisible = controlsAlwaysVisible,
                 trackInfoAlwaysVisible = trackInfoAlwaysVisible,
                 controlsTimeoutSec = controlsTimeoutSec,
@@ -880,6 +895,18 @@ fun MvSubtitleScreen(
                 },
                 onUpdateKaraokeCustomColorArgb = {
                     onUpdateKaraokeCustomColorArgb(it)
+                    interactionToken++
+                },
+                onSelectKaraokeOverflowMode = {
+                    onSelectKaraokeOverflowMode(it)
+                    interactionToken++
+                },
+                onSelectKaraokeCountdownStyle = {
+                    onSelectKaraokeCountdownStyle(it)
+                    interactionToken++
+                },
+                onUpdateKaraokeCountdownScale = {
+                    onUpdateKaraokeCountdownScale(it)
                     interactionToken++
                 },
                 onToggleControlsAlwaysVisible = {
@@ -1723,6 +1750,9 @@ private fun MvSettingsCard(
     karaokeRubyPosition: RubyPosition,
     karaokeColorSource: KaraokeColorSource,
     karaokeCustomColorArgb: Int,
+    karaokeOverflowMode: KaraokeOverflowMode,
+    karaokeCountdownStyle: KaraokeCountdownStyle,
+    karaokeCountdownScale: Float,
     controlsAlwaysVisible: Boolean,
     trackInfoAlwaysVisible: Boolean = true,
     controlsTimeoutSec: Int,
@@ -1755,6 +1785,9 @@ private fun MvSettingsCard(
     onSelectKaraokeRubyPosition: (RubyPosition) -> Unit,
     onSelectKaraokeColorSource: (KaraokeColorSource) -> Unit,
     onUpdateKaraokeCustomColorArgb: (Int) -> Unit,
+    onSelectKaraokeOverflowMode: (KaraokeOverflowMode) -> Unit,
+    onSelectKaraokeCountdownStyle: (KaraokeCountdownStyle) -> Unit,
+    onUpdateKaraokeCountdownScale: (Float) -> Unit,
     onToggleControlsAlwaysVisible: (Boolean) -> Unit,
     onToggleTrackInfoAlwaysVisible: (Boolean) -> Unit = {},
     onUpdateControlsTimeoutSec: (Int) -> Unit,
@@ -2623,6 +2656,172 @@ private fun MvSettingsCard(
                                     }
                                 }
                             }
+
+                            // Karaoke long lyric handling selector (Wrap / Shrink)
+                            Text(
+                                text = stringResource(R.string.mv_karaoke_overflow_mode),
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = ink.copy(alpha = 0.88f),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                KaraokeOverflowMode.entries.forEach { mode ->
+                                    val selected = karaokeOverflowMode == mode
+                                    Surface(
+                                        onClick = { onSelectKaraokeOverflowMode(mode) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (selected) {
+                                            accentColor.copy(alpha = if (isDarkTheme) 0.28f else 0.20f)
+                                        } else {
+                                            ink.copy(alpha = 0.055f)
+                                        },
+                                        border = BorderStroke(
+                                            width = if (selected) 1.dp else 0.5.dp,
+                                            color = if (selected) accentColor.copy(alpha = 0.90f) else ink.copy(alpha = 0.14f),
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("mv_karaoke_overflow_${mode.name.lowercase()}"),
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                        ) {
+                                            Text(
+                                                text = stringResource(mode.labelRes),
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                ),
+                                                color = if (selected) accentColor else ink.copy(alpha = 0.82f),
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Karaoke countdown emblem style selector (★, ♥, ♣, ♠, ♪, ◆, circular App Icon)
+                            Text(
+                                text = stringResource(R.string.mv_karaoke_countdown_style),
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = ink.copy(alpha = 0.88f),
+                            )
+                            val countdownRows = remember {
+                                listOf(
+                                    listOf(
+                                        KaraokeCountdownStyle.STAR,
+                                        KaraokeCountdownStyle.HEART,
+                                        KaraokeCountdownStyle.CLUB,
+                                        KaraokeCountdownStyle.SPADE,
+                                    ),
+                                    listOf(
+                                        KaraokeCountdownStyle.NOTE,
+                                        KaraokeCountdownStyle.DIAMOND,
+                                        KaraokeCountdownStyle.APP_ICON,
+                                    ),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                countdownRows.forEach { rowItems ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        rowItems.forEach { style ->
+                                            val selected = karaokeCountdownStyle == style
+                                            val isAppIcon = style == KaraokeCountdownStyle.APP_ICON
+                                            Surface(
+                                                onClick = { onSelectKaraokeCountdownStyle(style) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = if (selected) {
+                                                    accentColor.copy(alpha = if (isDarkTheme) 0.28f else 0.20f)
+                                                } else {
+                                                    ink.copy(alpha = 0.055f)
+                                                },
+                                                border = BorderStroke(
+                                                    width = if (selected) 1.dp else 0.5.dp,
+                                                    color = if (selected) accentColor.copy(alpha = 0.90f) else ink.copy(alpha = 0.14f),
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(if (isAppIcon) 2f else 1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("mv_karaoke_countdown_${style.name.lowercase()}"),
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                                ) {
+                                                    KaraokeCountdownEmblem(
+                                                        style = style,
+                                                        fillColor = if (selected) accentColor else ink.copy(alpha = 0.80f),
+                                                        hasBorder = isAppIcon,
+                                                        size = if (isAppIcon) 24.dp else 20.dp,
+                                                        strokeScale = 0.7f,
+                                                    )
+                                                    if (isAppIcon) {
+                                                        Text(
+                                                            text = stringResource(style.labelRes),
+                                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                            ),
+                                                            color = if (selected) accentColor else ink.copy(alpha = 0.82f),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Karaoke countdown size slider (1.0x–5.0x)
+                            val clampedCountdownScale = karaokeCountdownScale.coerceIn(
+                                StylePreferencesRepository.MIN_KARAOKE_COUNTDOWN_SCALE,
+                                StylePreferencesRepository.MAX_KARAOKE_COUNTDOWN_SCALE,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.mv_karaoke_countdown_size),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = ink.copy(alpha = 0.88f),
+                                )
+                                Text(
+                                    text = stringResource(R.string.mv_karaoke_countdown_size_value, clampedCountdownScale),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = JetBrainsMono,
+                                        color = accentColor,
+                                    ),
+                                )
+                            }
+                            Slider(
+                                value = clampedCountdownScale,
+                                onValueChange = { raw ->
+                                    val snapped = (raw * 10f).roundToInt() / 10f
+                                    onUpdateKaraokeCountdownScale(snapped)
+                                },
+                                valueRange = StylePreferencesRepository.MIN_KARAOKE_COUNTDOWN_SCALE..StylePreferencesRepository.MAX_KARAOKE_COUNTDOWN_SCALE,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = accentColor,
+                                    activeTrackColor = accentColor,
+                                    inactiveTrackColor = ink.copy(alpha = 0.16f),
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mv_karaoke_countdown_size_slider"),
+                            )
 
                             // Karaoke ruby-to-base spacing slider (-20..20 dp)
                             val clampedKaraokeRubySpacing = karaokeRubySpacingDp.coerceIn(

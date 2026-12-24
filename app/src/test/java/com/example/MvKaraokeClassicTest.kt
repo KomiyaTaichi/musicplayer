@@ -3,11 +3,18 @@ package com.example
 import com.example.model.LyricLine
 import com.example.model.LyricSegment
 import com.example.ui.components.KARAOKE_SOLID_PRESETS
+import com.example.ui.components.KTV_COUNTDOWN_STAR_SPACING_DP
+import com.example.ui.components.KTV_COUNTDOWN_STAR_SIZE_DP
 import com.example.ui.components.KaraokeColorSource
+import com.example.ui.components.KaraokeCountdownStyle
+import com.example.ui.components.KaraokeOverflowMode
 import com.example.ui.components.MvLyricEffectStyle
 import com.example.ui.components.computeKaraokeClassicSlots
+import com.example.ui.components.computeKaraokeCountdownSizeDp
+import com.example.ui.components.computeKaraokeCountdownSpacingDp
 import com.example.ui.components.computeKaraokeFeatherPx
 import com.example.ui.components.computeKaraokeFeatherRange
+import com.example.ui.components.computeKaraokeScaledFontSizes
 import com.example.ui.components.computeKaraokeStarAlphas
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -327,6 +334,49 @@ class MvKaraokeClassicTest {
         val (start1, end1) = computeKaraokeFeatherRange(progress = 1f, widthPx = 200f, strokeBleedPx = bleed, featherPx = 50f)
         assertTrue(start1 >= 200f + bleed - 0.001f)
         assertTrue(start1 < end1)
+    }
+
+    @Test
+    fun countdownSizeIs15xAndOverflowModeScalesRubyProportionally() {
+        assertEquals(30f, KTV_COUNTDOWN_STAR_SIZE_DP, 0.001f)
+        assertEquals(15f, KTV_COUNTDOWN_STAR_SPACING_DP, 0.001f)
+        assertEquals(KaraokeOverflowMode.WRAP, KaraokeOverflowMode.fromId(null))
+        assertEquals(KaraokeOverflowMode.SHRINK, KaraokeOverflowMode.fromId("shrink"))
+
+        val longText = "这是一段非常非常非常非常非常非常非常非常非常非常长的卡拉OK歌词用于测试缩小比例"
+        val (wrapBase, wrapRuby, wrapTrans) = computeKaraokeScaledFontSizes(
+            heroFontSp = 50f,
+            rubyFontSp = 18f,
+            translationFontSp = 28f,
+            plainText = longText,
+            overflowMode = KaraokeOverflowMode.WRAP,
+        )
+        assertEquals(45f, wrapBase, 0.001f)
+        assertEquals(18f, wrapRuby, 0.001f)
+        assertEquals(20.16f, wrapTrans, 0.001f)
+
+        val (shrinkBase, shrinkRuby, shrinkTrans) = computeKaraokeScaledFontSizes(
+            heroFontSp = 50f,
+            rubyFontSp = 12f,
+            translationFontSp = 28f,
+            plainText = longText,
+            overflowMode = KaraokeOverflowMode.SHRINK,
+        )
+        // Ruby & translation scale strictly proportionally to base without old 0.84f / 10sp floors
+        val baseRatio = shrinkBase / wrapBase
+        assertEquals(0.62f, baseRatio, 0.001f)
+        assertEquals(12f * baseRatio, shrinkRuby, 0.001f)
+        assertEquals(wrapTrans * baseRatio, shrinkTrans, 0.001f)
+
+        assertEquals(KaraokeCountdownStyle.STAR, KaraokeCountdownStyle.fromId(null))
+        assertEquals(KaraokeCountdownStyle.APP_ICON, KaraokeCountdownStyle.fromId("app_icon"))
+        assertEquals(7, KaraokeCountdownStyle.entries.size)
+        assertEquals(20f, computeKaraokeCountdownSizeDp(0.5f), 0.001f)
+        assertEquals(30f, computeKaraokeCountdownSizeDp(1.5f), 0.001f)
+        assertEquals(100f, computeKaraokeCountdownSizeDp(8.0f), 0.001f)
+        assertEquals(10f, computeKaraokeCountdownSpacingDp(1.0f), 0.001f)
+        assertEquals(15f, computeKaraokeCountdownSpacingDp(1.5f), 0.001f)
+        assertEquals(36f, computeKaraokeCountdownSpacingDp(5.0f), 0.001f)
     }
 }
 

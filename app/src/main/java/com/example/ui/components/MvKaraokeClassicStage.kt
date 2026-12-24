@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -58,11 +60,13 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -99,6 +103,9 @@ internal const val KTV_COUNTDOWN_LEAD_IN_MS = 1_100L
 internal const val KTV_COUNTDOWN_STAR_DURATION_MS = 800L
 internal const val KTV_COUNTDOWN_STAR_COUNT = 3
 internal const val KTV_COUNTDOWN_FADE_IN_MS = 400L
+internal const val KTV_COUNTDOWN_BASE_SIZE_DP = 20f
+internal const val KTV_COUNTDOWN_STAR_SIZE_DP = 30f
+internal const val KTV_COUNTDOWN_STAR_SPACING_DP = 15f
 
 private const val KTV_FADE_OUT_MS = 360
 private const val KTV_FADE_IN_MS = 460
@@ -146,6 +153,73 @@ enum class KaraokeColorSource(val labelRes: Int) {
             return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: FOLLOW_GLOBAL
         }
     }
+}
+
+enum class KaraokeOverflowMode(val labelRes: Int) {
+    WRAP(R.string.mv_karaoke_overflow_wrap),
+    SHRINK(R.string.mv_karaoke_overflow_shrink),
+    ;
+
+    companion object {
+        fun fromId(raw: String?): KaraokeOverflowMode {
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: WRAP
+        }
+    }
+}
+
+enum class KaraokeCountdownStyle(val labelRes: Int) {
+    STAR(R.string.mv_karaoke_countdown_star),
+    HEART(R.string.mv_karaoke_countdown_heart),
+    CLUB(R.string.mv_karaoke_countdown_club),
+    SPADE(R.string.mv_karaoke_countdown_spade),
+    NOTE(R.string.mv_karaoke_countdown_note),
+    DIAMOND(R.string.mv_karaoke_countdown_diamond),
+    APP_ICON(R.string.mv_karaoke_countdown_app_icon),
+    ;
+
+    companion object {
+        fun fromId(raw: String?): KaraokeCountdownStyle {
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: STAR
+        }
+    }
+}
+
+internal fun computeKaraokeCountdownSizeDp(scale: Float): Float {
+    val clamped = scale.coerceIn(
+        StylePreferencesRepository.MIN_KARAOKE_COUNTDOWN_SCALE,
+        StylePreferencesRepository.MAX_KARAOKE_COUNTDOWN_SCALE,
+    )
+    return KTV_COUNTDOWN_BASE_SIZE_DP * clamped
+}
+
+internal fun computeKaraokeCountdownSpacingDp(scale: Float): Float {
+    val clamped = scale.coerceIn(
+        StylePreferencesRepository.MIN_KARAOKE_COUNTDOWN_SCALE,
+        StylePreferencesRepository.MAX_KARAOKE_COUNTDOWN_SCALE,
+    )
+    return (10f * clamped).coerceIn(8f, 36f)
+}
+
+/**
+ * Computes effective (mainSp, rubySp, translationSp) for a Karaoke line.
+ * - WRAP: keeps exact configured font sizes (no length-based shrinking) so long lyrics wrap naturally.
+ * - SHRINK: shrinks main, ruby, and translation strictly proportionally to [computeMvLineLengthScale].
+ */
+internal fun computeKaraokeScaledFontSizes(
+    heroFontSp: Float,
+    rubyFontSp: Float,
+    translationFontSp: Float,
+    plainText: String,
+    overflowMode: KaraokeOverflowMode,
+): Triple<Float, Float, Float> {
+    val lengthScale = when (overflowMode) {
+        KaraokeOverflowMode.WRAP -> 1.0f
+        KaraokeOverflowMode.SHRINK -> computeMvLineLengthScale(plainText)
+    }
+    val baseSp = (heroFontSp * 0.90f * lengthScale).coerceIn(18f, 160f)
+    val rubySp = (rubyFontSp * lengthScale).coerceIn(4f, 96f)
+    val transSp = (translationFontSp * 0.72f * lengthScale).coerceIn(10f, 120f)
+    return Triple(baseSp, rubySp, transSp)
 }
 
 internal data class KaraokeClassicSlotState(
@@ -438,6 +512,9 @@ fun MvKaraokeClassicStage(
     karaokeRubyPosition: RubyPosition,
     karaokeColorSource: KaraokeColorSource,
     karaokeCustomColorArgb: Int = StylePreferencesRepository.DEFAULT_KARAOKE_CUSTOM_COLOR_ARGB,
+    karaokeOverflowMode: KaraokeOverflowMode = KaraokeOverflowMode.WRAP,
+    karaokeCountdownStyle: KaraokeCountdownStyle = KaraokeCountdownStyle.STAR,
+    karaokeCountdownScale: Float = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_SCALE,
     globalMonetEnabled: Boolean,
     globalMonetSource: MonetColorSource,
     palette: LyricThemePalette,
@@ -595,6 +672,9 @@ fun MvKaraokeClassicStage(
                                         fillColor = fillColor,
                                         showCountdownStars = false,
                                         countdownRemainingMs = 0L,
+                                        overflowMode = karaokeOverflowMode,
+                                        countdownStyle = karaokeCountdownStyle,
+                                        countdownScale = karaokeCountdownScale,
                                     )
                                 } else {
                                     Spacer(modifier = Modifier.height(1.dp))
@@ -621,8 +701,8 @@ fun MvKaraokeClassicStage(
                                         showAgentLabel = showAgentLabel,
                                         rubyPosition = karaokeRubyPosition,
                                         heroFontSp = heroFontSp * 0.72f,
-                                        translationFontSp = clampedTranslationSp * 0.78f,
-                                        rubyFontSp = clampedRubySp * 0.78f,
+                                        translationFontSp = clampedTranslationSp * 0.72f,
+                                        rubyFontSp = clampedRubySp * 0.72f,
                                         borderWidthDp = clampedBorderDp * 0.85f,
                                         sungBorderColor = sungBorderColor,
                                         unsungBorderColor = unsungBorderColor,
@@ -633,6 +713,9 @@ fun MvKaraokeClassicStage(
                                         showCountdownStars = false,
                                         countdownRemainingMs = 0L,
                                         previewAlpha = 0.76f,
+                                        overflowMode = karaokeOverflowMode,
+                                        countdownStyle = karaokeCountdownStyle,
+                                        countdownScale = karaokeCountdownScale,
                                     )
                                 } else {
                                     Spacer(modifier = Modifier.height(1.dp))
@@ -679,6 +762,9 @@ fun MvKaraokeClassicStage(
                                         fillColor = fillColor,
                                         showCountdownStars = slotState.countdownTargetIndex == idx,
                                         countdownRemainingMs = if (slotState.countdownTargetIndex == idx) slotState.countdownRemainingMs else 0L,
+                                        overflowMode = karaokeOverflowMode,
+                                        countdownStyle = karaokeCountdownStyle,
+                                        countdownScale = karaokeCountdownScale,
                                     )
                                 } else {
                                     Spacer(modifier = Modifier.height(1.dp))
@@ -717,6 +803,9 @@ fun MvKaraokeClassicStage(
                                         fillColor = fillColor,
                                         showCountdownStars = false,
                                         countdownRemainingMs = 0L,
+                                        overflowMode = karaokeOverflowMode,
+                                        countdownStyle = karaokeCountdownStyle,
+                                        countdownScale = karaokeCountdownScale,
                                     )
                                 } else {
                                     Spacer(modifier = Modifier.height(1.dp))
@@ -880,15 +969,28 @@ private fun KaraokeClassicLineBlock(
     showCountdownStars: Boolean,
     countdownRemainingMs: Long,
     previewAlpha: Float = 1f,
+    overflowMode: KaraokeOverflowMode = KaraokeOverflowMode.WRAP,
+    countdownStyle: KaraokeCountdownStyle = KaraokeCountdownStyle.STAR,
+    countdownScale: Float = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_SCALE,
 ) {
     val density = LocalDensity.current
-    val lengthScale = remember(line.plainText) {
-        computeMvLineLengthScale(line.plainText)
+    val (effectiveBaseSp, effectiveRubySp, effectiveTransSp) = remember(
+        heroFontSp,
+        rubyFontSp,
+        translationFontSp,
+        line.plainText,
+        overflowMode,
+    ) {
+        computeKaraokeScaledFontSizes(
+            heroFontSp = heroFontSp,
+            rubyFontSp = rubyFontSp,
+            translationFontSp = translationFontSp,
+            plainText = line.plainText,
+            overflowMode = overflowMode,
+        )
     }
-    val effectiveBaseSp = (heroFontSp * 0.90f * lengthScale).coerceIn(18f, 160f)
     val baseFontSize = effectiveBaseSp.sp
-    val rubyFontSize = (rubyFontSp * lengthScale.coerceAtLeast(0.84f))
-        .coerceIn(StylePreferencesRepository.MIN_KARAOKE_RUBY_FONT_SIZE_SP, 96f).sp
+    val rubyFontSize = effectiveRubySp.sp
     val baseStrokeWidthPx = remember(density, borderWidthDp) {
         if (borderWidthDp <= 0.05f) 0f else with(density) { borderWidthDp.dp.toPx() }.coerceIn(0.5f, 40f)
     }
@@ -922,6 +1024,8 @@ private fun KaraokeClassicLineBlock(
                 remainingMs = countdownRemainingMs,
                 starColor = fillColor,
                 hasBorder = borderWidthDp > 0.05f,
+                style = countdownStyle,
+                scale = countdownScale,
                 modifier = Modifier.padding(bottom = 2.dp),
             )
         }
@@ -962,6 +1066,7 @@ private fun KaraokeClassicLineBlock(
                 fillColor = fillColor,
                 wipeProgress = if (isActiveSlot && previewAlpha >= 0.99f) lineProgress else 0f,
                 previewAlpha = previewAlpha,
+                overflowMode = overflowMode,
             )
         } else {
             SpacePreferredWrapLayout(
@@ -1010,7 +1115,7 @@ private fun KaraokeClassicLineBlock(
         }
 
         if (translation != null) {
-            val transSp = (translationFontSp * 0.72f * lengthScale.coerceAtLeast(0.84f)).coerceIn(13f, 120f)
+            val transSp = effectiveTransSp
             val transStrokePx = remember(baseStrokeWidthPx) {
                 if (baseStrokeWidthPx <= 0f) 0f else (baseStrokeWidthPx * 0.62f).coerceIn(0.5f, 16f)
             }
@@ -1048,6 +1153,7 @@ private fun KaraokeCenteredLineContent(
     fillColor: Color,
     wipeProgress: Float,
     previewAlpha: Float,
+    overflowMode: KaraokeOverflowMode = KaraokeOverflowMode.WRAP,
 ) {
     val activeFillProgress = wipeProgress.coerceIn(0f, 1f)
     if (lineHasRuby) {
@@ -1100,7 +1206,7 @@ private fun KaraokeCenteredLineContent(
             unsungBorderColor = unsungBorderColor,
             fillColor = fillColor,
             textAlign = TextAlign.Center,
-            maxLines = 2,
+            maxLines = if (overflowMode == KaraokeOverflowMode.WRAP) 4 else 2,
             softWrap = true,
             letterSpacing = 0.2.sp,
             alpha = previewAlpha,
@@ -1633,67 +1739,229 @@ private fun KaraokeTranslationText(
 }
 
 @Composable
+internal fun KaraokeCountdownEmblem(
+    style: KaraokeCountdownStyle,
+    fillColor: Color,
+    hasBorder: Boolean,
+    size: Dp,
+    strokeScale: Float = 1f,
+    modifier: Modifier = Modifier,
+) {
+    if (style == KaraokeCountdownStyle.APP_ICON) {
+        val outerRingWidth = (1.5f * strokeScale).coerceIn(1f, 3.5f).dp
+        val innerRingWidth = (1.0f * strokeScale).coerceIn(0.8f, 2.2f).dp
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+                .size(size)
+                .then(
+                    if (hasBorder) {
+                        Modifier
+                            .border(outerRingWidth, Color(0xFF071022).copy(alpha = 0.94f), CircleShape)
+                            .padding(outerRingWidth)
+                            .border(innerRingWidth, Color.White.copy(alpha = 0.96f), CircleShape)
+                            .padding(innerRingWidth * 0.5f)
+                    } else {
+                        Modifier
+                    }
+                )
+                .clip(CircleShape)
+                .background(Color(0xFFDCE0F2)),
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.app_icon_foreground),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        return
+    }
+
+    val glyphPath = remember { Path() }
+    val outerStroke = remember(strokeScale) {
+        Stroke(
+            width = (5.0f * strokeScale).coerceIn(2.5f, 12f),
+            join = StrokeJoin.Round,
+            cap = StrokeCap.Round,
+        )
+    }
+    val innerStroke = remember(strokeScale) {
+        Stroke(
+            width = (2.6f * strokeScale).coerceIn(1.3f, 6.2f),
+            join = StrokeJoin.Round,
+            cap = StrokeCap.Round,
+        )
+    }
+
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val cx = w / 2f
+        val cy = h / 2f
+        val r = this.size.minDimension * 0.44f
+        glyphPath.reset()
+
+        when (style) {
+            KaraokeCountdownStyle.STAR -> {
+                val innerR = r * 0.44f
+                for (p in 0 until 10) {
+                    val angle = -PI / 2.0 + p * (PI / 5.0)
+                    val rad = if (p % 2 == 0) r else innerR
+                    val x = cx + (cos(angle) * rad).toFloat()
+                    val y = cy + (sin(angle) * rad).toFloat()
+                    if (p == 0) glyphPath.moveTo(x, y) else glyphPath.lineTo(x, y)
+                }
+                glyphPath.close()
+            }
+            KaraokeCountdownStyle.HEART -> {
+                val topY = cy - r * 0.28f
+                val bottomY = cy + r * 0.96f
+                glyphPath.moveTo(cx, bottomY)
+                glyphPath.cubicTo(
+                    cx - r * 1.18f, cy + r * 0.22f,
+                    cx - r * 1.05f, cy - r * 0.98f,
+                    cx, topY,
+                )
+                glyphPath.cubicTo(
+                    cx + r * 1.05f, cy - r * 0.98f,
+                    cx + r * 1.18f, cy + r * 0.22f,
+                    cx, bottomY,
+                )
+                glyphPath.close()
+            }
+            KaraokeCountdownStyle.DIAMOND -> {
+                glyphPath.moveTo(cx, cy - r * 0.98f)
+                glyphPath.lineTo(cx + r * 0.78f, cy)
+                glyphPath.lineTo(cx, cy + r * 0.98f)
+                glyphPath.lineTo(cx - r * 0.78f, cy)
+                glyphPath.close()
+            }
+            KaraokeCountdownStyle.SPADE -> {
+                val tipY = cy - r * 0.96f
+                val lobeY = cy + r * 0.56f
+                glyphPath.moveTo(cx, tipY)
+                glyphPath.cubicTo(
+                    cx + r * 0.28f, cy - r * 0.44f,
+                    cx + r * 1.04f, cy - r * 0.04f,
+                    cx + r * 0.88f, cy + r * 0.36f,
+                )
+                glyphPath.cubicTo(
+                    cx + r * 0.76f, lobeY + r * 0.16f,
+                    cx + r * 0.26f, lobeY + r * 0.10f,
+                    cx + r * 0.14f, cy + r * 0.44f,
+                )
+                glyphPath.lineTo(cx + r * 0.30f, cy + r * 0.96f)
+                glyphPath.lineTo(cx - r * 0.30f, cy + r * 0.96f)
+                glyphPath.lineTo(cx - r * 0.14f, cy + r * 0.44f)
+                glyphPath.cubicTo(
+                    cx - r * 0.26f, lobeY + r * 0.10f,
+                    cx - r * 0.76f, lobeY + r * 0.16f,
+                    cx - r * 0.88f, cy + r * 0.36f,
+                )
+                glyphPath.cubicTo(
+                    cx - r * 1.04f, cy - r * 0.04f,
+                    cx - r * 0.28f, cy - r * 0.44f,
+                    cx, tipY,
+                )
+                glyphPath.close()
+            }
+            KaraokeCountdownStyle.CLUB -> {
+                val lobeR = r * 0.42f
+                glyphPath.addOval(Rect(Offset(cx - lobeR, cy - r * 0.92f), Size(lobeR * 2f, lobeR * 2f)))
+                glyphPath.addOval(Rect(Offset(cx - r * 0.86f, cy - lobeR * 0.40f), Size(lobeR * 2f, lobeR * 2f)))
+                glyphPath.addOval(Rect(Offset(cx + r * 0.86f - lobeR * 2f, cy - lobeR * 0.40f), Size(lobeR * 2f, lobeR * 2f)))
+                glyphPath.moveTo(cx - r * 0.16f, cy + r * 0.04f)
+                glyphPath.lineTo(cx + r * 0.16f, cy + r * 0.04f)
+                glyphPath.lineTo(cx + r * 0.28f, cy + r * 0.94f)
+                glyphPath.lineTo(cx - r * 0.28f, cy + r * 0.94f)
+                glyphPath.close()
+            }
+            KaraokeCountdownStyle.NOTE -> {
+                // Classic tilted eighth-note silhouette
+                val headCenterX = cx - r * 0.20f
+                val headCenterY = cy + r * 0.48f
+                val headRx = r * 0.44f
+                val headRy = r * 0.32f
+                val stemX = headCenterX + headRx - r * 0.08f
+                val stemW = r * 0.18f
+                val topY = cy - r * 0.92f
+                glyphPath.addOval(
+                    Rect(
+                        left = headCenterX - headRx,
+                        top = headCenterY - headRy,
+                        right = headCenterX + headRx,
+                        bottom = headCenterY + headRy,
+                    )
+                )
+                glyphPath.moveTo(stemX, headCenterY)
+                glyphPath.lineTo(stemX, topY)
+                glyphPath.lineTo(stemX + stemW, topY)
+                glyphPath.cubicTo(
+                    stemX + stemW + r * 0.62f, topY + r * 0.18f,
+                    stemX + stemW + r * 0.68f, topY + r * 0.72f,
+                    stemX + stemW + r * 0.28f, topY + r * 0.98f,
+                )
+                glyphPath.cubicTo(
+                    stemX + stemW + r * 0.40f, topY + r * 0.62f,
+                    stemX + stemW + r * 0.32f, topY + r * 0.36f,
+                    stemX + stemW, topY + r * 0.28f,
+                )
+                glyphPath.lineTo(stemX + stemW, headCenterY)
+                glyphPath.close()
+            }
+            KaraokeCountdownStyle.APP_ICON -> Unit
+        }
+
+        if (hasBorder) {
+            drawPath(
+                path = glyphPath,
+                color = Color(0xFF071022).copy(alpha = 0.94f),
+                style = outerStroke,
+            )
+            drawPath(
+                path = glyphPath,
+                color = Color.White.copy(alpha = 0.96f),
+                style = innerStroke,
+            )
+        }
+        drawPath(
+            path = glyphPath,
+            color = fillColor,
+            style = Fill,
+        )
+    }
+}
+
+@Composable
 private fun KaraokeCountdownStars(
     remainingMs: Long,
     starColor: Color,
     hasBorder: Boolean,
+    style: KaraokeCountdownStyle = KaraokeCountdownStyle.STAR,
+    scale: Float = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_SCALE,
     modifier: Modifier = Modifier,
 ) {
     val alphas = remember(remainingMs) { computeKaraokeStarAlphas(remainingMs) }
-    val starPaths = remember { List(KTV_COUNTDOWN_STAR_COUNT) { Path() } }
-    val outerStarStroke = remember {
-        Stroke(width = 5.0f, join = StrokeJoin.Round, cap = StrokeCap.Round)
-    }
-    val innerStarStroke = remember {
-        Stroke(width = 2.6f, join = StrokeJoin.Round, cap = StrokeCap.Round)
-    }
+    val itemSizeDp = remember(scale) { computeKaraokeCountdownSizeDp(scale).dp }
+    val spacingDp = remember(scale) { computeKaraokeCountdownSpacingDp(scale).dp }
+    val strokeScale = remember(scale) { scale.coerceIn(1f, 5f).let { (it * 0.55f + 0.45f).coerceAtMost(2.2f) } }
 
     Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(spacingDp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.testTag("mv_karaoke_countdown_stars"),
     ) {
         for (i in 0 until KTV_COUNTDOWN_STAR_COUNT) {
-            val starAlpha = alphas[i]
-            val starPath = starPaths[i]
-            Canvas(
-                modifier = Modifier
-                    .size(20.dp)
-                    .graphicsLayer { alpha = starAlpha },
-            ) {
-                if (starAlpha <= 0.005f) return@Canvas
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val outerR = size.minDimension * 0.45f
-                val innerR = outerR * 0.44f
-                starPath.reset()
-                for (p in 0 until 10) {
-                    val angle = -PI / 2.0 + p * (PI / 5.0)
-                    val r = if (p % 2 == 0) outerR else innerR
-                    val x = cx + (cos(angle) * r).toFloat()
-                    val y = cy + (sin(angle) * r).toFloat()
-                    if (p == 0) starPath.moveTo(x, y) else starPath.lineTo(x, y)
-                }
-                starPath.close()
-
-                if (hasBorder) {
-                    drawPath(
-                        path = starPath,
-                        color = Color(0xFF071022).copy(alpha = 0.94f),
-                        style = outerStarStroke,
-                    )
-                    drawPath(
-                        path = starPath,
-                        color = Color.White.copy(alpha = 0.96f),
-                        style = innerStarStroke,
-                    )
-                }
-                drawPath(
-                    path = starPath,
-                    color = starColor,
-                    style = Fill,
-                )
-            }
+            val itemAlpha = alphas[i]
+            KaraokeCountdownEmblem(
+                style = style,
+                fillColor = starColor,
+                hasBorder = hasBorder,
+                size = itemSizeDp,
+                strokeScale = strokeScale,
+                modifier = Modifier.graphicsLayer { alpha = itemAlpha },
+            )
         }
     }
 }
