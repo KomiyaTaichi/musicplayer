@@ -10,6 +10,9 @@ import com.example.ui.components.KaraokeCountdownColorSource
 import com.example.ui.components.KaraokeCountdownStyle
 import com.example.ui.components.KaraokeOverflowMode
 import com.example.ui.components.MvLyricEffectStyle
+import com.example.ui.components.MIN_KARAOKE_AUTO_SHRINK_SCALE
+import com.example.ui.components.MV_TWO_PI
+import com.example.ui.components.computeCoverDynamicViewportTransform
 import com.example.ui.components.computeKaraokeClassicSlots
 import com.example.ui.components.computeKaraokeCountdownSizeDp
 import com.example.ui.components.computeKaraokeCountdownSpacingDp
@@ -17,8 +20,10 @@ import com.example.ui.components.computeKaraokeCountdownStrokePx
 import com.example.ui.components.computeKaraokeFeatherRange
 import com.example.ui.components.computeKaraokeScaledFontSizes
 import com.example.ui.components.computeKaraokeStarAlphas
+import com.example.ui.components.computeKaraokeWidthFitScale
 import com.example.ui.components.computeSweepBrushStops
 import com.example.ui.components.isPureClipSweep
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -450,6 +455,79 @@ class MvKaraokeClassicTest {
         val duringHeld = computeKaraokeClassicSlots(heldOverGap, 5_000L)
         assertEquals(0, duringHeld.topLineIndex)
         assertEquals(2, duringHeld.bottomLineIndex)
+    }
+
+    @Test
+    fun karaokeWidthFitScale_neverShrinksWhenRoomExistsAndFitsProportionallyWhenOverflowing() {
+        // Long line text that easily fits inside a wide landscape viewport MUST keep exact 1.0f scale
+        assertEquals(1.0f, computeKaraokeWidthFitScale(measuredTextWidthPx = 680f, fixedPaddingPx = 40f, availableWidthPx = 1000f), 0.0001f)
+        assertEquals(1.0f, computeKaraokeWidthFitScale(measuredTextWidthPx = 960f, fixedPaddingPx = 40f, availableWidthPx = 1000f), 0.0001f)
+
+        // When measured text + padding overflows available width, shrink cleanly so fitted width stays <= available width
+        val fitted = computeKaraokeWidthFitScale(measuredTextWidthPx = 1200f, fixedPaddingPx = 40f, availableWidthPx = 1000f)
+        assertTrue("Expected scale < 1.0f when overflowing, got $fitted", fitted < 1.0f)
+        assertTrue("Expected fitted line width <= availableWidthPx", 1200f * fitted + 40f <= 1000f)
+
+        // Very extreme overflow clamps cleanly to MIN_KARAOKE_AUTO_SHRINK_SCALE
+        assertEquals(
+            MIN_KARAOKE_AUTO_SHRINK_SCALE,
+            computeKaraokeWidthFitScale(measuredTextWidthPx = 5000f, fixedPaddingPx = 40f, availableWidthPx = 1000f),
+            0.0001f,
+        )
+
+        // Width-fit override flows proportionally into base, ruby, and translation
+        val (base, ruby, trans) = computeKaraokeScaledFontSizes(
+            heroFontSp = 50f,
+            rubyFontSp = 18f,
+            translationFontSp = 28f,
+            plainText = "非常长非常长非常长非常长非常长非常长非常长非常长的一句歌词",
+            overflowMode = KaraokeOverflowMode.SHRINK,
+            widthFitScale = 1.0f,
+        )
+        assertEquals(45f, base, 0.001f)
+        assertEquals(18f, ruby, 0.001f)
+        assertEquals(20.16f, trans, 0.001f)
+    }
+
+    @Test
+    fun coverDynamicViewport_driftsOffCenterWhileStrictlyCoveringViewport() {
+        val scenarios = listOf(
+            Triple(2400f, 1080f, 1.0f),   // Square album cover on wide landscape phone
+            Triple(2400f, 1080f, 1.78f),  // 16:9 cover on 20:9 landscape phone
+            Triple(2400f, 1080f, 0.75f),  // Portrait cover on landscape phone
+            Triple(1080f, 2400f, 1.0f),   // Square cover on portrait phone
+            Triple(1080f, 2400f, 1.78f),  // Wide cover on portrait phone
+            Triple(1920f, 1080f, null),   // Unknown aspect ratio fallback
+        )
+
+        for ((viewW, viewH, imgRatio) in scenarios) {
+            val staticT = computeCoverDynamicViewportTransform(viewW, viewH, imgRatio, motionEnabled = false, phase = 1.2f)
+            assertEquals(1.0f, staticT.scale, 0.0001f)
+            assertEquals(0f, staticT.translationX, 0.0001f)
+            assertEquals(0f, staticT.translationY, 0.0001f)
+
+            var sawOffCenter = false
+            for (step in 0 until 64) {
+                val phase = (step.toFloat() / 64f) * MV_TWO_PI
+                val t = computeCoverDynamicViewportTransform(viewW, viewH, imgRatio, motionEnabled = true, phase = phase)
+                val scaledW = t.baseWidthPx * t.scale
+                val scaledH = t.baseHeightPx * t.scale
+                val left = (viewW - scaledW) * 0.5f + t.translationX
+                val right = (viewW + scaledW) * 0.5f + t.translationX
+                val top = (viewH - scaledH) * 0.5f + t.translationY
+                val bottom = (viewH + scaledH) * 0.5f + t.translationY
+
+                assertTrue("Left edge leaked ($left) for $viewW x $viewH ratio=$imgRatio", left <= 0.01f)
+                assertTrue("Right edge leaked ($right < $viewW) for $viewW x $viewH ratio=$imgRatio", right >= viewW - 0.01f)
+                assertTrue("Top edge leaked ($top) for $viewW x $viewH ratio=$imgRatio", top <= 0.01f)
+                assertTrue("Bottom edge leaked ($bottom < $viewH) for $viewW x $viewH ratio=$imgRatio", bottom >= viewH - 0.01f)
+
+                if (abs(t.translationX) > 5f || abs(t.translationY) > 5f) {
+                    sawOffCenter = true
+                }
+            }
+            assertTrue("Expected dynamic drift off-center for $viewW x $viewH ratio=$imgRatio", sawOffCenter)
+        }
     }
 }
 

@@ -29,6 +29,72 @@ import kotlin.math.sin
 internal const val MV_TWO_PI = (2.0 * PI).toFloat()
 internal const val MV_PI = PI.toFloat()
 private const val MV_BG_CYCLE_NANOS = 24_000_000_000.0
+internal const val MV_COVER_MOTION_CYCLE_NANOS = 32_000_000_000.0
+
+internal data class CoverViewportTransform(
+    val baseWidthPx: Float,
+    val baseHeightPx: Float,
+    val scale: Float,
+    val translationX: Float,
+    val translationY: Float,
+)
+
+/**
+ * Computes the uncropped base cover rectangle plus a smooth, non-centered pan/zoom transform
+ * that is mathematically guaranteed to keep every pixel of the viewport strictly inside the
+ * cover image content (zero blank seams or exposed background edges at any aspect ratio or phase).
+ */
+internal fun computeCoverDynamicViewportTransform(
+    viewportWidthPx: Float,
+    viewportHeightPx: Float,
+    imageAspectRatio: Float?,
+    motionEnabled: Boolean,
+    phase: Float,
+): CoverViewportTransform {
+    val viewW = viewportWidthPx.coerceAtLeast(1f)
+    val viewH = viewportHeightPx.coerceAtLeast(1f)
+    val viewRatio = viewW / viewH
+    val imgRatio = imageAspectRatio?.takeIf { it.isFinite() && it > 0.05f && it < 20f } ?: viewRatio
+
+    val baseW: Float
+    val baseH: Float
+    if (imgRatio >= viewRatio) {
+        baseH = viewH
+        baseW = viewH * imgRatio
+    } else {
+        baseW = viewW
+        baseH = viewW / imgRatio
+    }
+
+    if (!motionEnabled) {
+        return CoverViewportTransform(
+            baseWidthPx = baseW,
+            baseHeightPx = baseH,
+            scale = 1.0f,
+            translationX = 0f,
+            translationY = 0f,
+        )
+    }
+
+    // Gentle organic breathing zoom keeps slack along both axes even when image and viewport ratios match
+    val zoom = 1.08f + 0.04f * cos(phase)
+    val maxPanX = ((baseW * zoom - viewW) * 0.5f).coerceAtLeast(0f)
+    val maxPanY = ((baseH * zoom - viewH) * 0.5f).coerceAtLeast(0f)
+    val safeMaxPanX = (maxPanX - 1f).coerceAtLeast(0f)
+    val safeMaxPanY = (maxPanY - 1f).coerceAtLeast(0f)
+
+    // Seamless Lissajous drift across the available cover area (integer harmonics -> zero seam on wrap)
+    val tx = (sin(phase) * safeMaxPanX * 0.94f).coerceIn(-safeMaxPanX, safeMaxPanX)
+    val ty = (sin(phase * 2f + 0.65f) * safeMaxPanY * 0.94f).coerceIn(-safeMaxPanY, safeMaxPanY)
+
+    return CoverViewportTransform(
+        baseWidthPx = baseW,
+        baseHeightPx = baseH,
+        scale = zoom,
+        translationX = tx,
+        translationY = ty,
+    )
+}
 
 enum class MvBackgroundStyle(@StringRes val labelRes: Int) {
     COVER_GLOW(R.string.mv_bg_cover_glow),

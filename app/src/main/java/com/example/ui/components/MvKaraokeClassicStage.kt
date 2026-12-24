@@ -76,6 +76,7 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -220,10 +221,30 @@ internal fun computeKaraokeCountdownSpacingDp(scale: Float): Float {
     return (10f * clamped).coerceIn(8f, 36f)
 }
 
+internal const val MIN_KARAOKE_AUTO_SHRINK_SCALE = 0.50f
+
+/**
+ * Computes the largest scale factor in [[minScale], 1.0f] that keeps a Karaoke line on a single row
+ * inside [availableWidthPx]. Returns exact `1.0f` whenever the full-size line already fits.
+ */
+internal fun computeKaraokeWidthFitScale(
+    measuredTextWidthPx: Float,
+    fixedPaddingPx: Float,
+    availableWidthPx: Float,
+    minScale: Float = MIN_KARAOKE_AUTO_SHRINK_SCALE,
+): Float {
+    if (measuredTextWidthPx <= 0f || availableWidthPx <= 0f) return 1.0f
+    if (measuredTextWidthPx + fixedPaddingPx <= availableWidthPx) return 1.0f
+    val remainingForText = (availableWidthPx - fixedPaddingPx).coerceAtLeast(1f)
+    // Tiny safety cushion accounts for per-atom integer width rounding so a fitted line never wraps by 1px
+    return ((remainingForText / measuredTextWidthPx) * 0.985f).coerceIn(minScale, 1.0f)
+}
+
 /**
  * Computes effective (mainSp, rubySp, translationSp) for a Karaoke line.
- * - WRAP: keeps exact configured font sizes (no length-based shrinking) so long lyrics wrap naturally.
- * - SHRINK: shrinks main, ruby, and translation strictly proportionally to [computeMvLineLengthScale].
+ * - WRAP: keeps exact configured font sizes (no shrinking) so long lyrics wrap naturally only when overflowing.
+ * - SHRINK: uses measured [widthFitScale] (1.0f whenever space suffices) to shrink main, ruby, and
+ *   translation strictly proportionally only when the line genuinely exceeds the available width.
  */
 internal fun computeKaraokeScaledFontSizes(
     heroFontSp: Float,
@@ -231,10 +252,12 @@ internal fun computeKaraokeScaledFontSizes(
     translationFontSp: Float,
     plainText: String,
     overflowMode: KaraokeOverflowMode,
+    widthFitScale: Float? = null,
 ): Triple<Float, Float, Float> {
     val lengthScale = when (overflowMode) {
         KaraokeOverflowMode.WRAP -> 1.0f
-        KaraokeOverflowMode.SHRINK -> computeMvLineLengthScale(plainText)
+        KaraokeOverflowMode.SHRINK -> widthFitScale?.coerceIn(MIN_KARAOKE_AUTO_SHRINK_SCALE, 1.0f)
+            ?: computeMvLineLengthScale(plainText)
     }
     val baseSp = (heroFontSp * 0.90f * lengthScale).coerceIn(18f, 160f)
     val rubySp = (rubyFontSp * lengthScale).coerceIn(4f, 96f)
@@ -706,6 +729,7 @@ fun MvKaraokeClassicStage(
     ) {
         val stageMaxHeight = maxHeight
         val isCompactStage = stageMaxHeight < 300.dp
+        val availableLineWidthDp = (maxWidth - 56.dp).coerceAtLeast(120.dp)
 
         AnimatedContent(
             targetState = slotState.isLineTimedMode,
@@ -771,6 +795,7 @@ fun MvKaraokeClassicStage(
                                         showCountdownStars = false,
                                         countdownRemainingMs = 0L,
                                         overflowMode = karaokeOverflowMode,
+                                        availableLineWidthDp = availableLineWidthDp,
                                         countdownStyle = karaokeCountdownStyle,
                                         countdownScale = karaokeCountdownScale,
                                         countdownBorderWidthDp = karaokeCountdownBorderWidthDp,
@@ -816,6 +841,7 @@ fun MvKaraokeClassicStage(
                                         countdownRemainingMs = 0L,
                                         previewAlpha = 0.76f,
                                         overflowMode = karaokeOverflowMode,
+                                        availableLineWidthDp = availableLineWidthDp,
                                         countdownStyle = karaokeCountdownStyle,
                                         countdownScale = karaokeCountdownScale,
                                         countdownBorderWidthDp = karaokeCountdownBorderWidthDp,
@@ -869,6 +895,7 @@ fun MvKaraokeClassicStage(
                                         showCountdownStars = slotState.countdownTargetIndex == idx,
                                         countdownRemainingMs = if (slotState.countdownTargetIndex == idx) slotState.countdownRemainingMs else 0L,
                                         overflowMode = karaokeOverflowMode,
+                                        availableLineWidthDp = availableLineWidthDp,
                                         countdownStyle = karaokeCountdownStyle,
                                         countdownScale = karaokeCountdownScale,
                                         countdownBorderWidthDp = karaokeCountdownBorderWidthDp,
@@ -915,6 +942,7 @@ fun MvKaraokeClassicStage(
                                         showCountdownStars = false,
                                         countdownRemainingMs = 0L,
                                         overflowMode = karaokeOverflowMode,
+                                        availableLineWidthDp = availableLineWidthDp,
                                         countdownStyle = karaokeCountdownStyle,
                                         countdownScale = karaokeCountdownScale,
                                         countdownBorderWidthDp = karaokeCountdownBorderWidthDp,
@@ -1085,6 +1113,7 @@ private fun KaraokeClassicLineBlock(
     countdownRemainingMs: Long,
     previewAlpha: Float = 1f,
     overflowMode: KaraokeOverflowMode = KaraokeOverflowMode.WRAP,
+    availableLineWidthDp: Dp = 640.dp,
     countdownStyle: KaraokeCountdownStyle = KaraokeCountdownStyle.STAR,
     countdownScale: Float = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_SCALE,
     countdownBorderWidthDp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
@@ -1094,12 +1123,133 @@ private fun KaraokeClassicLineBlock(
     smoothPosMsProvider: () -> Double = { adjustedPosMs.toDouble() },
 ) {
     val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val lineHasRuby = showRuby && line.segments.any { it.hasRuby }
+    val baseStrokeWidthPx = remember(density, borderWidthDp) {
+        if (borderWidthDp <= 0.05f) 0f else with(density) { borderWidthDp.dp.toPx() }.coerceIn(0.5f, 40f)
+    }
+    val availableWidthPx = remember(density, availableLineWidthDp) {
+        with(density) { availableLineWidthDp.toPx() }
+    }
+    val widthFitScale = remember(
+        textMeasurer,
+        line,
+        showRuby,
+        lineHasRuby,
+        isLineTimedCentered,
+        heroFontSp,
+        rubyFontSp,
+        baseWeight,
+        rubyWeight,
+        baseStrokeWidthPx,
+        availableWidthPx,
+        overflowMode,
+        density,
+    ) {
+        if (overflowMode != KaraokeOverflowMode.SHRINK || availableWidthPx <= 0f) {
+            1.0f
+        } else {
+            val fullBaseSp = (heroFontSp * 0.90f).coerceIn(18f, 160f)
+            val fullRubySp = rubyFontSp.coerceIn(4f, 96f)
+            val platformStyle = PlatformTextStyle(includeFontPadding = true)
+            val lineHeightStyle = LineHeightStyle(
+                alignment = LineHeightStyle.Alignment.Center,
+                trim = LineHeightStyle.Trim.None,
+            )
+            val fullRubyStyle = TextStyle(
+                fontFamily = FontFamily.Default,
+                fontSize = fullRubySp.sp,
+                lineHeight = (fullRubySp * 1.32f).sp,
+                fontWeight = rubyWeight,
+                letterSpacing = 0.sp,
+                platformStyle = platformStyle,
+                lineHeightStyle = lineHeightStyle,
+            )
+            var scalableTextWidthPx = 0f
+            var fixedPaddingPx = if (baseStrokeWidthPx > 0.1f) baseStrokeWidthPx else 0f
+
+            if (isLineTimedCentered && !lineHasRuby) {
+                val style = TextStyle(
+                    fontFamily = FontFamily.Default,
+                    fontSize = fullBaseSp.sp,
+                    lineHeight = (fullBaseSp * 1.24f).sp,
+                    fontWeight = baseWeight,
+                    letterSpacing = 0.2.sp,
+                    platformStyle = platformStyle,
+                    lineHeightStyle = lineHeightStyle,
+                )
+                scalableTextWidthPx = textMeasurer.measure(
+                    text = line.plainText,
+                    style = style,
+                    maxLines = 1,
+                    softWrap = false,
+                ).size.width.toFloat()
+            } else {
+                val basePlainStyle = TextStyle(
+                    fontFamily = FontFamily.Default,
+                    fontSize = fullBaseSp.sp,
+                    lineHeight = (fullBaseSp * 1.18f).sp,
+                    fontWeight = baseWeight,
+                    letterSpacing = 0.2.sp,
+                    platformStyle = platformStyle,
+                    lineHeightStyle = lineHeightStyle,
+                )
+                val baseRubyStyle = basePlainStyle.copy(letterSpacing = 0.sp)
+                val atomBasePadPx = with(density) { 2.dp.toPx() }
+                val atomRubyPadPx = with(density) { 4.dp.toPx() }
+                val rubyOuterPadPx = with(density) { 4.dp.toPx() }
+
+                line.segments.forEach { segment ->
+                    if (segment.isWhitespace || isBreakSpaceText(segment.text)) {
+                        scalableTextWidthPx += textMeasurer.measure(
+                            text = segment.text,
+                            style = basePlainStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                        ).size.width.toFloat()
+                    } else {
+                        val hasSegRuby = showRuby && !segment.ruby.isNullOrBlank()
+                        val bRawW = textMeasurer.measure(
+                            text = segment.text,
+                            style = if (hasSegRuby) baseRubyStyle else basePlainStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                        ).size.width.toFloat()
+                        if (hasSegRuby) {
+                            val rRawW = textMeasurer.measure(
+                                text = segment.ruby.orEmpty(),
+                                style = fullRubyStyle,
+                                maxLines = 1,
+                                softWrap = false,
+                            ).size.width.toFloat()
+                            if (bRawW + atomBasePadPx >= rRawW + atomRubyPadPx) {
+                                scalableTextWidthPx += bRawW
+                                fixedPaddingPx += atomBasePadPx + rubyOuterPadPx
+                            } else {
+                                scalableTextWidthPx += rRawW
+                                fixedPaddingPx += atomRubyPadPx + rubyOuterPadPx
+                            }
+                        } else {
+                            scalableTextWidthPx += bRawW
+                            fixedPaddingPx += atomBasePadPx
+                        }
+                    }
+                }
+            }
+            computeKaraokeWidthFitScale(
+                measuredTextWidthPx = scalableTextWidthPx,
+                fixedPaddingPx = fixedPaddingPx,
+                availableWidthPx = availableWidthPx,
+            )
+        }
+    }
     val (effectiveBaseSp, effectiveRubySp, effectiveTransSp) = remember(
         heroFontSp,
         rubyFontSp,
         translationFontSp,
         line.plainText,
         overflowMode,
+        widthFitScale,
     ) {
         computeKaraokeScaledFontSizes(
             heroFontSp = heroFontSp,
@@ -1107,13 +1257,11 @@ private fun KaraokeClassicLineBlock(
             translationFontSp = translationFontSp,
             plainText = line.plainText,
             overflowMode = overflowMode,
+            widthFitScale = widthFitScale,
         )
     }
     val baseFontSize = effectiveBaseSp.sp
     val rubyFontSize = effectiveRubySp.sp
-    val baseStrokeWidthPx = remember(density, borderWidthDp) {
-        if (borderWidthDp <= 0.05f) 0f else with(density) { borderWidthDp.dp.toPx() }.coerceIn(0.5f, 40f)
-    }
     // Ruby border strictly follows the main lyric border width without scaling
     val rubyStrokeWidthPx = baseStrokeWidthPx
     val scaledRubySpacing = remember(rubySpacingDp, effectiveBaseSp) {
@@ -1122,7 +1270,6 @@ private fun KaraokeClassicLineBlock(
             effectiveFontSizeSp = effectiveBaseSp,
         ).dp
     }
-    val lineHasRuby = showRuby && line.segments.any { it.hasRuby }
 
     val lineProgress = remember(line.startMs, line.endMs, adjustedPosMs) {
         val dur = (line.endMs - line.startMs).coerceAtLeast(1L)
