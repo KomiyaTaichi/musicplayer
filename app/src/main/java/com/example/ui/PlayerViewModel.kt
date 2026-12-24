@@ -457,6 +457,36 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_SCALE,
     )
 
+    val karaokeCountdownBorderWidthDp: StateFlow<Float> = styleRepository.karaokeCountdownBorderWidthDpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
+    )
+
+    val karaokeCountdownColorSource: StateFlow<String> = styleRepository.karaokeCountdownColorSourceFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_COLOR_SOURCE,
+    )
+
+    val karaokeCountdownCustomColorArgb: StateFlow<Int> = styleRepository.karaokeCountdownCustomColorArgbFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_CUSTOM_COLOR_ARGB,
+    )
+
+    val mvSweepBlurDp: StateFlow<Float> = styleRepository.mvSweepBlurDpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_SWEEP_BLUR_DP,
+    )
+
+    val mvSweepFeatherDp: StateFlow<Float> = styleRepository.mvSweepFeatherDpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_SWEEP_FEATHER_DP,
+    )
+
     val toastFontSizeSp: StateFlow<Float> = styleRepository.toastFontSizeSpFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -1632,6 +1662,36 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateKaraokeCountdownScale(scale: Float) {
         viewModelScope.launch {
             styleRepository.saveKaraokeCountdownScale(scale)
+        }
+    }
+
+    fun updateKaraokeCountdownBorderWidthDp(widthDp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeCountdownBorderWidthDp(widthDp)
+        }
+    }
+
+    fun updateKaraokeCountdownColorSource(sourceId: String) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeCountdownColorSource(sourceId)
+        }
+    }
+
+    fun updateKaraokeCountdownCustomColorArgb(argb: Int) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeCountdownCustomColorArgb(argb)
+        }
+    }
+
+    fun updateMvSweepBlurDp(blurDp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveMvSweepBlurDp(blurDp)
+        }
+    }
+
+    fun updateMvSweepFeatherDp(featherDp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveMvSweepFeatherDp(featherDp)
         }
     }
 

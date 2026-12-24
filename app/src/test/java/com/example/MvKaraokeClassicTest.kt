@@ -6,14 +6,19 @@ import com.example.ui.components.KARAOKE_SOLID_PRESETS
 import com.example.ui.components.KTV_COUNTDOWN_STAR_SPACING_DP
 import com.example.ui.components.KTV_COUNTDOWN_STAR_SIZE_DP
 import com.example.ui.components.KaraokeColorSource
+import com.example.ui.components.KaraokeCountdownColorSource
 import com.example.ui.components.KaraokeCountdownStyle
 import com.example.ui.components.KaraokeOverflowMode
 import com.example.ui.components.MvLyricEffectStyle
 import com.example.ui.components.computeKaraokeClassicSlots
 import com.example.ui.components.computeKaraokeCountdownSizeDp
 import com.example.ui.components.computeKaraokeCountdownSpacingDp
+import com.example.ui.components.computeKaraokeCountdownStrokePx
+import com.example.ui.components.computeKaraokeFeatherRange
 import com.example.ui.components.computeKaraokeScaledFontSizes
 import com.example.ui.components.computeKaraokeStarAlphas
+import com.example.ui.components.computeSweepBrushStops
+import com.example.ui.components.isPureClipSweep
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -350,6 +355,101 @@ class MvKaraokeClassicTest {
         assertEquals(10f, computeKaraokeCountdownSpacingDp(1.0f), 0.001f)
         assertEquals(15f, computeKaraokeCountdownSpacingDp(1.5f), 0.001f)
         assertEquals(36f, computeKaraokeCountdownSpacingDp(5.0f), 0.001f)
+    }
+
+    @Test
+    fun sweepAndCountdownBorderHelpers_respectZeroMinimumAndClamp() {
+        // Default 0f/0f MUST stay on pure hardware clipRect fast path
+        assertTrue(isPureClipSweep(0f, 0f))
+        assertFalse(isPureClipSweep(0.5f, 0f))
+        assertFalse(isPureClipSweep(0f, 0.5f))
+
+        // Feather range stays strictly outside glyph bleed bounds at progress 0 and 1
+        val (s0, e0) = computeKaraokeFeatherRange(progress = 0f, widthPx = 100f, bleedPx = 4f, featherPx = 20f)
+        assertTrue("Expected feather end <= -bleed at 0f, got $e0", e0 <= -4f + 0.001f)
+        val (s1, _) = computeKaraokeFeatherRange(progress = 1f, widthPx = 100f, bleedPx = 4f, featherPx = 20f)
+        assertTrue("Expected feather start >= width+bleed at 1f, got $s1", s1 >= 104f - 0.001f)
+        assertTrue(s0 < e0)
+
+        // Lyric brush stops are strictly monotonic and razor sharp at 0f
+        val (sharpA, sharpB) = computeSweepBrushStops(progress = 0.5f, widthPx = 120f, featherPx = 0f, blurPx = 0f)
+        assertTrue(sharpA < sharpB)
+        assertTrue((sharpB - sharpA) <= 0.005f)
+        val (softA, softB) = computeSweepBrushStops(progress = 0.5f, widthPx = 120f, featherPx = 30f, blurPx = 0f)
+        assertTrue(softA < softB)
+        assertTrue((softB - softA) > 0.1f)
+
+        // Countdown border width starts at 0f and clamps to [0, 10] dp
+        assertEquals(0f to 0f, computeKaraokeCountdownStrokePx(0f, density = 3f))
+        assertEquals(0f to 0f, computeKaraokeCountdownStrokePx(-2f, density = 3f))
+        val (outer2, inner2) = computeKaraokeCountdownStrokePx(2f, density = 3f)
+        assertEquals(12f, outer2, 0.001f)
+        assertEquals(6f, inner2, 0.001f)
+        val (outerMax, innerMax) = computeKaraokeCountdownStrokePx(99f, density = 2f)
+        assertEquals(40f, outerMax, 0.001f)
+        assertEquals(20f, innerMax, 0.001f)
+    }
+
+    @Test
+    fun overlappingLyrics_turnoverFinishedCompanionWithoutSlotJumping() {
+        assertEquals(KaraokeCountdownColorSource.FOLLOW_KARAOKE, KaraokeCountdownColorSource.fromId(null))
+        assertEquals(KaraokeCountdownColorSource.CUSTOM, KaraokeCountdownColorSource.fromId("custom"))
+
+        // Special overlapping lyrics: Line 0 stays singing until 10s while Line 1 finishes at 6s
+        val lines = listOf(
+            wordTimedLine(0, 1_000L, 10_000L),
+            wordTimedLine(1, 3_000L, 6_000L),
+            wordTimedLine(2, 7_000L, 12_000L),
+            wordTimedLine(3, 11_000L, 15_000L),
+        )
+
+        // While singing Line 0 & Line 1 together -> (0, 1)
+        val both = computeKaraokeClassicSlots(lines, 5_000L)
+        assertEquals(0, both.topLineIndex)
+        assertEquals(1, both.bottomLineIndex)
+
+        // Line 1 ALREADY finished (6_000 < 6_500) while Line 0 is STILL singing (10_000 >= 6_500)
+        // -> MUST fade out Line 1 and fade in Line 2 in bottomRight slot, keeping Line 0 in topLeft!
+        val turnover1 = computeKaraokeClassicSlots(lines, 6_500L)
+        assertEquals(0, turnover1.topLineIndex)
+        assertEquals(2, turnover1.bottomLineIndex)
+
+        // Both Line 0 & Line 2 singing together -> (0, 2)
+        val bothNext = computeKaraokeClassicSlots(lines, 8_000L)
+        assertEquals(0, bothNext.topLineIndex)
+        assertEquals(2, bothNext.bottomLineIndex)
+
+        // Now Line 0 finishes at 10s while Line 2 is STILL singing until 12s
+        // -> Line 2 stays anchored in bottomRight (NO jumping!), Line 0 yields to Line 3 in topLeft
+        val turnover2 = computeKaraokeClassicSlots(lines, 10_500L)
+        assertEquals(3, turnover2.topLineIndex)
+        assertEquals(2, turnover2.bottomLineIndex)
+
+        // At phrase end (both final lines) -> keep (3, 2) together
+        val phraseEnd = computeKaraokeClassicSlots(lines, 12_500L)
+        assertEquals(3, phraseEnd.topLineIndex)
+        assertEquals(2, phraseEnd.bottomLineIndex)
+
+        // Triple overlap where Line 0 spans over Lines 1, 2, AND 3
+        val triple = listOf(
+            wordTimedLine(0, 1_000L, 15_000L),
+            wordTimedLine(1, 2_000L, 4_000L),
+            wordTimedLine(2, 5_000L, 7_000L),
+            wordTimedLine(3, 8_000L, 16_000L),
+        )
+        assertEquals(0 to 1, computeKaraokeClassicSlots(triple, 3_000L).let { it.topLineIndex to it.bottomLineIndex })
+        assertEquals(0 to 2, computeKaraokeClassicSlots(triple, 4_500L).let { it.topLineIndex to it.bottomLineIndex })
+        assertEquals(0 to 3, computeKaraokeClassicSlots(triple, 7_500L).let { it.topLineIndex to it.bottomLineIndex })
+
+        // Overlap with >= 3.5s gap between Line 1 end and Line 2 start while Line 0 is still active
+        val heldOverGap = listOf(
+            wordTimedLine(0, 1_000L, 11_000L),
+            wordTimedLine(1, 2_000L, 4_000L),
+            wordTimedLine(2, 9_000L, 13_000L),
+        )
+        val duringHeld = computeKaraokeClassicSlots(heldOverGap, 5_000L)
+        assertEquals(0, duringHeld.topLineIndex)
+        assertEquals(2, duringHeld.bottomLineIndex)
     }
 }
 

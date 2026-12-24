@@ -301,6 +301,8 @@ data class LyricVisualStyle(
     val showSongPart: Boolean = true,
     val showAgentLabel: Boolean = true,
     val karaokeSweepEnabled: Boolean = true,
+    val sweepBlurDp: Float = DEFAULT_SWEEP_BLUR_DP,
+    val sweepFeatherDp: Float = DEFAULT_SWEEP_FEATHER_DP,
     val blurInactiveLines: Boolean = true,
     val glowIntensity: Float = 0.72f,
     val alignment: LyricAlignment = LyricAlignment.START,
@@ -340,6 +342,12 @@ data class LyricVisualStyle(
         const val MAX_LINE_SPACING_DP = 75f
         const val MIN_GLOW_INTENSITY = 0f
         const val MAX_GLOW_INTENSITY = 2.0f
+        const val MIN_SWEEP_BLUR_DP = 0f
+        const val MAX_SWEEP_BLUR_DP = 12f
+        const val DEFAULT_SWEEP_BLUR_DP = 0f
+        const val MIN_SWEEP_FEATHER_DP = 0f
+        const val MAX_SWEEP_FEATHER_DP = 24f
+        const val DEFAULT_SWEEP_FEATHER_DP = 0f
         const val MIN_ACTIVE_LINE_POS = 0.05f
         const val MAX_ACTIVE_LINE_POS = 0.75f
         const val DEFAULT_ACTIVE_LINE_POS = 0.34f
@@ -373,6 +381,8 @@ data class LyricStyleConfig(
     val showSongPart: Boolean = true,
     val showAgentLabel: Boolean = true,
     val karaokeSweepEnabled: Boolean = true,
+    val sweepBlurDp: Float = LyricVisualStyle.DEFAULT_SWEEP_BLUR_DP,
+    val sweepFeatherDp: Float = LyricVisualStyle.DEFAULT_SWEEP_FEATHER_DP,
     val blurInactiveLines: Boolean = true,
     val keepScreenOnOnLyrics: Boolean = false,
     val playButtonSolidColor: Boolean = false,
@@ -407,6 +417,8 @@ data class LyricStyleConfig(
         showSongPart = showSongPart,
         showAgentLabel = showAgentLabel,
         karaokeSweepEnabled = karaokeSweepEnabled,
+        sweepBlurDp = sweepBlurDp,
+        sweepFeatherDp = sweepFeatherDp,
         blurInactiveLines = blurInactiveLines,
         glowIntensity = glowIntensity,
         alignment = alignment,
@@ -429,6 +441,8 @@ data class LyricStyleConfig(
         showSongPart = style.showSongPart,
         showAgentLabel = style.showAgentLabel,
         karaokeSweepEnabled = style.karaokeSweepEnabled,
+        sweepBlurDp = style.sweepBlurDp,
+        sweepFeatherDp = style.sweepFeatherDp,
         blurInactiveLines = style.blurInactiveLines,
         glowIntensity = style.glowIntensity,
         alignment = style.alignment,

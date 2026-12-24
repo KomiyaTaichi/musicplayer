@@ -382,6 +382,8 @@ fun MvKineticLyricLine(
     isSecondaryOverlap: Boolean = false,
     rubyPosition: RubyPosition = RubyPosition.OVER,
     rubySpacingDp: Float = 0f,
+    sweepBlurDp: Float = 0f,
+    sweepFeatherDp: Float = 0f,
     horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
     availableHeightDp: Float? = null,
     modifier: Modifier = Modifier,
@@ -810,6 +812,8 @@ fun MvKineticLyricLine(
                             isFadingOut = isFadingBetweenLines,
                             effectStyle = effectStyle,
                             unitOrdinal = ord,
+                            sweepBlurDp = sweepBlurDp,
+                            sweepFeatherDp = sweepFeatherDp,
                         )
                     } else {
                         val units = remember(segment.text) { splitIntoFloatUnits(segment.text) }
@@ -863,6 +867,8 @@ fun MvKineticLyricLine(
                                     isFadingOut = isFadingBetweenLines,
                                     effectStyle = effectStyle,
                                     unitOrdinal = ord,
+                                    sweepBlurDp = sweepBlurDp,
+                                    sweepFeatherDp = sweepFeatherDp,
                                 )
                             }
                         }
@@ -1159,7 +1165,16 @@ private fun MvRubyAtom(
     isFadingOut: Boolean,
     effectStyle: MvLyricEffectStyle,
     unitOrdinal: Int,
+    sweepBlurDp: Float = 0f,
+    sweepFeatherDp: Float = 0f,
 ) {
+    val density = LocalDensity.current
+    val extraBlurPx = if (sweepBlurDp <= 0.05f) 0f else with(density) { sweepBlurDp.dp.toPx() } * 2.2f
+    val extraFeatherFrac = if (sweepFeatherDp <= 0.05f) {
+        0f
+    } else {
+        (sweepFeatherDp / 24f).coerceIn(0f, 0.45f)
+    }
     val isActive = useWordTiming && !isFadingOut && progress in 0.004f..0.996f
     val isSung = isFadingOut || !useWordTiming || progress >= 0.996f
 
@@ -1228,7 +1243,7 @@ private fun MvRubyAtom(
             }
             MvLyricEffectStyle.TYPEWRITER_FOCUS -> {
                 val edge = progress.coerceIn(0.04f, 0.92f)
-                val edgeEnd = (edge + 0.05f).coerceIn(edge + 0.02f, 0.98f)
+                val edgeEnd = (edge + 0.05f + extraFeatherFrac).coerceIn(edge + 0.02f, 0.98f)
                 Brush.horizontalGradient(
                     0f to activeTint,
                     edge to activeTint,
@@ -1253,7 +1268,7 @@ private fun MvRubyAtom(
             }
             MvLyricEffectStyle.GLITCH_CYBER -> {
                 val s0 = (head - 0.14f).coerceIn(0.02f, head - 0.02f)
-                val s1 = (head + 0.16f).coerceIn(head + 0.02f, 0.98f)
+                val s1 = (head + 0.16f + extraFeatherFrac * 0.6f).coerceIn(head + 0.02f, 0.98f)
                 Brush.horizontalGradient(
                     0f to bloomTint,
                     s0 to secondaryTint,
@@ -1264,7 +1279,7 @@ private fun MvRubyAtom(
             }
             MvLyricEffectStyle.STARBURST_BLOOM -> {
                 val s0 = (head - 0.24f).coerceIn(0.02f, head - 0.02f)
-                val s1 = (head + 0.24f).coerceIn(head + 0.02f, 0.98f)
+                val s1 = (head + 0.24f + extraFeatherFrac * 0.6f).coerceIn(head + 0.02f, 0.98f)
                 Brush.horizontalGradient(
                     0f to settledInk,
                     s0 to bloomTint,
@@ -1275,7 +1290,7 @@ private fun MvRubyAtom(
             }
             MvLyricEffectStyle.WATER_RIPPLE -> {
                 val s0 = (head - 0.32f).coerceIn(0.02f, head - 0.02f)
-                val s1 = (head + 0.20f).coerceIn(head + 0.02f, 0.98f)
+                val s1 = (head + 0.20f + extraFeatherFrac * 0.6f).coerceIn(head + 0.02f, 0.98f)
                 Brush.horizontalGradient(
                     0f to secondaryTint,
                     s0 to bloomTint,
@@ -1293,7 +1308,7 @@ private fun MvRubyAtom(
             }
             MvLyricEffectStyle.CRYSTAL_SHATTER -> {
                 val s0 = (head - 0.16f).coerceIn(0.02f, head - 0.02f)
-                val s1 = (head + 0.18f).coerceIn(head + 0.02f, 0.98f)
+                val s1 = (head + 0.18f + extraFeatherFrac * 0.6f).coerceIn(head + 0.02f, 0.98f)
                 Brush.horizontalGradient(
                     0f to bloomTint,
                     s0 to lerp(activeTint, Color.White, 0.4f),
@@ -1304,7 +1319,7 @@ private fun MvRubyAtom(
             }
             else -> {
                 val leadStart = (head - 0.30f).coerceIn(0.02f, head - 0.02f)
-                val leadEnd = (head + 0.22f).coerceIn(head + 0.02f, 0.98f)
+                val leadEnd = (head + 0.22f + extraFeatherFrac * 0.6f).coerceIn(head + 0.02f, 0.98f)
                 val midColor = lerp(settledInk, activeTint, bloomEnergy)
                 Brush.horizontalGradient(
                     0f to settledInk,
@@ -1491,15 +1506,20 @@ private fun MvRubyAtom(
             blurRadius = if (isSung) 12f else 7f,
         )
     }
+    val effectiveSharedShadow = if (isActive && extraBlurPx > 0.5f) {
+        sharedShadow.copy(blurRadius = sharedShadow.blurRadius + extraBlurPx)
+    } else {
+        sharedShadow
+    }
 
     val rubyShadow = if (!isFadingOut && (isActive || (!useWordTiming && bloomEnergy > 0.05f))) {
         Shadow(
-            color = sharedShadow.color.copy(alpha = (sharedShadow.color.alpha * 0.72f).coerceIn(0f, 0.78f)),
+            color = effectiveSharedShadow.color.copy(alpha = (effectiveSharedShadow.color.alpha * 0.72f).coerceIn(0f, 0.78f)),
             offset = Offset(
-                x = (sharedShadow.offset.x * 0.22f).coerceIn(-2.0f, 2.0f),
-                y = (sharedShadow.offset.y * 0.22f).coerceIn(-1.5f, 1.5f),
+                x = (effectiveSharedShadow.offset.x * 0.22f).coerceIn(-2.0f, 2.0f),
+                y = (effectiveSharedShadow.offset.y * 0.22f).coerceIn(-1.5f, 1.5f),
             ),
-            blurRadius = (sharedShadow.blurRadius * 0.38f).coerceIn(2f, 12f),
+            blurRadius = (effectiveSharedShadow.blurRadius * 0.38f + extraBlurPx * 0.25f).coerceIn(2f, 36f),
         )
     } else {
         Shadow(
@@ -1546,7 +1566,7 @@ private fun MvRubyAtom(
                     lineHeight = baseLineHeight,
                     fontWeight = activeBaseWeight,
                     letterSpacing = baseLetterSpacing,
-                    shadow = sharedShadow,
+                    shadow = effectiveSharedShadow,
                     platformStyle = cjkSafePlatformStyle,
                     lineHeightStyle = unclippedLineHeightStyle,
                 )
@@ -1558,7 +1578,7 @@ private fun MvRubyAtom(
                     lineHeight = baseLineHeight,
                     fontWeight = if (isActive) activeBaseWeight else settledBaseWeight,
                     letterSpacing = baseLetterSpacing,
-                    shadow = sharedShadow,
+                    shadow = effectiveSharedShadow,
                     platformStyle = cjkSafePlatformStyle,
                     lineHeightStyle = unclippedLineHeightStyle,
                 )

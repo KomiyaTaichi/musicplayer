@@ -666,6 +666,64 @@ private fun LyricVisualStyleEditor(
             onValueChangeFinished = onCommitStyle,
         )
 
+        // Sweep blur slider (0.0 - 12.0 dp)
+        val sweepBlurClamped = style.sweepBlurDp.coerceIn(
+            LyricVisualStyle.MIN_SWEEP_BLUR_DP,
+            LyricVisualStyle.MAX_SWEEP_BLUR_DP,
+        )
+        val sweepBlurLabel = String.format(java.util.Locale.US, "%.1f", sweepBlurClamped)
+        StyleSliderRow(
+            label = stringResource(R.string.style_sweep_blur),
+            valueLabel = "$sweepBlurLabel dp",
+            value = sweepBlurClamped,
+            range = LyricVisualStyle.MIN_SWEEP_BLUR_DP..LyricVisualStyle.MAX_SWEEP_BLUR_DP,
+            accent = accent,
+            testTag = "${testTagPrefix}slider_sweep_blur",
+            inputSpec = NumericInputSpec(
+                displayValue = sweepBlurLabel,
+                minDisplay = LyricVisualStyle.MIN_SWEEP_BLUR_DP,
+                maxDisplay = LyricVisualStyle.MAX_SWEEP_BLUR_DP,
+                unit = "dp",
+                isInteger = false,
+                parseAndApply = { it },
+            ),
+            onValueChange = { raw ->
+                val snapped = ((raw * 2f).roundToInt() / 2f)
+                    .coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
+                onUpdateStyle(style.copy(sweepBlurDp = snapped))
+            },
+            onValueChangeFinished = onCommitStyle,
+        )
+
+        // Sweep feather slider (0.0 - 24.0 dp)
+        val sweepFeatherClamped = style.sweepFeatherDp.coerceIn(
+            LyricVisualStyle.MIN_SWEEP_FEATHER_DP,
+            LyricVisualStyle.MAX_SWEEP_FEATHER_DP,
+        )
+        val sweepFeatherLabel = String.format(java.util.Locale.US, "%.1f", sweepFeatherClamped)
+        StyleSliderRow(
+            label = stringResource(R.string.style_sweep_feather),
+            valueLabel = "$sweepFeatherLabel dp",
+            value = sweepFeatherClamped,
+            range = LyricVisualStyle.MIN_SWEEP_FEATHER_DP..LyricVisualStyle.MAX_SWEEP_FEATHER_DP,
+            accent = accent,
+            testTag = "${testTagPrefix}slider_sweep_feather",
+            inputSpec = NumericInputSpec(
+                displayValue = sweepFeatherLabel,
+                minDisplay = LyricVisualStyle.MIN_SWEEP_FEATHER_DP,
+                maxDisplay = LyricVisualStyle.MAX_SWEEP_FEATHER_DP,
+                unit = "dp",
+                isInteger = false,
+                parseAndApply = { it },
+            ),
+            onValueChange = { raw ->
+                val snapped = ((raw * 2f).roundToInt() / 2f)
+                    .coerceIn(LyricVisualStyle.MIN_SWEEP_FEATHER_DP, LyricVisualStyle.MAX_SWEEP_FEATHER_DP)
+                onUpdateStyle(style.copy(sweepFeatherDp = snapped))
+            },
+            onValueChangeFinished = onCommitStyle,
+        )
+
         // Alignment toggle
         Row(
             modifier = Modifier.fillMaxWidth(),

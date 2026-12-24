@@ -167,6 +167,11 @@ fun YunmuApp(
     val karaokeOverflowModeId by viewModel.karaokeOverflowMode.collectAsStateWithLifecycle()
     val karaokeCountdownStyleId by viewModel.karaokeCountdownStyle.collectAsStateWithLifecycle()
     val karaokeCountdownScale by viewModel.karaokeCountdownScale.collectAsStateWithLifecycle()
+    val karaokeCountdownBorderWidthDp by viewModel.karaokeCountdownBorderWidthDp.collectAsStateWithLifecycle()
+    val karaokeCountdownColorSourceId by viewModel.karaokeCountdownColorSource.collectAsStateWithLifecycle()
+    val karaokeCountdownCustomColorArgb by viewModel.karaokeCountdownCustomColorArgb.collectAsStateWithLifecycle()
+    val mvSweepBlurDp by viewModel.mvSweepBlurDp.collectAsStateWithLifecycle()
+    val mvSweepFeatherDp by viewModel.mvSweepFeatherDp.collectAsStateWithLifecycle()
     val toastFontSizeSp by viewModel.toastFontSizeSp.collectAsStateWithLifecycle()
     val toastDurationSec by viewModel.toastDurationSec.collectAsStateWithLifecycle()
     val crashRecoveryEnabled by viewModel.crashRecoveryEnabled.collectAsStateWithLifecycle()
@@ -863,6 +868,11 @@ fun YunmuApp(
                     karaokeOverflowMode = com.example.ui.components.KaraokeOverflowMode.fromId(karaokeOverflowModeId),
                     karaokeCountdownStyle = com.example.ui.components.KaraokeCountdownStyle.fromId(karaokeCountdownStyleId),
                     karaokeCountdownScale = karaokeCountdownScale,
+                    karaokeCountdownBorderWidthDp = karaokeCountdownBorderWidthDp,
+                    karaokeCountdownColorSource = com.example.ui.components.KaraokeCountdownColorSource.fromId(karaokeCountdownColorSourceId),
+                    karaokeCountdownCustomColorArgb = karaokeCountdownCustomColorArgb,
+                    mvSweepBlurDp = mvSweepBlurDp,
+                    mvSweepFeatherDp = mvSweepFeatherDp,
                     controlsAlwaysVisible = mvControlsAlwaysVisible,
                     trackInfoAlwaysVisible = mvTrackInfoAlwaysVisible,
                     controlsTimeoutSec = mvControlsTimeoutSec,
@@ -896,6 +906,11 @@ fun YunmuApp(
                     onSelectKaraokeOverflowMode = { viewModel.updateKaraokeOverflowMode(it.name) },
                     onSelectKaraokeCountdownStyle = { viewModel.updateKaraokeCountdownStyle(it.name) },
                     onUpdateKaraokeCountdownScale = viewModel::updateKaraokeCountdownScale,
+                    onUpdateKaraokeCountdownBorderWidthDp = viewModel::updateKaraokeCountdownBorderWidthDp,
+                    onSelectKaraokeCountdownColorSource = { viewModel.updateKaraokeCountdownColorSource(it.name) },
+                    onUpdateKaraokeCountdownCustomColorArgb = viewModel::updateKaraokeCountdownCustomColorArgb,
+                    onUpdateMvSweepBlurDp = viewModel::updateMvSweepBlurDp,
+                    onUpdateMvSweepFeatherDp = viewModel::updateMvSweepFeatherDp,
                     onToggleControlsAlwaysVisible = viewModel::updateMvControlsAlwaysVisible,
                     onToggleTrackInfoAlwaysVisible = viewModel::updateMvTrackInfoAlwaysVisible,
                     onUpdateControlsTimeoutSec = viewModel::updateMvControlsTimeoutSec,

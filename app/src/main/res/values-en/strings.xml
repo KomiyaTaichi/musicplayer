@@ -217,6 +217,11 @@
     <string name="mv_karaoke_countdown_style">Countdown style</string>
     <string name="mv_karaoke_countdown_size">Countdown size</string>
     <string name="mv_karaoke_countdown_size_value">%1$.1f×</string>
+    <string name="mv_karaoke_countdown_border_width">Countdown border width</string>
+    <string name="mv_karaoke_countdown_border_width_value">%1$.1f dp</string>
+    <string name="mv_karaoke_countdown_fill_color">Countdown fill color</string>
+    <string name="mv_karaoke_countdown_color_follow_karaoke">Follow sweep</string>
+    <string name="mv_karaoke_countdown_color_swatch_cd">Countdown fill color %1$s</string>
     <string name="mv_karaoke_countdown_star">Star</string>
     <string name="mv_karaoke_countdown_heart">Heart</string>
     <string name="mv_karaoke_countdown_club">Club</string>
@@ -224,6 +229,10 @@
     <string name="mv_karaoke_countdown_note">Note</string>
     <string name="mv_karaoke_countdown_diamond">Diamond</string>
     <string name="mv_karaoke_countdown_app_icon">App icon</string>
+    <string name="mv_setting_sweep_blur">Sweep blur</string>
+    <string name="mv_setting_sweep_blur_value">%1$.1f dp</string>
+    <string name="mv_setting_sweep_feather">Sweep feather</string>
+    <string name="mv_setting_sweep_feather_value">%1$.1f dp</string>
     <string name="mv_effect_luminous">Luminous Unfold</string>
     <string name="mv_effect_aurora">Aurora Sweep</string>
     <string name="mv_effect_neon">Neon Pulse</string>
@@ -296,6 +305,8 @@
     <string name="style_show_translation">Show translation</string>
     <string name="style_show_romanization">Show romanization / pinyin</string>
     <string name="style_karaoke_sweep">Word-by-word karaoke sweep</string>
+    <string name="style_sweep_blur">Sweep blur</string>
+    <string name="style_sweep_feather">Sweep feather</string>
     <string name="style_blur_inactive">Blur inactive lines</string>
     <string name="style_preset_title">Glow Color Theme</string>
     <string name="style_preset_cover_dynamic">Cover Glow (Adaptive)</string>

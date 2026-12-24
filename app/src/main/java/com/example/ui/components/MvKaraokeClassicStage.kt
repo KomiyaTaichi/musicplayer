@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -63,6 +64,7 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -155,6 +157,20 @@ enum class KaraokeColorSource(val labelRes: Int) {
     companion object {
         fun fromId(raw: String?): KaraokeColorSource {
             return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: FOLLOW_GLOBAL
+        }
+    }
+}
+
+enum class KaraokeCountdownColorSource(val labelRes: Int) {
+    FOLLOW_KARAOKE(R.string.mv_karaoke_countdown_color_follow_karaoke),
+    COVER(R.string.mv_karaoke_color_cover),
+    SYSTEM(R.string.mv_karaoke_color_system),
+    CUSTOM(R.string.mv_karaoke_color_custom),
+    ;
+
+    companion object {
+        fun fromId(raw: String?): KaraokeCountdownColorSource {
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: FOLLOW_KARAOKE
         }
     }
 }
@@ -268,6 +284,29 @@ internal fun computeKaraokeStarAlphas(remainingMs: Long): List<Float> {
     }
 }
 
+private fun computeKaraokePhraseBounds(
+    lines: List<LyricLine>,
+    lineIdx: Int,
+): Pair<Int, Int> {
+    if (lines.isEmpty()) return 0 to 0
+    val safeIdx = lineIdx.coerceIn(0, lines.lastIndex)
+    var phraseStart = 0
+    var maxEnd = lines[0].endMs
+    for (i in 1 until lines.size) {
+        val prev = lines[i - 1]
+        val cur = lines[i]
+        val isBreak = !prev.hasWordTiming || !cur.hasWordTiming || (cur.startMs - maxEnd >= KTV_COUNTDOWN_WINDOW_MS)
+        if (isBreak) {
+            if (i > safeIdx) return phraseStart to (i - 1)
+            phraseStart = i
+            maxEnd = cur.endMs
+        } else {
+            if (cur.endMs > maxEnd) maxEnd = cur.endMs
+        }
+    }
+    return phraseStart to lines.lastIndex
+}
+
 /**
  * Returns the start index of the current alternating phrase.
  * Line 0 starts a phrase; any line preceded by a gap >= [KTV_COUNTDOWN_WINDOW_MS] (countdown break)
@@ -276,36 +315,12 @@ internal fun computeKaraokeStarAlphas(remainingMs: Long): List<Float> {
 internal fun findKaraokePhraseStartIndex(
     lines: List<LyricLine>,
     lineIdx: Int,
-): Int {
-    if (lineIdx <= 0 || lines.isEmpty()) return 0
-    val safeIdx = lineIdx.coerceAtMost(lines.lastIndex)
-    var i = safeIdx
-    while (i > 0) {
-        val prev = lines[i - 1]
-        val gapMs = lines[i].startMs - prev.endMs
-        if (!prev.hasWordTiming || gapMs >= KTV_COUNTDOWN_WINDOW_MS) {
-            return i
-        }
-        i--
-    }
-    return 0
-}
+): Int = computeKaraokePhraseBounds(lines, lineIdx).first
 
 internal fun findKaraokePhraseEndIndex(
     lines: List<LyricLine>,
     lineIdx: Int,
-): Int {
-    if (lines.isEmpty()) return 0
-    var i = lineIdx.coerceIn(0, lines.lastIndex)
-    while (i + 1 < lines.size) {
-        val next = lines[i + 1]
-        if (!next.hasWordTiming || next.startMs - lines[i].endMs >= KTV_COUNTDOWN_WINDOW_MS) {
-            return i
-        }
-        i++
-    }
-    return i
-}
+): Int = computeKaraokePhraseBounds(lines, lineIdx).second
 
 internal fun isKaraokeLeftSlot(
     lines: List<LyricLine>,
@@ -313,6 +328,57 @@ internal fun isKaraokeLeftSlot(
 ): Boolean {
     val phraseStart = findKaraokePhraseStartIndex(lines, lineIdx)
     return (lineIdx - phraseStart) % 2 == 0
+}
+
+/**
+ * Deterministically assigns the dual (topLeft, bottomRight) slots for a phrase at [adjustedPosMs]:
+ * - Preserves slot assignment so lines never jump from Right to Left mid-song.
+ * - Handles overlapping lyrics where the companion line finishes while the other line is still singing:
+ *   fades out the finished line and immediately fades in the next upcoming line in the SAME slot.
+ * - Only replaces an ended line when the companion line has already started singing, avoiding
+ *   premature turnover during normal short breath gaps.
+ * - On the final 2 lines of a phrase, holds both together until the phrase clears.
+ */
+private fun computeSlotsForPhraseAtTime(
+    lines: List<LyricLine>,
+    phraseStart: Int,
+    phraseEnd: Int,
+    adjustedPosMs: Long,
+): Pair<Int, Int> {
+    if (phraseStart !in lines.indices || phraseEnd < phraseStart) return -1 to -1
+    var slotLeft = phraseStart
+    var slotRight = if (phraseStart + 1 <= phraseEnd) phraseStart + 1 else -1
+    var nextCursor = if (slotRight >= 0) phraseStart + 2 else phraseStart + 1
+
+    while (nextCursor <= phraseEnd && slotRight >= 0) {
+        val leftEnded = lines[slotLeft].endMs < adjustedPosMs
+        val rightEnded = lines[slotRight].endMs < adjustedPosMs
+        if (!leftEnded && !rightEnded) break
+
+        val leftCanYield = leftEnded && lines[slotRight].startMs <= adjustedPosMs
+        val rightCanYield = rightEnded && lines[slotLeft].startMs <= adjustedPosMs
+        if (!leftCanYield && !rightCanYield) break
+
+        val replaceLeft = when {
+            leftCanYield && rightCanYield -> {
+                if (lines[slotLeft].endMs != lines[slotRight].endMs) {
+                    lines[slotLeft].endMs < lines[slotRight].endMs
+                } else {
+                    slotLeft < slotRight
+                }
+            }
+            leftCanYield -> true
+            else -> false
+        }
+
+        if (replaceLeft) {
+            slotLeft = nextCursor
+        } else {
+            slotRight = nextCursor
+        }
+        nextCursor++
+    }
+    return slotLeft to slotRight
 }
 
 /**
@@ -327,8 +393,7 @@ private fun computeAlternatingSlotsForLine(
     lineIdx: Int,
 ): Pair<Int, Int> {
     if (lineIdx !in lines.indices) return -1 to -1
-    val phraseStart = findKaraokePhraseStartIndex(lines, lineIdx)
-    val phraseEnd = findKaraokePhraseEndIndex(lines, lineIdx)
+    val (phraseStart, phraseEnd) = computeKaraokePhraseBounds(lines, lineIdx)
     val isLeft = (lineIdx - phraseStart) % 2 == 0
     val companionIdx = when {
         lineIdx < phraseEnd -> lineIdx + 1
@@ -403,7 +468,8 @@ internal fun computeKaraokeClassicSlots(
 
     // Word-timed classic KTV dual-line alternating stage (always keeps 2 lines at phrase end/countdown/song end)
     if (activeIdx >= 0) {
-        val (topIdx, bottomIdx) = computeAlternatingSlotsForLine(lines, activeIdx)
+        val (phraseStart, phraseEnd) = computeKaraokePhraseBounds(lines, activeIdx)
+        val (topIdx, bottomIdx) = computeSlotsForPhraseAtTime(lines, phraseStart, phraseEnd, adjustedPosMs)
         return KaraokeClassicSlotState(
             topLineIndex = topIdx,
             bottomLineIndex = bottomIdx,
@@ -471,7 +537,8 @@ internal fun computeKaraokeClassicSlots(
                     isLineTimedMode = false,
                 )
             }
-            val (topIdx, bottomIdx) = computeAlternatingSlotsForLine(lines, prevIdx)
+            val (phraseStart, phraseEnd) = computeKaraokePhraseBounds(lines, prevIdx)
+            val (topIdx, bottomIdx) = computeSlotsForPhraseAtTime(lines, phraseStart, phraseEnd, adjustedPosMs)
             return KaraokeClassicSlotState(
                 topLineIndex = topIdx,
                 bottomLineIndex = bottomIdx,
@@ -480,10 +547,9 @@ internal fun computeKaraokeClassicSlots(
             )
         }
 
-        // Normal short gap (< 3.5s): keep just-sung line + next line in opposite parity slots (no countdown)
-        val prevOnLeft = isKaraokeLeftSlot(lines, prevIdx)
-        val topIdx = if (prevOnLeft) prevIdx else nextIdx
-        val bottomIdx = if (!prevOnLeft) prevIdx else nextIdx
+        // Normal short gap (< 3.5s): keep just-sung line + next line using stable phrase slot assignment (no countdown)
+        val (phraseStart, phraseEnd) = computeKaraokePhraseBounds(lines, prevIdx)
+        val (topIdx, bottomIdx) = computeSlotsForPhraseAtTime(lines, phraseStart, phraseEnd, adjustedPosMs)
         return KaraokeClassicSlotState(
             topLineIndex = topIdx,
             bottomLineIndex = bottomIdx,
@@ -519,6 +585,11 @@ fun MvKaraokeClassicStage(
     karaokeOverflowMode: KaraokeOverflowMode = KaraokeOverflowMode.WRAP,
     karaokeCountdownStyle: KaraokeCountdownStyle = KaraokeCountdownStyle.STAR,
     karaokeCountdownScale: Float = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_SCALE,
+    karaokeCountdownBorderWidthDp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
+    karaokeCountdownColorSource: KaraokeCountdownColorSource = KaraokeCountdownColorSource.FOLLOW_KARAOKE,
+    karaokeCountdownCustomColorArgb: Int = StylePreferencesRepository.DEFAULT_KARAOKE_CUSTOM_COLOR_ARGB,
+    sweepBlurDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_BLUR_DP,
+    sweepFeatherDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_FEATHER_DP,
     globalMonetEnabled: Boolean,
     globalMonetSource: MonetColorSource,
     palette: LyricThemePalette,
@@ -606,6 +677,20 @@ fun MvKaraokeClassicStage(
             }
         }
     }
+    val countdownFillColor = remember(
+        karaokeCountdownColorSource,
+        karaokeCountdownCustomColorArgb,
+        fillColor,
+        coverSolidColor,
+        systemSolidColor,
+    ) {
+        when (karaokeCountdownColorSource) {
+            KaraokeCountdownColorSource.FOLLOW_KARAOKE -> fillColor
+            KaraokeCountdownColorSource.COVER -> coverSolidColor
+            KaraokeCountdownColorSource.SYSTEM -> systemSolidColor
+            KaraokeCountdownColorSource.CUSTOM -> Color(karaokeCountdownCustomColorArgb or 0xFF000000.toInt())
+        }
+    }
 
     // GPU-accelerated smooth vertical elevation/descent in sync with the bottom bar (no relayout stutter)
     val subtitleLiftDp by animateDpAsState(
@@ -688,6 +773,9 @@ fun MvKaraokeClassicStage(
                                         overflowMode = karaokeOverflowMode,
                                         countdownStyle = karaokeCountdownStyle,
                                         countdownScale = karaokeCountdownScale,
+                                        countdownBorderWidthDp = karaokeCountdownBorderWidthDp,
+                                        sweepBlurDp = sweepBlurDp,
+                                        sweepFeatherDp = sweepFeatherDp,
                                         smoothPosMsProvider = smoothAdjustedPosProvider,
                                     )
                                 } else {
@@ -730,6 +818,9 @@ fun MvKaraokeClassicStage(
                                         overflowMode = karaokeOverflowMode,
                                         countdownStyle = karaokeCountdownStyle,
                                         countdownScale = karaokeCountdownScale,
+                                        countdownBorderWidthDp = karaokeCountdownBorderWidthDp,
+                                        sweepBlurDp = sweepBlurDp,
+                                        sweepFeatherDp = sweepFeatherDp,
                                         smoothPosMsProvider = smoothAdjustedPosProvider,
                                     )
                                 } else {
@@ -780,6 +871,10 @@ fun MvKaraokeClassicStage(
                                         overflowMode = karaokeOverflowMode,
                                         countdownStyle = karaokeCountdownStyle,
                                         countdownScale = karaokeCountdownScale,
+                                        countdownBorderWidthDp = karaokeCountdownBorderWidthDp,
+                                        countdownFillColor = countdownFillColor,
+                                        sweepBlurDp = sweepBlurDp,
+                                        sweepFeatherDp = sweepFeatherDp,
                                         smoothPosMsProvider = smoothAdjustedPosProvider,
                                     )
                                 } else {
@@ -822,6 +917,9 @@ fun MvKaraokeClassicStage(
                                         overflowMode = karaokeOverflowMode,
                                         countdownStyle = karaokeCountdownStyle,
                                         countdownScale = karaokeCountdownScale,
+                                        countdownBorderWidthDp = karaokeCountdownBorderWidthDp,
+                                        sweepBlurDp = sweepBlurDp,
+                                        sweepFeatherDp = sweepFeatherDp,
                                         smoothPosMsProvider = smoothAdjustedPosProvider,
                                     )
                                 } else {
@@ -989,6 +1087,10 @@ private fun KaraokeClassicLineBlock(
     overflowMode: KaraokeOverflowMode = KaraokeOverflowMode.WRAP,
     countdownStyle: KaraokeCountdownStyle = KaraokeCountdownStyle.STAR,
     countdownScale: Float = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_SCALE,
+    countdownBorderWidthDp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
+    countdownFillColor: Color = fillColor,
+    sweepBlurDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_BLUR_DP,
+    sweepFeatherDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_FEATHER_DP,
     smoothPosMsProvider: () -> Double = { adjustedPosMs.toDouble() },
 ) {
     val density = LocalDensity.current
@@ -1040,8 +1142,9 @@ private fun KaraokeClassicLineBlock(
         if (showCountdownStars && countdownRemainingMs > 0L) {
             KaraokeCountdownStars(
                 remainingMs = countdownRemainingMs,
-                starColor = fillColor,
-                hasBorder = borderWidthDp > 0.05f,
+                starColor = countdownFillColor,
+                hasBorder = countdownBorderWidthDp > 0.05f,
+                borderWidthDp = countdownBorderWidthDp,
                 style = countdownStyle,
                 scale = countdownScale,
                 modifier = Modifier.padding(bottom = 2.dp),
@@ -1085,6 +1188,8 @@ private fun KaraokeClassicLineBlock(
                 wipeProgress = if (isActiveSlot && previewAlpha >= 0.99f) lineProgress else 0f,
                 previewAlpha = previewAlpha,
                 overflowMode = overflowMode,
+                sweepBlurDp = sweepBlurDp,
+                sweepFeatherDp = sweepFeatherDp,
             )
         } else {
             SpacePreferredWrapLayout(
@@ -1127,6 +1232,8 @@ private fun KaraokeClassicLineBlock(
                             sungBorderColor = sungBorderColor,
                             unsungBorderColor = unsungBorderColor,
                             fillColor = fillColor,
+                            sweepBlurDp = sweepBlurDp,
+                            sweepFeatherDp = sweepFeatherDp,
                             previewAlpha = previewAlpha,
                         )
                     }
@@ -1174,6 +1281,8 @@ private fun KaraokeCenteredLineContent(
     wipeProgress: Float,
     previewAlpha: Float,
     overflowMode: KaraokeOverflowMode = KaraokeOverflowMode.WRAP,
+    sweepBlurDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_BLUR_DP,
+    sweepFeatherDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_FEATHER_DP,
 ) {
     val activeFillProgress = wipeProgress.coerceIn(0f, 1f)
     if (lineHasRuby) {
@@ -1209,6 +1318,8 @@ private fun KaraokeCenteredLineContent(
                         sungBorderColor = sungBorderColor,
                         unsungBorderColor = unsungBorderColor,
                         fillColor = fillColor,
+                        sweepBlurDp = sweepBlurDp,
+                        sweepFeatherDp = sweepFeatherDp,
                         previewAlpha = previewAlpha,
                     )
                 }
@@ -1225,6 +1336,8 @@ private fun KaraokeCenteredLineContent(
             sungBorderColor = sungBorderColor,
             unsungBorderColor = unsungBorderColor,
             fillColor = fillColor,
+            sweepBlurDp = sweepBlurDp,
+            sweepFeatherDp = sweepFeatherDp,
             textAlign = TextAlign.Center,
             maxLines = if (overflowMode == KaraokeOverflowMode.WRAP) 4 else 2,
             softWrap = true,
@@ -1287,13 +1400,70 @@ private fun rememberSmoothPlaybackPositionMs(
     return smoothPosState
 }
 
+internal fun isPureClipSweep(sweepBlurDp: Float, sweepFeatherDp: Float): Boolean {
+    return sweepBlurDp <= 0.05f && sweepFeatherDp <= 0.05f
+}
+
+internal fun computeKaraokeFeatherRange(
+    progress: Float,
+    widthPx: Float,
+    bleedPx: Float,
+    featherPx: Float,
+): Pair<Float, Float> {
+    val clamped = progress.coerceIn(0f, 1f)
+    val safeFeather = featherPx.coerceAtLeast(1f)
+    val startX = (-bleedPx - safeFeather) + (widthPx + bleedPx * 2f + safeFeather) * clamped
+    return startX to (startX + safeFeather)
+}
+
+/**
+ * Reusable zero-allocation-per-frame feathered sweep mask cache.
+ * Translates a single cached [android.graphics.LinearGradient] via [android.graphics.Matrix]
+ * instead of allocating a new shader on every display frame.
+ */
+private class FeatheredSweepCache {
+    private val maskPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+    }
+    private val layerPaint = android.graphics.Paint()
+    private val matrix = android.graphics.Matrix()
+    private var cachedFeatherPx = -1f
+    private var cachedShader: android.graphics.LinearGradient? = null
+
+    fun shaderFor(featherPx: Float, fadeStartX: Float): android.graphics.LinearGradient {
+        val safeFeather = featherPx.coerceAtLeast(1f)
+        var shader = cachedShader
+        if (shader == null || abs(safeFeather - cachedFeatherPx) > 0.5f) {
+            shader = android.graphics.LinearGradient(
+                0f,
+                0f,
+                safeFeather,
+                0f,
+                android.graphics.Color.WHITE,
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+            cachedShader = shader
+            cachedFeatherPx = safeFeather
+            maskPaint.shader = shader
+        }
+        matrix.setTranslate(fadeStartX, 0f)
+        shader.setLocalMatrix(matrix)
+        return shader
+    }
+
+    fun getMaskPaint(): android.graphics.Paint = maskPaint
+    fun getLayerPaint(): android.graphics.Paint = layerPaint
+}
+
 /**
  * Pure GPU hardware scissor-clip horizontal sweep with zero offscreen saveLayer overhead.
- * Sweeps ruby and base text together smoothly at full display refresh rate.
+ * Used as the fast path whenever both blur and feather are 0.
  */
 private fun ContentDrawScope.drawClippedSweep(
     progress: Float,
     strokeBleedPx: Float,
+    extraPadPx: Float = 0f,
 ) {
     val clamped = progress.coerceIn(0f, 1f)
     if (clamped <= 0.001f) return
@@ -1309,13 +1479,60 @@ private fun ContentDrawScope.drawClippedSweep(
     drawIntoCanvas { canvas ->
         canvas.save()
         canvas.clipRect(
-            left = -strokeBleedPx,
-            top = -strokeBleedPx - 2f,
+            left = -strokeBleedPx - extraPadPx,
+            top = -strokeBleedPx - extraPadPx - 2f,
             right = clipRight,
-            bottom = size.height + strokeBleedPx + 2f,
+            bottom = size.height + strokeBleedPx + extraPadPx + 2f,
         )
         this@drawClippedSweep.drawContent()
         canvas.restore()
+    }
+}
+
+/**
+ * Feathered horizontal sweep using a matrix-translated cached LinearGradient DST_IN mask.
+ * Expands the offscreen bounds by [extraPadPx] so optical blur halos never clip at glyph edges.
+ */
+private fun ContentDrawScope.drawFeatheredSweep(
+    progress: Float,
+    strokeBleedPx: Float,
+    featherPx: Float,
+    extraPadPx: Float,
+    cache: FeatheredSweepCache,
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    if (clamped <= 0.001f) return
+    if (clamped >= 0.999f) {
+        drawContent()
+        return
+    }
+    if (featherPx <= 0.5f) {
+        drawClippedSweep(progress = clamped, strokeBleedPx = strokeBleedPx, extraPadPx = extraPadPx)
+        return
+    }
+    val bleed = strokeBleedPx + extraPadPx
+    val (fadeStartX, fadeEndX) = computeKaraokeFeatherRange(
+        progress = clamped,
+        widthPx = size.width,
+        bleedPx = bleed,
+        featherPx = featherPx,
+    )
+    val left = -bleed
+    val top = -bleed - 2f
+    val right = (fadeEndX).coerceAtMost(size.width + bleed)
+    val bottom = size.height + bleed + 2f
+    if (right <= left) return
+
+    cache.shaderFor(featherPx = featherPx, fadeStartX = fadeStartX)
+    drawIntoCanvas { canvas ->
+        val native = canvas.nativeCanvas
+        val saveId = native.saveLayer(left, top, right, bottom, cache.getLayerPaint())
+        try {
+            this@drawFeatheredSweep.drawContent()
+            native.drawRect(left, top, right, bottom, cache.getMaskPaint())
+        } finally {
+            native.restoreToCount(saveId)
+        }
     }
 }
 
@@ -1402,6 +1619,8 @@ private fun KaraokeWordAtom(
     sungBorderColor: Color,
     unsungBorderColor: Color,
     fillColor: Color,
+    sweepBlurDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_BLUR_DP,
+    sweepFeatherDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_FEATHER_DP,
     previewAlpha: Float,
 ) {
     val density = LocalDensity.current
@@ -1459,6 +1678,41 @@ private fun KaraokeWordAtom(
         }
     }
 
+    val clampedBlurDp = sweepBlurDp.coerceIn(
+        StylePreferencesRepository.MIN_MV_SWEEP_BLUR_DP,
+        StylePreferencesRepository.MAX_MV_SWEEP_BLUR_DP,
+    )
+    val clampedFeatherDp = sweepFeatherDp.coerceIn(
+        StylePreferencesRepository.MIN_MV_SWEEP_FEATHER_DP,
+        StylePreferencesRepository.MAX_MV_SWEEP_FEATHER_DP,
+    )
+    val useFastClip = isPureClipSweep(clampedBlurDp, clampedFeatherDp)
+    val blurPx = remember(density, clampedBlurDp) {
+        if (clampedBlurDp <= 0.05f) 0f else with(density) { clampedBlurDp.dp.toPx() }
+    }
+    val featherPx = remember(density, clampedFeatherDp) {
+        if (clampedFeatherDp <= 0.05f) 0f else with(density) { clampedFeatherDp.dp.toPx() }
+    }
+    val effectiveFeatherPx = remember(featherPx, blurPx) {
+        maxOf(featherPx, blurPx * 1.6f)
+    }
+    val featherCache = remember(useFastClip) {
+        if (useFastClip) null else FeatheredSweepCache()
+    }
+    val sungBlurShadow = remember(blurPx, clampedBlurDp, fillColor) {
+        if (blurPx <= 0.5f) {
+            null
+        } else {
+            val alpha = (0.58f + 0.36f * (clampedBlurDp / StylePreferencesRepository.MAX_MV_SWEEP_BLUR_DP))
+                .coerceIn(0f, 0.95f)
+            Shadow(
+                color = fillColor.copy(alpha = alpha),
+                offset = Offset.Zero,
+                blurRadius = blurPx * 2.4f,
+            )
+        }
+    }
+
     @Composable
     fun AtomColumn(layer: KaraokeAtomLayer) {
         val activeFill = when (layer) {
@@ -1470,10 +1724,21 @@ private fun KaraokeWordAtom(
             KaraokeAtomLayer.SUNG_COMPOSITE -> sungOuterColor
             else -> unsungOuterColor
         }
+        val isSungLayer = layer == KaraokeAtomLayer.SUNG_FILL || layer == KaraokeAtomLayer.SUNG_COMPOSITE
+        val effectiveBaseStyle = if (isSungLayer && sungBlurShadow != null) {
+            baseStyle.copy(shadow = sungBlurShadow)
+        } else {
+            baseStyle
+        }
+        val effectiveRubyStyle = if (isSungLayer && sungBlurShadow != null) {
+            rubyStyle.copy(shadow = sungBlurShadow.copy(blurRadius = sungBlurShadow.blurRadius * 0.7f))
+        } else {
+            rubyStyle
+        }
         val baseNode: @Composable () -> Unit = {
             KaraokeAtomText(
                 text = text,
-                style = baseStyle,
+                style = effectiveBaseStyle,
                 fillColor = activeFill,
                 borderColor = activeBorder,
                 strokeStyle = baseStrokeStyle,
@@ -1498,7 +1763,7 @@ private fun KaraokeWordAtom(
                     val keepSingle = safeRuby.length <= 10
                     KaraokeAtomText(
                         text = safeRuby,
-                        style = rubyStyle,
+                        style = effectiveRubyStyle,
                         fillColor = activeFill,
                         borderColor = activeBorder,
                         strokeStyle = rubyStrokeStyle,
@@ -1526,12 +1791,24 @@ private fun KaraokeWordAtom(
         }
     }
 
-    // Treat ruby and base text as a single unified wipe unit using silky hardware clipRect
+    // Treat ruby and base text as a single unified wipe unit.
+    // Fast path (0f blur & 0f feather): pure GPU hardware clipRect with zero saveLayer overhead.
     val sweepModifier = Modifier.drawWithContent {
-        drawClippedSweep(
-            progress = progressProvider(),
-            strokeBleedPx = strokeBleedPx,
-        )
+        val p = progressProvider()
+        if (useFastClip || featherCache == null) {
+            drawClippedSweep(
+                progress = p,
+                strokeBleedPx = strokeBleedPx,
+            )
+        } else {
+            drawFeatheredSweep(
+                progress = p,
+                strokeBleedPx = strokeBleedPx,
+                featherPx = effectiveFeatherPx,
+                extraPadPx = blurPx * 2.6f,
+                cache = featherCache,
+            )
+        }
     }
 
     Box(
@@ -1570,6 +1847,8 @@ private fun KaraokeStrokedWipeText(
     sungBorderColor: Color,
     unsungBorderColor: Color,
     fillColor: Color,
+    sweepBlurDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_BLUR_DP,
+    sweepFeatherDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_FEATHER_DP,
     textAlign: TextAlign,
     maxLines: Int,
     softWrap: Boolean,
@@ -1610,11 +1889,54 @@ private fun KaraokeStrokedWipeText(
     val strokeBleedPx = remember(hasSplitBorderColors, strokeWidthPx) {
         if (hasSplitBorderColors) strokeWidthPx * 0.5f + 1f else 0f
     }
+    val clampedBlurDp = sweepBlurDp.coerceIn(
+        StylePreferencesRepository.MIN_MV_SWEEP_BLUR_DP,
+        StylePreferencesRepository.MAX_MV_SWEEP_BLUR_DP,
+    )
+    val clampedFeatherDp = sweepFeatherDp.coerceIn(
+        StylePreferencesRepository.MIN_MV_SWEEP_FEATHER_DP,
+        StylePreferencesRepository.MAX_MV_SWEEP_FEATHER_DP,
+    )
+    val useFastClip = isPureClipSweep(clampedBlurDp, clampedFeatherDp)
+    val blurPx = remember(density, clampedBlurDp) {
+        if (clampedBlurDp <= 0.05f) 0f else with(density) { clampedBlurDp.dp.toPx() }
+    }
+    val featherPx = remember(density, clampedFeatherDp) {
+        if (clampedFeatherDp <= 0.05f) 0f else with(density) { clampedFeatherDp.dp.toPx() }
+    }
+    val effectiveFeatherPx = remember(featherPx, blurPx) { maxOf(featherPx, blurPx * 1.6f) }
+    val featherCache = remember(useFastClip) { if (useFastClip) null else FeatheredSweepCache() }
+    val sungFillStyle = remember(baseStyle, blurPx, clampedBlurDp, fillColor) {
+        if (blurPx <= 0.5f) {
+            baseStyle.copy(color = fillColor)
+        } else {
+            val glowAlpha = (0.58f + 0.36f * (clampedBlurDp / StylePreferencesRepository.MAX_MV_SWEEP_BLUR_DP))
+                .coerceIn(0f, 0.95f)
+            baseStyle.copy(
+                color = fillColor,
+                shadow = Shadow(
+                    color = fillColor.copy(alpha = glowAlpha),
+                    offset = Offset.Zero,
+                    blurRadius = blurPx * 2.4f,
+                ),
+            )
+        }
+    }
     val sweepModifier = Modifier.drawWithContent {
-        drawClippedSweep(
-            progress = progress,
-            strokeBleedPx = strokeBleedPx,
-        )
+        if (useFastClip || featherCache == null) {
+            drawClippedSweep(
+                progress = progress,
+                strokeBleedPx = strokeBleedPx,
+            )
+        } else {
+            drawFeatheredSweep(
+                progress = progress,
+                strokeBleedPx = strokeBleedPx,
+                featherPx = effectiveFeatherPx,
+                extraPadPx = blurPx * 2.6f,
+                cache = featherCache,
+            )
+        }
     }
 
     Box(
@@ -1655,7 +1977,7 @@ private fun KaraokeStrokedWipeText(
                 )
                 Text(
                     text = text,
-                    style = baseStyle.copy(color = fillColor),
+                    style = sungFillStyle,
                     textAlign = textAlign,
                     maxLines = maxLines,
                     softWrap = softWrap,
@@ -1683,7 +2005,7 @@ private fun KaraokeStrokedWipeText(
             )
             Text(
                 text = text,
-                style = baseStyle.copy(color = fillColor),
+                style = sungFillStyle,
                 textAlign = textAlign,
                 maxLines = maxLines,
                 softWrap = softWrap,
@@ -1747,6 +2069,19 @@ private fun KaraokeTranslationText(
     }
 }
 
+internal fun computeKaraokeCountdownStrokePx(
+    borderWidthDp: Float,
+    density: Float,
+): Pair<Float, Float> {
+    val clamped = borderWidthDp.coerceIn(
+        StylePreferencesRepository.MIN_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
+        StylePreferencesRepository.MAX_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
+    )
+    if (clamped <= 0.05f) return 0f to 0f
+    val borderPx = clamped * density.coerceAtLeast(0.5f)
+    return (borderPx * 2.0f) to (borderPx * 1.0f)
+}
+
 @Composable
 internal fun KaraokeCountdownEmblem(
     style: KaraokeCountdownStyle,
@@ -1754,22 +2089,40 @@ internal fun KaraokeCountdownEmblem(
     hasBorder: Boolean,
     size: Dp,
     strokeScale: Float = 1f,
+    borderWidthDp: Float? = null,
     modifier: Modifier = Modifier,
 ) {
+    val density = LocalDensity.current
+    val showBorder = if (borderWidthDp != null) borderWidthDp > 0.05f else hasBorder
     if (style == KaraokeCountdownStyle.APP_ICON) {
-        val outerRingWidth = (1.5f * strokeScale).coerceIn(1f, 3.5f).dp
-        val innerRingWidth = (1.0f * strokeScale).coerceIn(0.8f, 2.2f).dp
+        val outerRingWidth = if (borderWidthDp != null) {
+            (borderWidthDp * 0.58f).coerceAtLeast(0f).dp
+        } else {
+            (1.5f * strokeScale).coerceIn(1f, 3.5f).dp
+        }
+        val innerRingWidth = if (borderWidthDp != null) {
+            (borderWidthDp * 0.42f).coerceAtLeast(0f).dp
+        } else {
+            (1.0f * strokeScale).coerceIn(0.8f, 2.2f).dp
+        }
         Box(
             contentAlignment = Alignment.Center,
             modifier = modifier
                 .size(size)
                 .then(
-                    if (hasBorder) {
+                    if (showBorder && outerRingWidth > 0.dp) {
                         Modifier
                             .border(outerRingWidth, Color(0xFF071022).copy(alpha = 0.94f), CircleShape)
                             .padding(outerRingWidth)
-                            .border(innerRingWidth, Color.White.copy(alpha = 0.96f), CircleShape)
-                            .padding(innerRingWidth * 0.5f)
+                            .then(
+                                if (innerRingWidth > 0.dp) {
+                                    Modifier
+                                        .border(innerRingWidth, Color.White.copy(alpha = 0.96f), CircleShape)
+                                        .padding(innerRingWidth * 0.5f)
+                                } else {
+                                    Modifier
+                                }
+                            )
                     } else {
                         Modifier
                     }
@@ -1788,16 +2141,23 @@ internal fun KaraokeCountdownEmblem(
     }
 
     val glyphPath = remember { Path() }
-    val outerStroke = remember(strokeScale) {
+    val (outerWidthPx, innerWidthPx) = remember(borderWidthDp, strokeScale, density) {
+        if (borderWidthDp != null) {
+            computeKaraokeCountdownStrokePx(borderWidthDp, density.density)
+        } else {
+            (5.0f * strokeScale).coerceIn(2.5f, 12f) to (2.6f * strokeScale).coerceIn(1.3f, 6.2f)
+        }
+    }
+    val outerStroke = remember(outerWidthPx) {
         Stroke(
-            width = (5.0f * strokeScale).coerceIn(2.5f, 12f),
+            width = outerWidthPx,
             join = StrokeJoin.Round,
             cap = StrokeCap.Round,
         )
     }
-    val innerStroke = remember(strokeScale) {
+    val innerStroke = remember(innerWidthPx) {
         Stroke(
-            width = (2.6f * strokeScale).coerceIn(1.3f, 6.2f),
+            width = innerWidthPx,
             join = StrokeJoin.Round,
             cap = StrokeCap.Round,
         )
@@ -1922,17 +2282,19 @@ internal fun KaraokeCountdownEmblem(
             KaraokeCountdownStyle.APP_ICON -> Unit
         }
 
-        if (hasBorder) {
+        if (showBorder && outerWidthPx > 0.1f) {
             drawPath(
                 path = glyphPath,
                 color = Color(0xFF071022).copy(alpha = 0.94f),
                 style = outerStroke,
             )
-            drawPath(
-                path = glyphPath,
-                color = Color.White.copy(alpha = 0.96f),
-                style = innerStroke,
-            )
+            if (innerWidthPx > 0.1f) {
+                drawPath(
+                    path = glyphPath,
+                    color = Color.White.copy(alpha = 0.96f),
+                    style = innerStroke,
+                )
+            }
         }
         drawPath(
             path = glyphPath,
@@ -1947,6 +2309,7 @@ private fun KaraokeCountdownStars(
     remainingMs: Long,
     starColor: Color,
     hasBorder: Boolean,
+    borderWidthDp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
     style: KaraokeCountdownStyle = KaraokeCountdownStyle.STAR,
     scale: Float = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_SCALE,
     modifier: Modifier = Modifier,
@@ -1969,6 +2332,7 @@ private fun KaraokeCountdownStars(
                 hasBorder = hasBorder,
                 size = itemSizeDp,
                 strokeScale = strokeScale,
+                borderWidthDp = borderWidthDp,
                 modifier = Modifier.graphicsLayer { alpha = itemAlpha },
             )
         }

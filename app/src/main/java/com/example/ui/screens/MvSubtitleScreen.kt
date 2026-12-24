@@ -139,6 +139,7 @@ import com.example.ui.components.AmbientAuraBackground
 import com.example.ui.components.KARAOKE_BORDER_PRESETS
 import com.example.ui.components.KARAOKE_SOLID_PRESETS
 import com.example.ui.components.KaraokeColorSource
+import com.example.ui.components.KaraokeCountdownColorSource
 import com.example.ui.components.KaraokeCountdownEmblem
 import com.example.ui.components.KaraokeCountdownStyle
 import com.example.ui.components.KaraokeOverflowMode
@@ -225,6 +226,11 @@ fun MvSubtitleScreen(
     karaokeOverflowMode: KaraokeOverflowMode = KaraokeOverflowMode.WRAP,
     karaokeCountdownStyle: KaraokeCountdownStyle = KaraokeCountdownStyle.STAR,
     karaokeCountdownScale: Float = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_SCALE,
+    karaokeCountdownBorderWidthDp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
+    karaokeCountdownColorSource: KaraokeCountdownColorSource = KaraokeCountdownColorSource.FOLLOW_KARAOKE,
+    karaokeCountdownCustomColorArgb: Int = StylePreferencesRepository.DEFAULT_KARAOKE_CUSTOM_COLOR_ARGB,
+    mvSweepBlurDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_BLUR_DP,
+    mvSweepFeatherDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_FEATHER_DP,
     controlsAlwaysVisible: Boolean,
     trackInfoAlwaysVisible: Boolean = true,
     controlsTimeoutSec: Int,
@@ -258,6 +264,11 @@ fun MvSubtitleScreen(
     onSelectKaraokeOverflowMode: (KaraokeOverflowMode) -> Unit = {},
     onSelectKaraokeCountdownStyle: (KaraokeCountdownStyle) -> Unit = {},
     onUpdateKaraokeCountdownScale: (Float) -> Unit = {},
+    onUpdateKaraokeCountdownBorderWidthDp: (Float) -> Unit = {},
+    onSelectKaraokeCountdownColorSource: (KaraokeCountdownColorSource) -> Unit = {},
+    onUpdateKaraokeCountdownCustomColorArgb: (Int) -> Unit = {},
+    onUpdateMvSweepBlurDp: (Float) -> Unit = {},
+    onUpdateMvSweepFeatherDp: (Float) -> Unit = {},
     onToggleControlsAlwaysVisible: (Boolean) -> Unit,
     onToggleTrackInfoAlwaysVisible: (Boolean) -> Unit = {},
     onUpdateControlsTimeoutSec: (Int) -> Unit,
@@ -606,6 +617,8 @@ fun MvSubtitleScreen(
                 mvTranslationFontSizeSp = mvTranslationFontSizeSp,
                 mvFontWeight = mvFontWeight,
                 mvRubySpacingDp = mvRubySpacingDp,
+                mvSweepBlurDp = mvSweepBlurDp,
+                mvSweepFeatherDp = mvSweepFeatherDp,
                 effectStyle = if (isKaraokeSelected) MvLyricEffectStyle.LUMINOUS_UNFOLD else effectiveLyricEffectStyle,
                 followCoverColor = followCoverColor,
                 palette = effectivePalette,
@@ -642,6 +655,11 @@ fun MvSubtitleScreen(
                 karaokeOverflowMode = karaokeOverflowMode,
                 karaokeCountdownStyle = karaokeCountdownStyle,
                 karaokeCountdownScale = karaokeCountdownScale,
+                karaokeCountdownBorderWidthDp = karaokeCountdownBorderWidthDp,
+                karaokeCountdownColorSource = karaokeCountdownColorSource,
+                karaokeCountdownCustomColorArgb = karaokeCountdownCustomColorArgb,
+                sweepBlurDp = mvSweepBlurDp,
+                sweepFeatherDp = mvSweepFeatherDp,
                 globalMonetEnabled = globalMonetEnabled,
                 globalMonetSource = globalMonetSource,
                 palette = effectivePalette,
@@ -788,6 +806,11 @@ fun MvSubtitleScreen(
                 karaokeOverflowMode = karaokeOverflowMode,
                 karaokeCountdownStyle = karaokeCountdownStyle,
                 karaokeCountdownScale = karaokeCountdownScale,
+                karaokeCountdownBorderWidthDp = karaokeCountdownBorderWidthDp,
+                karaokeCountdownColorSource = karaokeCountdownColorSource,
+                karaokeCountdownCustomColorArgb = karaokeCountdownCustomColorArgb,
+                mvSweepBlurDp = mvSweepBlurDp,
+                mvSweepFeatherDp = mvSweepFeatherDp,
                 controlsAlwaysVisible = controlsAlwaysVisible,
                 trackInfoAlwaysVisible = trackInfoAlwaysVisible,
                 controlsTimeoutSec = controlsTimeoutSec,
@@ -908,6 +931,26 @@ fun MvSubtitleScreen(
                 },
                 onUpdateKaraokeCountdownScale = {
                     onUpdateKaraokeCountdownScale(it)
+                    interactionToken++
+                },
+                onUpdateKaraokeCountdownBorderWidthDp = {
+                    onUpdateKaraokeCountdownBorderWidthDp(it)
+                    interactionToken++
+                },
+                onSelectKaraokeCountdownColorSource = {
+                    onSelectKaraokeCountdownColorSource(it)
+                    interactionToken++
+                },
+                onUpdateKaraokeCountdownCustomColorArgb = {
+                    onUpdateKaraokeCountdownCustomColorArgb(it)
+                    interactionToken++
+                },
+                onUpdateMvSweepBlurDp = {
+                    onUpdateMvSweepBlurDp(it)
+                    interactionToken++
+                },
+                onUpdateMvSweepFeatherDp = {
+                    onUpdateMvSweepFeatherDp(it)
                     interactionToken++
                 },
                 onToggleControlsAlwaysVisible = {
@@ -1197,6 +1240,8 @@ private fun MvLiveLyricStage(
     mvTranslationFontSizeSp: Float,
     mvFontWeight: Int,
     mvRubySpacingDp: Float,
+    mvSweepBlurDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_BLUR_DP,
+    mvSweepFeatherDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_FEATHER_DP,
     effectStyle: MvLyricEffectStyle,
     followCoverColor: Boolean,
     palette: LyricThemePalette,
@@ -1498,6 +1543,8 @@ private fun MvLiveLyricStage(
                     followCoverColor = followCoverColor,
                     rubyPosition = rubyPosition,
                     rubySpacingDp = mvRubySpacingDp,
+                    sweepBlurDp = mvSweepBlurDp,
+                    sweepFeatherDp = mvSweepFeatherDp,
                     horizontalAlignment = slotHorizontalAlignment,
                     availableHeightDp = singleLineHeightBudgetDp,
                     onExitFinished = { finishedKey ->
@@ -1565,6 +1612,8 @@ private fun MvStageAnimatedLineSlot(
     followCoverColor: Boolean,
     rubyPosition: RubyPosition,
     rubySpacingDp: Float,
+    sweepBlurDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_BLUR_DP,
+    sweepFeatherDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_FEATHER_DP,
     horizontalAlignment: Alignment.Horizontal,
     availableHeightDp: Float,
     onExitFinished: (String) -> Unit,
@@ -1644,6 +1693,8 @@ private fun MvStageAnimatedLineSlot(
             isSecondaryOverlap = slot.isSecondary,
             rubyPosition = rubyPosition,
             rubySpacingDp = rubySpacingDp,
+            sweepBlurDp = sweepBlurDp,
+            sweepFeatherDp = sweepFeatherDp,
             horizontalAlignment = horizontalAlignment,
             availableHeightDp = availableHeightDp,
             effectStyle = effectStyle,
@@ -1754,6 +1805,11 @@ private fun MvSettingsCard(
     karaokeOverflowMode: KaraokeOverflowMode,
     karaokeCountdownStyle: KaraokeCountdownStyle,
     karaokeCountdownScale: Float,
+    karaokeCountdownBorderWidthDp: Float,
+    karaokeCountdownColorSource: KaraokeCountdownColorSource,
+    karaokeCountdownCustomColorArgb: Int,
+    mvSweepBlurDp: Float,
+    mvSweepFeatherDp: Float,
     controlsAlwaysVisible: Boolean,
     trackInfoAlwaysVisible: Boolean = true,
     controlsTimeoutSec: Int,
@@ -1789,6 +1845,11 @@ private fun MvSettingsCard(
     onSelectKaraokeOverflowMode: (KaraokeOverflowMode) -> Unit,
     onSelectKaraokeCountdownStyle: (KaraokeCountdownStyle) -> Unit,
     onUpdateKaraokeCountdownScale: (Float) -> Unit,
+    onUpdateKaraokeCountdownBorderWidthDp: (Float) -> Unit,
+    onSelectKaraokeCountdownColorSource: (KaraokeCountdownColorSource) -> Unit,
+    onUpdateKaraokeCountdownCustomColorArgb: (Int) -> Unit,
+    onUpdateMvSweepBlurDp: (Float) -> Unit,
+    onUpdateMvSweepFeatherDp: (Float) -> Unit,
     onToggleControlsAlwaysVisible: (Boolean) -> Unit,
     onToggleTrackInfoAlwaysVisible: (Boolean) -> Unit = {},
     onUpdateControlsTimeoutSec: (Int) -> Unit,
@@ -2824,6 +2885,282 @@ private fun MvSettingsCard(
                                     .testTag("mv_karaoke_countdown_size_slider"),
                             )
 
+                            // Karaoke countdown border width slider (0.0–10.0 dp)
+                            val clampedCountdownBorder = karaokeCountdownBorderWidthDp.coerceIn(
+                                StylePreferencesRepository.MIN_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
+                                StylePreferencesRepository.MAX_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.mv_karaoke_countdown_border_width),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = ink.copy(alpha = 0.88f),
+                                )
+                                Text(
+                                    text = stringResource(R.string.mv_karaoke_countdown_border_width_value, clampedCountdownBorder),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = JetBrainsMono,
+                                        color = accentColor,
+                                    ),
+                                )
+                            }
+                            Slider(
+                                value = clampedCountdownBorder,
+                                onValueChange = { raw ->
+                                    val snapped = ((raw * 2f).roundToInt() / 2f).coerceIn(
+                                        StylePreferencesRepository.MIN_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
+                                        StylePreferencesRepository.MAX_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
+                                    )
+                                    onUpdateKaraokeCountdownBorderWidthDp(snapped)
+                                },
+                                valueRange = StylePreferencesRepository.MIN_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP..StylePreferencesRepository.MAX_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
+                                    activeTrackColor = accentColor,
+                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mv_karaoke_countdown_border_slider"),
+                            )
+
+                            // Countdown fill color selector (hidden when App icon style is active)
+                            AnimatedVisibility(
+                                visible = karaokeCountdownStyle != KaraokeCountdownStyle.APP_ICON,
+                                enter = fadeIn(tween(200)) + expandVertically(tween(220)),
+                                exit = fadeOut(tween(150)) + shrinkVertically(tween(180)),
+                            ) {
+                                val opaqueCountdownArgb = karaokeCountdownCustomColorArgb or 0xFF000000.toInt()
+                                val countdownHex = remember(opaqueCountdownArgb) {
+                                    String.format(Locale.US, "#%06X", opaqueCountdownArgb and 0x00FFFFFF)
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.mv_karaoke_countdown_fill_color),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                        color = ink.copy(alpha = 0.88f),
+                                    )
+                                    val dynamicCountdownSources = remember {
+                                        KaraokeCountdownColorSource.entries.filterNot {
+                                            it == KaraokeCountdownColorSource.CUSTOM
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        dynamicCountdownSources.forEach { source ->
+                                            val selected = karaokeCountdownColorSource == source
+                                            Surface(
+                                                onClick = { onSelectKaraokeCountdownColorSource(source) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = if (selected) {
+                                                    accentColor.copy(alpha = if (isDarkTheme) 0.28f else 0.20f)
+                                                } else {
+                                                    ink.copy(alpha = 0.055f)
+                                                },
+                                                border = BorderStroke(
+                                                    width = if (selected) 1.dp else 0.5.dp,
+                                                    color = if (selected) {
+                                                        accentColor.copy(alpha = 0.90f)
+                                                    } else {
+                                                        ink.copy(alpha = 0.14f)
+                                                    },
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("mv_karaoke_countdown_color_${source.name.lowercase()}"),
+                                            ) {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(source.labelRes),
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                        ),
+                                                        color = if (selected) accentColor else ink.copy(alpha = 0.82f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        textAlign = TextAlign.Center,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 12 curated solid swatches (2 x 6 grid)
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        KARAOKE_SOLID_PRESETS.chunked(6).forEach { rowColors ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                rowColors.forEach { presetArgb ->
+                                                    val opaquePreset = presetArgb or 0xFF000000.toInt()
+                                                    val swatchColor = Color(opaquePreset)
+                                                    val hexCode = String.format(Locale.US, "#%06X", opaquePreset and 0x00FFFFFF)
+                                                    val hexTag = String.format(Locale.US, "%06x", opaquePreset and 0x00FFFFFF)
+                                                    val swatchSelected = karaokeCountdownColorSource == KaraokeCountdownColorSource.CUSTOM &&
+                                                        opaqueCountdownArgb == opaquePreset
+                                                    val swatchCd = stringResource(R.string.mv_karaoke_countdown_color_swatch_cd, hexCode)
+                                                    val checkTint = if (swatchColor.luminance() > 0.55f) {
+                                                        Color(0xFF101828)
+                                                    } else {
+                                                        Color.White
+                                                    }
+                                                    Surface(
+                                                        onClick = {
+                                                            onSelectKaraokeCountdownColorSource(KaraokeCountdownColorSource.CUSTOM)
+                                                            onUpdateKaraokeCountdownCustomColorArgb(opaquePreset)
+                                                        },
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        color = Color.Transparent,
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .heightIn(min = 48.dp)
+                                                            .semantics { contentDescription = swatchCd }
+                                                            .testTag("mv_karaoke_countdown_swatch_$hexTag"),
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Surface(
+                                                                shape = CircleShape,
+                                                                color = swatchColor,
+                                                                border = BorderStroke(
+                                                                    width = if (swatchSelected) 2.5.dp else 1.dp,
+                                                                    color = if (swatchSelected) ink else ink.copy(alpha = 0.22f),
+                                                                ),
+                                                                modifier = Modifier.size(30.dp),
+                                                            ) {
+                                                                if (swatchSelected) {
+                                                                    Box(contentAlignment = Alignment.Center) {
+                                                                        Icon(
+                                                                            imageVector = Icons.Rounded.Check,
+                                                                            contentDescription = null,
+                                                                            tint = checkTint,
+                                                                            modifier = Modifier.size(16.dp),
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Expandable RGB fine-tuning when custom countdown fill color is active
+                                    AnimatedVisibility(
+                                        visible = karaokeCountdownColorSource == KaraokeCountdownColorSource.CUSTOM,
+                                        enter = fadeIn(tween(200)) + expandVertically(tween(220)),
+                                        exit = fadeOut(tween(150)) + shrinkVertically(tween(180)),
+                                    ) {
+                                        val r = (opaqueCountdownArgb shr 16) and 0xFF
+                                        val g = (opaqueCountdownArgb shr 8) and 0xFF
+                                        val b = opaqueCountdownArgb and 0xFF
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 2.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.mv_karaoke_rgb_custom),
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                                    color = ink.copy(alpha = 0.84f),
+                                                )
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = Color(opaqueCountdownArgb),
+                                                        border = BorderStroke(1.dp, ink.copy(alpha = 0.28f)),
+                                                        modifier = Modifier.size(14.dp),
+                                                    ) {}
+                                                    Text(
+                                                        text = countdownHex,
+                                                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                                                        color = ink.copy(alpha = 0.90f),
+                                                    )
+                                                }
+                                            }
+                                            val channels = listOf(
+                                                Triple("R", r, Color(0xFFFF5252)),
+                                                Triple("G", g, Color(0xFF4CAF50)),
+                                                Triple("B", b, Color(0xFF448AFF)),
+                                            )
+                                            channels.forEach { (label, value, channelColor) ->
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Text(
+                                                        text = label,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = JetBrainsMono,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                        ),
+                                                        color = channelColor,
+                                                        modifier = Modifier.width(14.dp),
+                                                    )
+                                                    Slider(
+                                                        value = value.toFloat(),
+                                                        onValueChange = { raw ->
+                                                            val next = raw.roundToInt().coerceIn(0, 255)
+                                                            val nextArgb = when (label) {
+                                                                "R" -> (0xFF shl 24) or (next shl 16) or (g shl 8) or b
+                                                                "G" -> (0xFF shl 24) or (r shl 16) or (next shl 8) or b
+                                                                else -> (0xFF shl 24) or (r shl 16) or (g shl 8) or next
+                                                            }
+                                                            onUpdateKaraokeCountdownCustomColorArgb(nextArgb)
+                                                        },
+                                                        valueRange = 0f..255f,
+                                                        colors = SliderDefaults.colors(
+                                                            thumbColor = channelColor,
+                                                            activeTrackColor = channelColor,
+                                                            inactiveTrackColor = ink.copy(alpha = 0.16f),
+                                                        ),
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .testTag("mv_karaoke_countdown_rgb_${label.lowercase()}_slider"),
+                                                    )
+                                                    Text(
+                                                        text = value.toString(),
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                                                        color = ink.copy(alpha = 0.78f),
+                                                        textAlign = TextAlign.End,
+                                                        modifier = Modifier.width(28.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             // Karaoke ruby-to-base spacing slider (-20..20 dp)
                             val clampedKaraokeRubySpacing = karaokeRubySpacingDp.coerceIn(
                                 LyricVisualStyle.MIN_RUBY_SPACING_DP,
@@ -3182,6 +3519,99 @@ private fun MvSettingsCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("mv_setting_ruby_spacing_slider"),
+                )
+            }
+
+            // Shared MV sweep blur & feather sliders (0.0 minimum, 0.0 default = zero-overhead fast path)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 4.dp),
+            ) {
+                val clampedSweepBlur = mvSweepBlurDp.coerceIn(
+                    StylePreferencesRepository.MIN_MV_SWEEP_BLUR_DP,
+                    StylePreferencesRepository.MAX_MV_SWEEP_BLUR_DP,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.mv_setting_sweep_blur),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = ink.copy(alpha = 0.88f),
+                    )
+                    Text(
+                        text = stringResource(R.string.mv_setting_sweep_blur_value, clampedSweepBlur),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = accentColor,
+                    )
+                }
+                Slider(
+                    value = clampedSweepBlur,
+                    onValueChange = { raw ->
+                        val snapped = ((raw * 2f).roundToInt() / 2f).coerceIn(
+                            StylePreferencesRepository.MIN_MV_SWEEP_BLUR_DP,
+                            StylePreferencesRepository.MAX_MV_SWEEP_BLUR_DP,
+                        )
+                        onUpdateMvSweepBlurDp(snapped)
+                    },
+                    valueRange = StylePreferencesRepository.MIN_MV_SWEEP_BLUR_DP..StylePreferencesRepository.MAX_MV_SWEEP_BLUR_DP,
+                    colors = SliderDefaults.colors(
+                        thumbColor = if (isDarkTheme) Color.White else accentColor,
+                        activeTrackColor = accentColor,
+                        inactiveTrackColor = ink.copy(alpha = 0.20f),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("mv_setting_sweep_blur_slider"),
+                )
+
+                val clampedSweepFeather = mvSweepFeatherDp.coerceIn(
+                    StylePreferencesRepository.MIN_MV_SWEEP_FEATHER_DP,
+                    StylePreferencesRepository.MAX_MV_SWEEP_FEATHER_DP,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.mv_setting_sweep_feather),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = ink.copy(alpha = 0.88f),
+                    )
+                    Text(
+                        text = stringResource(R.string.mv_setting_sweep_feather_value, clampedSweepFeather),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = accentColor,
+                    )
+                }
+                Slider(
+                    value = clampedSweepFeather,
+                    onValueChange = { raw ->
+                        val snapped = ((raw * 2f).roundToInt() / 2f).coerceIn(
+                            StylePreferencesRepository.MIN_MV_SWEEP_FEATHER_DP,
+                            StylePreferencesRepository.MAX_MV_SWEEP_FEATHER_DP,
+                        )
+                        onUpdateMvSweepFeatherDp(snapped)
+                    },
+                    valueRange = StylePreferencesRepository.MIN_MV_SWEEP_FEATHER_DP..StylePreferencesRepository.MAX_MV_SWEEP_FEATHER_DP,
+                    colors = SliderDefaults.colors(
+                        thumbColor = if (isDarkTheme) Color.White else accentColor,
+                        activeTrackColor = accentColor,
+                        inactiveTrackColor = ink.copy(alpha = 0.20f),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("mv_setting_sweep_feather_slider"),
                 )
             }
 

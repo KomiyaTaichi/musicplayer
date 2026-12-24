@@ -217,6 +217,11 @@
     <string name="mv_karaoke_countdown_style">倒計時樣式</string>
     <string name="mv_karaoke_countdown_size">倒計時大小</string>
     <string name="mv_karaoke_countdown_size_value">%1$.1f×</string>
+    <string name="mv_karaoke_countdown_border_width">倒計時邊框粗細</string>
+    <string name="mv_karaoke_countdown_border_width_value">%1$.1f dp</string>
+    <string name="mv_karaoke_countdown_fill_color">倒計時填色</string>
+    <string name="mv_karaoke_countdown_color_follow_karaoke">跟隨走字</string>
+    <string name="mv_karaoke_countdown_color_swatch_cd">倒計時填色 %1$s</string>
     <string name="mv_karaoke_countdown_star">星形</string>
     <string name="mv_karaoke_countdown_heart">愛心</string>
     <string name="mv_karaoke_countdown_club">梅花</string>
@@ -224,6 +229,10 @@
     <string name="mv_karaoke_countdown_note">音符</string>
     <string name="mv_karaoke_countdown_diamond">菱形</string>
     <string name="mv_karaoke_countdown_app_icon">應用圖示</string>
+    <string name="mv_setting_sweep_blur">走字模糊</string>
+    <string name="mv_setting_sweep_blur_value">%1$.1f dp</string>
+    <string name="mv_setting_sweep_feather">走字羽化</string>
+    <string name="mv_setting_sweep_feather_value">%1$.1f dp</string>
     <string name="mv_effect_luminous">光暈浮現</string>
     <string name="mv_effect_aurora">極光流光</string>
     <string name="mv_effect_neon">霓虹脈動</string>
@@ -296,6 +305,8 @@
     <string name="style_show_translation">顯示翻譯</string>
     <string name="style_show_romanization">顯示羅馬字 / 拼音副行</string>
     <string name="style_karaoke_sweep">逐字卡拉 OK 掃光動畫</string>
+    <string name="style_sweep_blur">走字模糊</string>
+    <string name="style_sweep_feather">走字羽化</string>
     <string name="style_blur_inactive">非當前行景深模糊</string>
     <string name="style_preset_title">流光配色主題</string>
     <string name="style_preset_cover_dynamic">封面流光（自適應）</string>
