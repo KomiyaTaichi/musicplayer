@@ -448,4 +448,89 @@ class TtmlParserTest {
         assertEquals("Artist A/Artist B", lines[4].agentLabel)
         assertTrue(lines[4].isCentered)
     }
+
+    @Test
+    fun attachTransliterationRuby_mergesMultiSegmentSpanAndPrioritizesExactMatches() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal">
+                    <transliterations>
+                      <transliteration xml:lang="ja-Hira">
+                        <text for="L1">
+                          <span begin="0:01.000" end="0:03.000" xmlns="http://www.w3.org/ns/ttml">はるかぜ</span>
+                          <span begin="0:03.200" end="0:03.900" xmlns="http://www.w3.org/ns/ttml">が</span>
+                        </text>
+                        <text for="L2">
+                          <span begin="0:05.050" end="0:05.900" xmlns="http://www.w3.org/ns/ttml">あま</span>
+                          <span begin="0:05.500" end="0:06.000" xmlns="http://www.w3.org/ns/ttml">そら</span>
+                        </text>
+                      </transliteration>
+                    </transliterations>
+                  </iTunesMetadata>
+                </metadata>
+              </head>
+              <body>
+                <div>
+                  <p begin="0:01.000" end="0:04.000" itunes:key="L1">
+                    <span begin="0:01.000" end="0:02.000">春</span><span begin="0:02.000" end="0:03.000">風</span><span begin="0:03.000" end="0:03.200">,</span><span begin="0:03.200" end="0:03.900">が</span>
+                  </p>
+                  <p begin="0:05.000" end="0:06.500" itunes:key="L2">
+                    <span begin="0:05.000" end="0:05.500">雨</span><span begin="0:05.500" end="0:06.000">空</span>
+                  </p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val lines = (result as TtmlParseResult.Success).document.lines
+
+        val l1Merged = lines[0].segments.firstOrNull { it.text == "春風" }
+        assertTrue("Expected merged segment 春風 in ${lines[0].segments}", l1Merged != null)
+        assertEquals("はるかぜ", l1Merged!!.ruby)
+        assertEquals("が", lines[0].segments.first { it.text == "が" }.ruby)
+        assertEquals(null, lines[0].segments.first { it.text == "," }.ruby)
+
+        // Exact token for 空 (05.500..06.000) must NOT be stolen by earlier loose token for 雨 (05.050..05.900)
+        assertEquals("あま", lines[1].segments.first { it.text == "雨" }.ruby)
+        assertEquals("そら", lines[1].segments.first { it.text == "空" }.ruby)
+    }
+
+    @Test
+    fun parseHtmlGroupedRubyAndTrimmedContainerWhitespace_alignsEachBaseToItsReading() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:tts="http://www.w3.org/ns/ttml#styling">
+              <body>
+                <div>
+                  <p begin="00:00.000" end="00:04.000">
+                    <ruby><rb>漢</rb><rb>字</rb><rt>かん</rt><rt>じ</rt></ruby>
+                    <span tts:ruby="container" begin="00:02.000" end="00:04.000">
+                      <span tts:ruby="base"> 夢 </span>
+                      <span tts:ruby="text">ゆめ</span>
+                    </span>
+                  </p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val segs = (result as TtmlParseResult.Success).document.lines.first().segments
+
+        val rubySegs = segs.filter { it.hasRuby }
+        assertEquals(3, rubySegs.size)
+        assertEquals("漢", rubySegs[0].text)
+        assertEquals("かん", rubySegs[0].ruby)
+        assertEquals("字", rubySegs[1].text)
+        assertEquals("じ", rubySegs[1].ruby)
+        assertEquals("夢", rubySegs[2].text)
+        assertEquals("ゆめ", rubySegs[2].ruby)
+    }
 }

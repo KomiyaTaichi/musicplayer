@@ -650,61 +650,228 @@ object TtmlParser {
 
     /**
      * Aligns Apple Music / AMLL `<transliteration>` timed `<span>` tokens onto body `<p>` `<span>` segments:
-     * 1. Exact timestamp match (±25ms tolerance) — handles 1:1 kanji/word ruby tokens precisely.
-     * 2. Multi-segment span match — if one ruby token spans multiple consecutive body segments, attach it to the merged base or primary segment.
-     * 3. Best overlap fallback — matches shifted tokens to the non-whitespace segment with the greatest overlap.
+     * 1. Exact timestamp match (±25ms tolerance) across ALL tokens first — prevents loose matches from stealing exact targets.
+     * 2. Multi-segment span match — merges 2+ consecutive body segments when a single ruby token spans their combined window.
+     * 3. Start-timestamp match (±25ms tolerance) for slight end-time drift.
+     * 4. Best temporal overlap fallback ignoring whitespace and punctuation-only segments.
      */
     private fun attachTransliterationRuby(
         segments: List<LyricSegment>,
         tokens: List<RubyToken>,
     ): List<LyricSegment> {
         if (segments.isEmpty() || tokens.isEmpty()) return segments
-        val result = segments.toMutableList()
-        val usedSegmentIndices = mutableSetOf<Int>()
 
-        for (token in tokens) {
-            // Pass 1: exact begin & end match (±25ms)
-            var matchedIdx = result.indices.firstOrNull { idx ->
-                val seg = result[idx]
-                !seg.isWhitespace &&
-                    idx !in usedSegmentIndices &&
-                    !seg.hasRuby &&
+        val assignedRubyBySeg = arrayOfNulls<String>(segments.size)
+        val usedSegmentIndices = mutableSetOf<Int>()
+        val usedTokenIndices = mutableSetOf<Int>()
+        val mergedSpans = mutableListOf<Triple<Int, Int, String>>() // startIdx, endIdx (inclusive), ruby
+
+        fun isEligibleSingle(idx: Int): Boolean {
+            val seg = segments[idx]
+            return !seg.isWhitespace &&
+                !seg.hasRuby &&
+                idx !in usedSegmentIndices
+        }
+
+        // Pass 1: exact begin & end match (±25ms) across all tokens
+        for (tIdx in tokens.indices) {
+            val token = tokens[tIdx]
+            val matchedIdx = segments.indices.firstOrNull { idx ->
+                val seg = segments[idx]
+                isEligibleSingle(idx) &&
                     abs(seg.startMs - token.startMs) <= 25L &&
                     abs(seg.endMs - token.endMs) <= 25L
             }
-
-            // Pass 2: match by startMs (±25ms) when endMs differs slightly
-            if (matchedIdx == null) {
-                matchedIdx = result.indices.firstOrNull { idx ->
-                    val seg = result[idx]
-                    !seg.isWhitespace &&
-                        idx !in usedSegmentIndices &&
-                        !seg.hasRuby &&
-                        abs(seg.startMs - token.startMs) <= 25L
-                }
-            }
-
-            // Pass 3: maximum temporal overlap fallback
-            if (matchedIdx == null) {
-                var bestOverlap = 0L
-                for (idx in result.indices) {
-                    val seg = result[idx]
-                    if (seg.isWhitespace || idx in usedSegmentIndices || seg.hasRuby) continue
-                    val overlap = minOf(seg.endMs, token.endMs) - maxOf(seg.startMs, token.startMs)
-                    if (overlap > bestOverlap) {
-                        bestOverlap = overlap
-                        matchedIdx = idx
-                    }
-                }
-            }
-
             if (matchedIdx != null) {
-                val seg = result[matchedIdx]
-                result[matchedIdx] = seg.copy(ruby = token.text, rubyPosition = RubyPosition.OVER)
+                assignedRubyBySeg[matchedIdx] = token.text
                 usedSegmentIndices.add(matchedIdx)
+                usedTokenIndices.add(tIdx)
+            }
+        }
+
+        // Pass 2: multi-segment span match (merge consecutive non-whitespace segments matching token's begin..end window)
+        for (tIdx in tokens.indices) {
+            if (tIdx in usedTokenIndices) continue
+            val token = tokens[tIdx]
+            var foundSpan: Pair<Int, Int>? = null
+            for (startIdx in segments.indices) {
+                if (!isEligibleSingle(startIdx)) continue
+                val first = segments[startIdx]
+                if (abs(first.startMs - token.startMs) > 35L) continue
+                var endIdx = startIdx + 1
+                var nonWsCount = 1
+                while (endIdx < segments.size) {
+                    val seg = segments[endIdx]
+                    if (seg.isWhitespace || seg.hasRuby || endIdx in usedSegmentIndices) break
+                    nonWsCount++
+                    if (abs(seg.endMs - token.endMs) <= 35L && nonWsCount >= 2) {
+                        foundSpan = startIdx to endIdx
+                        break
+                    }
+                    if (seg.endMs > token.endMs + 35L) break
+                    endIdx++
+                }
+                if (foundSpan != null) break
+            }
+            if (foundSpan != null) {
+                val (s, e) = foundSpan
+                mergedSpans.add(Triple(s, e, token.text))
+                for (idx in s..e) usedSegmentIndices.add(idx)
+                usedTokenIndices.add(tIdx)
+            }
+        }
+
+        // Pass 3: match by startMs (±25ms) when endMs differs slightly (prefer non-punctuation segments)
+        for (tIdx in tokens.indices) {
+            if (tIdx in usedTokenIndices) continue
+            val token = tokens[tIdx]
+            val matchedIdx = segments.indices.firstOrNull { idx ->
+                val seg = segments[idx]
+                isEligibleSingle(idx) &&
+                    !isPunctuationOnly(seg.text) &&
+                    abs(seg.startMs - token.startMs) <= 25L
+            } ?: segments.indices.firstOrNull { idx ->
+                val seg = segments[idx]
+                isEligibleSingle(idx) &&
+                    abs(seg.startMs - token.startMs) <= 25L
+            }
+            if (matchedIdx != null) {
+                assignedRubyBySeg[matchedIdx] = token.text
+                usedSegmentIndices.add(matchedIdx)
+                usedTokenIndices.add(tIdx)
+            }
+        }
+
+        // Pass 4: maximum temporal overlap fallback (skip whitespace & punctuation-only segments)
+        for (tIdx in tokens.indices) {
+            if (tIdx in usedTokenIndices) continue
+            val token = tokens[tIdx]
+            var bestOverlap = 0L
+            var matchedIdx: Int? = null
+            for (idx in segments.indices) {
+                val seg = segments[idx]
+                if (!isEligibleSingle(idx) || isPunctuationOnly(seg.text)) continue
+                val overlap = minOf(seg.endMs, token.endMs) - maxOf(seg.startMs, token.startMs)
+                if (overlap > bestOverlap) {
+                    bestOverlap = overlap
+                    matchedIdx = idx
+                }
+            }
+            if (matchedIdx != null) {
+                assignedRubyBySeg[matchedIdx] = token.text
+                usedSegmentIndices.add(matchedIdx)
+                usedTokenIndices.add(tIdx)
+            }
+        }
+
+        if (mergedSpans.isEmpty()) {
+            return segments.mapIndexed { idx, seg ->
+                val ruby = assignedRubyBySeg[idx]
+                if (ruby != null) {
+                    seg.copy(ruby = ruby, rubyPosition = RubyPosition.OVER)
+                } else {
+                    seg
+                }
+            }
+        }
+
+        val spanByStart = mergedSpans.associateBy { it.first }
+        val result = mutableListOf<LyricSegment>()
+        var idx = 0
+        while (idx < segments.size) {
+            val span = spanByStart[idx]
+            if (span != null) {
+                val (s, e, ruby) = span
+                val mergedText = buildString {
+                    for (k in s..e) append(segments[k].text)
+                }
+                result.add(
+                    LyricSegment(
+                        text = mergedText,
+                        startMs = segments[s].startMs,
+                        endMs = segments[e].endMs,
+                        ruby = ruby,
+                        rubyPosition = RubyPosition.OVER,
+                    )
+                )
+                idx = e + 1
+            } else {
+                val seg = segments[idx]
+                val ruby = assignedRubyBySeg[idx]
+                result.add(if (ruby != null) seg.copy(ruby = ruby, rubyPosition = RubyPosition.OVER) else seg)
+                idx++
             }
         }
         return result
+    }
+
+    private fun isPunctuationOnly(text: String): Boolean {
+        val trimmed = text.trim()
+        return trimmed.isNotEmpty() && trimmed.all { !it.isLetterOrDigit() }
+    }
+
+    private fun addTrimmedRubySegment(
+        outMain: MutableList<LyricSegment>,
+        rawText: String,
+        startMs: Long,
+        endMs: Long,
+        ruby: String?,
+        rubyPosition: RubyPosition = RubyPosition.OVER,
+    ) {
+        if (rawText.isEmpty()) return
+        if (ruby.isNullOrBlank()) {
+            outMain.add(
+                LyricSegment(
+                    text = rawText,
+                    startMs = startMs,
+                    endMs = endMs,
+                    isWhitespace = rawText.isBlank(),
+                )
+            )
+            return
+        }
+        val firstNonWs = rawText.indexOfFirst { !it.isWhitespace() }
+        if (firstNonWs < 0) {
+            outMain.add(
+                LyricSegment(
+                    text = rawText,
+                    startMs = startMs,
+                    endMs = endMs,
+                    isWhitespace = true,
+                )
+            )
+            return
+        }
+        val lastNonWs = rawText.indexOfLast { !it.isWhitespace() }
+        if (firstNonWs > 0) {
+            outMain.add(
+                LyricSegment(
+                    text = rawText.substring(0, firstNonWs),
+                    startMs = startMs,
+                    endMs = startMs,
+                    isWhitespace = true,
+                )
+            )
+        }
+        outMain.add(
+            LyricSegment(
+                text = rawText.substring(firstNonWs, lastNonWs + 1),
+                startMs = startMs,
+                endMs = endMs,
+                ruby = ruby.trim(),
+                rubyPosition = rubyPosition,
+            )
+        )
+        if (lastNonWs < rawText.lastIndex) {
+            outMain.add(
+                LyricSegment(
+                    text = rawText.substring(lastNonWs + 1),
+                    startMs = endMs,
+                    endMs = endMs,
+                    isWhitespace = true,
+                )
+            )
+        }
     }
 
     private fun parseInlineChildren(
@@ -805,14 +972,13 @@ object TtmlParser {
                                                 ?: TtmlTimeParser.parseToMillis(attrAny(nextSpan, "end"), tickRate, frameRate)
                                                 ?: parentEndMs
                                             val pos = parseRubyPosition(attrAny(nextSpan, "rubyPosition") ?: attrAny(elem, "rubyPosition"))
-                                            outMain.add(
-                                                LyricSegment(
-                                                    text = extractPlainText(elem),
-                                                    startMs = segBegin,
-                                                    endMs = segEnd,
-                                                    ruby = extractPlainText(nextSpan).takeIf { it.isNotBlank() },
-                                                    rubyPosition = pos,
-                                                )
+                                            addTrimmedRubySegment(
+                                                outMain = outMain,
+                                                rawText = extractPlainText(elem),
+                                                startMs = segBegin,
+                                                endMs = segEnd,
+                                                ruby = extractPlainText(nextSpan).takeIf { it.isNotBlank() },
+                                                rubyPosition = pos,
                                             )
                                             while (i + 1 < children.length && children.item(i + 1) !== nextSpan) {
                                                 i++
@@ -830,14 +996,13 @@ object TtmlParser {
                                             val segEnd = TtmlTimeParser.parseToMillis(attrAny(elem, "end"), tickRate, frameRate)
                                                 ?: segDur?.let { segBegin + it }
                                                 ?: parentEndMs
-                                            outMain.add(
-                                                LyricSegment(
-                                                    text = extractPlainText(elem),
-                                                    startMs = segBegin,
-                                                    endMs = segEnd,
-                                                    ruby = rubyAttr,
-                                                    rubyPosition = parseRubyPosition(attrAny(elem, "rubyPosition")),
-                                                )
+                                            addTrimmedRubySegment(
+                                                outMain = outMain,
+                                                rawText = extractPlainText(elem),
+                                                startMs = segBegin,
+                                                endMs = segEnd,
+                                                ruby = rubyAttr,
+                                                rubyPosition = parseRubyPosition(attrAny(elem, "rubyPosition")),
                                             )
                                         }
                                         else -> {
@@ -864,15 +1029,13 @@ object TtmlParser {
                                                 val text = normalizeInlineWhitespace(raw)
                                                 val inlineRuby = attrAny(elem, "rubyText") ?: attrAny(elem, "rt")
                                                 if (text.isNotEmpty()) {
-                                                    outMain.add(
-                                                        LyricSegment(
-                                                            text = text,
-                                                            startMs = segBegin,
-                                                            endMs = segEnd,
-                                                            ruby = inlineRuby?.trim()?.takeIf { it.isNotEmpty() },
-                                                            rubyPosition = parseRubyPosition(attrAny(elem, "rubyPosition")),
-                                                            isWhitespace = text.isBlank(),
-                                                        )
+                                                    addTrimmedRubySegment(
+                                                        outMain = outMain,
+                                                        rawText = text,
+                                                        startMs = segBegin,
+                                                        endMs = segEnd,
+                                                        ruby = inlineRuby?.trim()?.takeIf { it.isNotEmpty() },
+                                                        rubyPosition = parseRubyPosition(attrAny(elem, "rubyPosition")),
                                                     )
                                                 }
                                             }
@@ -957,15 +1120,13 @@ object TtmlParser {
             val pos = textEl?.let { attrAny(it, "rubyPosition") }?.let { parseRubyPosition(it) } ?: containerPos
 
             if (baseText.isNotEmpty()) {
-                outMain.add(
-                    LyricSegment(
-                        text = baseText,
-                        startMs = segBegin,
-                        endMs = segEnd,
-                        ruby = rubyText,
-                        rubyPosition = pos,
-                        isWhitespace = baseText.isBlank(),
-                    )
+                addTrimmedRubySegment(
+                    outMain = outMain,
+                    rawText = baseText,
+                    startMs = segBegin,
+                    endMs = segEnd,
+                    ruby = rubyText,
+                    rubyPosition = pos,
                 )
             }
         }
@@ -982,35 +1143,87 @@ object TtmlParser {
         val segBegin = TtmlTimeParser.parseToMillis(attrAny(rubyEl, "begin"), tickRate, frameRate) ?: parentBeginMs
         val segEnd = TtmlTimeParser.parseToMillis(attrAny(rubyEl, "end"), tickRate, frameRate) ?: parentEndMs
 
-        val baseBuffer = StringBuilder()
-        var rubyText: String? = null
+        val baseRun = mutableListOf<String>()
+        val rubyRun = mutableListOf<String>()
+
+        fun flushRun() {
+            if (baseRun.isEmpty()) {
+                rubyRun.clear()
+                return
+            }
+            if (baseRun.size > 1 && rubyRun.size == baseRun.size) {
+                for (k in baseRun.indices) {
+                    addTrimmedRubySegment(
+                        outMain = outMain,
+                        rawText = baseRun[k],
+                        startMs = segBegin,
+                        endMs = segEnd,
+                        ruby = rubyRun[k].takeIf { it.isNotBlank() },
+                    )
+                }
+            } else if (baseRun.size > 1 && rubyRun.size > 1) {
+                val count = minOf(baseRun.size, rubyRun.size)
+                for (k in 0 until count) {
+                    addTrimmedRubySegment(
+                        outMain = outMain,
+                        rawText = baseRun[k],
+                        startMs = segBegin,
+                        endMs = segEnd,
+                        ruby = rubyRun[k].takeIf { it.isNotBlank() },
+                    )
+                }
+                for (k in count until baseRun.size) {
+                    addTrimmedRubySegment(
+                        outMain = outMain,
+                        rawText = baseRun[k],
+                        startMs = segBegin,
+                        endMs = segEnd,
+                        ruby = null,
+                    )
+                }
+            } else {
+                val mergedBase = baseRun.joinToString("")
+                val singleRuby = rubyRun.firstOrNull()?.takeIf { it.isNotBlank() }
+                addTrimmedRubySegment(
+                    outMain = outMain,
+                    rawText = mergedBase,
+                    startMs = segBegin,
+                    endMs = segEnd,
+                    ruby = singleRuby,
+                )
+            }
+            baseRun.clear()
+            rubyRun.clear()
+        }
+
         val children = rubyEl.childNodes
         for (i in 0 until children.length) {
             val child = children.item(i)
             when (child.nodeType) {
-                Node.TEXT_NODE -> baseBuffer.append(child.nodeValue.orEmpty().trim())
+                Node.TEXT_NODE -> {
+                    val txt = child.nodeValue.orEmpty().trim()
+                    if (txt.isNotEmpty()) {
+                        if (rubyRun.isNotEmpty()) flushRun()
+                        baseRun.add(txt)
+                    }
+                }
                 Node.ELEMENT_NODE -> {
                     val el = child as Element
                     when (localName(el)) {
                         "rt" -> {
-                            rubyText = extractPlainText(el).trim().takeIf { it.isNotEmpty() }
-                            val base = baseBuffer.toString()
-                            if (base.isNotEmpty()) {
-                                outMain.add(LyricSegment(base, segBegin, segEnd, ruby = rubyText))
-                                baseBuffer.clear()
-                                rubyText = null
-                            }
+                            rubyRun.add(extractPlainText(el).trim())
                         }
-                        "rb" -> baseBuffer.append(extractPlainText(el))
+                        "rb" -> {
+                            if (rubyRun.isNotEmpty()) flushRun()
+                            val txt = extractPlainText(el)
+                            if (txt.isNotEmpty()) baseRun.add(txt)
+                        }
                         "rp" -> Unit
                     }
                 }
             }
         }
-        val remaining = baseBuffer.toString()
-        if (remaining.isNotEmpty()) {
-            outMain.add(LyricSegment(remaining, segBegin, segEnd, ruby = rubyText))
-        }
+        flushRun()
     }
 
     private fun normalizeTimelines(lines: List<LyricLine>, docDurationMs: Long?): List<LyricLine> {

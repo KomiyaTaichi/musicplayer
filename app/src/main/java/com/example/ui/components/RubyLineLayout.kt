@@ -935,12 +935,13 @@ private fun RubyAnnotationText(
         )
     }
 
+    val keepRubySingleLine = text.length <= 10
     Text(
         text = text,
         style = style,
         textAlign = TextAlign.Center,
-        maxLines = Int.MAX_VALUE,
-        softWrap = true,
+        maxLines = if (keepRubySingleLine) 1 else 2,
+        softWrap = !keepRubySingleLine,
         overflow = TextOverflow.Visible,
         modifier = Modifier.padding(horizontal = 1.dp),
     )

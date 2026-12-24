@@ -139,6 +139,7 @@
     <string name="mv_setting_agent_label">演唱艺术家标识</string>
     <string name="mv_setting_agent_label_desc">TTML 附带演唱艺术家时在歌词上方以小字标示（仅首行与切换时显示）</string>
     <string name="mv_setting_orientation_title">屏幕方向</string>
+    <string name="mv_setting_orientation_follow_global">跟随全局</string>
     <string name="mv_setting_orientation_landscape">横向屏幕</string>
     <string name="mv_setting_orientation_portrait">纵向屏幕</string>
     <string name="mv_setting_controls_always">播放控制常显</string>

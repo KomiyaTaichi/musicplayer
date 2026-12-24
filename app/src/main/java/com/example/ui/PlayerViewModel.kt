@@ -204,34 +204,34 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     val themeMode: StateFlow<ThemeMode> = styleRepository.themeModeFlow.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = ThemeMode.SYSTEM,
     )
 
     val monetColorEnabled: StateFlow<Boolean> = styleRepository.monetColorEnabledFlow.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = false,
     )
 
     val monetColorSource: StateFlow<com.example.model.MonetColorSource> =
         styleRepository.monetColorSourceFlow.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.Eagerly,
             initialValue = com.example.model.MonetColorSource.WALLPAPER,
         )
 
     val screenOrientationMode: StateFlow<com.example.model.ScreenOrientationMode> =
         styleRepository.screenOrientationModeFlow.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.Eagerly,
             initialValue = com.example.model.ScreenOrientationMode.SYSTEM,
         )
 
     val globalDisplayScale: StateFlow<Float> =
         styleRepository.globalDisplayScaleFlow.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.Eagerly,
             initialValue = StylePreferencesRepository.DEFAULT_GLOBAL_DISPLAY_SCALE,
         )
 
@@ -279,7 +279,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val mvOrientationMode: StateFlow<com.example.model.ScreenOrientationMode> =
         styleRepository.mvOrientationModeFlow.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
+            started = SharingStarted.Eagerly,
             initialValue = com.example.model.ScreenOrientationMode.LANDSCAPE,
         )
 
@@ -2280,21 +2280,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onAppResumed() {
         isAppForeground = true
-        refreshCurrentTrackLiveNow(checkSafLyrics = true)
+        refreshCurrentTrackLiveNow(checkSafLyrics = true, forceDeepCheck = false)
     }
 
     fun onAppStopped() {
         isAppForeground = false
     }
 
-    fun refreshCurrentTrackLiveNow(checkSafLyrics: Boolean = false) {
+    fun refreshCurrentTrackLiveNow(
+        checkSafLyrics: Boolean = false,
+        forceDeepCheck: Boolean = false,
+    ) {
         val track = currentTrack.value ?: return
         if (track.isDemo) return
         liveSyncJob?.cancel()
         liveSyncJob = viewModelScope.launch {
             checkActiveTrackForLiveChanges(
                 track = track,
-                forceDeepCheck = checkSafLyrics,
+                forceDeepCheck = forceDeepCheck,
                 checkSafLyrics = checkSafLyrics,
             )
         }
@@ -2323,7 +2326,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         mediaStoreDebounceJob?.cancel()
         mediaStoreDebounceJob = viewModelScope.launch {
             delay(MEDIASTORE_DEBOUNCE_MS)
-            refreshCurrentTrackLiveNow(checkSafLyrics = true)
+            refreshCurrentTrackLiveNow(checkSafLyrics = true, forceDeepCheck = true)
             executeSilentMediaStoreLiveRefresh()
         }
     }
@@ -2375,7 +2378,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 newSig.lyricFilePath == null &&
                 withContext(Dispatchers.IO) { !runCatching { File(prevLyricPath).exists() }.getOrDefault(false) }
 
-            if (!forceDeepCheck && !audioChanged && !msChanged && !lyricChanged) return
+            if (!forceDeepCheck && !audioChanged && !msChanged && !lyricChanged && !checkSafLyrics) return
 
             lastObservedSignature = newSig
             refreshMetadata = audioChanged || msChanged || forceDeepCheck

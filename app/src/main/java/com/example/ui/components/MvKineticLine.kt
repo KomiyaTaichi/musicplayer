@@ -1055,7 +1055,7 @@ fun MvUpcomingLinePreview(
                                         fontSize = baseFontSize,
                                         lineHeight = previewBaseLineHeight,
                                         fontWeight = previewWeight,
-                                        letterSpacing = 0.3.sp,
+                                        letterSpacing = if (showRuby && segment.hasRuby) 0.sp else 0.3.sp,
                                         shadow = previewShadow,
                                         platformStyle = previewTextPlatformStyle,
                                         lineHeightStyle = previewLineHeightStyle,
@@ -1067,20 +1067,23 @@ fun MvUpcomingLinePreview(
                             }
                             val rubyPart: @Composable () -> Unit = {
                                 if (lineHasRuby) {
+                                    val rubyStr = if (showRuby && segment.hasRuby) segment.ruby.orEmpty() else " "
+                                    val keepRubySingleLine = rubyStr.length <= 10
                                     Text(
-                                        text = if (showRuby && segment.hasRuby) segment.ruby.orEmpty() else " ",
+                                        text = rubyStr,
                                         style = TextStyle(
                                             fontFamily = FontFamily.Default,
                                             color = if (showRuby && segment.hasRuby) previewColor else Color.Transparent,
                                             fontSize = rubyFontSize,
                                             lineHeight = previewRubyLineHeight,
                                             fontWeight = rubyWeight,
+                                            letterSpacing = 0.sp,
                                             shadow = if (showRuby && segment.hasRuby) previewShadow else null,
                                             platformStyle = previewTextPlatformStyle,
                                             lineHeightStyle = previewLineHeightStyle,
                                         ),
-                                        maxLines = Int.MAX_VALUE,
-                                        softWrap = true,
+                                        maxLines = if (keepRubySingleLine) 1 else 2,
+                                        softWrap = !keepRubySingleLine,
                                         overflow = TextOverflow.Visible,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp),
@@ -1518,6 +1521,9 @@ private fun MvRubyAtom(
         )
     }
 
+    val hasVisibleRuby = showRubyText && !ruby.isNullOrBlank()
+    val baseLetterSpacing = if (hasVisibleRuby) 0.sp else 0.4.sp
+
     val baseText: @Composable () -> Unit = {
         Text(
             text = text,
@@ -1528,7 +1534,7 @@ private fun MvRubyAtom(
                     fontSize = baseFontSize,
                     lineHeight = baseLineHeight,
                     fontWeight = activeBaseWeight,
-                    letterSpacing = 0.4.sp,
+                    letterSpacing = baseLetterSpacing,
                     shadow = sharedShadow,
                     platformStyle = cjkSafePlatformStyle,
                     lineHeightStyle = unclippedLineHeightStyle,
@@ -1540,7 +1546,7 @@ private fun MvRubyAtom(
                     fontSize = baseFontSize,
                     lineHeight = baseLineHeight,
                     fontWeight = if (isActive) activeBaseWeight else settledBaseWeight,
-                    letterSpacing = 0.4.sp,
+                    letterSpacing = baseLetterSpacing,
                     shadow = sharedShadow,
                     platformStyle = cjkSafePlatformStyle,
                     lineHeightStyle = unclippedLineHeightStyle,
@@ -1556,7 +1562,8 @@ private fun MvRubyAtom(
 
     val rubyText: @Composable () -> Unit = {
         if (showRubySlot) {
-            if (!showRubyText || ruby.isNullOrBlank()) {
+            val safeRuby = ruby
+            if (!showRubyText || safeRuby.isNullOrBlank()) {
                 Text(
                     text = " ",
                     style = TextStyle(
@@ -1572,9 +1579,9 @@ private fun MvRubyAtom(
                     modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
                 )
             } else {
-                val keepRubySingleLine = ruby.length <= 10
+                val keepRubySingleLine = safeRuby.length <= 10
                 Text(
-                    text = ruby,
+                    text = safeRuby,
                     style = if (rubyUsesBrush && baseBrush != null) {
                         TextStyle(
                             fontFamily = FontFamily.Default,
@@ -1582,7 +1589,7 @@ private fun MvRubyAtom(
                             fontSize = rubyFontSize,
                             lineHeight = rubyLineHeight,
                             fontWeight = activeRubyWeight,
-                            letterSpacing = 0.2.sp,
+                            letterSpacing = 0.sp,
                             shadow = rubyShadow,
                             platformStyle = cjkSafePlatformStyle,
                             lineHeightStyle = unclippedLineHeightStyle,
@@ -1594,7 +1601,7 @@ private fun MvRubyAtom(
                             fontSize = rubyFontSize,
                             lineHeight = rubyLineHeight,
                             fontWeight = if (isActive) activeRubyWeight else settledRubyWeight,
-                            letterSpacing = 0.2.sp,
+                            letterSpacing = 0.sp,
                             shadow = rubyShadow,
                             platformStyle = cjkSafePlatformStyle,
                             lineHeightStyle = unclippedLineHeightStyle,

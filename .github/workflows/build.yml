@@ -110,16 +110,11 @@ jobs:
           BUILD_STAMP="$(TZ=Asia/Taipei date +%Y%m%d-%H%M%S)"
           BUILD_TIME="$(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M:%S UTC+8')"
           SHORT_SHA="$(git rev-parse --short HEAD)"
-          RANK_WIDTH="${#MAX_PREVIEW_APKS}"
-          [ "$RANK_WIDTH" -lt 2 ] && RANK_WIDTH=2
-          FIRST_RANK="$(printf "%0${RANK_WIDTH}d" 1)"
-          APK_BASE_NAME="app-release-${BUILD_STAMP}-${GITHUB_RUN_NUMBER}.apk"
-          APK_NAME="${FIRST_RANK}-${APK_BASE_NAME}"
+          APK_NAME="app-release-${BUILD_STAMP}-${GITHUB_RUN_NUMBER}.apk"
           cp app/build/outputs/apk/release/app-release.apk "${APK_NAME}"
           echo "BUILD_VERSION=v1.1.${BUILD_DATE}" >> "$GITHUB_ENV"
           echo "BUILD_TIME=${BUILD_TIME}" >> "$GITHUB_ENV"
           echo "SHORT_SHA=${SHORT_SHA}" >> "$GITHUB_ENV"
-          echo "APK_BASE_NAME=${APK_BASE_NAME}" >> "$GITHUB_ENV"
           echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -130,9 +125,10 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          rm -rf prev_apks_raw prev_apks preview_release.json preview_err.txt preview_notes.md keep_map.tsv
+          rm -rf prev_apks_raw prev_apks preview_release.json preview_err.txt preview_notes.md keep_map.tsv upload_order.txt
           mkdir -p prev_apks_raw prev_apks
 
           if gh release view preview --json body,assets > preview_release.json 2> preview_err.txt; then
@@ -152,9 +148,8 @@ jobs:
           import re
 
           max_keep = int(os.environ.get("MAX_PREVIEW_APKS", "5"))
-          rank_width = max(2, len(str(max_keep)))
-          apk_base_name = os.environ["APK_BASE_NAME"]
           apk_name = os.environ["APK_NAME"]
+          repo = os.environ.get("GITHUB_REPOSITORY", "")
           build_version = os.environ["BUILD_VERSION"]
           run_number = os.environ["GITHUB_RUN_NUMBER"]
           short_sha = os.environ["SHORT_SHA"]
@@ -165,24 +160,32 @@ jobs:
 
           old_body = data.get("body") or ""
           assets = data.get("assets") or []
-          # Matches optional rank prefix ("01-") + "app-release-YYYYMMDD-HHMMSS" + optional "-<run_number>" + ".apk"
+          # Matches clean "app-release-YYYYMMDD-HHMMSS[-<run_number>].apk" and strips any legacy "01-" prefix
           apk_pattern = re.compile(r"^(?:\d+-)?(app-release-(\d{8}-\d{6})(?:-(\d+))?\.apk)$")
-          row_pattern = re.compile(r"^\|\s*`?((?:\d+-)?(app-release-\d{8}-\d{6}(?:-\d+)?\.apk))`?\s*\|(.*)\|$")
+          # Matches both plain `filename` and markdown link [`filename`](url) table cells
+          row_pattern = re.compile(
+              r"^\|\s*\[?`?((?:\d+-)?(app-release-\d{8}-\d{6}(?:-\d+)?\.apk))`?(?:\]\([^)]*\))?\s*\|(.*)\|$"
+          )
 
           def sort_key(stamp, run_str):
               return (stamp, int(run_str) if run_str else 0)
 
-          # Deduplicate existing APK assets by canonical base name (excluding current build)
+          def format_name_cell(name):
+              if repo:
+                  return f"[`{name}`](https://github.com/{repo}/releases/download/preview/{name})"
+              return f"`{name}`"
+
+          # Deduplicate existing APK assets by clean canonical filename (excluding current build)
           existing_by_base = {}
           for asset in assets:
-              name = asset.get("name", "")
-              m = apk_pattern.match(name)
+              raw_name = asset.get("name", "")
+              m = apk_pattern.match(raw_name)
               if m:
-                  base_name, stamp, old_run = m.group(1), m.group(2), m.group(3)
-                  if base_name != apk_base_name and base_name not in existing_by_base:
-                      existing_by_base[base_name] = {
-                          "old_name": name,
-                          "base_name": base_name,
+                  clean_name, stamp, old_run = m.group(1), m.group(2), m.group(3)
+                  if clean_name != apk_name and clean_name not in existing_by_base:
+                      existing_by_base[clean_name] = {
+                          "old_name": raw_name,
+                          "clean_name": clean_name,
                           "stamp": stamp,
                           "run_str": old_run or "",
                           "asset": asset,
@@ -194,22 +197,20 @@ jobs:
               reverse=True,
           )[:max(0, max_keep - 1)]
 
-          # Parse existing table row columns keyed by canonical base filename so prior build metadata is preserved
+          # Parse existing table row columns keyed by clean filename so prior build metadata is preserved
           row_cols_by_base = {}
           for line in old_body.splitlines():
               m = row_pattern.match(line.strip())
               if m:
-                  base_name = m.group(2)
+                  clean_name = m.group(2)
                   rest_cols = m.group(3).strip()
-                  row_cols_by_base[base_name] = rest_cols
+                  row_cols_by_base[clean_name] = rest_cols
 
-          # Assign zero-padded rank prefixes (01-, 02-, ...) matching newest-first table order
-          # GitHub Release Assets always sort strictly A->Z by filename, so newest stays at the top.
           current_m = apk_pattern.match(apk_name)
           combined = [{
               "is_current": True,
               "old_name": apk_name,
-              "base_name": apk_base_name,
+              "clean_name": apk_name,
               "stamp": current_m.group(2),
               "run_str": run_number,
               "asset": {"name": apk_name, "createdAt": ""},
@@ -219,18 +220,21 @@ jobs:
           tz_taipei = datetime.timezone(datetime.timedelta(hours=8))
           final_rows = []
           keep_mappings = []
+          upload_order = []
 
-          for idx, item in enumerate(combined, start=1):
-              ranked_name = f"{idx:0{rank_width}d}-{item['base_name']}"
+          for item in combined:
+              clean_name = item["clean_name"]
+              name_cell = format_name_cell(clean_name)
               if item["is_current"]:
+                  upload_order.append(clean_name)
                   final_rows.append(
-                      f"| `{ranked_name}` | `{build_version}` | `#{run_number}` | `{short_sha}` | `{build_time}` |"
+                      f"| {name_cell} | `{build_version}` | `#{run_number}` | `{short_sha}` | `{build_time}` |"
                   )
               else:
-                  keep_mappings.append((item["old_name"], ranked_name))
-                  base_name = item["base_name"]
-                  if base_name in row_cols_by_base:
-                      final_rows.append(f"| `{ranked_name}` | {row_cols_by_base[base_name]} |")
+                  keep_mappings.append((item["old_name"], clean_name))
+                  upload_order.append(f"prev_apks/{clean_name}")
+                  if clean_name in row_cols_by_base:
+                      final_rows.append(f"| {name_cell} | {row_cols_by_base[clean_name]} |")
                   else:
                       created_raw = item["asset"].get("createdAt", "")
                       run_cell = f"`#{item['run_str']}`" if item["run_str"] else "-"
@@ -242,16 +246,20 @@ jobs:
                       except ValueError:
                           fallback_time = created_raw or "-"
                           fallback_ver = "-"
-                      final_rows.append(f"| `{ranked_name}` | {fallback_ver} | {run_cell} | - | `{fallback_time}` |")
+                      final_rows.append(f"| {name_cell} | {fallback_ver} | {run_cell} | - | `{fallback_time}` |")
 
           with open("keep_map.tsv", "w", encoding="utf-8") as f:
-              for old_name, new_name in keep_mappings:
-                  f.write(f"{old_name}\t{new_name}\n")
+              for old_name, clean_name in keep_mappings:
+                  f.write(f"{old_name}\t{clean_name}\n")
+
+          with open("upload_order.txt", "w", encoding="utf-8") as f:
+              for path in upload_order:
+                  f.write(f"{path}\n")
 
           lines = [
-              f"此版本為每次推送至 `main`/`master` 後自動構建的**預覽版**，保留最新 `{max_keep}` 個帶構建時間戳記與構建次數的 APK（檔名前綴編號確保最新構建固定置頂，不影響 APK 內部版本號）。",
+              f"此版本為每次推送至 `main`/`master` 後自動構建的**預覽版**，保留最新 `{max_keep}` 個帶構建時間戳記與構建次數的 APK（不影響 APK 內部版本號）。",
               "",
-              "### 已保留的構建版本",
+              "### 已保留的構建版本（新 → 舊，點擊檔名直接下載）",
               "",
               "| 檔名 | 版本號 | 構建編號 | 提交版本 | 構建時間 |",
               "| --- | --- | --- | --- | --- |",
@@ -261,18 +269,16 @@ jobs:
               f.write("\n".join(lines) + "\n")
           PY
 
-          ASSET_FILES=("${APK_NAME}")
           if [ -s keep_map.tsv ]; then
-            while IFS=$'\t' read -r old_name new_name; do
+            while IFS=$'\t' read -r old_name clean_name; do
               [ -z "$old_name" ] && continue
-              echo "Downloading retained preview asset: $old_name -> $new_name"
+              echo "Downloading retained preview asset: $old_name -> $clean_name"
               gh release download preview --pattern "$old_name" --dir prev_apks_raw --clobber
               if [ ! -s "prev_apks_raw/${old_name}" ]; then
                 echo "::error::Failed to download retained asset: ${old_name}"
                 exit 1
               fi
-              mv -f "prev_apks_raw/${old_name}" "prev_apks/${new_name}"
-              ASSET_FILES+=("prev_apks/${new_name}")
+              mv -f "prev_apks_raw/${old_name}" "prev_apks/${clean_name}"
             done < keep_map.tsv
           fi
 
@@ -281,11 +287,24 @@ jobs:
             gh release delete preview --yes
           fi
 
-          gh release create preview "${ASSET_FILES[@]}" \
+          gh release create preview \
             --verify-tag \
             --prerelease \
             --latest=false \
             --title "預覽版 Preview (${BUILD_VERSION} #${GITHUB_RUN_NUMBER})" \
             --notes-file preview_notes.md
 
-          rm -rf prev_apks_raw prev_apks preview_release.json preview_err.txt preview_notes.md keep_map.tsv
+          # Upload strictly sequentially (newest -> oldest) to avoid parallel upload ordering races
+          FIRST_UPLOAD="true"
+          while IFS= read -r asset_path; do
+            [ -z "$asset_path" ] && continue
+            if [ "$FIRST_UPLOAD" = "true" ]; then
+              FIRST_UPLOAD="false"
+            else
+              sleep 1
+            fi
+            echo "Uploading preview asset sequentially: $asset_path"
+            gh release upload preview "$asset_path" --clobber
+          done < upload_order.txt
+
+          rm -rf prev_apks_raw prev_apks preview_release.json preview_err.txt preview_notes.md keep_map.tsv upload_order.txt

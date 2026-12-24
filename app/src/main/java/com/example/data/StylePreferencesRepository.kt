@@ -471,20 +471,14 @@ class StylePreferencesRepository(private val context: Context) {
 
     val mvOrientationModeFlow: Flow<ScreenOrientationMode> = context.styleDataStore.data.map { prefs ->
         val raw = prefs[Keys.MV_ORIENTATION_MODE]
-        val parsed = runCatching {
+        runCatching {
             if (raw != null) ScreenOrientationMode.valueOf(raw) else ScreenOrientationMode.LANDSCAPE
         }.getOrDefault(ScreenOrientationMode.LANDSCAPE)
-        if (parsed == ScreenOrientationMode.PORTRAIT) ScreenOrientationMode.PORTRAIT else ScreenOrientationMode.LANDSCAPE
     }
 
     suspend fun saveMvOrientationMode(mode: ScreenOrientationMode) {
-        val normalized = if (mode == ScreenOrientationMode.PORTRAIT) {
-            ScreenOrientationMode.PORTRAIT
-        } else {
-            ScreenOrientationMode.LANDSCAPE
-        }
         context.styleDataStore.edit { prefs ->
-            prefs[Keys.MV_ORIENTATION_MODE] = normalized.name
+            prefs[Keys.MV_ORIENTATION_MODE] = mode.name
         }
     }
 

@@ -17,6 +17,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -84,8 +85,9 @@ fun TrackCoverImage(
     val context = LocalContext.current
     val density = LocalDensity.current
     val loadOriginal = LocalLoadOriginalCover.current && allowOriginalSize
-    val decodeSizePx = remember(density, thumbnailSizeDp) {
-        with(density) { thumbnailSizeDp.roundToPx() }.coerceIn(64, 512)
+    val maxDecodePx = if (allowOriginalSize) 1024 else 512
+    val decodeSizePx = remember(density, thumbnailSizeDp, maxDecodePx) {
+        with(density) { thumbnailSizeDp.roundToPx() }.coerceIn(64, maxDecodePx)
     }
 
     val stableTrackKey = if (track.coverUri.isNullOrBlank()) track.id else track.coverUri
@@ -251,6 +253,7 @@ fun HeroCoverStage(
     modifier: Modifier = Modifier,
     onLongPressCover: (() -> Unit)? = null,
     cornerRadius: Dp = 28.dp,
+    fillAvailableBounds: Boolean = false,
 ) {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
@@ -302,6 +305,99 @@ fun HeroCoverStage(
         animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
         label = "cover_aspect_ratio",
     )
+
+    val clickModifier = if (onTapCover != null) {
+        Modifier.combinedClickable(
+            onClick = onTapCover,
+            onLongClick = if (onLongPressCover != null) {
+                {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongPressCover()
+                }
+            } else null,
+        )
+    } else if (onLongPressCover != null) {
+        Modifier.combinedClickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = {},
+            onLongClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onLongPressCover()
+            },
+        )
+    } else {
+        Modifier
+    }
+
+    if (fillAvailableBounds) {
+        BoxWithConstraints(
+            modifier = modifier.testTag("hero_album_cover"),
+            contentAlignment = Alignment.Center,
+        ) {
+            val safeFloatOffsetDp = minOf(8.dp, (maxHeight * 0.03f).coerceAtLeast(2.dp))
+            val safeFloatOffsetPx = with(density) { safeFloatOffsetDp.toPx() }
+            val verticalMargin = safeFloatOffsetDp * 1.15f
+            val horizontalMargin = 4.dp
+            val availW = (maxWidth - horizontalMargin * 2).coerceAtLeast(48.dp)
+            val availH = (maxHeight - verticalMargin * 2).coerceAtLeast(48.dp)
+
+            val safeRatio = animatedAspectRatio.coerceIn(0.35f, 2.8f)
+            val availRatio = availW.value / availH.value
+            val coverW: Dp
+            val coverH: Dp
+            if (availRatio > safeRatio) {
+                coverH = availH
+                coverW = (coverH * safeRatio).coerceAtMost(availW)
+            } else {
+                coverW = availW
+                coverH = (coverW / safeRatio).coerceAtMost(availH)
+            }
+
+            val dynamicCornerRadius = (minOf(coverW, coverH) * 0.10f).coerceIn(12.dp, 28.dp)
+            val coverShape = remember(dynamicCornerRadius) { RoundedCornerShape(dynamicCornerRadius) }
+            val decodeTargetDp = maxOf(coverW, coverH).coerceAtLeast(360.dp)
+
+            Box(
+                modifier = Modifier
+                    .size(width = coverW, height = coverH)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationY = floatPhaseY * safeFloatOffsetPx * floatAmplitude
+                        rotationZ = floatPhaseRot * 0.7f * floatAmplitude
+                    }
+                    .then(clickModifier)
+                    .shadow(
+                        elevation = if (isPlaying) 24.dp else 10.dp,
+                        shape = coverShape,
+                        ambientColor = accent.copy(alpha = 0.55f),
+                        spotColor = accent.copy(alpha = 0.65f),
+                    )
+                    .clip(coverShape)
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = if (track.coverUri.isNullOrBlank()) 0.14f else 0.10f),
+                        shape = coverShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                TrackCoverImage(
+                    track = track,
+                    contentDescription = stringResource(R.string.common_album_cover_of, track.title),
+                    contentScale = ContentScale.Crop,
+                    allowOriginalSize = true,
+                    thumbnailSizeDp = decodeTargetDp,
+                    onIntrinsicAspectRatio = { ratio ->
+                        coverAspectRatio = ratio
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        return
+    }
+
     val coverShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
 
     Box(
@@ -315,31 +411,7 @@ fun HeroCoverStage(
                 translationY = floatPhaseY * maxFloatOffsetPx * floatAmplitude
                 rotationZ = floatPhaseRot * 0.7f * floatAmplitude
             }
-            .then(
-                if (onTapCover != null) {
-                    Modifier.combinedClickable(
-                        onClick = onTapCover,
-                        onLongClick = if (onLongPressCover != null) {
-                            {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onLongPressCover()
-                            }
-                        } else null,
-                    )
-                } else if (onLongPressCover != null) {
-                    Modifier.combinedClickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                        onLongClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onLongPressCover()
-                        },
-                    )
-                } else {
-                    Modifier
-                }
-            )
+            .then(clickModifier)
             .testTag("hero_album_cover"),
         contentAlignment = Alignment.Center,
     ) {

@@ -179,6 +179,7 @@ fun MvSubtitleScreen(
     showTranslation: Boolean,
     showAgentLabel: Boolean = true,
     mvOrientationMode: ScreenOrientationMode = ScreenOrientationMode.LANDSCAPE,
+    globalOrientationMode: ScreenOrientationMode = ScreenOrientationMode.SYSTEM,
     dynamicBackgroundEnabled: Boolean,
     backgroundStyle: MvBackgroundStyle,
     useCoverAsBg: Boolean,
@@ -219,16 +220,21 @@ fun MvSubtitleScreen(
     val view = LocalView.current
     val exitHint = stringResource(R.string.mv_exit_double_back_hint)
 
-    val targetMvOrientation = if (mvOrientationMode == ScreenOrientationMode.PORTRAIT) {
-        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    val effectiveMvOrientationMode = if (mvOrientationMode == ScreenOrientationMode.SYSTEM) {
+        globalOrientationMode
     } else {
-        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        mvOrientationMode
     }
+    val targetMvOrientation = when (effectiveMvOrientationMode) {
+        ScreenOrientationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        ScreenOrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        ScreenOrientationMode.SYSTEM -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+    val latestGlobalOrientation by rememberUpdatedState(globalOrientationMode)
 
-    // Apply independent MV orientation, hide system bars, keep screen awake, and restore global orientation on exit
+    // Apply MV orientation (or Follow Global), hide system bars, keep screen awake, and restore global orientation on exit
     DisposableEffect(context, view) {
         val activity = context as? Activity
-        val previousOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         val window = activity?.window
         val previousCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window?.attributes?.layoutInDisplayCutoutMode ?: WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
@@ -262,11 +268,16 @@ fun MvSubtitleScreen(
                 window.attributes = attrs
             }
             controller?.show(WindowInsetsCompat.Type.systemBars())
-            activity?.requestedOrientation = previousOrientation
+            val restoreOrientation = when (latestGlobalOrientation) {
+                ScreenOrientationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                ScreenOrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                ScreenOrientationMode.SYSTEM -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+            activity?.requestedOrientation = restoreOrientation
         }
     }
 
-    LaunchedEffect(targetMvOrientation) {
+    LaunchedEffect(context, targetMvOrientation) {
         (context as? Activity)?.requestedOrientation = targetMvOrientation
     }
 
@@ -1544,6 +1555,7 @@ private fun MvSettingsCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val mvOrientOptions = listOf(
+                        ScreenOrientationMode.SYSTEM to R.string.mv_setting_orientation_follow_global,
                         ScreenOrientationMode.LANDSCAPE to R.string.mv_setting_orientation_landscape,
                         ScreenOrientationMode.PORTRAIT to R.string.mv_setting_orientation_portrait,
                     )
@@ -1572,7 +1584,7 @@ private fun MvSettingsCard(
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
                             ) {
                                 Text(
                                     text = stringResource(labelRes),
@@ -1581,6 +1593,7 @@ private fun MvSettingsCard(
                                     ),
                                     color = if (selected) accentColor else ink.copy(alpha = 0.82f),
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }

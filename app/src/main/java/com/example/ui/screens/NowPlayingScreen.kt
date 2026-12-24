@@ -159,46 +159,42 @@ fun NowPlayingScreen(
 
         if (isExpanded) {
             val isCompactHeight = maxHeight < 500.dp
+            val leftColumnWeight = when {
+                maxWidth >= 1000.dp -> 0.38f
+                isCompactHeight -> 0.33f
+                else -> 0.35f
+            }
+            val rightColumnWeight = 1f - leftColumnWeight
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(
                         horizontal = if (isCompactHeight) 12.dp else 24.dp,
-                        vertical = if (isCompactHeight) 8.dp else 16.dp,
+                        vertical = if (isCompactHeight) 6.dp else 14.dp,
                     ),
-                horizontalArrangement = Arrangement.spacedBy(if (isCompactHeight) 16.dp else 28.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompactHeight) 14.dp else 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(
                     modifier = Modifier
-                        .weight(0.293f)
+                        .weight(leftColumnWeight)
                         .fillMaxHeight(),
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 8.dp))
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 4.dp))
 
-                    BoxWithConstraints(
+                    HeroCoverStage(
+                        track = track,
+                        isPlaying = isPlaying,
+                        onLongPressCover = { showCoverPreview = true },
+                        fillAvailableBounds = true,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val coverSize = minOf(
-                            maxWidth * 0.80f,
-                            (maxHeight - 8.dp).coerceAtLeast(64.dp),
-                            214.dp,
-                        ).coerceAtLeast(64.dp)
-                        HeroCoverStage(
-                            track = track,
-                            isPlaying = isPlaying,
-                            onLongPressCover = { showCoverPreview = true },
-                            cornerRadius = (coverSize * 0.12f).coerceIn(14.dp, 24.dp),
-                            modifier = Modifier.size(coverSize),
-                        )
-                    }
+                    )
 
-                    Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 12.dp))
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 8.dp))
 
                     TrackMetadataHeader(
                         track = track,
@@ -244,7 +240,7 @@ fun NowPlayingScreen(
                     onOpenImporter = onOpenTtmlInspector,
                     resolvedPalette = palette,
                     modifier = Modifier
-                        .weight(0.707f)
+                        .weight(rightColumnWeight)
                         .fillMaxHeight(),
                 )
             }

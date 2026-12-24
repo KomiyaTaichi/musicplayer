@@ -391,7 +391,7 @@ object TrackLiveSyncHelper {
             }
         }
 
-        val cacheVersion = if (resolvedAudioModifiedMs > 0L) resolvedAudioModifiedMs else System.currentTimeMillis()
+        val cacheVersion = if (resolvedAudioModifiedMs > 0L) resolvedAudioModifiedMs else 0L
         val withMeta = if (refreshMetadata) {
             mergeRefreshedMetadata(
                 track = track,
@@ -468,9 +468,20 @@ object TrackLiveSyncHelper {
 
         val rawFreshCover = extracted?.coverUri?.takeIf { it.isNotBlank() }
             ?: msSnapshot?.coverUri?.takeIf { it.isNotBlank() }
+        val existingCoverBase = track.coverUri?.substringBefore('?')
+        val freshCoverBase = rawFreshCover?.substringBefore('?')
+        val audioFileActuallyChanged =
+            (audioModifiedMs > 0L && audioModifiedMs != track.modifiedAtMs) ||
+                (audioSizeBytes > 0L && audioSizeBytes != track.fileSizeBytes)
         val freshCover = when {
             rawFreshCover != null && rawFreshCover.startsWith("file://", ignoreCase = true) -> {
-                appendCacheBustVersion(rawFreshCover, coverCacheVersion)
+                if (freshCoverBase == existingCoverBase && !audioFileActuallyChanged) {
+                    track.coverUri
+                } else if (coverCacheVersion > 0L) {
+                    appendCacheBustVersion(rawFreshCover, coverCacheVersion)
+                } else {
+                    rawFreshCover
+                }
             }
             rawFreshCover != null -> rawFreshCover
             else -> track.coverUri

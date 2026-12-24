@@ -292,4 +292,41 @@ class TrackLiveSyncHelperTest {
         assertEquals("SOFTWARE", updated.preferredDecoder)
         assertEquals(-6.5f, updated.replayGainDb)
     }
+
+    @Test
+    fun mergeRefreshedMetadata_doesNotBustCoverWhenAudioUnchangedOrTimestampMissing() {
+        val old = baseTrack(
+            coverUri = "file:///covers/ms_1.jpg?v=1000000",
+            modifiedAtMs = 1_000_000L,
+            fileSizeBytes = 5_000_000L,
+        )
+        val unchanged = TrackLiveSyncHelper.mergeRefreshedMetadata(
+            track = old,
+            extracted = ExtractedAudioMetadata(
+                title = old.title,
+                artist = old.artist,
+                album = old.album,
+                durationMs = old.durationMs,
+                coverUri = "file:///covers/ms_1.jpg",
+            ),
+            msSnapshot = null,
+            audioModifiedMs = 1_000_000L,
+            audioSizeBytes = 5_000_000L,
+            coverCacheVersion = 9_999_999L,
+        )
+        assertEquals("file:///covers/ms_1.jpg?v=1000000", unchanged.coverUri)
+
+        val noTimestamp = TrackLiveSyncHelper.mergeRefreshedMetadata(
+            track = old.copy(coverUri = null, modifiedAtMs = 0L),
+            extracted = ExtractedAudioMetadata(
+                title = old.title,
+                coverUri = "file:///covers/ms_1.jpg",
+            ),
+            msSnapshot = null,
+            audioModifiedMs = 0L,
+            audioSizeBytes = 0L,
+            coverCacheVersion = 0L,
+        )
+        assertEquals("file:///covers/ms_1.jpg", noTimestamp.coverUri)
+    }
 }

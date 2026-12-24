@@ -139,6 +139,7 @@
     <string name="mv_setting_agent_label">Vocalist labels</string>
     <string name="mv_setting_agent_label_desc">Show TTML singer name(s) above the first line and on artist changes</string>
     <string name="mv_setting_orientation_title">Screen orientation</string>
+    <string name="mv_setting_orientation_follow_global">Follow global</string>
     <string name="mv_setting_orientation_landscape">Landscape</string>
     <string name="mv_setting_orientation_portrait">Portrait</string>
     <string name="mv_setting_controls_always">Always show controls</string>

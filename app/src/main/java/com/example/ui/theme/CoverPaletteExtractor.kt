@@ -60,6 +60,21 @@ object CoverPaletteExtractor {
     )
     private const val MIN_LYRIC_CONTRAST_RATIO = 7.2
 
+    fun peekExactCached(coverUri: String?): ExtractedCoverColors? {
+        if (coverUri.isNullOrBlank()) return null
+        return cache[coverUri]
+    }
+
+    fun peekFallbackCached(coverUri: String?): ExtractedCoverColors? {
+        if (coverUri.isNullOrBlank()) return null
+        cache[coverUri]?.let { return it }
+        val base = coverUri.substringBefore('?')
+        if (base != coverUri) {
+            cache[base]?.let { return it }
+        }
+        return null
+    }
+
     suspend fun extractFromCoverUri(context: Context, coverUri: String?): ExtractedCoverColors? {
         if (coverUri.isNullOrBlank()) return null
         cache[coverUri]?.let { return it }
@@ -381,13 +396,22 @@ object CoverPaletteExtractor {
 @Composable
 fun rememberCoverColors(coverUri: String?): ExtractedCoverColors? {
     val context = LocalContext.current
-    var colors by remember(coverUri) { mutableStateOf<ExtractedCoverColors?>(null) }
+    var colors by remember {
+        mutableStateOf(CoverPaletteExtractor.peekFallbackCached(coverUri))
+    }
 
     LaunchedEffect(coverUri) {
-        colors = if (!coverUri.isNullOrBlank()) {
-            CoverPaletteExtractor.extractFromCoverUri(context, coverUri)
-        } else {
-            null
+        if (coverUri.isNullOrBlank()) {
+            colors = null
+            return@LaunchedEffect
+        }
+        CoverPaletteExtractor.peekExactCached(coverUri)?.let { cached ->
+            colors = cached
+            return@LaunchedEffect
+        }
+        val extracted = CoverPaletteExtractor.extractFromCoverUri(context, coverUri)
+        if (extracted != null) {
+            colors = extracted
         }
     }
 

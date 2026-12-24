@@ -811,6 +811,7 @@ fun YunmuApp(
                     showTranslation = mvShowTranslation,
                     showAgentLabel = mvShowAgentLabel,
                     mvOrientationMode = mvOrientationMode,
+                    globalOrientationMode = screenOrientationMode,
                     dynamicBackgroundEnabled = mvDynamicBackground,
                     backgroundStyle = MvBackgroundStyle.fromId(mvBackgroundStyleId),
                     useCoverAsBg = mvUseCoverAsBg,
