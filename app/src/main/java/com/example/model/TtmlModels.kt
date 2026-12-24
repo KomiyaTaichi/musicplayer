@@ -55,6 +55,7 @@ data class LyricLine(
     val isBackground: Boolean = false,
     val backgroundSegments: List<LyricSegment> = emptyList(),
     val isWordTimed: Boolean = false,
+    val isCredit: Boolean = false,
 ) {
     val plainText: String
         get() = segments.joinToString(separator = "") { it.text }
@@ -117,7 +118,7 @@ data class TtmlDocument(
         get() {
             var firstAgent: String? = null
             for (line in lines) {
-                if (line.isCentered) continue
+                if (line.isCentered || line.isCredit) continue
                 val agent = line.agentId?.trim()?.takeIf { it.isNotEmpty() } ?: continue
                 if (firstAgent == null) {
                     firstAgent = agent
@@ -547,24 +548,24 @@ fun applyArtistAlternatingAlignment(
     primaryAgentId: String? = null,
 ): List<LyricLine> {
     if (lines.isEmpty()) return lines
-    val hasAnnotatedArtist = lines.any { !it.isCentered && !it.agentLabel.isNullOrBlank() }
+    val hasAnnotatedArtist = lines.any { !it.isCentered && !it.isCredit && !it.agentLabel.isNullOrBlank() }
     val lockedLeftAgentKey = if (!hasAnnotatedArtist) {
         null
     } else {
         val trimmedPrimary = primaryAgentId?.trim()?.takeIf { it.isNotEmpty() }
         if (
             trimmedPrimary != null &&
-            lines.any { !it.isCentered && it.agentId?.trim() == trimmedPrimary }
+            lines.any { !it.isCentered && !it.isCredit && it.agentId?.trim() == trimmedPrimary }
         ) {
             trimmedPrimary
         } else {
-            lines.firstOrNull { !it.isCentered && !it.agentId.isNullOrBlank() }?.agentId?.trim()
+            lines.firstOrNull { !it.isCentered && !it.isCredit && !it.agentId.isNullOrBlank() }?.agentId?.trim()
         }
     }
     var lastSoloAgentKey: String? = null
     var lastSoloRightAligned = false
     return lines.map { line ->
-        if (line.isCentered) {
+        if (line.isCentered || line.isCredit) {
             if (line.isRightAligned) line.copy(isRightAligned = false) else line
         } else {
             val agentKey = line.agentId?.trim()?.takeIf { it.isNotEmpty() }

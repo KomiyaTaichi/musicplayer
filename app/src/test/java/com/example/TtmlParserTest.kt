@@ -700,4 +700,53 @@ class TtmlParserTest {
         assertEquals("み", lines[3].segments.first { it.text == "見" }.ruby)
         assertEquals("まも", lines[3].segments.first { it.text == "守" }.ruby)
     }
+
+    @Test
+    fun parseRapidIntroCredits_marksCreditsSkipsWordSplitAndKeepsSingleArtist() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name type="full">王力宏</ttm:name></ttm:agent>
+                  <ttm:agent type="other" xml:id="v2"/>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:00.001" end="3:08.969">
+                  <p begin="0:00.001" end="0:00.534" itunes:key="L1" ttm:agent="v2"><span begin="0:00.001" end="0:00.534">天地龙鳞 - 王力宏</span></p>
+                  <p begin="0:00.534" end="0:00.710" itunes:key="L2" ttm:agent="v2"><span begin="0:00.534" end="0:00.710">词：方文山</span></p>
+                  <p begin="0:00.710" end="0:00.877" itunes:key="L3" ttm:agent="v2"><span begin="0:00.710" end="0:00.877">曲：王力宏</span></p>
+                  <p begin="0:00.877" end="0:01.027" itunes:key="L4" ttm:agent="v2"><span begin="0:00.877" end="0:01.027">编曲：唐达</span></p>
+                  <p begin="0:01.027" end="0:01.177" itunes:key="L5" ttm:agent="v2"><span begin="0:01.027" end="0:01.177">制作人：王力宏</span></p>
+                  <p begin="0:01.177" end="0:01.350" itunes:key="L6" ttm:agent="v2"><span begin="0:01.177" end="0:01.350">——MV团队——</span></p>
+                  <p begin="0:19.039" end="0:23.500" itunes:key="L66" ttm:agent="v1"><span begin="0:19.039" end="0:20.100">这</span><span begin="0:20.100" end="0:21.200">江</span><span begin="0:21.200" end="0:23.500">山</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+        assertEquals(7, doc.lines.size)
+
+        // All 6 rapid credit lines are preserved for regular lyrics, tagged isCredit, and NOT word-split
+        val credits = doc.lines.subList(0, 6)
+        assertTrue(credits.all { it.isCredit })
+        assertTrue(credits.all { !it.hasWordTiming })
+        assertTrue(credits.all { it.segments.size == 1 })
+
+        // First real lyric line remains word-timed and left-aligned; v2 does NOT create fake duet
+        val firstLyric = doc.lines[6]
+        assertTrue(!firstLyric.isCredit)
+        assertTrue(firstLyric.hasWordTiming)
+        assertTrue(!firstLyric.isRightAligned)
+        assertEquals("王力宏", firstLyric.agentLabel)
+        assertTrue(!doc.hasMultipleSoloArtists)
+        assertEquals("v1", doc.metadata.primaryAgentId)
+    }
 }

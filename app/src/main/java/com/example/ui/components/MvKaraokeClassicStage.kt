@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -11,6 +12,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -27,6 +30,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -104,6 +109,10 @@ import kotlinx.coroutines.flow.StateFlow
 
 private const val KTV_INTRO_PRELOAD_MS = 4_500L
 internal const val KTV_CLEAR_GAP_THRESHOLD_MS = 5_000L
+internal const val KTV_INTRO_CARD_MAX_DURATION_MS = 5_000L
+internal const val KTV_INTRO_CARD_MIN_DURATION_MS = 1_800L
+private const val KTV_RAPID_BURST_MAX_LINE_MS = 600L
+private const val KTV_RAPID_BURST_MIN_COUNT = 3
 
 internal const val KTV_COUNTDOWN_WINDOW_MS = 3_500L
 internal const val KTV_COUNTDOWN_LEAD_IN_MS = 1_100L
@@ -273,6 +282,97 @@ internal data class KaraokeClassicSlotState(
     val countdownRemainingMs: Long = 0L,
     val isLineTimedMode: Boolean = false,
 )
+
+internal data class KaraokeIntroCardData(
+    val title: String,
+    val artist: String,
+    val credits: List<String>,
+    val displayEndMs: Long,
+)
+
+/**
+ * Excludes parser-tagged credit lines and (defensively) any leading rapid burst of >= 3
+ * ultra-short lines (<= 600ms each) that classic KTV 820ms fade transitions cannot render.
+ * Falls back to [lines] unchanged if filtering would leave no singable lines.
+ */
+internal fun filterKaraokeSingableLines(lines: List<LyricLine>): List<LyricLine> {
+    if (lines.isEmpty()) return emptyList()
+    val nonCredit = lines.filterNot { it.isCredit }
+    val base = if (nonCredit.isNotEmpty()) nonCredit else return lines
+
+    var burstEnd = -1
+    for (i in base.indices) {
+        if (base[i].durationMs <= KTV_RAPID_BURST_MAX_LINE_MS) {
+            burstEnd = i
+        } else {
+            break
+        }
+    }
+    return if (burstEnd + 1 >= KTV_RAPID_BURST_MIN_COUNT && burstEnd < base.lastIndex) {
+        base.subList(burstEnd + 1, base.size)
+    } else {
+        base
+    }
+}
+
+private val KTV_CORE_CREDIT_PATTERNS: List<Regex> = listOf(
+    Regex("^(?:作?词|作?詞|lyrics?)\\s*[:：]", RegexOption.IGNORE_CASE),
+    Regex("^(?:作?曲|music|composed?)\\s*[:：]", RegexOption.IGNORE_CASE),
+    Regex("^(?:编曲|編曲|arranged?)\\s*[:：]", RegexOption.IGNORE_CASE),
+    Regex("^(?:制作人?|製作人?|produced?)\\s*[:：]", RegexOption.IGNORE_CASE),
+)
+
+/**
+ * Builds data for the classic KTV intro title card (Option A), capped strictly to
+ * [KTV_INTRO_CARD_MAX_DURATION_MS] (5.0s) and always ending before the first lyric line preloads
+ * at `firstSingable.startMs - 4.5s`.
+ */
+internal fun computeKaraokeIntroCardData(
+    allLines: List<LyricLine>,
+    singableLines: List<LyricLine>,
+    trackTitle: String,
+    trackArtist: String,
+    metadataTitle: String? = null,
+    metadataArtist: String? = null,
+): KaraokeIntroCardData? {
+    val firstSingable = singableLines.firstOrNull() ?: return null
+    val availableWindowMs = firstSingable.startMs - KTV_INTRO_PRELOAD_MS
+    val displayEndMs = availableWindowMs.coerceAtMost(KTV_INTRO_CARD_MAX_DURATION_MS)
+    if (displayEndMs < KTV_INTRO_CARD_MIN_DURATION_MS) return null
+
+    val singableIndices = singableLines.mapTo(hashSetOf()) { it.index }
+    val creditLines = allLines.filter { it.isCredit || it.index !in singableIndices }
+
+    val parsedHeaderParts = creditLines.firstOrNull()?.plainText?.trim()
+        ?.takeIf { it.contains(" - ") && !it.contains('：') && !it.contains(':') }
+        ?.split(" - ", limit = 2)
+
+    val resolvedTitle = trackTitle.trim().takeIf { it.isNotEmpty() }
+        ?: metadataTitle?.trim()?.takeIf { it.isNotEmpty() }
+        ?: parsedHeaderParts?.getOrNull(0)?.trim().orEmpty()
+    val resolvedArtist = trackArtist.trim().takeIf { it.isNotEmpty() }
+        ?: metadataArtist?.trim()?.takeIf { it.isNotEmpty() }
+        ?: parsedHeaderParts?.getOrNull(1)?.trim().orEmpty()
+
+    val coreCredits = mutableListOf<String>()
+    for (pattern in KTV_CORE_CREDIT_PATTERNS) {
+        val match = creditLines.firstNotNullOfOrNull { line ->
+            val txt = line.plainText.trim()
+            txt.takeIf { it.length in 3..36 && pattern.containsMatchIn(it) }
+        }
+        if (match != null && match !in coreCredits) {
+            coreCredits.add(match)
+        }
+    }
+
+    if (resolvedTitle.isEmpty() && coreCredits.isEmpty()) return null
+    return KaraokeIntroCardData(
+        title = resolvedTitle,
+        artist = resolvedArtist,
+        credits = coreCredits,
+        displayEndMs = displayEndMs,
+    )
+}
 
 /**
  * Computes per-star opacity for the 3-star 3.5-second KTV countdown:
@@ -618,6 +718,8 @@ fun MvKaraokeClassicStage(
     palette: LyricThemePalette,
     controlsVisible: Boolean,
     isPlaying: Boolean = true,
+    trackTitle: String = "",
+    trackArtist: String = "",
     modifier: Modifier = Modifier,
     lineTimedFallback: (@Composable () -> Unit)? = null,
 ) {
@@ -634,10 +736,24 @@ fun MvKaraokeClassicStage(
         { (smoothPosMsState.doubleValue + latestOffsetMs.toDouble()).coerceAtLeast(0.0) }
     }
 
-    val lines = document.lines
+    val allLines = document.lines
+    val lines = remember(allLines) { filterKaraokeSingableLines(allLines) }
+    val introCardData = remember(allLines, lines, trackTitle, trackArtist, document.metadata.title, document.metadata.artist) {
+        computeKaraokeIntroCardData(
+            allLines = allLines,
+            singableLines = lines,
+            trackTitle = trackTitle,
+            trackArtist = trackArtist,
+            metadataTitle = document.metadata.title,
+            metadataArtist = document.metadata.artist,
+        )
+    }
     val slotState = remember(lines, adjustedPos) {
         computeKaraokeClassicSlots(lines, adjustedPos)
     }
+    val showIntroCard = !slotState.isLineTimedMode &&
+        introCardData != null &&
+        adjustedPos in 0L until introCardData.displayEndMs
 
     val heroFontSp = karaokeFontSizeSp.coerceIn(
         StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
@@ -955,7 +1071,153 @@ fun MvKaraokeClassicStage(
                                 }
                             }
                         }
+
+                        AnimatedVisibility(
+                            visible = showIntroCard,
+                            enter = fadeIn(tween(420, easing = LinearOutSlowInEasing)) +
+                                scaleIn(tween(420, easing = LinearOutSlowInEasing), initialScale = 0.96f),
+                            exit = fadeOut(tween(380, easing = FastOutLinearInEasing)) +
+                                scaleOut(tween(380, easing = FastOutLinearInEasing), targetScale = 1.02f),
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(horizontal = 20.dp),
+                        ) {
+                            if (introCardData != null) {
+                                KaraokeIntroCard(
+                                    data = introCardData,
+                                    accentColor = fillColor,
+                                    borderColor = unsungBorderColor,
+                                    borderWidthDp = clampedBorderDp,
+                                    heroFontSp = heroFontSp,
+                                    fontWeight = baseWeight,
+                                    isCompactStage = isCompactStage,
+                                )
+                            }
+                        }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KaraokeIntroCard(
+    data: KaraokeIntroCardData,
+    accentColor: Color,
+    borderColor: Color,
+    borderWidthDp: Float,
+    heroFontSp: Float,
+    fontWeight: FontWeight,
+    isCompactStage: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val titleSp = (heroFontSp * if (isCompactStage) 0.78f else 0.92f).coerceIn(24f, 64f)
+    val artistSp = (titleSp * 0.44f).coerceIn(14f, 26f)
+    val creditSp = (titleSp * 0.34f).coerceIn(12f, 20f)
+    val strokeWidthPx = remember(borderWidthDp, density) {
+        with(density) { (borderWidthDp * 1.15f).dp.toPx() }.coerceIn(0f, 14f)
+    }
+    val creditRows = remember(data.credits) { data.credits.chunked(2) }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (isCompactStage) 8.dp else 12.dp),
+        modifier = modifier
+            .widthIn(max = 760.dp)
+            .testTag("mv_karaoke_intro_card"),
+    ) {
+        if (data.title.isNotEmpty()) {
+            Box(contentAlignment = Alignment.Center) {
+                if (strokeWidthPx > 0.25f) {
+                    Text(
+                        text = data.title,
+                        style = TextStyle(
+                            fontSize = titleSp.sp,
+                            fontWeight = fontWeight,
+                            textAlign = TextAlign.Center,
+                            lineHeight = (titleSp * 1.18f).sp,
+                            drawStyle = Stroke(
+                                width = strokeWidthPx,
+                                join = StrokeJoin.Round,
+                                cap = StrokeCap.Round,
+                            ),
+                        ),
+                        color = borderColor.copy(alpha = 0.94f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = data.title,
+                    style = TextStyle(
+                        fontSize = titleSp.sp,
+                        fontWeight = fontWeight,
+                        textAlign = TextAlign.Center,
+                        lineHeight = (titleSp * 1.18f).sp,
+                        shadow = Shadow(
+                            color = Color.Black.copy(alpha = 0.45f),
+                            offset = Offset(0f, 3f),
+                            blurRadius = 10f,
+                        ),
+                    ),
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .width(if (isCompactStage) 52.dp else 72.dp)
+                .height(3.dp)
+                .clip(CircleShape)
+                .background(accentColor),
+        )
+
+        if (data.artist.isNotEmpty()) {
+            Text(
+                text = data.artist,
+                style = TextStyle(
+                    fontSize = artistSp.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.65f),
+                        offset = Offset(0f, 2f),
+                        blurRadius = 8f,
+                    ),
+                ),
+                color = Color.White.copy(alpha = 0.94f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        if (creditRows.isNotEmpty()) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                creditRows.forEach { rowItems ->
+                    Text(
+                        text = rowItems.joinToString(separator = "  ·  "),
+                        style = TextStyle(
+                            fontSize = creditSp.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            shadow = Shadow(
+                                color = Color.Black.copy(alpha = 0.72f),
+                                offset = Offset(0f, 1.5f),
+                                blurRadius = 6f,
+                            ),
+                        ),
+                        color = Color.White.copy(alpha = 0.84f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

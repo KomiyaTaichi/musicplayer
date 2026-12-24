@@ -12,16 +12,19 @@ import com.example.ui.components.KaraokeOverflowMode
 import com.example.ui.components.MvLyricEffectStyle
 import com.example.ui.components.MIN_KARAOKE_AUTO_SHRINK_SCALE
 import com.example.ui.components.MV_TWO_PI
+import com.example.ui.components.KTV_INTRO_CARD_MAX_DURATION_MS
 import com.example.ui.components.computeCoverDynamicViewportTransform
 import com.example.ui.components.computeKaraokeClassicSlots
 import com.example.ui.components.computeKaraokeCountdownSizeDp
 import com.example.ui.components.computeKaraokeCountdownSpacingDp
 import com.example.ui.components.computeKaraokeCountdownStrokePx
 import com.example.ui.components.computeKaraokeFeatherRange
+import com.example.ui.components.computeKaraokeIntroCardData
 import com.example.ui.components.computeKaraokeScaledFontSizes
 import com.example.ui.components.computeKaraokeStarAlphas
 import com.example.ui.components.computeKaraokeWidthFitScale
 import com.example.ui.components.computeSweepBrushStops
+import com.example.ui.components.filterKaraokeSingableLines
 import com.example.ui.components.isPureClipSweep
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -528,6 +531,76 @@ class MvKaraokeClassicTest {
             }
             assertTrue("Expected dynamic drift off-center for $viewW x $viewH ratio=$imgRatio", sawOffCenter)
         }
+    }
+
+    @Test
+    fun rapidIntroCredits_areFilteredAndShowConcise5sIntroCard() {
+        val creditLines = listOf(
+            LyricLine(0, 1L, 534L, listOf(LyricSegment("天地龙鳞 - 王力宏", 1L, 534L)), isWordTimed = false, isCredit = true),
+            LyricLine(1, 534L, 710L, listOf(LyricSegment("词：方文山", 534L, 710L)), isWordTimed = false, isCredit = true),
+            LyricLine(2, 710L, 877L, listOf(LyricSegment("曲：王力宏", 710L, 877L)), isWordTimed = false, isCredit = true),
+            LyricLine(3, 877L, 1_027L, listOf(LyricSegment("编曲：唐达", 877L, 1_027L)), isWordTimed = false, isCredit = true),
+            LyricLine(4, 1_027L, 1_177L, listOf(LyricSegment("制作人：王力宏", 1_027L, 1_177L)), isWordTimed = false, isCredit = true),
+            LyricLine(5, 1_177L, 1_350L, listOf(LyricSegment("宣传：陈静", 1_177L, 1_350L)), isWordTimed = false, isCredit = true),
+        )
+        val realLyrics = listOf(
+            wordTimedLine(6, 19_039L, 23_500L, text = "这江山"),
+            wordTimedLine(7, 23_600L, 27_000L, text = "谁画的"),
+        )
+        val allLines = creditLines + realLyrics
+
+        val singable = filterKaraokeSingableLines(allLines)
+        assertEquals(2, singable.size)
+        assertEquals(6, singable[0].index)
+
+        // Intro card caps strictly to 5.0s even when first singable line starts at 19.039s
+        val card = computeKaraokeIntroCardData(
+            allLines = allLines,
+            singableLines = singable,
+            trackTitle = "",
+            trackArtist = "",
+        )
+        assertTrue(card != null)
+        assertEquals(KTV_INTRO_CARD_MAX_DURATION_MS, card!!.displayEndMs)
+        assertEquals(5_000L, card.displayEndMs)
+        assertEquals("天地龙鳞", card.title)
+        assertEquals("王力宏", card.artist)
+        assertEquals(listOf("词：方文山", "曲：王力宏", "编曲：唐达", "制作人：王力宏"), card.credits)
+
+        // After 5.0s -> card is gone, countdown starts cleanly at T-3.5s (15_539ms)
+        val cue = computeKaraokeClassicSlots(singable, 15_539L)
+        assertEquals(0, cue.topLineIndex)
+        assertEquals(0, cue.countdownTargetIndex)
+        assertEquals(3_500L, cue.countdownRemainingMs)
+
+        // Shorter intro (starts at 8.0s -> available window 3.5s before 4.5s preload)
+        val shorterCard = computeKaraokeIntroCardData(
+            allLines = creditLines + listOf(wordTimedLine(6, 8_000L, 12_000L)),
+            singableLines = listOf(wordTimedLine(6, 8_000L, 12_000L)),
+            trackTitle = "天地龙鳞",
+            trackArtist = "王力宏",
+        )
+        assertEquals(3_500L, shorterCard?.displayEndMs)
+
+        // Very short intro (starts at 5.0s -> available window 0.5s < 1.8s) -> hidden
+        val tinyCard = computeKaraokeIntroCardData(
+            allLines = listOf(wordTimedLine(0, 5_000L, 9_000L)),
+            singableLines = listOf(wordTimedLine(0, 5_000L, 9_000L)),
+            trackTitle = "天地龙鳞",
+            trackArtist = "王力宏",
+        )
+        assertEquals(null, tinyCard)
+
+        // Defensive burst filter even when isCredit=false
+        val untaggedBurst = listOf(
+            wordTimedLine(0, 0L, 200L),
+            wordTimedLine(1, 200L, 400L),
+            wordTimedLine(2, 400L, 600L),
+            wordTimedLine(3, 10_000L, 14_000L),
+        )
+        val defensiveFiltered = filterKaraokeSingableLines(untaggedBurst)
+        assertEquals(1, defensiveFiltered.size)
+        assertEquals(3, defensiveFiltered[0].index)
     }
 }
 

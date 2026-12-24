@@ -46,6 +46,13 @@ object TtmlParser {
         val plainTransliterationByKey: Map<String, String> = emptyMap(),
     )
 
+    private data class ExtractedMetadataBundle(
+        val metadata: TtmlMetadata,
+        val itunesBundle: ITunesMetadataBundle,
+        val groupAgentIds: Set<String>,
+        val otherAgentIds: Set<String>,
+    )
+
     fun parse(inputStream: InputStream): TtmlParseResult = runCatching {
         val text = inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         parse(text)
@@ -78,9 +85,10 @@ object TtmlParser {
             val tickRate = attrAny(root, "tickRate")?.toDoubleOrNull() ?: 1.0
             val frameRate = attrAny(root, "frameRate")?.toDoubleOrNull() ?: 30.0
             val language = attrAny(root, "lang")
-            val (metadata, itunesBundle, groupAgentIds) = extractMetadata(root, language, tickRate, frameRate)
+            val (metadata, itunesBundle, groupAgentIds, otherAgentIds) = extractMetadata(root, language, tickRate, frameRate)
 
-            val primaryAgentId = metadata.agents.keys.firstOrNull { it !in groupAgentIds }
+            val primaryAgentId = metadata.agents.keys.firstOrNull { it !in groupAgentIds && it !in otherAgentIds }
+                ?: metadata.agents.keys.firstOrNull { it !in groupAgentIds }
                 ?: metadata.agents.keys.firstOrNull()
 
             val body = firstChildElementByLocalName(root, "body")
@@ -100,13 +108,19 @@ object TtmlParser {
                 frameRate = frameRate,
                 primaryAgentId = primaryAgentId,
                 groupAgentIds = groupAgentIds,
+                otherAgentIds = otherAgentIds,
                 agents = metadata.agents,
                 itunesBundle = itunesBundle,
                 outLines = parsedLines,
             )
 
+            val timelineNormalized = normalizeTimelines(parsedLines, metadata.durationMs ?: bodyDur)
+            val withCreditsMarked = markLeadingCreditLines(
+                lines = timelineNormalized,
+                otherAgentIds = otherAgentIds,
+            )
             val normalized = applyArtistAlternatingAlignment(
-                lines = normalizeTimelines(parsedLines, metadata.durationMs ?: bodyDur),
+                lines = withCreditsMarked,
                 primaryAgentId = primaryAgentId,
             )
             val finalMetadata = metadata.copy(
@@ -134,13 +148,14 @@ object TtmlParser {
         rootLang: String?,
         tickRate: Double,
         frameRate: Double,
-    ): Triple<TtmlMetadata, ITunesMetadataBundle, Set<String>> {
+    ): ExtractedMetadataBundle {
         val head = firstChildElementByLocalName(root, "head")
         val metadataElem = head?.let { firstChildElementByLocalName(it, "metadata") }
         val rawAgents = linkedMapOf<String, String>()
         val explicitAgentNames = linkedMapOf<String, String?>()
         val groupActorRefs = linkedMapOf<String, List<String>>()
         val groupAgentIds = linkedSetOf<String>()
+        val otherAgentIds = linkedSetOf<String>()
         var title: String? = null
         var artist: String? = null
         var copyright: String? = null
@@ -170,6 +185,9 @@ object TtmlParser {
                         rawAgents[id] = name
                         if (isGroupOrChorusAgentDefinition(id = id, type = type, name = name) || actorIds.size > 1) {
                             groupAgentIds.add(id)
+                        }
+                        if (type.equals("other", ignoreCase = true) && id !in groupAgentIds) {
+                            otherAgentIds.add(id)
                         }
                         if (artist == null && type.equals("person", ignoreCase = true) && id !in groupAgentIds) {
                             artist = name
@@ -207,8 +225,8 @@ object TtmlParser {
         val body = firstChildElementByLocalName(root, "body")
         val dur = body?.let { TtmlTimeParser.parseToMillis(attrAny(it, "dur"), tickRate, frameRate) }
 
-        return Triple(
-            TtmlMetadata(
+        return ExtractedMetadataBundle(
+            metadata = TtmlMetadata(
                 title = title,
                 artist = artist,
                 language = rootLang,
@@ -216,8 +234,9 @@ object TtmlParser {
                 durationMs = dur,
                 agents = agents,
             ),
-            itunesBundle,
-            groupAgentIds,
+            itunesBundle = itunesBundle,
+            groupAgentIds = groupAgentIds,
+            otherAgentIds = otherAgentIds,
         )
     }
 
@@ -473,6 +492,7 @@ object TtmlParser {
         frameRate: Double,
         primaryAgentId: String?,
         groupAgentIds: Set<String>,
+        otherAgentIds: Set<String>,
         agents: Map<String, String>,
         itunesBundle: ITunesMetadataBundle,
         outLines: MutableList<LyricLine>,
@@ -500,6 +520,7 @@ object TtmlParser {
                         frameRate = frameRate,
                         primaryAgentId = primaryAgentId,
                         groupAgentIds = groupAgentIds,
+                        otherAgentIds = otherAgentIds,
                         agents = agents,
                         itunesBundle = itunesBundle,
                         outLines = outLines,
@@ -517,6 +538,7 @@ object TtmlParser {
                         frameRate = frameRate,
                         primaryAgentId = primaryAgentId,
                         groupAgentIds = groupAgentIds,
+                        otherAgentIds = otherAgentIds,
                         agents = agents,
                         itunesBundle = itunesBundle,
                     )
@@ -558,6 +580,7 @@ object TtmlParser {
         frameRate: Double,
         primaryAgentId: String?,
         groupAgentIds: Set<String>,
+        otherAgentIds: Set<String>,
         agents: Map<String, String>,
         itunesBundle: ITunesMetadataBundle,
     ): LyricLine? {
@@ -618,14 +641,28 @@ object TtmlParser {
             timedBg
         }
 
+        val safeEndMs = endMs.coerceAtLeast(beginMs + 100L)
+        val lineDurationMs = safeEndMs - beginMs
+        val isOtherAgent = isOtherAgentRef(agentId, otherAgentIds)
+        val rawPlainText = rubyAlignedMain.joinToString("") { it.text }.trim()
+        val isLikelySingleSpanCredit = rubyAlignedMain.size == 1 && (
+            (isOtherAgent && (lineDurationMs <= 1_500L || looksLikeCreditText(rawPlainText))) ||
+                (lineDurationMs <= 600L && looksLikeCreditText(rawPlainText))
+            )
+
         // If a word-timed TTML line contains only a single phrase chunk spanning the line,
         // automatically split it into per-character (keeping English words intact) timed segments.
-        val expandedMain = maybeSplitSinglePhraseSegments(
-            segments = rubyAlignedMain,
-            lineStartMs = beginMs,
-            lineEndMs = endMs.coerceAtLeast(beginMs + 100L),
-            isWordTimingDoc = inheritedWordTiming,
-        )
+        // Skip synthetic splitting for single-span credit/metadata lines so they stay line-timed.
+        val expandedMain = if (isLikelySingleSpanCredit) {
+            rubyAlignedMain
+        } else {
+            maybeSplitSinglePhraseSegments(
+                segments = rubyAlignedMain,
+                lineStartMs = beginMs,
+                lineEndMs = safeEndMs,
+                isWordTimingDoc = inheritedWordTiming,
+            )
+        }
 
         val finalRomanization = romanization?.trim()?.takeIf { it.isNotEmpty() }
             ?: itunesKey?.let { itunesBundle.plainTransliterationByKey[it] }
@@ -633,7 +670,7 @@ object TtmlParser {
         return LyricLine(
             index = index,
             startMs = beginMs,
-            endMs = endMs.coerceAtLeast(beginMs + 100L),
+            endMs = safeEndMs,
             segments = expandedMain,
             translation = finalTranslation,
             romanization = finalRomanization,
@@ -644,7 +681,7 @@ object TtmlParser {
             isCentered = isCentered,
             isBackground = isBackgroundLine,
             backgroundSegments = rubyAlignedBg,
-            isWordTimed = inheritedWordTiming,
+            isWordTimed = if (isLikelySingleSpanCredit) false else inheritedWordTiming,
         )
     }
 
@@ -1399,6 +1436,111 @@ object TtmlParser {
     private fun isWordTimingAttribute(element: Element): Boolean {
         val timing = attrAny(element, "timing")?.trim()?.lowercase() ?: return false
         return timing == "word" || timing == "syllable"
+    }
+
+    private fun isOtherAgentRef(agentId: String?, otherAgentIds: Set<String>): Boolean {
+        val raw = agentId?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        if (otherAgentIds.isEmpty()) return false
+        val tokens = splitAgentTokens(raw)
+        return tokens.isNotEmpty() && tokens.all { token ->
+            token in otherAgentIds || otherAgentIds.any { it.equals(token, ignoreCase = true) }
+        }
+    }
+
+    private val CREDIT_SECTION_BANNER_REGEX = Regex("^[—\\-–_=*·•]{2,}.+[—\\-–_=*·•]{2,}$")
+    private val CREDIT_LABEL_REGEX = Regex(
+        "^(?:词|作词|詞|作詞|曲|作曲|编曲|編曲|制作人?|製作人?|总监制|總監製|监制|監製|出品人?|混音室?|录音室?|錄音室?|母带|母帶|和声|和聲|" +
+            "吉他|贝斯|貝斯|鼓|弦乐|弦樂|钢琴|鋼琴|键盘|鍵盤|总导演|總導演|导演|導演|制片|製片|摄影指导|攝影指導|平面摄影师?|平面攝影師?|摄影|攝影|" +
+            "剪辑|剪輯|调色|調色|合成|灯光师?|燈光師?|道具师?|道具師?|妆发|妝髮|服装|服裝|造型|宣传|宣傳|总策划|總策劃|项目策划|項目策劃|策划|策劃|" +
+            "制作统筹|製作統籌|视觉统筹|視覺統籌|项目总统筹|項目總統籌|项目/艺人统筹|項目/藝人統籌|项目/艺人协力|項目/藝人協力|统筹|統籌|" +
+            "音乐发行|音樂發行|发行|發行|特别鸣谢|特別鳴謝|鸣谢|鳴謝|音乐版权顾问|音樂版權顧問|版权|版權|创意顾问|創意顧問|翻译|翻譯|" +
+            "音乐总监|音樂總監|制作总监|製作總監|首席运营官|首席運營官|策略行销|策略行銷|平面设计|平面設計|海报设计团队|海報設計團隊|" +
+            "宣传物料及黑胶设计|宣傳物料及黑膠設計|花絮拍摄|花絮拍攝|制作协力|製作協力|助理|执行|執行|媒介|承制|承製|工作室|平台|" +
+            "op|sp|lyrics?|composed?|arranged?|produced?|mixed?|mastered?|vocals?|recording|studio|publisher|title|artist|credits?)" +
+            "\\s*[:：]",
+        RegexOption.IGNORE_CASE,
+    )
+    private val CREDIT_PLATFORM_REGEX = Regex(
+        "^(?:独家|獨家|联合|聯合|官方)?.{0,6}(?:平台|音乐|音樂|电台|電台|合作|发行|發行|出品|制作|製作)\\s*[:：]",
+        RegexOption.IGNORE_CASE,
+    )
+
+    internal fun looksLikeCreditText(raw: String): Boolean {
+        val text = raw.trim()
+        if (text.isEmpty()) return false
+        if (CREDIT_SECTION_BANNER_REGEX.matches(text)) return true
+        if (CREDIT_LABEL_REGEX.containsMatchIn(text)) return true
+        if (CREDIT_PLATFORM_REGEX.containsMatchIn(text)) return true
+        val colonIdx = text.indexOfAny(charArrayOf('：', ':'))
+        if (colonIdx in 1..14 && text.length <= 80) {
+            val prefix = text.substring(0, colonIdx).trim()
+            if (prefix.isNotEmpty() && !prefix.contains('，') && !prefix.contains(',')) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Marks a contiguous leading block of metadata/credit lines (e.g. AMLL/QQ/Apple Music `v2`
+     * `type="other"` rapid-fire credits before the first singing line) with `isCredit = true`.
+     * All lines remain in `document.lines` for regular scrolling lyrics, while Karaoke mode
+     * skips them cleanly and shows a classic KTV intro title card instead.
+     */
+    internal fun markLeadingCreditLines(
+        lines: List<LyricLine>,
+        otherAgentIds: Set<String>,
+    ): List<LyricLine> {
+        if (lines.size < 2) return lines
+
+        var prefixEnd = -1
+        for (i in 0 until lines.lastIndex) {
+            val line = lines[i]
+            val isOther = isOtherAgentRef(line.agentId, otherAgentIds)
+            val textLooksCredit = looksLikeCreditText(line.plainText)
+            val isRapidLine = line.durationMs <= 600L
+            val isFirstTitleBanner = i == 0 && line.durationMs <= 1_200L && line.plainText.contains(" - ")
+            val isCandidate = when {
+                isOther && (line.durationMs <= 1_500L || textLooksCredit || isFirstTitleBanner) -> true
+                textLooksCredit && line.durationMs <= 1_500L -> true
+                isRapidLine && (textLooksCredit || isFirstTitleBanner || (i > 0 && prefixEnd == i - 1)) -> true
+                else -> false
+            }
+            if (!isCandidate) break
+            prefixEnd = i
+        }
+
+        if (prefixEnd < 0 || prefixEnd >= lines.lastIndex) return lines
+
+        val prefix = lines.subList(0, prefixEnd + 1)
+        val maxPrefixEndMs = prefix.maxOf { it.endMs }
+        val firstRealLine = lines[prefixEnd + 1]
+        val gapAfterPrefixMs = firstRealLine.startMs - maxPrefixEndMs
+        val avgDurationMs = prefix.map { it.durationMs }.average()
+        val allOtherAgent = otherAgentIds.isNotEmpty() &&
+            prefix.all { isOtherAgentRef(it.agentId, otherAgentIds) } &&
+            !isOtherAgentRef(firstRealLine.agentId, otherAgentIds)
+        val hasStrongCreditText = prefix.count { looksLikeCreditText(it.plainText) } >= maxOf(1, prefix.size / 3)
+
+        val confirmed = when {
+            prefix.size >= 3 && avgDurationMs <= 600.0 && (hasStrongCreditText || allOtherAgent || gapAfterPrefixMs >= 1_000L) -> true
+            prefix.size >= 2 && gapAfterPrefixMs >= 1_500L && (allOtherAgent || hasStrongCreditText) -> true
+            allOtherAgent && gapAfterPrefixMs >= 2_000L -> true
+            prefix.size == 1 && looksLikeCreditText(prefix[0].plainText) && gapAfterPrefixMs >= 2_500L -> true
+            else -> false
+        }
+        if (!confirmed) return lines
+
+        return lines.mapIndexed { idx, line ->
+            if (idx <= prefixEnd) {
+                line.copy(
+                    isCredit = true,
+                    isWordTimed = if (line.segments.size <= 1) false else line.isWordTimed,
+                )
+            } else {
+                line
+            }
+        }
     }
 
     internal fun maybeSplitSinglePhraseSegments(

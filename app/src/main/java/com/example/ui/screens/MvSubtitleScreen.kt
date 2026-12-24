@@ -718,6 +718,8 @@ fun MvSubtitleScreen(
                 palette = effectivePalette,
                 controlsVisible = controlsVisible,
                 isPlaying = isPlaying,
+                trackTitle = track.title,
+                trackArtist = track.artist,
                 lineTimedFallback = { defaultStageContent(true) },
                 modifier = Modifier
                     .fillMaxSize()
