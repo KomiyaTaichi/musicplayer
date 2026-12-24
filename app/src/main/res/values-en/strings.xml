@@ -147,6 +147,8 @@
     <string name="mv_setting_orientation_portrait">Portrait</string>
     <string name="mv_setting_controls_always">Always show controls</string>
     <string name="mv_setting_controls_always_desc">When off, fades out after inactivity; tap screen to show</string>
+    <string name="mv_setting_track_info_always">Always show track badge</string>
+    <string name="mv_setting_track_info_always_desc">Managed separately from controls; fades out when off</string>
     <string name="mv_setting_controls_timeout">Display duration</string>
     <string name="mv_setting_controls_timeout_value">%1$d s</string>
     <string name="mv_setting_dynamic_bg">Dynamic background</string>

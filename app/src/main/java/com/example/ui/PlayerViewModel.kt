@@ -295,6 +295,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = true,
     )
 
+    val mvTrackInfoAlwaysVisible: StateFlow<Boolean> = styleRepository.mvTrackInfoAlwaysVisibleFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = true,
+    )
+
     val mvControlsTimeoutSec: StateFlow<Int> = styleRepository.mvControlsTimeoutSecFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -1422,6 +1428,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateMvControlsAlwaysVisible(enabled: Boolean) {
         viewModelScope.launch {
             styleRepository.saveMvControlsAlwaysVisible(enabled)
+        }
+    }
+
+    fun updateMvTrackInfoAlwaysVisible(enabled: Boolean) {
+        viewModelScope.launch {
+            styleRepository.saveMvTrackInfoAlwaysVisible(enabled)
         }
     }
 

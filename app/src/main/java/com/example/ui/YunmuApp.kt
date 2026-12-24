@@ -150,6 +150,7 @@ fun YunmuApp(
     val mvLyricEffectStyleId by viewModel.mvLyricEffectStyle.collectAsStateWithLifecycle()
     val mvFollowCoverColor by viewModel.mvFollowCoverColor.collectAsStateWithLifecycle()
     val mvControlsAlwaysVisible by viewModel.mvControlsAlwaysVisible.collectAsStateWithLifecycle()
+    val mvTrackInfoAlwaysVisible by viewModel.mvTrackInfoAlwaysVisible.collectAsStateWithLifecycle()
     val mvControlsTimeoutSec by viewModel.mvControlsTimeoutSec.collectAsStateWithLifecycle()
     val karaokeFontSizeSp by viewModel.karaokeFontSizeSp.collectAsStateWithLifecycle()
     val karaokeTranslationFontSizeSp by viewModel.karaokeTranslationFontSizeSp.collectAsStateWithLifecycle()
@@ -847,6 +848,7 @@ fun YunmuApp(
                     karaokeColorSource = com.example.ui.components.KaraokeColorSource.fromId(karaokeColorSourceId),
                     karaokeCustomColorArgb = karaokeCustomColorArgb,
                     controlsAlwaysVisible = mvControlsAlwaysVisible,
+                    trackInfoAlwaysVisible = mvTrackInfoAlwaysVisible,
                     controlsTimeoutSec = mvControlsTimeoutSec,
                     onToggleShowRuby = viewModel::updateMvShowRuby,
                     onToggleShowTranslation = viewModel::updateMvShowTranslation,
@@ -871,6 +873,7 @@ fun YunmuApp(
                     onSelectKaraokeColorSource = { viewModel.updateKaraokeColorSource(it.name) },
                     onUpdateKaraokeCustomColorArgb = viewModel::updateKaraokeCustomColorArgb,
                     onToggleControlsAlwaysVisible = viewModel::updateMvControlsAlwaysVisible,
+                    onToggleTrackInfoAlwaysVisible = viewModel::updateMvTrackInfoAlwaysVisible,
                     onUpdateControlsTimeoutSec = viewModel::updateMvControlsTimeoutSec,
                     onSeek = viewModel::seekTo,
                     onPlayPause = viewModel::togglePlayPause,

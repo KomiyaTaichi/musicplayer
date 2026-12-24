@@ -147,6 +147,8 @@
     <string name="mv_setting_orientation_portrait">纵向屏幕</string>
     <string name="mv_setting_controls_always">播放控制常显</string>
     <string name="mv_setting_controls_always_desc">关闭后无操作自动淡出，轻点画面唤出</string>
+    <string name="mv_setting_track_info_always">左上角歌曲信息常显</string>
+    <string name="mv_setting_track_info_always_desc">与播放控制分开管理，关闭后无操作自动淡出</string>
     <string name="mv_setting_controls_timeout">显示时间</string>
     <string name="mv_setting_controls_timeout_value">%1$d 秒</string>
     <string name="mv_setting_dynamic_bg">动态背景</string>

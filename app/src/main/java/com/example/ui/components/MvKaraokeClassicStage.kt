@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,6 +51,8 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -77,6 +80,7 @@ import com.example.model.shouldShowAgentLabelAt
 import com.example.ui.theme.LocalIsDarkTheme
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.flow.StateFlow
 
@@ -720,15 +724,86 @@ private fun KaraokeFadeSlot(
         }
     }
 
-    Box(
-        modifier = modifier.graphicsLayer {
-            val a = alphaAnim.value.coerceIn(0f, 1f)
-            alpha = a
-            compositingStrategy = if (a < 0.999f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-        },
-        contentAlignment = contentAlignment,
+    KaraokeFloatingHeightSlot(
+        modifier = modifier,
+        alignment = Alignment.Bottom,
     ) {
-        content(displayedIndex)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val a = alphaAnim.value.coerceIn(0f, 1f)
+                    alpha = a
+                    compositingStrategy = if (a < 0.999f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                },
+            contentAlignment = contentAlignment,
+        ) {
+            content(displayedIndex)
+        }
+    }
+}
+
+/**
+ * Unclipped spring-driven height container so karaoke lines smoothly float up or down whenever
+ * content height changes (e.g. single vs wrapped lines, ruby, translation, countdown stars, or clearing).
+ */
+@Composable
+private fun KaraokeFloatingHeightSlot(
+    modifier: Modifier = Modifier,
+    alignment: Alignment.Vertical = Alignment.Bottom,
+    content: @Composable () -> Unit,
+) {
+    var measuredHeightPx by remember { mutableIntStateOf(-1) }
+    var hasSnappedInitial by remember { mutableStateOf(false) }
+    val animatedHeightPx = remember { Animatable(0f) }
+
+    LaunchedEffect(measuredHeightPx) {
+        if (measuredHeightPx < 0) return@LaunchedEffect
+        if (!hasSnappedInitial) {
+            hasSnappedInitial = true
+            animatedHeightPx.snapTo(measuredHeightPx.toFloat())
+        } else {
+            animatedHeightPx.animateTo(
+                targetValue = measuredHeightPx.toFloat(),
+                animationSpec = spring(
+                    dampingRatio = 0.86f,
+                    stiffness = 210f,
+                    visibilityThreshold = 0.5f,
+                ),
+            )
+        }
+    }
+
+    Layout(
+        content = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { size ->
+                        if (size.height != measuredHeightPx) {
+                            measuredHeightPx = size.height
+                        }
+                    },
+            ) {
+                content()
+            }
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(constraints.copy(minHeight = 0)) }
+        val width = placeables.maxOfOrNull { it.width } ?: constraints.minWidth
+        val targetH = placeables.maxOfOrNull { it.height } ?: 0
+        val displayH = if (!hasSnappedInitial) {
+            targetH
+        } else {
+            animatedHeightPx.value.roundToInt().coerceAtLeast(0)
+        }
+        layout(width, displayH) {
+            placeables.forEach { placeable ->
+                val y = alignment.align(placeable.height, displayH)
+                placeable.placeRelative(0, y)
+            }
+        }
     }
 }
 

@@ -212,6 +212,7 @@ fun MvSubtitleScreen(
     karaokeColorSource: KaraokeColorSource = KaraokeColorSource.FOLLOW_GLOBAL,
     karaokeCustomColorArgb: Int = StylePreferencesRepository.DEFAULT_KARAOKE_CUSTOM_COLOR_ARGB,
     controlsAlwaysVisible: Boolean,
+    trackInfoAlwaysVisible: Boolean = true,
     controlsTimeoutSec: Int,
     onToggleShowRuby: (Boolean) -> Unit,
     onToggleShowTranslation: (Boolean) -> Unit,
@@ -236,6 +237,7 @@ fun MvSubtitleScreen(
     onSelectKaraokeColorSource: (KaraokeColorSource) -> Unit = {},
     onUpdateKaraokeCustomColorArgb: (Int) -> Unit = {},
     onToggleControlsAlwaysVisible: (Boolean) -> Unit,
+    onToggleTrackInfoAlwaysVisible: (Boolean) -> Unit = {},
     onUpdateControlsTimeoutSec: (Int) -> Unit,
     onSeek: (Long) -> Unit,
     onPlayPause: () -> Unit,
@@ -328,6 +330,7 @@ fun MvSubtitleScreen(
     }
 
     var controlsVisible by remember { mutableStateOf(true) }
+    var trackInfoVisible by remember { mutableStateOf(true) }
     var isSeeking by remember { mutableStateOf(false) }
     var interactionToken by remember { mutableIntStateOf(0) }
 
@@ -339,6 +342,16 @@ fun MvSubtitleScreen(
         controlsVisible = true
         delay(controlsTimeoutSec.coerceIn(3, 10) * 1000L)
         controlsVisible = false
+    }
+
+    LaunchedEffect(trackInfoAlwaysVisible, controlsTimeoutSec, showSettingsPanel, isSeeking, interactionToken) {
+        if (trackInfoAlwaysVisible || showSettingsPanel || isSeeking) {
+            trackInfoVisible = true
+            return@LaunchedEffect
+        }
+        trackInfoVisible = true
+        delay(controlsTimeoutSec.coerceIn(3, 10) * 1000L)
+        trackInfoVisible = false
     }
 
     val isDarkTheme = LocalIsDarkTheme.current
@@ -445,11 +458,15 @@ fun MvSubtitleScreen(
             ) {
                 if (showSettingsPanel) {
                     showSettingsPanel = false
-                } else if (!controlsAlwaysVisible) {
-                    if (controlsVisible) {
-                        controlsVisible = false
+                } else if (!controlsAlwaysVisible || !trackInfoAlwaysVisible) {
+                    val anyAutoVisible = (!controlsAlwaysVisible && controlsVisible) ||
+                        (!trackInfoAlwaysVisible && trackInfoVisible)
+                    if (anyAutoVisible) {
+                        if (!controlsAlwaysVisible) controlsVisible = false
+                        if (!trackInfoAlwaysVisible) trackInfoVisible = false
                     } else {
-                        controlsVisible = true
+                        if (!controlsAlwaysVisible) controlsVisible = true
+                        if (!trackInfoAlwaysVisible) trackInfoVisible = true
                         interactionToken++
                     }
                 }
@@ -600,9 +617,9 @@ fun MvSubtitleScreen(
         )
         val maxBadgeWidth = (maxWidth * 0.62f).coerceAtMost((320f * infoScale).dp)
 
-        // Minimal top-left track badge (silky fade + slide in sync with controls, scaled 1.0x–3.0x)
+        // Minimal top-left track badge (visibility managed separately from playback controls, scaled 1.0x–3.0x)
         AnimatedVisibility(
-            visible = controlsVisible,
+            visible = trackInfoVisible,
             enter = fadeIn(tween(MV_CONTROLS_FADE_IN_MS, easing = MvStageEase)) +
                 slideInVertically(tween(360, easing = MvStageEase)) { -it / 3 },
             exit = fadeOut(tween(280, easing = FastOutSlowInEasing)) +
@@ -720,6 +737,7 @@ fun MvSubtitleScreen(
                 karaokeColorSource = karaokeColorSource,
                 karaokeCustomColorArgb = karaokeCustomColorArgb,
                 controlsAlwaysVisible = controlsAlwaysVisible,
+                trackInfoAlwaysVisible = trackInfoAlwaysVisible,
                 controlsTimeoutSec = controlsTimeoutSec,
                 maxHeight = maxSettingsHeight,
                 accentColor = mvAccent,
@@ -814,6 +832,10 @@ fun MvSubtitleScreen(
                 },
                 onToggleControlsAlwaysVisible = {
                     onToggleControlsAlwaysVisible(it)
+                    interactionToken++
+                },
+                onToggleTrackInfoAlwaysVisible = {
+                    onToggleTrackInfoAlwaysVisible(it)
                     interactionToken++
                 },
                 onUpdateControlsTimeoutSec = {
@@ -1592,6 +1614,7 @@ private fun MvSettingsCard(
     karaokeColorSource: KaraokeColorSource,
     karaokeCustomColorArgb: Int,
     controlsAlwaysVisible: Boolean,
+    trackInfoAlwaysVisible: Boolean = true,
     controlsTimeoutSec: Int,
     maxHeight: Dp,
     accentColor: Color,
@@ -1619,6 +1642,7 @@ private fun MvSettingsCard(
     onSelectKaraokeColorSource: (KaraokeColorSource) -> Unit,
     onUpdateKaraokeCustomColorArgb: (Int) -> Unit,
     onToggleControlsAlwaysVisible: (Boolean) -> Unit,
+    onToggleTrackInfoAlwaysVisible: (Boolean) -> Unit = {},
     onUpdateControlsTimeoutSec: (Int) -> Unit,
 ) {
     val isKaraokeOverriding = lyricEffectStyle == MvLyricEffectStyle.KARAOKE_CLASSIC
@@ -2750,8 +2774,18 @@ private fun MvSettingsCard(
                 onCheckedChange = onToggleControlsAlwaysVisible,
                 testTag = "mv_setting_controls_always_switch",
             )
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+            MvSettingToggleRow(
+                title = stringResource(R.string.mv_setting_track_info_always),
+                subtitle = stringResource(R.string.mv_setting_track_info_always_desc),
+                checked = trackInfoAlwaysVisible,
+                accentColor = accentColor,
+                isDarkTheme = isDarkTheme,
+                onCheckedChange = onToggleTrackInfoAlwaysVisible,
+                testTag = "mv_setting_track_info_always_switch",
+            )
             AnimatedVisibility(
-                visible = !controlsAlwaysVisible,
+                visible = !controlsAlwaysVisible || !trackInfoAlwaysVisible,
                 enter = fadeIn(tween(240, easing = FastOutSlowInEasing)) +
                     expandVertically(tween(260, easing = MvStageEase)),
                 exit = fadeOut(tween(200, easing = FastOutSlowInEasing)) +

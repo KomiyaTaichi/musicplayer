@@ -108,6 +108,7 @@ class StylePreferencesRepository(private val context: Context) {
         val MV_SHOW_TRANSLATION = booleanPreferencesKey("mv_show_translation")
         val MV_SHOW_AGENT_LABEL = booleanPreferencesKey("mv_show_agent_label")
         val MV_CONTROLS_ALWAYS_VISIBLE = booleanPreferencesKey("mv_controls_always_visible")
+        val MV_TRACK_INFO_ALWAYS_VISIBLE = booleanPreferencesKey("mv_track_info_always_visible")
         val MV_CONTROLS_TIMEOUT_SEC = intPreferencesKey("mv_controls_timeout_sec")
         val MV_DYNAMIC_BG = booleanPreferencesKey("mv_dynamic_bg")
         val MV_FONT_SIZE_SP = floatPreferencesKey("mv_font_size_sp")
@@ -508,6 +509,16 @@ class StylePreferencesRepository(private val context: Context) {
     suspend fun saveMvControlsAlwaysVisible(enabled: Boolean) {
         context.styleDataStore.edit { prefs ->
             prefs[Keys.MV_CONTROLS_ALWAYS_VISIBLE] = enabled
+        }
+    }
+
+    val mvTrackInfoAlwaysVisibleFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.MV_TRACK_INFO_ALWAYS_VISIBLE] ?: true
+    }
+
+    suspend fun saveMvTrackInfoAlwaysVisible(enabled: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_TRACK_INFO_ALWAYS_VISIBLE] = enabled
         }
     }
 
