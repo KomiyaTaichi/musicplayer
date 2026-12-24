@@ -29,7 +29,7 @@ import kotlin.math.sin
 internal const val MV_TWO_PI = (2.0 * PI).toFloat()
 internal const val MV_PI = PI.toFloat()
 private const val MV_BG_CYCLE_NANOS = 24_000_000_000.0
-internal const val MV_COVER_MOTION_CYCLE_NANOS = 32_000_000_000.0
+internal const val MV_COVER_MOTION_CYCLE_NANOS = 96_000_000_000.0
 
 internal data class CoverViewportTransform(
     val baseWidthPx: Float,
@@ -77,15 +77,15 @@ internal fun computeCoverDynamicViewportTransform(
     }
 
     // Gentle organic breathing zoom keeps slack along both axes even when image and viewport ratios match
-    val zoom = 1.08f + 0.04f * cos(phase)
+    val zoom = 1.06f + 0.025f * cos(phase)
     val maxPanX = ((baseW * zoom - viewW) * 0.5f).coerceAtLeast(0f)
     val maxPanY = ((baseH * zoom - viewH) * 0.5f).coerceAtLeast(0f)
     val safeMaxPanX = (maxPanX - 1f).coerceAtLeast(0f)
     val safeMaxPanY = (maxPanY - 1f).coerceAtLeast(0f)
 
-    // Seamless Lissajous drift across the available cover area (integer harmonics -> zero seam on wrap)
-    val tx = (sin(phase) * safeMaxPanX * 0.94f).coerceIn(-safeMaxPanX, safeMaxPanX)
-    val ty = (sin(phase * 2f + 0.65f) * safeMaxPanY * 0.94f).coerceIn(-safeMaxPanY, safeMaxPanY)
+    // Slow seamless elliptical drift across the available cover area (single harmonic -> serene pacing)
+    val tx = (sin(phase) * safeMaxPanX * 0.78f).coerceIn(-safeMaxPanX, safeMaxPanX)
+    val ty = (sin(phase + 0.65f) * safeMaxPanY * 0.72f).coerceIn(-safeMaxPanY, safeMaxPanY)
 
     return CoverViewportTransform(
         baseWidthPx = baseW,

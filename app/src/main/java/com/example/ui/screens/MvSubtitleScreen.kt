@@ -208,6 +208,7 @@ fun MvSubtitleScreen(
     backgroundStyle: MvBackgroundStyle,
     useCoverAsBg: Boolean,
     mvBgDimPercent: Int = StylePreferencesRepository.DEFAULT_MV_BG_DIM_PERCENT,
+    mvCoverMotionEnabled: Boolean = true,
     mvFontSizeSp: Float,
     mvTranslationFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_TRANSLATION_FONT_SIZE_SP,
     mvFontWeight: Int,
@@ -249,6 +250,7 @@ fun MvSubtitleScreen(
     onSelectBackgroundStyle: (MvBackgroundStyle) -> Unit,
     onToggleUseCoverAsBg: (Boolean) -> Unit,
     onUpdateMvBgDimPercent: (Int) -> Unit = {},
+    onToggleMvCoverMotion: (Boolean) -> Unit = {},
     onUpdateMvFontSizeSp: (Float) -> Unit,
     onUpdateMvTranslationFontSizeSp: (Float) -> Unit = {},
     onUpdateMvFontWeight: (Int) -> Unit,
@@ -477,10 +479,11 @@ fun MvSubtitleScreen(
     val showFullscreenCover = (isCoverGlowStyle || isCoverClearGlowStyle) && hasCoverArt
 
     val bgMotionActive = dynamicBackgroundEnabled && isPlaying
+    val coverMotionActive = dynamicBackgroundEnabled && mvCoverMotionEnabled
     val coverMotionPhaseState = remember { mutableFloatStateOf(0f) }
     var coverAspectRatio by remember(track.coverUri) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(showFullscreenCover, dynamicBackgroundEnabled, isPlaying) {
-        if (!dynamicBackgroundEnabled) {
+    LaunchedEffect(showFullscreenCover, coverMotionActive, isPlaying) {
+        if (!coverMotionActive) {
             coverMotionPhaseState.floatValue = 0f
             return@LaunchedEffect
         }
@@ -568,7 +571,7 @@ fun MvSubtitleScreen(
                                 viewportWidthPx = viewportW,
                                 viewportHeightPx = viewportH,
                                 imageAspectRatio = coverAspectRatio,
-                                motionEnabled = dynamicBackgroundEnabled,
+                                motionEnabled = coverMotionActive,
                                 phase = coverMotionPhaseState.floatValue,
                             )
                             scaleX = transform.scale
@@ -839,6 +842,7 @@ fun MvSubtitleScreen(
                 mvOrientationMode = mvOrientationMode,
                 useCoverAsBg = useCoverAsBg,
                 mvBgDimPercent = mvBgDimPercent,
+                mvCoverMotionEnabled = mvCoverMotionEnabled,
                 dynamicBackgroundEnabled = dynamicBackgroundEnabled,
                 backgroundStyle = backgroundStyle,
                 mvFontSizeSp = mvFontSizeSp,
@@ -896,6 +900,10 @@ fun MvSubtitleScreen(
                 },
                 onUpdateMvBgDimPercent = {
                     onUpdateMvBgDimPercent(it)
+                    interactionToken++
+                },
+                onToggleMvCoverMotion = {
+                    onToggleMvCoverMotion(it)
                     interactionToken++
                 },
                 onToggleDynamicBackground = {
@@ -1838,6 +1846,7 @@ private fun MvSettingsCard(
     mvOrientationMode: ScreenOrientationMode,
     useCoverAsBg: Boolean,
     mvBgDimPercent: Int,
+    mvCoverMotionEnabled: Boolean = true,
     dynamicBackgroundEnabled: Boolean,
     backgroundStyle: MvBackgroundStyle,
     mvFontSizeSp: Float,
@@ -1879,6 +1888,7 @@ private fun MvSettingsCard(
     onSelectMvOrientationMode: (ScreenOrientationMode) -> Unit,
     onToggleUseCoverAsBg: (Boolean) -> Unit,
     onUpdateMvBgDimPercent: (Int) -> Unit,
+    onToggleMvCoverMotion: (Boolean) -> Unit = {},
     onToggleDynamicBackground: (Boolean) -> Unit,
     onSelectBackgroundStyle: (MvBackgroundStyle) -> Unit,
     onUpdateMvFontSizeSp: (Float) -> Unit,
@@ -2163,6 +2173,19 @@ private fun MvSettingsCard(
                 onCheckedChange = onToggleDynamicBackground,
                 testTag = "mv_setting_dynamic_bg_switch",
             )
+            if (backgroundStyle == MvBackgroundStyle.COVER_GLOW || backgroundStyle == MvBackgroundStyle.COVER_CLEAR_GLOW) {
+                HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+                MvSettingToggleRow(
+                    title = stringResource(R.string.mv_setting_cover_motion),
+                    subtitle = stringResource(R.string.mv_setting_cover_motion_desc),
+                    checked = mvCoverMotionEnabled,
+                    enabled = dynamicBackgroundEnabled,
+                    accentColor = accentColor,
+                    isDarkTheme = isDarkTheme,
+                    onCheckedChange = onToggleMvCoverMotion,
+                    testTag = "mv_setting_cover_motion_switch",
+                )
+            }
             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
             MvSettingToggleRow(
                 title = stringResource(R.string.mv_setting_follow_cover_color),

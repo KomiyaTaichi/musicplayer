@@ -122,6 +122,7 @@ class StylePreferencesRepository(private val context: Context) {
         val MV_BACKGROUND_STYLE = stringPreferencesKey("mv_background_style")
         val MV_USE_COVER_BG = booleanPreferencesKey("mv_use_cover_bg")
         val MV_BG_DIM_PERCENT = intPreferencesKey("mv_bg_dim_percent")
+        val MV_COVER_MOTION_ENABLED = booleanPreferencesKey("mv_cover_motion_enabled")
         val MV_TRACK_INFO_SCALE = floatPreferencesKey("mv_track_info_scale")
         val MV_LYRIC_EFFECT_STYLE = stringPreferencesKey("mv_lyric_effect_style")
         val MV_FOLLOW_COVER_COLOR = booleanPreferencesKey("mv_follow_cover_color")
@@ -653,6 +654,16 @@ class StylePreferencesRepository(private val context: Context) {
         context.styleDataStore.edit { prefs ->
             prefs[Keys.MV_BG_DIM_PERCENT] = percent
                 .coerceIn(MIN_MV_BG_DIM_PERCENT, MAX_MV_BG_DIM_PERCENT)
+        }
+    }
+
+    val mvCoverMotionEnabledFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.MV_COVER_MOTION_ENABLED] ?: true
+    }
+
+    suspend fun saveMvCoverMotionEnabled(enabled: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_COVER_MOTION_ENABLED] = enabled
         }
     }
 

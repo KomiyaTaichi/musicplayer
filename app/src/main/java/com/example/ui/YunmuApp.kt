@@ -143,6 +143,7 @@ fun YunmuApp(
     val mvBackgroundStyleId by viewModel.mvBackgroundStyle.collectAsStateWithLifecycle()
     val mvUseCoverAsBg by viewModel.mvUseCoverAsBg.collectAsStateWithLifecycle()
     val mvBgDimPercent by viewModel.mvBgDimPercent.collectAsStateWithLifecycle()
+    val mvCoverMotionEnabled by viewModel.mvCoverMotionEnabled.collectAsStateWithLifecycle()
     val mvFontSizeSp by viewModel.mvFontSizeSp.collectAsStateWithLifecycle()
     val mvTranslationFontSizeSp by viewModel.mvTranslationFontSizeSp.collectAsStateWithLifecycle()
     val mvFontWeight by viewModel.mvFontWeight.collectAsStateWithLifecycle()
@@ -844,6 +845,7 @@ fun YunmuApp(
                     backgroundStyle = MvBackgroundStyle.fromId(mvBackgroundStyleId),
                     useCoverAsBg = mvUseCoverAsBg,
                     mvBgDimPercent = mvBgDimPercent,
+                    mvCoverMotionEnabled = mvCoverMotionEnabled,
                     mvFontSizeSp = mvFontSizeSp,
                     mvTranslationFontSizeSp = mvTranslationFontSizeSp,
                     mvFontWeight = mvFontWeight,
@@ -885,6 +887,7 @@ fun YunmuApp(
                     onSelectBackgroundStyle = { viewModel.updateMvBackgroundStyle(it.name) },
                     onToggleUseCoverAsBg = viewModel::updateMvUseCoverAsBg,
                     onUpdateMvBgDimPercent = viewModel::updateMvBgDimPercent,
+                    onToggleMvCoverMotion = viewModel::updateMvCoverMotionEnabled,
                     onUpdateMvFontSizeSp = viewModel::updateMvFontSizeSp,
                     onUpdateMvTranslationFontSizeSp = viewModel::updateMvTranslationFontSizeSp,
                     onUpdateMvFontWeight = viewModel::updateMvFontWeight,

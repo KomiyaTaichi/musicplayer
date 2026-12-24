@@ -153,6 +153,8 @@
     <string name="mv_setting_controls_timeout_value">%1$d 秒</string>
     <string name="mv_setting_dynamic_bg">動態背景</string>
     <string name="mv_setting_dynamic_bg_desc">開啟流光舞台光束、柔波與景深微粒動畫</string>
+    <string name="mv_setting_cover_motion">封面背景緩動</string>
+    <string name="mv_setting_cover_motion_desc">開啟封面流光／清晰背景的慢速推進與微幅漂移</string>
     <string name="mv_setting_font_size">字體大小</string>
     <string name="mv_setting_font_size_value">%1$d sp</string>
     <string name="mv_setting_translation_font_size">翻譯字體大小</string>

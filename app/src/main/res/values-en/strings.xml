@@ -153,6 +153,8 @@
     <string name="mv_setting_controls_timeout_value">%1$d s</string>
     <string name="mv_setting_dynamic_bg">Dynamic background</string>
     <string name="mv_setting_dynamic_bg_desc">Enable sweeping stage beams, soft waves, and depth particles</string>
+    <string name="mv_setting_cover_motion">Cover background drift</string>
+    <string name="mv_setting_cover_motion_desc">Enable gentle slow pan and zoom for blurred and clear cover backgrounds</string>
     <string name="mv_setting_font_size">Font size</string>
     <string name="mv_setting_font_size_value">%1$d sp</string>
     <string name="mv_setting_translation_font_size">Translation font size</string>

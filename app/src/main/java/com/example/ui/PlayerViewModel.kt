@@ -355,6 +355,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = StylePreferencesRepository.DEFAULT_MV_BG_DIM_PERCENT,
     )
 
+    val mvCoverMotionEnabled: StateFlow<Boolean> = styleRepository.mvCoverMotionEnabledFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = true,
+    )
+
     val mvTrackInfoScale: StateFlow<Float> = styleRepository.mvTrackInfoScaleFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -1560,6 +1566,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateMvBgDimPercent(percent: Int) {
         viewModelScope.launch {
             styleRepository.saveMvBgDimPercent(percent)
+        }
+    }
+
+    fun updateMvCoverMotionEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            styleRepository.saveMvCoverMotionEnabled(enabled)
         }
     }
 
