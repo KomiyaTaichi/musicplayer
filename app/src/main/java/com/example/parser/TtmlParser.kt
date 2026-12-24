@@ -684,6 +684,11 @@ object TtmlParser {
             return isEligibleSingle(idx) && !isPunctuationOnly(segments[idx].text)
         }
 
+        fun isEligibleExactOrSymbol(idx: Int, allowAnyNonWs: Boolean): Boolean {
+            if (!isEligibleSingle(idx)) return false
+            return allowAnyNonWs || !isPunctuationOnly(segments[idx].text) || isSpokenSymbol(segments[idx].text)
+        }
+
         data class SingleCandidate(
             val tIdx: Int,
             val sIdx: Int,
@@ -702,13 +707,20 @@ object TtmlParser {
         fun applySinglePass(
             toleranceStartMs: Long,
             toleranceEndMs: Long?,
+            allowAnyNonWs: Boolean = false,
+            allowSpokenSymbols: Boolean = false,
         ) {
             val candidates = mutableListOf<SingleCandidate>()
             for (tIdx in tokens.indices) {
                 if (tIdx in usedTokenIndices) continue
                 val token = tokens[tIdx]
                 for (sIdx in segments.indices) {
-                    if (!isEligibleNonPunct(sIdx)) continue
+                    val eligible = when {
+                        allowAnyNonWs -> isEligibleSingle(sIdx)
+                        allowSpokenSymbols -> isEligibleExactOrSymbol(sIdx, allowAnyNonWs = false)
+                        else -> isEligibleNonPunct(sIdx)
+                    }
+                    if (!eligible) continue
                     val seg = segments[sIdx]
                     val startErr = abs(seg.startMs - token.startMs)
                     val endErr = abs(seg.endMs - token.endMs)
@@ -724,6 +736,7 @@ object TtmlParser {
             candidates.sortWith(
                 compareBy<SingleCandidate> { it.primaryError }
                     .thenBy { it.secondaryError }
+                    .thenBy { if (isPunctuationOnly(segments[it.sIdx].text)) 1 else 0 }
                     .thenBy { it.tIdx }
                     .thenBy { it.sIdx }
             )
@@ -790,19 +803,19 @@ object TtmlParser {
             }
         }
 
-        // Pass 0: strict exact single-segment match (±2ms)
-        applySinglePass(toleranceStartMs = 2L, toleranceEndMs = 2L)
+        // Pass 0: strict exact single-segment match (±2ms), including spoken symbols like ＆ -> アンド
+        applySinglePass(toleranceStartMs = 2L, toleranceEndMs = 2L, allowAnyNonWs = true)
 
         // Pass 1: strict exact multi-segment span match (±2ms)
         applySpanPass(toleranceMs = 2L)
 
-        // Pass 2: near-exact single-segment match (±25ms), sorted by minimum total error
-        applySinglePass(toleranceStartMs = 25L, toleranceEndMs = 25L)
+        // Pass 2: near-exact single-segment match (±25ms), sorted by minimum total error (allow spoken symbols)
+        applySinglePass(toleranceStartMs = 25L, toleranceEndMs = 25L, allowSpokenSymbols = true)
 
         // Pass 3: near-exact multi-segment span match (±35ms), sorted by minimum boundary error
         applySpanPass(toleranceMs = 35L)
 
-        // Pass 4: start-timestamp match (±25ms) when endMs differs slightly
+        // Pass 4: start-timestamp match (±25ms) when endMs differs slightly (exclude punctuation-only)
         applySinglePass(toleranceStartMs = 25L, toleranceEndMs = null)
 
         // Pass 5: maximum temporal overlap fallback (sorted globally by largest overlap)
@@ -878,6 +891,18 @@ object TtmlParser {
         val trimmed = text.trim()
         return trimmed.isNotEmpty() && trimmed.all { !it.isLetterOrDigit() }
     }
+
+    private fun isSpokenSymbol(text: String): Boolean {
+        val trimmed = text.trim()
+        return trimmed.isNotEmpty() && trimmed.all { it in SPOKEN_RUBY_SYMBOLS }
+    }
+
+    private val SPOKEN_RUBY_SYMBOLS = setOf(
+        '&', '＆', '%', '％', '+', '＋', '×', '÷', '=', '＝',
+        '¥', '￥', '$', '＄', '@', '＠', '#', '＃', '∞', '°',
+        '♂', '♀', '☆', '★', '♪', '♡', '♥', '々', '〆', '〇',
+        '→', '←', '↑', '↓',
+    )
 
     private fun addTrimmedRubySegment(
         outMain: MutableList<LyricSegment>,
