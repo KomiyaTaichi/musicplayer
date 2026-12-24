@@ -285,10 +285,32 @@ internal data class KaraokeClassicSlotState(
 
 internal data class KaraokeIntroCardData(
     val title: String,
+    val versionNote: String = "",
     val artist: String,
     val credits: List<String>,
     val displayEndMs: Long,
 )
+
+private val TRAILING_PAREN_VERSION_REGEX = Regex("^(.*?)\\s*(?:\\(([^()]+)\\)|（([^（）]+)）)\\s*$")
+
+/**
+ * Splits one or more trailing full-width `（…）` or half-width `(…)` parenthetical annotations
+ * from a song title so the intro card can render them cleanly as a version subtitle beneath
+ * the main title. Leaves titles untouched when no non-empty base title remains.
+ */
+internal fun splitTitleAndVersionNote(rawTitle: String): Pair<String, String> {
+    var base = rawTitle.trim()
+    val notes = ArrayDeque<String>()
+    while (base.isNotEmpty()) {
+        val match = TRAILING_PAREN_VERSION_REGEX.matchEntire(base) ?: break
+        val candidateBase = match.groupValues[1].trim()
+        val note = (match.groupValues[2].ifEmpty { match.groupValues[3] }).trim()
+        if (candidateBase.isEmpty() || note.isEmpty()) break
+        notes.addFirst(note)
+        base = candidateBase
+    }
+    return base to notes.joinToString(separator = " · ")
+}
 
 /**
  * Excludes parser-tagged credit lines and (defensively) any leading rapid burst of >= 3
@@ -316,10 +338,10 @@ internal fun filterKaraokeSingableLines(lines: List<LyricLine>): List<LyricLine>
 }
 
 private val KTV_CORE_CREDIT_PATTERNS: List<Regex> = listOf(
-    Regex("^(?:作?词|作?詞|lyrics?)\\s*[:：]", RegexOption.IGNORE_CASE),
-    Regex("^(?:作?曲|music|composed?)\\s*[:：]", RegexOption.IGNORE_CASE),
-    Regex("^(?:编曲|編曲|arranged?)\\s*[:：]", RegexOption.IGNORE_CASE),
-    Regex("^(?:制作人?|製作人?|produced?)\\s*[:：]", RegexOption.IGNORE_CASE),
+    Regex("^[^:：]{0,12}(?:作?词|作?詞|lyrics?)[^:：]{0,12}[:：]", RegexOption.IGNORE_CASE),
+    Regex("^[^:：]{0,12}(?:作?曲|music|composed?)[^:：]{0,12}[:：]", RegexOption.IGNORE_CASE),
+    Regex("^[^:：]{0,12}(?:编曲|編曲|arranged?)[^:：]{0,12}[:：]", RegexOption.IGNORE_CASE),
+    Regex("^[^:：]{0,12}(?:制作人?|製作人?|produced?)[^:：]{0,12}[:：]", RegexOption.IGNORE_CASE),
 )
 
 /**
@@ -347,9 +369,23 @@ internal fun computeKaraokeIntroCardData(
         ?.takeIf { it.contains(" - ") && !it.contains('：') && !it.contains(':') }
         ?.split(" - ", limit = 2)
 
-    val resolvedTitle = trackTitle.trim().takeIf { it.isNotEmpty() }
+    val rawTitle = trackTitle.trim().takeIf { it.isNotEmpty() }
         ?: metadataTitle?.trim()?.takeIf { it.isNotEmpty() }
         ?: parsedHeaderParts?.getOrNull(0)?.trim().orEmpty()
+    val (baseTitle, titleVersionNote) = splitTitleAndVersionNote(rawTitle)
+    val resolvedVersionNote = titleVersionNote.ifEmpty {
+        val headerTitle = parsedHeaderParts?.getOrNull(0)?.trim().orEmpty()
+        if (headerTitle.isNotEmpty()) {
+            val (headerBase, headerNote) = splitTitleAndVersionNote(headerTitle)
+            if (headerNote.isNotEmpty() && headerBase.equals(baseTitle, ignoreCase = true)) {
+                headerNote
+            } else {
+                ""
+            }
+        } else {
+            ""
+        }
+    }
     val resolvedArtist = trackArtist.trim().takeIf { it.isNotEmpty() }
         ?: metadataArtist?.trim()?.takeIf { it.isNotEmpty() }
         ?: parsedHeaderParts?.getOrNull(1)?.trim().orEmpty()
@@ -358,16 +394,17 @@ internal fun computeKaraokeIntroCardData(
     for (pattern in KTV_CORE_CREDIT_PATTERNS) {
         val match = creditLines.firstNotNullOfOrNull { line ->
             val txt = line.plainText.trim()
-            txt.takeIf { it.length in 3..36 && pattern.containsMatchIn(it) }
+            txt.takeIf { it.length in 3..56 && pattern.containsMatchIn(it) }
         }
         if (match != null && match !in coreCredits) {
             coreCredits.add(match)
         }
     }
 
-    if (resolvedTitle.isEmpty() && coreCredits.isEmpty()) return null
+    if (baseTitle.isEmpty() && coreCredits.isEmpty()) return null
     return KaraokeIntroCardData(
-        title = resolvedTitle,
+        title = baseTitle,
+        versionNote = resolvedVersionNote,
         artist = resolvedArtist,
         credits = coreCredits,
         displayEndMs = displayEndMs,
@@ -547,15 +584,7 @@ internal fun computeKaraokeClassicSlots(
     val prevIdx = lines.indexOfLast { it.endMs < adjustedPosMs }
     val nextIdx = lines.indexOfFirst { it.startMs > adjustedPosMs }
 
-    val relevantLine = when {
-        activeIdx >= 0 -> lines[activeIdx]
-        prevIdx >= 0 && (nextIdx < 0 || (lines[nextIdx].startMs - lines[prevIdx].endMs >= KTV_CLEAR_GAP_THRESHOLD_MS &&
-            lines[nextIdx].startMs - adjustedPosMs > KTV_COUNTDOWN_WINDOW_MS)) -> lines[prevIdx]
-        nextIdx >= 0 -> lines[nextIdx]
-        prevIdx >= 0 -> lines[prevIdx]
-        else -> lines.first()
-    }
-    val lineTimedMode = !relevantLine.hasWordTiming
+    val lineTimedMode = lines.none { it.hasWordTiming }
 
     // Line-timed lyrics render strictly centered
     if (lineTimedMode) {
@@ -975,12 +1004,17 @@ fun MvKaraokeClassicStage(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = if (isCompactStage) 4.dp else 20.dp),
+                                .padding(bottom = if (isCompactStage) 4.dp else 20.dp)
+                                .graphicsLayer {
+                                    alpha = if (showIntroCard) 0f else 1f
+                                },
                             verticalArrangement = Arrangement.spacedBy(if (isCompactStage) 12.dp else 22.dp),
                         ) {
                             // Slot 0: ALWAYS Left-aligned (index 0 + every countdown line + alternating even offsets)
                             KaraokeFadeSlot(
-                                targetLineIndex = slotState.topLineIndex,
+                                targetLineIndex = if (showIntroCard) -1 else slotState.topLineIndex,
+                                resetKey = lines,
+                                forceHideInstant = showIntroCard,
                                 contentAlignment = Alignment.CenterStart,
                                 modifier = Modifier.fillMaxWidth(),
                             ) { idx ->
@@ -1027,7 +1061,9 @@ fun MvKaraokeClassicStage(
 
                             // Slot 1: ALWAYS Right-aligned (never displays countdown stars)
                             KaraokeFadeSlot(
-                                targetLineIndex = slotState.bottomLineIndex,
+                                targetLineIndex = if (showIntroCard) -1 else slotState.bottomLineIndex,
+                                resetKey = lines,
+                                forceHideInstant = showIntroCard,
                                 contentAlignment = Alignment.CenterEnd,
                                 modifier = Modifier.fillMaxWidth(),
                             ) { idx ->
@@ -1114,6 +1150,7 @@ private fun KaraokeIntroCard(
 ) {
     val density = LocalDensity.current
     val titleSp = (heroFontSp * if (isCompactStage) 0.78f else 0.92f).coerceIn(24f, 64f)
+    val versionSp = (titleSp * 0.36f).coerceIn(12f, 20f)
     val artistSp = (titleSp * 0.44f).coerceIn(14f, 26f)
     val creditSp = (titleSp * 0.34f).coerceIn(12f, 20f)
     val strokeWidthPx = remember(borderWidthDp, density) {
@@ -1128,44 +1165,71 @@ private fun KaraokeIntroCard(
             .widthIn(max = 760.dp)
             .testTag("mv_karaoke_intro_card"),
     ) {
-        if (data.title.isNotEmpty()) {
-            Box(contentAlignment = Alignment.Center) {
-                if (strokeWidthPx > 0.25f) {
+        if (data.title.isNotEmpty() || data.versionNote.isNotEmpty()) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(if (isCompactStage) 2.dp else 4.dp),
+            ) {
+                if (data.title.isNotEmpty()) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (strokeWidthPx > 0.25f) {
+                            Text(
+                                text = data.title,
+                                style = TextStyle(
+                                    fontSize = titleSp.sp,
+                                    fontWeight = fontWeight,
+                                    textAlign = TextAlign.Center,
+                                    lineHeight = (titleSp * 1.18f).sp,
+                                    drawStyle = Stroke(
+                                        width = strokeWidthPx,
+                                        join = StrokeJoin.Round,
+                                        cap = StrokeCap.Round,
+                                    ),
+                                ),
+                                color = borderColor.copy(alpha = 0.94f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(
+                            text = data.title,
+                            style = TextStyle(
+                                fontSize = titleSp.sp,
+                                fontWeight = fontWeight,
+                                textAlign = TextAlign.Center,
+                                lineHeight = (titleSp * 1.18f).sp,
+                                shadow = Shadow(
+                                    color = Color.Black.copy(alpha = 0.45f),
+                                    offset = Offset(0f, 3f),
+                                    blurRadius = 10f,
+                                ),
+                            ),
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (data.versionNote.isNotEmpty()) {
                     Text(
-                        text = data.title,
+                        text = data.versionNote,
                         style = TextStyle(
-                            fontSize = titleSp.sp,
-                            fontWeight = fontWeight,
+                            fontSize = versionSp.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.4.sp,
                             textAlign = TextAlign.Center,
-                            lineHeight = (titleSp * 1.18f).sp,
-                            drawStyle = Stroke(
-                                width = strokeWidthPx,
-                                join = StrokeJoin.Round,
-                                cap = StrokeCap.Round,
+                            shadow = Shadow(
+                                color = Color.Black.copy(alpha = 0.68f),
+                                offset = Offset(0f, 1.5f),
+                                blurRadius = 6f,
                             ),
                         ),
-                        color = borderColor.copy(alpha = 0.94f),
-                        maxLines = 2,
+                        color = Color.White.copy(alpha = 0.82f),
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("mv_karaoke_intro_version_note"),
                     )
                 }
-                Text(
-                    text = data.title,
-                    style = TextStyle(
-                        fontSize = titleSp.sp,
-                        fontWeight = fontWeight,
-                        textAlign = TextAlign.Center,
-                        lineHeight = (titleSp * 1.18f).sp,
-                        shadow = Shadow(
-                            color = Color.Black.copy(alpha = 0.45f),
-                            offset = Offset(0f, 3f),
-                            blurRadius = 10f,
-                        ),
-                    ),
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
 
@@ -1233,12 +1297,19 @@ private fun KaraokeFadeSlot(
     targetLineIndex: Int,
     contentAlignment: Alignment,
     modifier: Modifier = Modifier,
+    resetKey: Any = Unit,
+    forceHideInstant: Boolean = false,
     content: @Composable (Int) -> Unit,
 ) {
-    var displayedIndex by remember { mutableIntStateOf(-1) }
-    val alphaAnim = remember { Animatable(0f) }
+    var displayedIndex by remember(resetKey) { mutableIntStateOf(-1) }
+    val alphaAnim = remember(resetKey) { Animatable(0f) }
 
-    LaunchedEffect(targetLineIndex) {
+    LaunchedEffect(targetLineIndex, resetKey, forceHideInstant) {
+        if (forceHideInstant) {
+            alphaAnim.snapTo(0f)
+            displayedIndex = -1
+            return@LaunchedEffect
+        }
         if (targetLineIndex == displayedIndex) {
             if (targetLineIndex >= 0 && alphaAnim.value < 0.999f) {
                 alphaAnim.animateTo(

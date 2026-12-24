@@ -645,9 +645,11 @@ object TtmlParser {
         val lineDurationMs = safeEndMs - beginMs
         val isOtherAgent = isOtherAgentRef(agentId, otherAgentIds)
         val rawPlainText = rubyAlignedMain.joinToString("") { it.text }.trim()
+        val isTitleBanner = rawPlainText.contains(" - ") && !rawPlainText.contains('：') && !rawPlainText.contains(':')
         val isLikelySingleSpanCredit = rubyAlignedMain.size == 1 && (
-            (isOtherAgent && (lineDurationMs <= 1_500L || looksLikeCreditText(rawPlainText))) ||
-                (lineDurationMs <= 600L && looksLikeCreditText(rawPlainText))
+            (isOtherAgent && (lineDurationMs <= 6_000L || looksLikeCreditText(rawPlainText) || isTitleBanner)) ||
+                (lineDurationMs <= 1_500L && looksLikeCreditText(rawPlainText)) ||
+                (index == 0 && lineDurationMs <= 6_000L && isTitleBanner)
             )
 
         // If a word-timed TTML line contains only a single phrase chunk spanning the line,
@@ -1448,14 +1450,26 @@ object TtmlParser {
     }
 
     private val CREDIT_SECTION_BANNER_REGEX = Regex("^[—\\-–_=*·•]{2,}.+[—\\-–_=*·•]{2,}$")
+    private val CREDIT_TIEIN_REGEX = Regex(
+        "(?:TVアニメ|アニメ「|劇場版|ドラマ「|映画「|OPテーマ|EDテーマ|オープニング|エンディング|主題歌|主题曲|" +
+            "電視劇[《「]|电视剧[《「]|電影[《「]|电影[《「]|動畫[《「]|动画[《「]|網劇[《「]|网剧[《「]|影視劇|影视剧|" +
+            "片頭曲|片头曲|片尾曲|挿入歌|插入歌|插曲|推廣曲|推广曲|概念曲|宣傳曲|宣传曲|角色曲|\\bOST\\b|" +
+            "\\(\\s*TV\\s*(?:Version|Size|Ver\\.?|Edit|版)\\s*\\)|（\\s*TV\\s*(?:Version|Size|Ver\\.?|Edit|版)\\s*）|" +
+            "\\(\\s*(?:電視劇|电视剧|電影|电影|動畫|动画|劇場|剧场)版\\s*\\)|（\\s*(?:電視劇|电视剧|電影|电影|動畫|动画|劇場|剧场)版\\s*）|" +
+            "\\(\\s*Short\\s*Ver\\.?\\s*\\)|（\\s*Short\\s*Ver\\.?\\s*）)",
+        RegexOption.IGNORE_CASE,
+    )
     private val CREDIT_LABEL_REGEX = Regex(
-        "^(?:词|作词|詞|作詞|曲|作曲|编曲|編曲|制作人?|製作人?|总监制|總監製|监制|監製|出品人?|混音室?|录音室?|錄音室?|母带|母帶|和声|和聲|" +
-            "吉他|贝斯|貝斯|鼓|弦乐|弦樂|钢琴|鋼琴|键盘|鍵盤|总导演|總導演|导演|導演|制片|製片|摄影指导|攝影指導|平面摄影师?|平面攝影師?|摄影|攝影|" +
-            "剪辑|剪輯|调色|調色|合成|灯光师?|燈光師?|道具师?|道具師?|妆发|妝髮|服装|服裝|造型|宣传|宣傳|总策划|總策劃|项目策划|項目策劃|策划|策劃|" +
+        "^(?:(?:作?词|作?詞|訳詞|譯詞|作?曲|编曲|編曲|制作人?|製作人?|歌|唄|主唱|演唱|演奏|监制|監製|監督|監修|混音|混音工程|混音师|混音師|录音|錄音|録音|录音师|錄音師|母带|母帶|和声|和聲|合声|合聲|合唱编写|合唱編寫|譯|訳|翻譯|翻訳)" +
+            "(?:[・/／＆&+＋、,]?(?:作?词|作?詞|訳詞|譯詞|作?曲|编曲|編曲|制作人?|製作人?|歌|唄|主唱|演唱|演奏|监制|監製|監督|監修|混音|混音工程|混音师|混音師|录音|錄音|録音|录音师|錄音師|母带|母帶|和声|和聲|合声|合聲|合唱编写|合唱編寫|譯|訳|翻譯|翻訳))*" +
+            "|总监制|總監製|総監督|出品人?|混音室?|录音室?|錄音室?|録音スタジオ|" +
+            "吉他|贝斯|貝斯|鼓|弦乐|弦樂|钢琴|鋼琴|键盘|鍵盤|总导演|總導演|导演|導演|制片|製片|摄影指导|攝影指導|平面摄影师?|平面攝影師?|摄影|攝影|撮影|" +
+            "剪辑|剪輯|編集|调色|調色|合成|灯光师?|燈光師?|照明|道具师?|道具師?|妆发|妝髮|服装|服裝|衣装|造型|宣传|宣傳|宣伝|" +
+            "总策划|總策劃|项目策划|項目策劃|策划|策劃|企画|" +
             "制作统筹|製作統籌|视觉统筹|視覺統籌|项目总统筹|項目總統籌|项目/艺人统筹|項目/藝人統籌|项目/艺人协力|項目/藝人協力|统筹|統籌|" +
-            "音乐发行|音樂發行|发行|發行|特别鸣谢|特別鳴謝|鸣谢|鳴謝|音乐版权顾问|音樂版權顧問|版权|版權|创意顾问|創意顧問|翻译|翻譯|" +
+            "音乐发行|音樂發行|发行|發行|发售|発賣|特别鸣谢|特別鳴謝|鸣谢|鳴謝|音乐版权顾问|音樂版權顧問|版权|版權|创意顾问|創意顧問|翻译|翻譯|翻訳|" +
             "音乐总监|音樂總監|制作总监|製作總監|首席运营官|首席運營官|策略行销|策略行銷|平面设计|平面設計|海报设计团队|海報設計團隊|" +
-            "宣传物料及黑胶设计|宣傳物料及黑膠設計|花絮拍摄|花絮拍攝|制作协力|製作協力|助理|执行|執行|媒介|承制|承製|工作室|平台|" +
+            "宣传物料及黑胶设计|宣傳物料及黑膠設計|花絮拍摄|花絮拍攝|制作协力|製作協力|制作進行|製作進行|助理|执行|執行|媒介|承制|承製|工作室|平台|" +
             "op|sp|lyrics?|composed?|arranged?|produced?|mixed?|mastered?|vocals?|recording|studio|publisher|title|artist|credits?)" +
             "\\s*[:：]",
         RegexOption.IGNORE_CASE,
@@ -1469,6 +1483,7 @@ object TtmlParser {
         val text = raw.trim()
         if (text.isEmpty()) return false
         if (CREDIT_SECTION_BANNER_REGEX.matches(text)) return true
+        if (CREDIT_TIEIN_REGEX.containsMatchIn(text)) return true
         if (CREDIT_LABEL_REGEX.containsMatchIn(text)) return true
         if (CREDIT_PLATFORM_REGEX.containsMatchIn(text)) return true
         val colonIdx = text.indexOfAny(charArrayOf('：', ':'))
@@ -1481,65 +1496,151 @@ object TtmlParser {
         return false
     }
 
+    private fun toCreditLine(line: LyricLine): LyricLine {
+        val collapsedSegments = if (line.segments.size > 1 && line.segments.all { !it.hasRuby }) {
+            listOf(
+                LyricSegment(
+                    text = line.plainText,
+                    startMs = line.startMs,
+                    endMs = line.endMs,
+                ),
+            )
+        } else {
+            line.segments
+        }
+        return line.copy(
+            segments = collapsedSegments,
+            isCredit = true,
+            isWordTimed = if (collapsedSegments.size <= 1) false else line.isWordTimed,
+        )
+    }
+
     /**
-     * Marks a contiguous leading block of metadata/credit lines (e.g. AMLL/QQ/Apple Music `v2`
-     * `type="other"` rapid-fire credits before the first singing line) with `isCredit = true`.
-     * All lines remain in `document.lines` for regular scrolling lyrics, while Karaoke mode
-     * skips them cleanly and shows a classic KTV intro title card instead.
+     * Marks metadata/credit lines with `isCredit = true`:
+     * 1. Leading intro credit blocks (rapid-fire AMLL credits, multi-second `v2` credits like
+     *    DYNAMITE, or short credits tightly before singing like Be Somewhere TV Version).
+     * 2. Mid-song `ttm:agent` (`type="other"`) credit runs containing explicit credit labels or
+     *    rapid metadata lines so they never disrupt Karaoke dual-slot playback or duet alignment.
+     * All lines remain in `document.lines` for regular scrolling lyrics.
      */
     internal fun markLeadingCreditLines(
         lines: List<LyricLine>,
         otherAgentIds: Set<String>,
     ): List<LyricLine> {
         if (lines.size < 2) return lines
+        val creditFlags = BooleanArray(lines.size)
+
+        // Pass 1: Leading intro credit block
+        // Allow up to 2 short leading untagged title/tie-in header lines if an explicit credit run
+        // (e.g. 作詞：/作曲：/編曲：/歌：/唄：) immediately follows them.
+        var scanStart = 0
+        val maxLeadCheck = minOf(2, lines.lastIndex)
+        var firstExplicitCreditIdx = -1
+        for (i in 0 until lines.lastIndex) {
+            if (i > maxLeadCheck) break
+            val line = lines[i]
+            val text = line.plainText.trim()
+            val isExplicitCredit = CREDIT_LABEL_REGEX.containsMatchIn(text) ||
+                CREDIT_TIEIN_REGEX.containsMatchIn(text) ||
+                CREDIT_SECTION_BANNER_REGEX.matches(text) ||
+                isOtherAgentRef(line.agentId, otherAgentIds)
+            if (isExplicitCredit) {
+                firstExplicitCreditIdx = i
+                break
+            }
+        }
+        if (firstExplicitCreditIdx in 1..maxLeadCheck) {
+            val leadingHeadersLookValid = (0 until firstExplicitCreditIdx).all { hIdx ->
+                val h = lines[hIdx]
+                h.durationMs <= 2_500L && h.segments.all { !it.hasRuby }
+            }
+            if (leadingHeadersLookValid) {
+                scanStart = firstExplicitCreditIdx
+            }
+        }
 
         var prefixEnd = -1
-        for (i in 0 until lines.lastIndex) {
+        for (i in scanStart until lines.lastIndex) {
             val line = lines[i]
             val isOther = isOtherAgentRef(line.agentId, otherAgentIds)
             val textLooksCredit = looksLikeCreditText(line.plainText)
             val isRapidLine = line.durationMs <= 600L
-            val isFirstTitleBanner = i == 0 && line.durationMs <= 1_200L && line.plainText.contains(" - ")
+            val isFirstTitleBanner = i == 0 && line.durationMs <= 6_000L && line.plainText.contains(" - ")
             val isCandidate = when {
-                isOther && (line.durationMs <= 1_500L || textLooksCredit || isFirstTitleBanner) -> true
-                textLooksCredit && line.durationMs <= 1_500L -> true
-                isRapidLine && (textLooksCredit || isFirstTitleBanner || (i > 0 && prefixEnd == i - 1)) -> true
+                isOther && (line.durationMs <= 6_000L || textLooksCredit || isFirstTitleBanner) -> true
+                textLooksCredit && line.durationMs <= 3_500L -> true
+                isFirstTitleBanner -> true
+                isRapidLine && (textLooksCredit || (i > 0 && prefixEnd == i - 1)) -> true
                 else -> false
             }
             if (!isCandidate) break
             prefixEnd = i
         }
 
-        if (prefixEnd < 0 || prefixEnd >= lines.lastIndex) return lines
+        if (prefixEnd >= 0 && prefixEnd < lines.lastIndex) {
+            val effectiveStart = if (scanStart > 0 && prefixEnd >= scanStart) 0 else scanStart
+            val prefix = lines.subList(effectiveStart, prefixEnd + 1)
+            val maxPrefixEndMs = prefix.maxOf { it.endMs }
+            val firstRealLine = lines[prefixEnd + 1]
+            val gapAfterPrefixMs = firstRealLine.startMs - maxPrefixEndMs
+            val avgDurationMs = prefix.map { it.durationMs }.average()
+            val allOtherAgent = otherAgentIds.isNotEmpty() &&
+                prefix.all { isOtherAgentRef(it.agentId, otherAgentIds) } &&
+                !isOtherAgentRef(firstRealLine.agentId, otherAgentIds)
+            val hasStrongCreditText = prefix.count { looksLikeCreditText(it.plainText) } >= maxOf(1, prefix.size / 3)
+            val explicitLabelCount = prefix.count { CREDIT_LABEL_REGEX.containsMatchIn(it.plainText.trim()) }
 
-        val prefix = lines.subList(0, prefixEnd + 1)
-        val maxPrefixEndMs = prefix.maxOf { it.endMs }
-        val firstRealLine = lines[prefixEnd + 1]
-        val gapAfterPrefixMs = firstRealLine.startMs - maxPrefixEndMs
-        val avgDurationMs = prefix.map { it.durationMs }.average()
-        val allOtherAgent = otherAgentIds.isNotEmpty() &&
-            prefix.all { isOtherAgentRef(it.agentId, otherAgentIds) } &&
-            !isOtherAgentRef(firstRealLine.agentId, otherAgentIds)
-        val hasStrongCreditText = prefix.count { looksLikeCreditText(it.plainText) } >= maxOf(1, prefix.size / 3)
+            val hasTitleBannerPlusLabel = prefix.size >= 2 &&
+                explicitLabelCount >= 1 &&
+                prefix[0].plainText.contains(" - ") &&
+                prefix.all { it.durationMs <= 2_500L }
 
-        val confirmed = when {
-            prefix.size >= 3 && avgDurationMs <= 600.0 && (hasStrongCreditText || allOtherAgent || gapAfterPrefixMs >= 1_000L) -> true
-            prefix.size >= 2 && gapAfterPrefixMs >= 1_500L && (allOtherAgent || hasStrongCreditText) -> true
-            allOtherAgent && gapAfterPrefixMs >= 2_000L -> true
-            prefix.size == 1 && looksLikeCreditText(prefix[0].plainText) && gapAfterPrefixMs >= 2_500L -> true
-            else -> false
-        }
-        if (!confirmed) return lines
-
-        return lines.mapIndexed { idx, line ->
-            if (idx <= prefixEnd) {
-                line.copy(
-                    isCredit = true,
-                    isWordTimed = if (line.segments.size <= 1) false else line.isWordTimed,
-                )
-            } else {
-                line
+            val confirmed = when {
+                prefix.size >= 3 && avgDurationMs <= 600.0 && (hasStrongCreditText || allOtherAgent || gapAfterPrefixMs >= 1_000L) -> true
+                prefix.size >= 2 && gapAfterPrefixMs >= 1_500L && (allOtherAgent || hasStrongCreditText) -> true
+                prefix.size >= 2 && allOtherAgent && hasStrongCreditText -> true
+                prefix.size >= 2 && explicitLabelCount >= 2 -> true
+                hasTitleBannerPlusLabel -> true
+                allOtherAgent && gapAfterPrefixMs >= 2_000L -> true
+                prefix.size == 1 && looksLikeCreditText(prefix[0].plainText) && gapAfterPrefixMs >= 2_500L -> true
+                else -> false
             }
+            if (confirmed) {
+                for (idx in effectiveStart..prefixEnd) {
+                    creditFlags[idx] = true
+                }
+            }
+        }
+
+        // Pass 2: Mid-song/outro runs belonging explicitly to type="other" agents with credit text
+        if (otherAgentIds.isNotEmpty()) {
+            var i = 0
+            while (i < lines.size) {
+                if (creditFlags[i] || !isOtherAgentRef(lines[i].agentId, otherAgentIds)) {
+                    i++
+                    continue
+                }
+                val runStart = i
+                while (i < lines.size && !creditFlags[i] && isOtherAgentRef(lines[i].agentId, otherAgentIds)) {
+                    i++
+                }
+                val runEnd = i - 1
+                val run = lines.subList(runStart, runEnd + 1)
+                val allCreditLike = run.all { looksLikeCreditText(it.plainText) || CREDIT_SECTION_BANNER_REGEX.matches(it.plainText.trim()) }
+                val hasExplicitCreditLabel = run.any { CREDIT_LABEL_REGEX.containsMatchIn(it.plainText.trim()) || CREDIT_SECTION_BANNER_REGEX.matches(it.plainText.trim()) }
+                val isShortCreditRun = run.size >= 2 && run.map { it.durationMs }.average() <= 1_000.0 && hasExplicitCreditLabel
+                val leavesSingableLine = lines.indices.any { idx -> !creditFlags[idx] && idx !in runStart..runEnd }
+                if (leavesSingableLine && (allCreditLike && hasExplicitCreditLabel || isShortCreditRun)) {
+                    for (idx in runStart..runEnd) {
+                        creditFlags[idx] = true
+                    }
+                }
+            }
+        }
+
+        if (creditFlags.none { it }) return lines
+        return lines.mapIndexed { idx, line ->
+            if (creditFlags[idx]) toCreditLine(line) else line
         }
     }
 

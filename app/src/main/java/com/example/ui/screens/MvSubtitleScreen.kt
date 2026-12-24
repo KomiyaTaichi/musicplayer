@@ -687,44 +687,46 @@ fun MvSubtitleScreen(
             )
         }
         if (isKaraokeSelected && document != null && document.lines.isNotEmpty() && hasWordTimedLyrics) {
-            MvKaraokeClassicStage(
-                document = document,
-                positionMsFlow = positionMsFlow,
-                lyricOffsetMs = lyricOffsetMs,
-                showRuby = showRuby,
-                showTranslation = showTranslation,
-                showAgentLabel = showAgentLabel,
-                karaokeFontSizeSp = karaokeFontSizeSp,
-                karaokeTranslationFontSizeSp = karaokeTranslationFontSizeSp,
-                karaokeRubyFontSizeSp = karaokeRubyFontSizeSp,
-                karaokeFontWeight = karaokeFontWeight,
-                karaokeBorderWidthDp = karaokeBorderWidthDp,
-                karaokeSungBorderColorArgb = karaokeSungBorderColorArgb,
-                karaokeUnsungBorderColorArgb = karaokeUnsungBorderColorArgb,
-                karaokeRubySpacingDp = karaokeRubySpacingDp,
-                karaokeRubyPosition = karaokeRubyPosition,
-                karaokeColorSource = karaokeColorSource,
-                karaokeCustomColorArgb = karaokeCustomColorArgb,
-                karaokeOverflowMode = karaokeOverflowMode,
-                karaokeCountdownStyle = karaokeCountdownStyle,
-                karaokeCountdownScale = karaokeCountdownScale,
-                karaokeCountdownBorderWidthDp = karaokeCountdownBorderWidthDp,
-                karaokeCountdownColorSource = karaokeCountdownColorSource,
-                karaokeCountdownCustomColorArgb = karaokeCountdownCustomColorArgb,
-                sweepBlurDp = mvSweepBlurDp,
-                sweepFeatherDp = mvSweepFeatherDp,
-                globalMonetEnabled = globalMonetEnabled,
-                globalMonetSource = globalMonetSource,
-                palette = effectivePalette,
-                controlsVisible = controlsVisible,
-                isPlaying = isPlaying,
-                trackTitle = track.title,
-                trackArtist = track.artist,
-                lineTimedFallback = { defaultStageContent(true) },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.displayCutout),
-            )
+            key(track.id) {
+                MvKaraokeClassicStage(
+                    document = document,
+                    positionMsFlow = positionMsFlow,
+                    lyricOffsetMs = lyricOffsetMs,
+                    showRuby = showRuby,
+                    showTranslation = showTranslation,
+                    showAgentLabel = showAgentLabel,
+                    karaokeFontSizeSp = karaokeFontSizeSp,
+                    karaokeTranslationFontSizeSp = karaokeTranslationFontSizeSp,
+                    karaokeRubyFontSizeSp = karaokeRubyFontSizeSp,
+                    karaokeFontWeight = karaokeFontWeight,
+                    karaokeBorderWidthDp = karaokeBorderWidthDp,
+                    karaokeSungBorderColorArgb = karaokeSungBorderColorArgb,
+                    karaokeUnsungBorderColorArgb = karaokeUnsungBorderColorArgb,
+                    karaokeRubySpacingDp = karaokeRubySpacingDp,
+                    karaokeRubyPosition = karaokeRubyPosition,
+                    karaokeColorSource = karaokeColorSource,
+                    karaokeCustomColorArgb = karaokeCustomColorArgb,
+                    karaokeOverflowMode = karaokeOverflowMode,
+                    karaokeCountdownStyle = karaokeCountdownStyle,
+                    karaokeCountdownScale = karaokeCountdownScale,
+                    karaokeCountdownBorderWidthDp = karaokeCountdownBorderWidthDp,
+                    karaokeCountdownColorSource = karaokeCountdownColorSource,
+                    karaokeCountdownCustomColorArgb = karaokeCountdownCustomColorArgb,
+                    sweepBlurDp = mvSweepBlurDp,
+                    sweepFeatherDp = mvSweepFeatherDp,
+                    globalMonetEnabled = globalMonetEnabled,
+                    globalMonetSource = globalMonetSource,
+                    palette = effectivePalette,
+                    controlsVisible = controlsVisible,
+                    isPlaying = isPlaying,
+                    trackTitle = track.title,
+                    trackArtist = track.artist,
+                    lineTimedFallback = { defaultStageContent(true) },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.displayCutout),
+                )
+            }
         } else {
             defaultStageContent(isKaraokeSelected)
         }

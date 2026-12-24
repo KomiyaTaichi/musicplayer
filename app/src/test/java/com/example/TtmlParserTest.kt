@@ -749,4 +749,284 @@ class TtmlParserTest {
         assertTrue(!doc.hasMultipleSoloArtists)
         assertEquals("v1", doc.metadata.primaryAgentId)
     }
+
+    @Test
+    fun parseDynamiteMultiSecondIntroCredits_marksAllFourAsCreditsWithoutFlipFlopping() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name type="full">倉木麻衣</ttm:name></ttm:agent>
+                  <ttm:agent type="other" xml:id="v2"/>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:00.272" end="1:39.395">
+                  <p begin="0:00.272" end="0:02.290" itunes:key="L1" ttm:agent="v2"><span begin="0:00.272" end="0:02.290">DYNAMITE - 倉木麻衣</span></p>
+                  <p begin="0:02.290" end="0:04.248" itunes:key="L2" ttm:agent="v2"><span begin="0:02.290" end="0:04.248">作词：倉木麻衣</span></p>
+                  <p begin="0:04.248" end="0:06.077" itunes:key="L3" ttm:agent="v2"><span begin="0:04.248" end="0:06.077">作曲：Tesung Kim・Coach&amp;Sendo・Katerina Bramley</span></p>
+                  <p begin="0:06.077" end="0:07.975" itunes:key="L4" ttm:agent="v2"><span begin="0:06.077" end="0:07.975">编曲：Coach&amp;Sendo</span></p>
+                  <p begin="0:15.691" end="0:20.689" itunes:key="L5" ttm:agent="v1"><span begin="0:15.691" end="0:16.119">感</span><span begin="0:16.119" end="0:16.920">情</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+        assertEquals(5, doc.lines.size)
+
+        // All 4 multi-second v2 credit lines MUST be marked isCredit=true and un-split
+        val credits = doc.lines.subList(0, 4)
+        assertTrue("Expected all L1..L4 marked as credits: ${credits.map { it.plainText to it.isCredit }}", credits.all { it.isCredit })
+        assertTrue(credits.all { !it.hasWordTiming })
+        assertTrue(credits.all { it.segments.size == 1 })
+
+        // First real lyric line remains word-timed and left-aligned
+        val firstLyric = doc.lines[4]
+        assertTrue(!firstLyric.isCredit)
+        assertTrue(firstLyric.hasWordTiming)
+        assertTrue(!firstLyric.isRightAligned)
+        assertTrue(!doc.hasMultipleSoloArtists)
+    }
+
+    @Test
+    fun parseBeSomewhereAndMidSongCredits_marksCreditsWithoutBreakingSingableLines() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name type="full">Buzy</ttm:name></ttm:agent>
+                  <ttm:agent type="other" xml:id="v2"/>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:00.000" end="1:24.310">
+                  <p begin="0:00.000" end="0:00.340" itunes:key="L1" ttm:agent="v2"><span begin="0:00.000" end="0:00.085">Be</span> <span begin="0:00.085" end="0:00.170">Somewhere(</span> <span begin="0:00.170" end="0:00.255">TV</span> <span begin="0:00.255" end="0:00.340">Version)</span></p>
+                  <p begin="0:00.340" end="0:00.748" itunes:key="L2" ttm:agent="v2"><span begin="0:00.340" end="0:00.748">作詞：新藤晴一</span></p>
+                  <p begin="0:00.748" end="0:01.169" itunes:key="L3" ttm:agent="v2"><span begin="0:00.748" end="0:01.169">作曲・編曲：本間昭光</span></p>
+                  <p begin="0:01.169" end="0:01.573" itunes:key="L4" ttm:agent="v2"><span begin="0:01.169" end="0:01.573">歌：Buzy</span></p>
+                  <p begin="0:02.470" end="0:05.040" itunes:key="L5" ttm:agent="v1"><span begin="0:02.470" end="0:03.270">Answer</span> <span begin="0:03.270" end="0:03.620">Must</span> <span begin="0:03.620" end="0:04.020">Be</span> <span begin="0:04.020" end="0:05.040">Somewhere</span></p>
+                  <p begin="0:17.500" end="0:18.200" itunes:key="LM1" ttm:agent="v2"><span begin="0:17.500" end="0:18.200">作詞：新藤晴一</span></p>
+                  <p begin="0:18.200" end="0:18.900" itunes:key="LM2" ttm:agent="v2"><span begin="0:18.200" end="0:18.900">作曲・編曲：本間昭光</span></p>
+                  <p begin="0:22.520" end="0:28.490" itunes:key="L8" ttm:agent="v1"><span begin="0:22.520" end="0:22.800">身</span><span begin="0:22.800" end="0:23.160">動</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+        assertEquals(8, doc.lines.size)
+
+        // Intro L1..L4 and mid-song LM1..LM2 are ALL marked isCredit=true and collapsed to single segment
+        val creditIndices = listOf(0, 1, 2, 3, 5, 6)
+        creditIndices.forEach { idx ->
+            assertTrue("Expected line $idx (${doc.lines[idx].plainText}) to be credit", doc.lines[idx].isCredit)
+            assertTrue("Expected line $idx to not be word-timed", !doc.lines[idx].hasWordTiming)
+            assertEquals(1, doc.lines[idx].segments.size)
+        }
+
+        // Sung lines L5 and L8 remain untouched, word-timed, and single-artist aligned
+        assertTrue(!doc.lines[4].isCredit)
+        assertTrue(doc.lines[4].hasWordTiming)
+        assertTrue(!doc.lines[7].isCredit)
+        assertTrue(doc.lines[7].hasWordTiming)
+        assertTrue(!doc.hasMultipleSoloArtists)
+    }
+
+    @Test
+    fun parseFormosaTraditionalChineseIntroCredits_allMarkedWithoutFlash() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"/>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:00.343" end="9:12.020">
+                  <p begin="0:00.343" end="0:01.254" itunes:key="L1" ttm:agent="v1"><span begin="0:00.343" end="0:01.254">天也不懂情 - FORMOSA</span></p>
+                  <p begin="0:01.254" end="0:01.860" itunes:key="L2" ttm:agent="v1"><span begin="0:01.254" end="0:01.860">作詞：陳自為</span></p>
+                  <p begin="0:01.860" end="0:02.692" itunes:key="L3" ttm:agent="v1"><span begin="0:01.860" end="0:02.692">作曲：左宏元</span></p>
+                  <p begin="0:02.692" end="0:03.505" itunes:key="L4" ttm:agent="v1"><span begin="0:02.692" end="0:03.505">編曲：尤景仰</span></p>
+                  <p begin="0:03.505" end="0:04.313" itunes:key="L5" ttm:agent="v1"><span begin="0:03.505" end="0:04.313">製作人：左宏元</span></p>
+                  <p begin="0:04.313" end="0:04.517" itunes:key="L6" ttm:agent="v1"><span begin="0:04.313" end="0:04.517">合唱編寫：林美璊</span></p>
+                  <p begin="0:04.517" end="0:04.855" itunes:key="L7" ttm:agent="v1"><span begin="0:04.517" end="0:04.855">合聲：林美璊/謝文德</span></p>
+                  <p begin="0:04.855" end="0:05.063" itunes:key="L8" ttm:agent="v1"><span begin="0:04.855" end="0:05.063">吉他：倪方來</span></p>
+                  <p begin="0:05.063" end="0:05.270" itunes:key="L9" ttm:agent="v1"><span begin="0:05.063" end="0:05.270">笛·把烏：劉松輝</span></p>
+                  <p begin="0:05.270" end="0:05.493" itunes:key="L10" ttm:agent="v1"><span begin="0:05.270" end="0:05.493">錄音師：謝信耀/劉芳志</span></p>
+                  <p begin="0:05.493" end="0:05.830" itunes:key="L11" ttm:agent="v1"><span begin="0:05.493" end="0:05.830">混音工程：黃金河/郭遠洲</span></p>
+                  <p begin="0:05.830" end="0:06.034" itunes:key="L12" ttm:agent="v1"><span begin="0:05.830" end="0:06.034">錄音室：雅絃錄音室</span></p>
+                  <p begin="0:19.070" end="0:25.140" itunes:key="L13" ttm:agent="v1"><span begin="0:19.070" end="0:19.370">雲</span><span begin="0:19.370" end="0:20.230">淡</span><span begin="0:20.230" end="0:20.540">風</span><span begin="0:20.540" end="0:21.350">清</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+        assertEquals(13, doc.lines.size)
+
+        // All 12 Traditional Chinese intro credit lines (even tagged v1 person!) are marked isCredit=true and NOT word-split
+        val credits = doc.lines.subList(0, 12)
+        assertTrue("Expected all L1..L12 marked as credits: ${credits.map { it.plainText to it.isCredit }}", credits.all { it.isCredit })
+        assertTrue(credits.all { !it.hasWordTiming })
+        assertTrue(credits.all { it.segments.size == 1 })
+
+        // First real lyric line remains word-timed
+        assertTrue(!doc.lines[12].isCredit)
+        assertTrue(doc.lines[12].hasWordTiming)
+        assertTrue(!doc.hasMultipleSoloArtists)
+    }
+
+    @Test
+    fun parseJapaneseAnimeIntroAndUtaCredit_marksAllAsCredits() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"/>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:00.001" end="1:18.490">
+                  <p begin="0:00.001" end="0:00.626" itunes:key="L1" ttm:agent="v1"><span begin="0:00.001" end="0:00.626">流れ星☆キラリ (TV Version)</span></p>
+                  <p begin="0:00.626" end="0:01.446" itunes:key="L2" ttm:agent="v1"><span begin="0:00.626" end="0:01.446">TVアニメ「HUNTER×HUNTER」EDテーマ</span></p>
+                  <p begin="0:01.446" end="0:02.345" itunes:key="L3" ttm:agent="v1"><span begin="0:01.446" end="0:02.345">作詞：北川悠仁 &amp; 岩沢厚治</span></p>
+                  <p begin="0:02.345" end="0:03.260" itunes:key="L4" ttm:agent="v1"><span begin="0:02.345" end="0:03.260">作曲：北川悠仁</span></p>
+                  <p begin="0:03.260" end="0:03.961" itunes:key="L5" ttm:agent="v1"><span begin="0:03.260" end="0:03.961">編曲：前山田健一 &amp; ゆず</span></p>
+                  <p begin="0:03.961" end="0:04.561" itunes:key="L6" ttm:agent="v1"><span begin="0:03.961" end="0:04.561">唄：ゆず</span></p>
+                  <p begin="0:11.760" end="0:22.940" itunes:key="L7" ttm:agent="v1"><span begin="0:11.760" end="0:12.310">空</span><span begin="0:12.310" end="0:12.950">に</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+        assertEquals(7, doc.lines.size)
+
+        val credits = doc.lines.subList(0, 6)
+        assertTrue("Expected all L1..L6 marked as credits: ${credits.map { it.plainText to it.isCredit }}", credits.all { it.isCredit })
+        assertTrue(credits.all { !it.hasWordTiming })
+        assertTrue(credits.all { it.segments.size == 1 })
+
+        assertTrue(!doc.lines[6].isCredit)
+        assertTrue(doc.lines[6].hasWordTiming)
+        assertTrue(!doc.hasMultipleSoloArtists)
+    }
+
+    @Test
+    fun parseTightGapIntroCredits_diaozhuoMarksCreditsAndKeepsFirstLyric() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name type="full">杜婧荧</ttm:name></ttm:agent>
+                  <ttm:agent type="other" xml:id="v2"/>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:00.456" end="0:11.931">
+                  <p begin="0:00.456" end="0:00.962" itunes:key="L1" ttm:agent="v2"><span begin="0:00.456" end="0:00.962">雕琢 - 杜婧荧</span></p>
+                  <p begin="0:00.962" end="0:01.764" itunes:key="L2" ttm:agent="v2"><span begin="0:00.962" end="0:01.764">词：刘昭</span></p>
+                  <p begin="0:01.764" end="0:02.578" itunes:key="L3" ttm:agent="v2"><span begin="0:01.764" end="0:02.578">曲：钱琦</span></p>
+                  <p begin="0:03.889" end="0:05.086" itunes:key="L4" ttm:agent="v1"><span begin="0:03.889" end="0:04.124">岁</span><span begin="0:04.124" end="0:04.459">月</span><span begin="0:04.459" end="0:04.671">辽</span><span begin="0:04.671" end="0:05.086">阔</span></p>
+                  <p begin="0:05.086" end="0:08.982" itunes:key="L5" ttm:agent="v1"><span begin="0:05.086" end="0:05.917">漫</span><span begin="0:05.917" end="0:08.982">天</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+        assertEquals(5, doc.lines.size)
+
+        val credits = doc.lines.subList(0, 3)
+        assertTrue("Expected L1..L3 marked as credits: ${credits.map { it.plainText to it.isCredit }}", credits.all { it.isCredit })
+        assertTrue(credits.all { !it.hasWordTiming })
+        assertTrue(credits.all { it.segments.size == 1 })
+
+        assertTrue(!doc.lines[3].isCredit)
+        assertEquals(3_889L, doc.lines[3].startMs)
+        assertTrue(doc.lines[3].hasWordTiming)
+        assertTrue(!doc.hasMultipleSoloArtists)
+    }
+
+    @Test
+    fun parseDuetTieInIntro_chuanyueMarksCreditsAndPreservesDuet() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name type="full">张萌</ttm:name></ttm:agent>
+                  <ttm:agent type="person" xml:id="v2"><ttm:name type="full">王海祥</ttm:name></ttm:agent>
+                  <ttm:agent type="other" xml:id="v99"/>
+                  <ttm:agent type="group" xml:id="v1000"><ttm:name type="full">张萌</ttm:name><ttm:name type="full">王海祥</ttm:name></ttm:agent>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:00.343" end="0:36.130">
+                  <p begin="0:00.343" end="0:01.971" itunes:key="L1" ttm:agent="v99"><span begin="0:00.343" end="0:00.667">穿越</span> <span begin="0:00.667" end="0:00.829">(TV</span><span begin="0:00.829" end="0:00.991">版)</span> <span begin="0:00.991" end="0:01.153">-</span> <span begin="0:01.153" end="0:01.315">张</span><span begin="0:01.315" end="0:01.971">萌/王海祥</span></p>
+                  <p begin="0:01.971" end="0:03.289" itunes:key="L2" ttm:agent="v99"><span begin="0:01.971" end="0:03.289">电视剧《神话》片头曲</span></p>
+                  <p begin="0:03.289" end="0:04.303" itunes:key="L3" ttm:agent="v99"><span begin="0:03.289" end="0:04.303">作词：严丹丹</span></p>
+                  <p begin="0:04.303" end="0:05.317" itunes:key="L4" ttm:agent="v99"><span begin="0:04.303" end="0:05.317">作曲：刘佳/严丹丹</span></p>
+                  <p begin="0:16.300" end="0:17.770" itunes:key="L5" ttm:agent="v1"><span begin="0:16.300" end="0:16.810">前</span><span begin="0:16.810" end="0:17.770">世</span></p>
+                  <p begin="0:24.010" end="0:25.480" itunes:key="L9" ttm:agent="v2"><span begin="0:24.010" end="0:24.550">为</span><span begin="0:24.550" end="0:25.480">你</span></p>
+                  <p begin="0:33.470" end="0:36.130" itunes:key="L14" ttm:agent="v1000"><span begin="0:33.470" end="0:33.620">纠</span><span begin="0:33.620" end="0:36.130">缠</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+        assertEquals(7, doc.lines.size)
+
+        val credits = doc.lines.subList(0, 4)
+        assertTrue("Expected L1..L4 marked as credits: ${credits.map { it.plainText to it.isCredit }}", credits.all { it.isCredit })
+        assertTrue(credits.all { !it.hasWordTiming })
+        assertTrue(credits.all { it.segments.size == 1 })
+        assertEquals("穿越 (TV版) - 张萌/王海祥", credits[0].plainText)
+        assertTrue(TtmlParser.looksLikeCreditText("穿越 (TV版) - 张萌/王海祥"))
+        assertTrue(TtmlParser.looksLikeCreditText("电视剧《神话》片头曲"))
+
+        assertTrue(!doc.lines[4].isCredit)
+        assertTrue(doc.lines[4].hasWordTiming)
+        assertTrue(doc.hasMultipleSoloArtists)
+        assertTrue(!doc.lines[4].isRightAligned)
+        assertTrue(doc.lines[5].isRightAligned)
+        assertTrue(doc.lines[6].isCentered)
+    }
 }

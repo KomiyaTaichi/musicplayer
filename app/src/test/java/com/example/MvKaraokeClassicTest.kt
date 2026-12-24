@@ -26,6 +26,7 @@ import com.example.ui.components.computeKaraokeWidthFitScale
 import com.example.ui.components.computeSweepBrushStops
 import com.example.ui.components.filterKaraokeSingableLines
 import com.example.ui.components.isPureClipSweep
+import com.example.ui.components.splitTitleAndVersionNote
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -601,6 +602,109 @@ class MvKaraokeClassicTest {
         val defensiveFiltered = filterKaraokeSingableLines(untaggedBurst)
         assertEquals(1, defensiveFiltered.size)
         assertEquals(3, defensiveFiltered[0].index)
+    }
+
+    @Test
+    fun mixedLines_neverFlipFlopKaraokeMode_andComposerCreditFits() {
+        val mixed = listOf(
+            wordTimedLine(0, 272L, 2_290L, text = "DYNAMITE - 倉木麻衣"),
+            lineTimedLine(1, 2_290L, 4_248L, text = "作词：倉木麻衣"),
+            lineTimedLine(2, 4_248L, 6_077L, text = "作曲：Tesung Kim・Coach&Sendo・Katerina Bramley"),
+            lineTimedLine(3, 6_077L, 7_975L, text = "编曲：Coach&Sendo"),
+            wordTimedLine(4, 15_691L, 20_689L, text = "感情"),
+        )
+        // Even if a song somehow has line-timed lines mixed with word-timed lines, never flip-flop
+        for (t in listOf(500L, 3_000L, 5_000L, 7_000L, 12_000L, 16_000L)) {
+            assertFalse("Expected Karaoke mode at t=$t", computeKaraokeClassicSlots(mixed, t).isLineTimedMode)
+        }
+
+        // Composer list (42 chars) is preserved on the 5s intro card
+        val taggedCredits = mixed.subList(0, 4).map { it.copy(isCredit = true, isWordTimed = false) }
+        val singable = listOf(mixed[4])
+        val card = computeKaraokeIntroCardData(
+            allLines = taggedCredits + singable,
+            singableLines = singable,
+            trackTitle = "",
+            trackArtist = "",
+        )
+        assertTrue(card != null)
+        assertEquals(5_000L, card!!.displayEndMs)
+        assertEquals(3, card.credits.size)
+        assertEquals("作曲：Tesung Kim・Coach&Sendo・Katerina Bramley", card.credits[1])
+    }
+
+    @Test
+    fun tightGapAndDuetTieInIntros_behaveCleanlyInKaraoke() {
+        // 雕琢: credits 0.456..2.578s, singing starts at 3.889s (no room for blocking intro card)
+        val tightAll = listOf(
+            LyricLine(0, 456L, 962L, listOf(LyricSegment("雕琢 - 杜婧荧", 456L, 962L)), isWordTimed = false, isCredit = true),
+            LyricLine(1, 962L, 1_764L, listOf(LyricSegment("词：刘昭", 962L, 1_764L)), isWordTimed = false, isCredit = true),
+            LyricLine(2, 1_764L, 2_578L, listOf(LyricSegment("曲：钱琦", 1_764L, 2_578L)), isWordTimed = false, isCredit = true),
+            wordTimedLine(3, 3_889L, 5_086L, text = "岁月辽阔"),
+            wordTimedLine(4, 5_086L, 8_982L, text = "漫天桃花燃尽沉默"),
+        )
+        val tightSingable = filterKaraokeSingableLines(tightAll)
+        assertEquals(2, tightSingable.size)
+        assertEquals(3_889L, tightSingable[0].startMs)
+        assertEquals(
+            null,
+            computeKaraokeIntroCardData(tightAll, tightSingable, trackTitle = "雕琢", trackArtist = "杜婧荧"),
+        )
+        val cueAt389 = computeKaraokeClassicSlots(tightSingable, 389L)
+        assertFalse(cueAt389.isLineTimedMode)
+        assertEquals(0, cueAt389.topLineIndex)
+        assertEquals(0, cueAt389.countdownTargetIndex)
+        assertEquals(3_500L, cueAt389.countdownRemainingMs)
+
+        // 穿越 (TV版): credits 0.343..5.317s, singing starts at 16.300s -> 5s intro card
+        val tvAll = listOf(
+            LyricLine(0, 343L, 1_971L, listOf(LyricSegment("穿越 (TV版) - 张萌/王海祥", 343L, 1_971L)), isWordTimed = false, isCredit = true),
+            LyricLine(1, 1_971L, 3_289L, listOf(LyricSegment("电视剧《神话》片头曲", 1_971L, 3_289L)), isWordTimed = false, isCredit = true),
+            LyricLine(2, 3_289L, 4_303L, listOf(LyricSegment("作词：严丹丹", 3_289L, 4_303L)), isWordTimed = false, isCredit = true),
+            LyricLine(3, 4_303L, 5_317L, listOf(LyricSegment("作曲：刘佳/严丹丹", 4_303L, 5_317L)), isWordTimed = false, isCredit = true),
+            wordTimedLine(4, 16_300L, 17_770L, text = "前世注定"),
+            wordTimedLine(5, 17_970L, 19_750L, text = "逃不脱这命运"),
+        )
+        val tvSingable = filterKaraokeSingableLines(tvAll)
+        assertEquals(2, tvSingable.size)
+        val tvCard = computeKaraokeIntroCardData(tvAll, tvSingable, trackTitle = "", trackArtist = "")
+        assertTrue(tvCard != null)
+        assertEquals(5_000L, tvCard!!.displayEndMs)
+        assertEquals("穿越", tvCard.title)
+        assertEquals("TV版", tvCard.versionNote)
+        assertEquals("张萌/王海祥", tvCard.artist)
+        assertEquals(listOf("作词：严丹丹", "作曲：刘佳/严丹丹"), tvCard.credits)
+    }
+
+    @Test
+    fun splitTitleAndVersionNote_handlesHalfFullWidthAndEdgeCases() {
+        assertEquals("穿越" to "TV版", splitTitleAndVersionNote("穿越 (TV版)"))
+        assertEquals("流れ星☆キラリ" to "TV Version", splitTitleAndVersionNote("流れ星☆キラリ（TV Version）"))
+        assertEquals("Growing of my heart" to "TV Size · Remastered", splitTitleAndVersionNote("Growing of my heart (TV Size)（Remastered）"))
+        assertEquals("Be Somewhere" to "Live", splitTitleAndVersionNote("Be Somewhere(Live)"))
+        assertEquals("Growing of my heart" to "", splitTitleAndVersionNote("Growing of my heart"))
+        assertEquals("(Title Only)" to "", splitTitleAndVersionNote("(Title Only)"))
+        assertEquals("(I Can't Get No) Satisfaction" to "", splitTitleAndVersionNote("(I Can't Get No) Satisfaction"))
+        assertEquals("Song ()" to "", splitTitleAndVersionNote("Song ()"))
+
+        // If trackTitle omits the trailing parenthetical while TTML L1 header includes it for the same base title, pull the note
+        val headerFallbackAll = listOf(
+            LyricLine(0, 398L, 1_781L, listOf(LyricSegment("Growing of my heart（TV Size） - 倉木麻衣", 398L, 1_781L)), isWordTimed = false, isCredit = true),
+            LyricLine(1, 1_781L, 2_934L, listOf(LyricSegment("词：倉木麻衣", 1_781L, 2_934L)), isWordTimed = false, isCredit = true),
+            LyricLine(2, 2_934L, 4_089L, listOf(LyricSegment("曲：大野愛果", 2_934L, 4_089L)), isWordTimed = false, isCredit = true),
+            wordTimedLine(3, 15_681L, 23_082L, text = "未来へ"),
+        )
+        val card = computeKaraokeIntroCardData(
+            allLines = headerFallbackAll,
+            singableLines = listOf(headerFallbackAll[3]),
+            trackTitle = "Growing of my heart",
+            trackArtist = "倉木麻衣",
+        )
+        assertEquals("Growing of my heart", card?.title)
+        assertEquals("TV Size", card?.versionNote)
+        assertEquals("倉木麻衣", card?.artist)
+        assertEquals(listOf("词：倉木麻衣", "曲：大野愛果"), card?.credits)
+        assertEquals(5_000L, card?.displayEndMs)
     }
 }
 
