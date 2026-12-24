@@ -200,6 +200,11 @@
     <string name="mv_karaoke_color_swatch_cd">Karaoke solid color %1$s</string>
     <string name="mv_karaoke_border_width">Text border width</string>
     <string name="mv_karaoke_border_width_value">%1$.1f dp</string>
+    <string name="mv_karaoke_sung_border_color">Sung border color</string>
+    <string name="mv_karaoke_unsung_border_color">Unsung border color</string>
+    <string name="mv_karaoke_border_color_swatch_cd">Border color %1$s</string>
+    <string name="mv_karaoke_rgb_toggle_cd">Toggle RGB fine-tuning</string>
+    <string name="mv_karaoke_ruby_font_size">Ruby font size</string>
     <string name="mv_karaoke_ruby_position">Ruby position</string>
     <string name="mv_karaoke_ruby_over">Above</string>
     <string name="mv_karaoke_ruby_under">Below</string>

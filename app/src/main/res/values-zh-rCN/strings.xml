@@ -200,6 +200,11 @@
     <string name="mv_karaoke_color_swatch_cd">卡拉OK纯色 %1$s</string>
     <string name="mv_karaoke_border_width">文字边框粗细</string>
     <string name="mv_karaoke_border_width_value">%1$.1f dp</string>
+    <string name="mv_karaoke_sung_border_color">已唱边框颜色</string>
+    <string name="mv_karaoke_unsung_border_color">未唱边框颜色</string>
+    <string name="mv_karaoke_border_color_swatch_cd">边框颜色 %1$s</string>
+    <string name="mv_karaoke_rgb_toggle_cd">展开或收起 RGB 微调</string>
+    <string name="mv_karaoke_ruby_font_size">注音大小</string>
     <string name="mv_karaoke_ruby_position">注音位置</string>
     <string name="mv_karaoke_ruby_over">上方</string>
     <string name="mv_karaoke_ruby_under">下方</string>

@@ -379,6 +379,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_TRANSLATION_FONT_SIZE_SP,
     )
 
+    val karaokeRubyFontSizeSp: StateFlow<Float> = styleRepository.karaokeRubyFontSizeSpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_RUBY_FONT_SIZE_SP,
+    )
+
     val karaokeFontWeight: StateFlow<Int> = styleRepository.karaokeFontWeightFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -389,6 +395,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_BORDER_WIDTH_DP,
+    )
+
+    val karaokeSungBorderColorArgb: StateFlow<Int> = styleRepository.karaokeSungBorderColorArgbFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_SUNG_BORDER_COLOR_ARGB,
+    )
+
+    val karaokeUnsungBorderColorArgb: StateFlow<Int> = styleRepository.karaokeUnsungBorderColorArgbFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_UNSUNG_BORDER_COLOR_ARGB,
     )
 
     val karaokeRubySpacingDp: StateFlow<Float> = styleRepository.karaokeRubySpacingDpFlow.stateIn(
@@ -1515,6 +1533,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun updateKaraokeRubyFontSizeSp(sizeSp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeRubyFontSizeSp(sizeSp)
+        }
+    }
+
     fun updateKaraokeFontWeight(weight: Int) {
         viewModelScope.launch {
             styleRepository.saveKaraokeFontWeight(weight)
@@ -1524,6 +1548,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateKaraokeBorderWidthDp(widthDp: Float) {
         viewModelScope.launch {
             styleRepository.saveKaraokeBorderWidthDp(widthDp)
+        }
+    }
+
+    fun updateKaraokeSungBorderColorArgb(argb: Int) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeSungBorderColorArgb(argb)
+        }
+    }
+
+    fun updateKaraokeUnsungBorderColorArgb(argb: Int) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeUnsungBorderColorArgb(argb)
         }
     }
 

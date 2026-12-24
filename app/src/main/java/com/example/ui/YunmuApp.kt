@@ -154,8 +154,11 @@ fun YunmuApp(
     val mvControlsTimeoutSec by viewModel.mvControlsTimeoutSec.collectAsStateWithLifecycle()
     val karaokeFontSizeSp by viewModel.karaokeFontSizeSp.collectAsStateWithLifecycle()
     val karaokeTranslationFontSizeSp by viewModel.karaokeTranslationFontSizeSp.collectAsStateWithLifecycle()
+    val karaokeRubyFontSizeSp by viewModel.karaokeRubyFontSizeSp.collectAsStateWithLifecycle()
     val karaokeFontWeight by viewModel.karaokeFontWeight.collectAsStateWithLifecycle()
     val karaokeBorderWidthDp by viewModel.karaokeBorderWidthDp.collectAsStateWithLifecycle()
+    val karaokeSungBorderColorArgb by viewModel.karaokeSungBorderColorArgb.collectAsStateWithLifecycle()
+    val karaokeUnsungBorderColorArgb by viewModel.karaokeUnsungBorderColorArgb.collectAsStateWithLifecycle()
     val karaokeRubySpacingDp by viewModel.karaokeRubySpacingDp.collectAsStateWithLifecycle()
     val karaokeRubyPosition by viewModel.karaokeRubyPosition.collectAsStateWithLifecycle()
     val karaokeColorSourceId by viewModel.karaokeColorSource.collectAsStateWithLifecycle()
@@ -841,8 +844,11 @@ fun YunmuApp(
                     globalMonetSource = monetColorSource,
                     karaokeFontSizeSp = karaokeFontSizeSp,
                     karaokeTranslationFontSizeSp = karaokeTranslationFontSizeSp,
+                    karaokeRubyFontSizeSp = karaokeRubyFontSizeSp,
                     karaokeFontWeight = karaokeFontWeight,
                     karaokeBorderWidthDp = karaokeBorderWidthDp,
+                    karaokeSungBorderColorArgb = karaokeSungBorderColorArgb,
+                    karaokeUnsungBorderColorArgb = karaokeUnsungBorderColorArgb,
                     karaokeRubySpacingDp = karaokeRubySpacingDp,
                     karaokeRubyPosition = karaokeRubyPosition,
                     karaokeColorSource = com.example.ui.components.KaraokeColorSource.fromId(karaokeColorSourceId),
@@ -866,8 +872,11 @@ fun YunmuApp(
                     onToggleFollowCoverColor = viewModel::updateMvFollowCoverColor,
                     onUpdateKaraokeFontSizeSp = viewModel::updateKaraokeFontSizeSp,
                     onUpdateKaraokeTranslationFontSizeSp = viewModel::updateKaraokeTranslationFontSizeSp,
+                    onUpdateKaraokeRubyFontSizeSp = viewModel::updateKaraokeRubyFontSizeSp,
                     onUpdateKaraokeFontWeight = viewModel::updateKaraokeFontWeight,
                     onUpdateKaraokeBorderWidthDp = viewModel::updateKaraokeBorderWidthDp,
+                    onUpdateKaraokeSungBorderColorArgb = viewModel::updateKaraokeSungBorderColorArgb,
+                    onUpdateKaraokeUnsungBorderColorArgb = viewModel::updateKaraokeUnsungBorderColorArgb,
                     onUpdateKaraokeRubySpacingDp = viewModel::updateKaraokeRubySpacingDp,
                     onSelectKaraokeRubyPosition = viewModel::updateKaraokeRubyPosition,
                     onSelectKaraokeColorSource = { viewModel.updateKaraokeColorSource(it.name) },

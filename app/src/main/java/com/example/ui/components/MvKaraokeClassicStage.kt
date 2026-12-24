@@ -112,6 +112,21 @@ val KARAOKE_SOLID_PRESETS: List<Int> = listOf(
     0xFFF5F7FF.toInt(), // Pure white
 )
 
+val KARAOKE_BORDER_PRESETS: List<Int> = listOf(
+    0xFF0A0F1B.toInt(), // Classic KTV deep navy-black (default)
+    0xFF000000.toInt(), // Pure black
+    0xFF1F2937.toInt(), // Charcoal gray
+    0xFFFFFFFF.toInt(), // Pure white
+    0xFF1E90FF.toInt(), // Classic KTV blue
+    0xFF00D4FF.toInt(), // Electric cyan
+    0xFF22C55E.toInt(), // Emerald
+    0xFFFFE033.toInt(), // Classic KTV yellow
+    0xFFFF6D00.toInt(), // Vivid orange
+    0xFFFF4D5A.toInt(), // Coral red
+    0xFFFF6BB5.toInt(), // Sakura pink
+    0xFFA855F7.toInt(), // Violet purple
+)
+
 enum class KaraokeColorSource(val labelRes: Int) {
     FOLLOW_GLOBAL(R.string.mv_karaoke_color_follow_global),
     COVER(R.string.mv_karaoke_color_cover),
@@ -407,8 +422,11 @@ fun MvKaraokeClassicStage(
     showAgentLabel: Boolean,
     karaokeFontSizeSp: Float,
     karaokeTranslationFontSizeSp: Float,
+    karaokeRubyFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_RUBY_FONT_SIZE_SP,
     karaokeFontWeight: Int,
     karaokeBorderWidthDp: Float,
+    karaokeSungBorderColorArgb: Int = StylePreferencesRepository.DEFAULT_KARAOKE_SUNG_BORDER_COLOR_ARGB,
+    karaokeUnsungBorderColorArgb: Int = StylePreferencesRepository.DEFAULT_KARAOKE_UNSUNG_BORDER_COLOR_ARGB,
     karaokeRubySpacingDp: Float,
     karaokeRubyPosition: RubyPosition,
     karaokeColorSource: KaraokeColorSource,
@@ -438,10 +456,20 @@ fun MvKaraokeClassicStage(
         StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
         StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
     )
+    val clampedRubySp = karaokeRubyFontSizeSp.coerceIn(
+        StylePreferencesRepository.MIN_KARAOKE_RUBY_FONT_SIZE_SP,
+        StylePreferencesRepository.MAX_KARAOKE_RUBY_FONT_SIZE_SP,
+    )
     val clampedBorderDp = karaokeBorderWidthDp.coerceIn(
         StylePreferencesRepository.MIN_KARAOKE_BORDER_WIDTH_DP,
         StylePreferencesRepository.MAX_KARAOKE_BORDER_WIDTH_DP,
     )
+    val sungBorderColor = remember(karaokeSungBorderColorArgb) {
+        Color(karaokeSungBorderColorArgb or 0xFF000000.toInt())
+    }
+    val unsungBorderColor = remember(karaokeUnsungBorderColorArgb) {
+        Color(karaokeUnsungBorderColorArgb or 0xFF000000.toInt())
+    }
     val baseWeight = remember(karaokeFontWeight) { FontWeight(karaokeFontWeight.coerceIn(100, 900)) }
     val rubyWeight = remember(karaokeFontWeight) {
         FontWeight((karaokeFontWeight.coerceIn(100, 900) - 100).coerceIn(100, 800))
@@ -550,7 +578,10 @@ fun MvKaraokeClassicStage(
                                         rubyPosition = karaokeRubyPosition,
                                         heroFontSp = heroFontSp,
                                         translationFontSp = clampedTranslationSp,
+                                        rubyFontSp = clampedRubySp,
                                         borderWidthDp = clampedBorderDp,
+                                        sungBorderColor = sungBorderColor,
+                                        unsungBorderColor = unsungBorderColor,
                                         rubySpacingDp = karaokeRubySpacingDp,
                                         baseWeight = baseWeight,
                                         rubyWeight = rubyWeight,
@@ -584,7 +615,10 @@ fun MvKaraokeClassicStage(
                                         rubyPosition = karaokeRubyPosition,
                                         heroFontSp = heroFontSp * 0.72f,
                                         translationFontSp = clampedTranslationSp * 0.78f,
+                                        rubyFontSp = clampedRubySp * 0.78f,
                                         borderWidthDp = clampedBorderDp * 0.85f,
+                                        sungBorderColor = sungBorderColor,
+                                        unsungBorderColor = unsungBorderColor,
                                         rubySpacingDp = karaokeRubySpacingDp,
                                         baseWeight = baseWeight,
                                         rubyWeight = rubyWeight,
@@ -628,7 +662,10 @@ fun MvKaraokeClassicStage(
                                         rubyPosition = karaokeRubyPosition,
                                         heroFontSp = heroFontSp,
                                         translationFontSp = clampedTranslationSp,
+                                        rubyFontSp = clampedRubySp,
                                         borderWidthDp = clampedBorderDp,
+                                        sungBorderColor = sungBorderColor,
+                                        unsungBorderColor = unsungBorderColor,
                                         rubySpacingDp = karaokeRubySpacingDp,
                                         baseWeight = baseWeight,
                                         rubyWeight = rubyWeight,
@@ -663,7 +700,10 @@ fun MvKaraokeClassicStage(
                                         rubyPosition = karaokeRubyPosition,
                                         heroFontSp = heroFontSp,
                                         translationFontSp = clampedTranslationSp,
+                                        rubyFontSp = clampedRubySp,
                                         borderWidthDp = clampedBorderDp,
+                                        sungBorderColor = sungBorderColor,
+                                        unsungBorderColor = unsungBorderColor,
                                         rubySpacingDp = karaokeRubySpacingDp,
                                         baseWeight = baseWeight,
                                         rubyWeight = rubyWeight,
@@ -822,7 +862,10 @@ private fun KaraokeClassicLineBlock(
     rubyPosition: RubyPosition,
     heroFontSp: Float,
     translationFontSp: Float,
+    rubyFontSp: Float,
     borderWidthDp: Float,
+    sungBorderColor: Color,
+    unsungBorderColor: Color,
     rubySpacingDp: Float,
     baseWeight: FontWeight,
     rubyWeight: FontWeight,
@@ -837,13 +880,13 @@ private fun KaraokeClassicLineBlock(
     }
     val effectiveBaseSp = (heroFontSp * 0.90f * lengthScale).coerceIn(18f, 160f)
     val baseFontSize = effectiveBaseSp.sp
-    val rubyFontSize = (effectiveBaseSp * 0.38f).coerceIn(10f, 52f).sp
+    val rubyFontSize = (rubyFontSp * lengthScale.coerceAtLeast(0.84f))
+        .coerceIn(StylePreferencesRepository.MIN_KARAOKE_RUBY_FONT_SIZE_SP, 96f).sp
     val baseStrokeWidthPx = remember(density, borderWidthDp) {
         if (borderWidthDp <= 0.05f) 0f else with(density) { borderWidthDp.dp.toPx() }.coerceIn(0.5f, 40f)
     }
-    val rubyStrokeWidthPx = remember(baseStrokeWidthPx) {
-        if (baseStrokeWidthPx <= 0f) 0f else (baseStrokeWidthPx * 0.56f).coerceIn(0.5f, baseStrokeWidthPx)
-    }
+    // Ruby border strictly follows the main lyric border width without scaling
+    val rubyStrokeWidthPx = baseStrokeWidthPx
     val scaledRubySpacing = remember(rubySpacingDp, effectiveBaseSp) {
         LyricVisualStyle.computeScaledRubySpacingDp(
             rubySpacingDp = rubySpacingDp,
@@ -907,6 +950,8 @@ private fun KaraokeClassicLineBlock(
                 rubyWeight = rubyWeight,
                 baseStrokeWidthPx = baseStrokeWidthPx,
                 rubyStrokeWidthPx = rubyStrokeWidthPx,
+                sungBorderColor = sungBorderColor,
+                unsungBorderColor = unsungBorderColor,
                 fillColor = fillColor,
                 wipeProgress = if (isActiveSlot && previewAlpha >= 0.99f) lineProgress else 0f,
                 previewAlpha = previewAlpha,
@@ -947,6 +992,8 @@ private fun KaraokeClassicLineBlock(
                             rubyWeight = rubyWeight,
                             baseStrokeWidthPx = baseStrokeWidthPx,
                             rubyStrokeWidthPx = rubyStrokeWidthPx,
+                            sungBorderColor = sungBorderColor,
+                            unsungBorderColor = unsungBorderColor,
                             fillColor = fillColor,
                             previewAlpha = previewAlpha,
                         )
@@ -989,6 +1036,8 @@ private fun KaraokeCenteredLineContent(
     rubyWeight: FontWeight,
     baseStrokeWidthPx: Float,
     rubyStrokeWidthPx: Float,
+    sungBorderColor: Color,
+    unsungBorderColor: Color,
     fillColor: Color,
     wipeProgress: Float,
     previewAlpha: Float,
@@ -1024,6 +1073,8 @@ private fun KaraokeCenteredLineContent(
                         rubyWeight = rubyWeight,
                         baseStrokeWidthPx = baseStrokeWidthPx,
                         rubyStrokeWidthPx = rubyStrokeWidthPx,
+                        sungBorderColor = sungBorderColor,
+                        unsungBorderColor = unsungBorderColor,
                         fillColor = fillColor,
                         previewAlpha = previewAlpha,
                     )
@@ -1038,6 +1089,8 @@ private fun KaraokeCenteredLineContent(
             lineHeight = (baseFontSize.value * 1.24f).sp,
             fontWeight = baseWeight,
             strokeWidthPx = baseStrokeWidthPx,
+            sungBorderColor = sungBorderColor,
+            unsungBorderColor = unsungBorderColor,
             fillColor = fillColor,
             textAlign = TextAlign.Center,
             maxLines = 2,
@@ -1063,6 +1116,8 @@ private fun KaraokeWordAtom(
     rubyWeight: FontWeight,
     baseStrokeWidthPx: Float,
     rubyStrokeWidthPx: Float,
+    sungBorderColor: Color,
+    unsungBorderColor: Color,
     fillColor: Color,
     previewAlpha: Float,
 ) {
@@ -1079,6 +1134,8 @@ private fun KaraokeWordAtom(
             lineHeight = baseLineHeight,
             fontWeight = baseWeight,
             strokeWidthPx = baseStrokeWidthPx,
+            sungBorderColor = sungBorderColor,
+            unsungBorderColor = unsungBorderColor,
             fillColor = fillColor,
             textAlign = TextAlign.Center,
             maxLines = 1,
@@ -1113,6 +1170,8 @@ private fun KaraokeWordAtom(
                     lineHeight = rubyLineHeight,
                     fontWeight = rubyWeight,
                     strokeWidthPx = rubyStrokeWidthPx,
+                    sungBorderColor = sungBorderColor,
+                    unsungBorderColor = unsungBorderColor,
                     fillColor = fillColor,
                     textAlign = TextAlign.Center,
                     maxLines = if (keepSingle) 1 else 2,
@@ -1148,6 +1207,8 @@ private fun KaraokeStrokedWipeText(
     lineHeight: TextUnit,
     fontWeight: FontWeight,
     strokeWidthPx: Float,
+    sungBorderColor: Color,
+    unsungBorderColor: Color,
     fillColor: Color,
     textAlign: TextAlign,
     maxLines: Int,
@@ -1164,7 +1225,13 @@ private fun KaraokeStrokedWipeText(
         )
     }
     val hasBorder = strokeWidthPx > 0.1f
-    val unsungOuterColor = remember(alpha) { Color(0xFF0A0F1B).copy(alpha = 0.96f * alpha) }
+    val hasSplitBorderColors = hasBorder && sungBorderColor != unsungBorderColor
+    val unsungOuterColor = remember(unsungBorderColor, alpha) {
+        unsungBorderColor.copy(alpha = 0.96f * alpha)
+    }
+    val sungOuterColor = remember(sungBorderColor, alpha) {
+        sungBorderColor.copy(alpha = 0.96f * alpha)
+    }
     val unsungFillColor = remember(alpha) { Color.White.copy(alpha = alpha) }
     val sungSolidColor = remember(fillColor, alpha) { fillColor.copy(alpha = alpha) }
     val outerStrokeStyle = remember(strokeWidthPx) {
@@ -1188,10 +1255,40 @@ private fun KaraokeStrokedWipeText(
         )
     }
     val strokeBleedPx = remember(strokeWidthPx) { strokeWidthPx + 4f }
+    val unsungClipModifier = Modifier.drawWithContent {
+        if (clampedProgress >= 0.999f) return@drawWithContent
+        if (clampedProgress <= 0.001f) {
+            drawContent()
+        } else {
+            clipRect(
+                left = size.width * clampedProgress,
+                top = -strokeBleedPx,
+                right = size.width + strokeBleedPx,
+                bottom = size.height + strokeBleedPx,
+            ) {
+                this@drawWithContent.drawContent()
+            }
+        }
+    }
+    val sungClipModifier = Modifier.drawWithContent {
+        if (clampedProgress <= 0.001f) return@drawWithContent
+        if (clampedProgress >= 0.999f) {
+            drawContent()
+        } else {
+            clipRect(
+                left = -strokeBleedPx,
+                top = -strokeBleedPx,
+                right = size.width * clampedProgress,
+                bottom = size.height + strokeBleedPx,
+            ) {
+                this@drawWithContent.drawContent()
+            }
+        }
+    }
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        // Constant unclipped outer contour drawn once so borders never shift, pop, or flicker during sweep
-        if (hasBorder) {
+        if (hasSplitBorderColors) {
+            // Complementary non-overlapping wipe halves so contrasting sung/unsung borders never bleed or darken
             Text(
                 text = text,
                 style = baseStyle.copy(
@@ -1202,42 +1299,71 @@ private fun KaraokeStrokedWipeText(
                 maxLines = maxLines,
                 softWrap = softWrap,
                 overflow = TextOverflow.Visible,
+                modifier = unsungClipModifier,
+            )
+            Text(
+                text = text,
+                style = baseStyle.copy(color = unsungFillColor),
+                textAlign = textAlign,
+                maxLines = maxLines,
+                softWrap = softWrap,
+                overflow = TextOverflow.Visible,
+                modifier = unsungClipModifier,
+            )
+            Text(
+                text = text,
+                style = baseStyle.copy(
+                    color = sungOuterColor,
+                    drawStyle = outerStrokeStyle,
+                ),
+                textAlign = textAlign,
+                maxLines = maxLines,
+                softWrap = softWrap,
+                overflow = TextOverflow.Visible,
+                modifier = sungClipModifier,
+            )
+            Text(
+                text = text,
+                style = baseStyle.copy(color = sungSolidColor),
+                textAlign = textAlign,
+                maxLines = maxLines,
+                softWrap = softWrap,
+                overflow = TextOverflow.Visible,
+                modifier = sungClipModifier,
+            )
+        } else {
+            // Constant unclipped outer contour drawn once when sung/unsung borders share the same color
+            if (hasBorder) {
+                Text(
+                    text = text,
+                    style = baseStyle.copy(
+                        color = unsungOuterColor,
+                        drawStyle = outerStrokeStyle,
+                    ),
+                    textAlign = textAlign,
+                    maxLines = maxLines,
+                    softWrap = softWrap,
+                    overflow = TextOverflow.Visible,
+                )
+            }
+            Text(
+                text = text,
+                style = baseStyle.copy(color = unsungFillColor),
+                textAlign = textAlign,
+                maxLines = maxLines,
+                softWrap = softWrap,
+                overflow = TextOverflow.Visible,
+            )
+            Text(
+                text = text,
+                style = baseStyle.copy(color = sungSolidColor),
+                textAlign = textAlign,
+                maxLines = maxLines,
+                softWrap = softWrap,
+                overflow = TextOverflow.Visible,
+                modifier = sungClipModifier,
             )
         }
-        // Constant unclipped crisp white unsung fill
-        Text(
-            text = text,
-            style = baseStyle.copy(color = unsungFillColor),
-            textAlign = textAlign,
-            maxLines = maxLines,
-            softWrap = softWrap,
-            overflow = TextOverflow.Visible,
-        )
-
-        // Stable sung solid-fill sweep layer (NO border redraw, NO modifier swapping, generous top/bottom/left bleed)
-        Text(
-            text = text,
-            style = baseStyle.copy(color = sungSolidColor),
-            textAlign = textAlign,
-            maxLines = maxLines,
-            softWrap = softWrap,
-            overflow = TextOverflow.Visible,
-            modifier = Modifier.drawWithContent {
-                if (clampedProgress <= 0.001f) return@drawWithContent
-                if (clampedProgress >= 0.999f) {
-                    drawContent()
-                } else {
-                    clipRect(
-                        left = -strokeBleedPx,
-                        top = -strokeBleedPx,
-                        right = size.width * clampedProgress,
-                        bottom = size.height + strokeBleedPx,
-                    ) {
-                        this@drawWithContent.drawContent()
-                    }
-                }
-            },
-        )
     }
 }
 

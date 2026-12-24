@@ -59,6 +59,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -133,6 +135,7 @@ import com.example.model.applyArtistAlternatingAlignment
 import com.example.model.shouldShowAgentLabelAt
 import com.example.parser.TtmlTimeParser
 import com.example.ui.components.AmbientAuraBackground
+import com.example.ui.components.KARAOKE_BORDER_PRESETS
 import com.example.ui.components.KARAOKE_SOLID_PRESETS
 import com.example.ui.components.KaraokeColorSource
 import com.example.ui.components.MvBackgroundStyle
@@ -205,8 +208,11 @@ fun MvSubtitleScreen(
     globalMonetSource: MonetColorSource = MonetColorSource.WALLPAPER,
     karaokeFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_FONT_SIZE_SP,
     karaokeTranslationFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_TRANSLATION_FONT_SIZE_SP,
+    karaokeRubyFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_RUBY_FONT_SIZE_SP,
     karaokeFontWeight: Int = StylePreferencesRepository.DEFAULT_KARAOKE_FONT_WEIGHT,
     karaokeBorderWidthDp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_BORDER_WIDTH_DP,
+    karaokeSungBorderColorArgb: Int = StylePreferencesRepository.DEFAULT_KARAOKE_SUNG_BORDER_COLOR_ARGB,
+    karaokeUnsungBorderColorArgb: Int = StylePreferencesRepository.DEFAULT_KARAOKE_UNSUNG_BORDER_COLOR_ARGB,
     karaokeRubySpacingDp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_RUBY_SPACING_DP,
     karaokeRubyPosition: RubyPosition = RubyPosition.OVER,
     karaokeColorSource: KaraokeColorSource = KaraokeColorSource.FOLLOW_GLOBAL,
@@ -230,8 +236,11 @@ fun MvSubtitleScreen(
     onToggleFollowCoverColor: (Boolean) -> Unit,
     onUpdateKaraokeFontSizeSp: (Float) -> Unit = {},
     onUpdateKaraokeTranslationFontSizeSp: (Float) -> Unit = {},
+    onUpdateKaraokeRubyFontSizeSp: (Float) -> Unit = {},
     onUpdateKaraokeFontWeight: (Int) -> Unit = {},
     onUpdateKaraokeBorderWidthDp: (Float) -> Unit = {},
+    onUpdateKaraokeSungBorderColorArgb: (Int) -> Unit = {},
+    onUpdateKaraokeUnsungBorderColorArgb: (Int) -> Unit = {},
     onUpdateKaraokeRubySpacingDp: (Float) -> Unit = {},
     onSelectKaraokeRubyPosition: (RubyPosition) -> Unit = {},
     onSelectKaraokeColorSource: (KaraokeColorSource) -> Unit = {},
@@ -592,8 +601,11 @@ fun MvSubtitleScreen(
                 showAgentLabel = showAgentLabel,
                 karaokeFontSizeSp = karaokeFontSizeSp,
                 karaokeTranslationFontSizeSp = karaokeTranslationFontSizeSp,
+                karaokeRubyFontSizeSp = karaokeRubyFontSizeSp,
                 karaokeFontWeight = karaokeFontWeight,
                 karaokeBorderWidthDp = karaokeBorderWidthDp,
+                karaokeSungBorderColorArgb = karaokeSungBorderColorArgb,
+                karaokeUnsungBorderColorArgb = karaokeUnsungBorderColorArgb,
                 karaokeRubySpacingDp = karaokeRubySpacingDp,
                 karaokeRubyPosition = karaokeRubyPosition,
                 karaokeColorSource = karaokeColorSource,
@@ -730,8 +742,11 @@ fun MvSubtitleScreen(
                 followCoverColor = followCoverColor,
                 karaokeFontSizeSp = karaokeFontSizeSp,
                 karaokeTranslationFontSizeSp = karaokeTranslationFontSizeSp,
+                karaokeRubyFontSizeSp = karaokeRubyFontSizeSp,
                 karaokeFontWeight = karaokeFontWeight,
                 karaokeBorderWidthDp = karaokeBorderWidthDp,
+                karaokeSungBorderColorArgb = karaokeSungBorderColorArgb,
+                karaokeUnsungBorderColorArgb = karaokeUnsungBorderColorArgb,
                 karaokeRubySpacingDp = karaokeRubySpacingDp,
                 karaokeRubyPosition = karaokeRubyPosition,
                 karaokeColorSource = karaokeColorSource,
@@ -806,12 +821,24 @@ fun MvSubtitleScreen(
                     onUpdateKaraokeTranslationFontSizeSp(it)
                     interactionToken++
                 },
+                onUpdateKaraokeRubyFontSizeSp = {
+                    onUpdateKaraokeRubyFontSizeSp(it)
+                    interactionToken++
+                },
                 onUpdateKaraokeFontWeight = {
                     onUpdateKaraokeFontWeight(it)
                     interactionToken++
                 },
                 onUpdateKaraokeBorderWidthDp = {
                     onUpdateKaraokeBorderWidthDp(it)
+                    interactionToken++
+                },
+                onUpdateKaraokeSungBorderColorArgb = {
+                    onUpdateKaraokeSungBorderColorArgb(it)
+                    interactionToken++
+                },
+                onUpdateKaraokeUnsungBorderColorArgb = {
+                    onUpdateKaraokeUnsungBorderColorArgb(it)
                     interactionToken++
                 },
                 onUpdateKaraokeRubySpacingDp = {
@@ -1607,8 +1634,11 @@ private fun MvSettingsCard(
     followCoverColor: Boolean,
     karaokeFontSizeSp: Float,
     karaokeTranslationFontSizeSp: Float,
+    karaokeRubyFontSizeSp: Float,
     karaokeFontWeight: Int,
     karaokeBorderWidthDp: Float,
+    karaokeSungBorderColorArgb: Int,
+    karaokeUnsungBorderColorArgb: Int,
     karaokeRubySpacingDp: Float,
     karaokeRubyPosition: RubyPosition,
     karaokeColorSource: KaraokeColorSource,
@@ -1635,8 +1665,11 @@ private fun MvSettingsCard(
     onToggleFollowCoverColor: (Boolean) -> Unit,
     onUpdateKaraokeFontSizeSp: (Float) -> Unit,
     onUpdateKaraokeTranslationFontSizeSp: (Float) -> Unit,
+    onUpdateKaraokeRubyFontSizeSp: (Float) -> Unit,
     onUpdateKaraokeFontWeight: (Int) -> Unit,
     onUpdateKaraokeBorderWidthDp: (Float) -> Unit,
+    onUpdateKaraokeSungBorderColorArgb: (Int) -> Unit,
+    onUpdateKaraokeUnsungBorderColorArgb: (Int) -> Unit,
     onUpdateKaraokeRubySpacingDp: (Float) -> Unit,
     onSelectKaraokeRubyPosition: (RubyPosition) -> Unit,
     onSelectKaraokeColorSource: (KaraokeColorSource) -> Unit,
@@ -2272,6 +2305,43 @@ private fun MvSettingsCard(
                                     .testTag("mv_karaoke_translation_font_size_slider"),
                             )
 
+                            // Karaoke ruby font size slider
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.mv_karaoke_ruby_font_size),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = ink.copy(alpha = 0.88f),
+                                )
+                                Text(
+                                    text = stringResource(R.string.mv_setting_font_size_value, karaokeRubyFontSizeSp.roundToInt()),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = JetBrainsMono,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = accentColor,
+                                )
+                            }
+                            Slider(
+                                value = karaokeRubyFontSizeSp.coerceIn(
+                                    StylePreferencesRepository.MIN_KARAOKE_RUBY_FONT_SIZE_SP,
+                                    StylePreferencesRepository.MAX_KARAOKE_RUBY_FONT_SIZE_SP,
+                                ),
+                                onValueChange = { onUpdateKaraokeRubyFontSizeSp(it.roundToInt().toFloat()) },
+                                valueRange = StylePreferencesRepository.MIN_KARAOKE_RUBY_FONT_SIZE_SP..StylePreferencesRepository.MAX_KARAOKE_RUBY_FONT_SIZE_SP,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
+                                    activeTrackColor = accentColor,
+                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mv_karaoke_ruby_font_size_slider"),
+                            )
+
                             // Karaoke font weight slider
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2352,6 +2422,24 @@ private fun MvSettingsCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("mv_karaoke_border_width_slider"),
+                            )
+
+                            // Split sung / unsung Karaoke border color pickers
+                            KaraokeBorderColorPickerSection(
+                                title = stringResource(R.string.mv_karaoke_sung_border_color),
+                                colorArgb = karaokeSungBorderColorArgb,
+                                ink = ink,
+                                accentColor = accentColor,
+                                tagPrefix = "mv_karaoke_sung_border",
+                                onUpdateColorArgb = onUpdateKaraokeSungBorderColorArgb,
+                            )
+                            KaraokeBorderColorPickerSection(
+                                title = stringResource(R.string.mv_karaoke_unsung_border_color),
+                                colorArgb = karaokeUnsungBorderColorArgb,
+                                ink = ink,
+                                accentColor = accentColor,
+                                tagPrefix = "mv_karaoke_unsung_border",
+                                onUpdateColorArgb = onUpdateKaraokeUnsungBorderColorArgb,
                             )
 
                             // Karaoke ruby position selector (Above / Below)
@@ -2885,3 +2973,202 @@ private fun MvSettingToggleRow(
         )
     }
 }
+
+@Composable
+private fun KaraokeBorderColorPickerSection(
+    title: String,
+    colorArgb: Int,
+    ink: Color,
+    accentColor: Color,
+    tagPrefix: String,
+    onUpdateColorArgb: (Int) -> Unit,
+) {
+    val opaqueArgb = colorArgb or 0xFF000000.toInt()
+    val hexText = remember(opaqueArgb) {
+        String.format(Locale.US, "#%06X", opaqueArgb and 0x00FFFFFF)
+    }
+    var rgbExpanded by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { rgbExpanded = !rgbExpanded }
+                .padding(horizontal = 4.dp)
+                .testTag("${tagPrefix}_header"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                color = ink.copy(alpha = 0.88f),
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(opaqueArgb),
+                    border = BorderStroke(1.dp, ink.copy(alpha = 0.28f)),
+                    modifier = Modifier.size(14.dp),
+                ) {}
+                Text(
+                    text = hexText,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                    color = accentColor,
+                )
+                Icon(
+                    imageVector = if (rgbExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = stringResource(R.string.mv_karaoke_rgb_toggle_cd),
+                    tint = ink.copy(alpha = 0.70f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            KARAOKE_BORDER_PRESETS.chunked(6).forEach { rowColors ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    rowColors.forEach { presetArgb ->
+                        val opaquePreset = presetArgb or 0xFF000000.toInt()
+                        val swatchColor = Color(opaquePreset)
+                        val hexCode = String.format(Locale.US, "#%06X", opaquePreset and 0x00FFFFFF)
+                        val hexTag = String.format(Locale.US, "%06x", opaquePreset and 0x00FFFFFF)
+                        val swatchSelected = opaqueArgb == opaquePreset
+                        val swatchCd = stringResource(R.string.mv_karaoke_border_color_swatch_cd, hexCode)
+                        val checkTint = if (swatchColor.luminance() > 0.55f) {
+                            Color(0xFF101828)
+                        } else {
+                            Color.White
+                        }
+                        Surface(
+                            onClick = { onUpdateColorArgb(opaquePreset) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color.Transparent,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .semantics { contentDescription = swatchCd }
+                                .testTag("${tagPrefix}_swatch_$hexTag"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = swatchColor,
+                                    border = BorderStroke(
+                                        width = if (swatchSelected) 2.5.dp else 1.dp,
+                                        color = if (swatchSelected) {
+                                            accentColor
+                                        } else {
+                                            ink.copy(alpha = 0.24f)
+                                        },
+                                    ),
+                                    modifier = Modifier.size(28.dp),
+                                ) {
+                                    if (swatchSelected) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = checkTint,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = rgbExpanded,
+            enter = fadeIn(tween(200)) + expandVertically(tween(220)),
+            exit = fadeOut(tween(150)) + shrinkVertically(tween(180)),
+        ) {
+            val r = (opaqueArgb shr 16) and 0xFF
+            val g = (opaqueArgb shr 8) and 0xFF
+            val b = opaqueArgb and 0xFF
+            val channels = listOf(
+                Triple("R", r, Color(0xFFFF5252)),
+                Triple("G", g, Color(0xFF4CAF50)),
+                Triple("B", b, Color(0xFF448AFF)),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.mv_karaoke_rgb_custom),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    color = ink.copy(alpha = 0.80f),
+                )
+                channels.forEach { (label, value, channelColor) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMono,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = channelColor,
+                            modifier = Modifier.width(14.dp),
+                        )
+                        Slider(
+                            value = value.toFloat(),
+                            onValueChange = { raw ->
+                                val next = raw.roundToInt().coerceIn(0, 255)
+                                val nextArgb = when (label) {
+                                    "R" -> (0xFF shl 24) or (next shl 16) or (g shl 8) or b
+                                    "G" -> (0xFF shl 24) or (r shl 16) or (next shl 8) or b
+                                    else -> (0xFF shl 24) or (r shl 16) or (g shl 8) or next
+                                }
+                                onUpdateColorArgb(nextArgb)
+                            },
+                            valueRange = 0f..255f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = channelColor,
+                                activeTrackColor = channelColor,
+                                inactiveTrackColor = ink.copy(alpha = 0.16f),
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("${tagPrefix}_rgb_${label.lowercase()}_slider"),
+                        )
+                        Text(
+                            text = value.toString(),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                            color = ink.copy(alpha = 0.78f),
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.width(28.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

@@ -123,8 +123,11 @@ class StylePreferencesRepository(private val context: Context) {
         val MV_ORIENTATION_MODE = stringPreferencesKey("mv_orientation_mode")
         val KARAOKE_FONT_SIZE_SP = floatPreferencesKey("karaoke_font_size_sp")
         val KARAOKE_TRANSLATION_FONT_SIZE_SP = floatPreferencesKey("karaoke_translation_font_size_sp")
+        val KARAOKE_RUBY_FONT_SIZE_SP = floatPreferencesKey("karaoke_ruby_font_size_sp")
         val KARAOKE_FONT_WEIGHT = intPreferencesKey("karaoke_font_weight")
         val KARAOKE_BORDER_WIDTH_DP = floatPreferencesKey("karaoke_border_width_dp")
+        val KARAOKE_SUNG_BORDER_COLOR_ARGB = intPreferencesKey("karaoke_sung_border_color_argb")
+        val KARAOKE_UNSUNG_BORDER_COLOR_ARGB = intPreferencesKey("karaoke_unsung_border_color_argb")
         val KARAOKE_RUBY_SPACING_DP = floatPreferencesKey("karaoke_ruby_spacing_dp")
         val KARAOKE_RUBY_POSITION = stringPreferencesKey("karaoke_ruby_position")
         val KARAOKE_COLOR_SOURCE = stringPreferencesKey("karaoke_color_source")
@@ -668,6 +671,18 @@ class StylePreferencesRepository(private val context: Context) {
         }
     }
 
+    val karaokeRubyFontSizeSpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.KARAOKE_RUBY_FONT_SIZE_SP] ?: DEFAULT_KARAOKE_RUBY_FONT_SIZE_SP)
+            .coerceIn(MIN_KARAOKE_RUBY_FONT_SIZE_SP, MAX_KARAOKE_RUBY_FONT_SIZE_SP)
+    }
+
+    suspend fun saveKaraokeRubyFontSizeSp(sizeSp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_RUBY_FONT_SIZE_SP] = sizeSp
+                .coerceIn(MIN_KARAOKE_RUBY_FONT_SIZE_SP, MAX_KARAOKE_RUBY_FONT_SIZE_SP)
+        }
+    }
+
     val karaokeFontWeightFlow: Flow<Int> = context.styleDataStore.data.map { prefs ->
         (prefs[Keys.KARAOKE_FONT_WEIGHT] ?: DEFAULT_KARAOKE_FONT_WEIGHT)
             .coerceIn(MIN_MV_FONT_WEIGHT, MAX_MV_FONT_WEIGHT)
@@ -689,6 +704,26 @@ class StylePreferencesRepository(private val context: Context) {
         context.styleDataStore.edit { prefs ->
             prefs[Keys.KARAOKE_BORDER_WIDTH_DP] = widthDp
                 .coerceIn(MIN_KARAOKE_BORDER_WIDTH_DP, MAX_KARAOKE_BORDER_WIDTH_DP)
+        }
+    }
+
+    val karaokeSungBorderColorArgbFlow: Flow<Int> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.KARAOKE_SUNG_BORDER_COLOR_ARGB] ?: DEFAULT_KARAOKE_SUNG_BORDER_COLOR_ARGB) or 0xFF000000.toInt()
+    }
+
+    suspend fun saveKaraokeSungBorderColorArgb(argb: Int) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_SUNG_BORDER_COLOR_ARGB] = argb or 0xFF000000.toInt()
+        }
+    }
+
+    val karaokeUnsungBorderColorArgbFlow: Flow<Int> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.KARAOKE_UNSUNG_BORDER_COLOR_ARGB] ?: DEFAULT_KARAOKE_UNSUNG_BORDER_COLOR_ARGB) or 0xFF000000.toInt()
+    }
+
+    suspend fun saveKaraokeUnsungBorderColorArgb(argb: Int) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_UNSUNG_BORDER_COLOR_ARGB] = argb or 0xFF000000.toInt()
         }
     }
 
@@ -832,10 +867,15 @@ class StylePreferencesRepository(private val context: Context) {
         const val DEFAULT_MV_LYRIC_EFFECT_STYLE = "LUMINOUS_UNFOLD"
         const val DEFAULT_KARAOKE_FONT_SIZE_SP = 52f
         const val DEFAULT_KARAOKE_TRANSLATION_FONT_SIZE_SP = 28f
+        const val MIN_KARAOKE_RUBY_FONT_SIZE_SP = 10f
+        const val MAX_KARAOKE_RUBY_FONT_SIZE_SP = 80f
+        const val DEFAULT_KARAOKE_RUBY_FONT_SIZE_SP = 18f
         const val DEFAULT_KARAOKE_FONT_WEIGHT = 800
         const val MIN_KARAOKE_BORDER_WIDTH_DP = 0f
         const val MAX_KARAOKE_BORDER_WIDTH_DP = 14f
         const val DEFAULT_KARAOKE_BORDER_WIDTH_DP = 6f
+        const val DEFAULT_KARAOKE_SUNG_BORDER_COLOR_ARGB = 0xFF0A0F1B.toInt()
+        const val DEFAULT_KARAOKE_UNSUNG_BORDER_COLOR_ARGB = 0xFF0A0F1B.toInt()
         const val DEFAULT_KARAOKE_RUBY_SPACING_DP = 0f
         const val DEFAULT_KARAOKE_COLOR_SOURCE = "FOLLOW_GLOBAL"
         const val DEFAULT_KARAOKE_CUSTOM_COLOR_ARGB = 0xFF1E90FF.toInt()
