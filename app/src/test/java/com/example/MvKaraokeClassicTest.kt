@@ -63,14 +63,15 @@ class MvKaraokeClassicTest {
     }
 
     @Test
-    fun wordTimedSlots_firstLineLockedLeftAndStrictlyAlternatesIgnoringArtistAlignment() {
+    fun wordTimedSlots_alternatesMidPhraseAndKeepsLastTwoLinesAtSongEnd() {
         val lines = listOf(
             wordTimedLine(0, 6_000L, 9_000L, isRightAligned = true),
             wordTimedLine(1, 9_200L, 12_000L, isCentered = true),
             wordTimedLine(2, 12_300L, 15_000L, isRightAligned = true),
+            wordTimedLine(3, 15_200L, 18_000L, isRightAligned = true),
         )
 
-        // At exactly T-3.5s before line 0: line 0 locked left + 3.5s countdown starts
+        // At exactly T-3.5s before line 0: line 0 locked left + 3.5s countdown, line 1 preloaded right
         val introStart = computeKaraokeClassicSlots(lines, 2_500L)
         assertFalse(introStart.isLineTimedMode)
         assertEquals(0, introStart.topLineIndex)
@@ -84,17 +85,65 @@ class MvKaraokeClassicTest {
         assertEquals(1, atLine0.bottomLineIndex)
         assertEquals(0, atLine0.primaryLineIndex)
 
-        // Singing line 1 (odd) -> bottom-right slot, preloads line 2 in top-left slot
+        // Singing line 1 (odd) -> classic alternating: line 2 replaces line 0 in top-left, line 1 stays bottom-right
         val atLine1 = computeKaraokeClassicSlots(lines, 10_000L)
         assertEquals(2, atLine1.topLineIndex)
         assertEquals(1, atLine1.bottomLineIndex)
         assertEquals(1, atLine1.primaryLineIndex)
 
-        // Singing line 2 (even) -> top-left slot, nothing after
+        // Singing line 2 (even) -> line 3 replaces line 1 in bottom-right, line 2 stays top-left
         val atLine2 = computeKaraokeClassicSlots(lines, 13_000L)
         assertEquals(2, atLine2.topLineIndex)
-        assertEquals(-1, atLine2.bottomLineIndex)
+        assertEquals(3, atLine2.bottomLineIndex)
         assertEquals(2, atLine2.primaryLineIndex)
+
+        // Singing line 3 (final line) -> MUST KEEP line 2 in top-left so BOTH disappear together at song end
+        val atLine3 = computeKaraokeClassicSlots(lines, 16_000L)
+        assertEquals(2, atLine3.topLineIndex)
+        assertEquals(3, atLine3.bottomLineIndex)
+        assertEquals(3, atLine3.primaryLineIndex)
+
+        // After song ends -> BOTH lines clear together
+        val afterSong = computeKaraokeClassicSlots(lines, 18_100L)
+        assertEquals(-1, afterSong.topLineIndex)
+        assertEquals(-1, afterSong.bottomLineIndex)
+    }
+
+    @Test
+    fun oddLengthPhrase_keepsLastTwoLinesBeforeCountdownAndAtEnd() {
+        val lines = listOf(
+            wordTimedLine(0, 1_000L, 4_000L),
+            wordTimedLine(1, 4_200L, 7_000L),
+            wordTimedLine(2, 7_200L, 10_000L),
+            wordTimedLine(3, 13_800L, 16_800L), // 3.8s gap -> medium countdown gap
+            wordTimedLine(4, 17_000L, 20_000L),
+        )
+
+        // Line 0 -> (0, 1), Line 1 -> (2, 1) (classic alternating)
+        val atLine0 = computeKaraokeClassicSlots(lines, 2_000L)
+        assertEquals(0, atLine0.topLineIndex)
+        assertEquals(1, atLine0.bottomLineIndex)
+
+        val atLine1 = computeKaraokeClassicSlots(lines, 5_000L)
+        assertEquals(2, atLine1.topLineIndex)
+        assertEquals(1, atLine1.bottomLineIndex)
+
+        // Line 2 (last line of 3-line phrase) -> MUST KEEP line 1 on bottom-right: (2, 1)
+        val atLine2 = computeKaraokeClassicSlots(lines, 8_000L)
+        assertEquals(2, atLine2.topLineIndex)
+        assertEquals(1, atLine2.bottomLineIndex)
+
+        // Between line 2 end and T-3.5s countdown (10_150ms) -> BOTH (2, 1) stay visible together
+        val beforeCue = computeKaraokeClassicSlots(lines, 10_150L)
+        assertEquals(2, beforeCue.topLineIndex)
+        assertEquals(1, beforeCue.bottomLineIndex)
+
+        // At exact T-3.5s before line 3 (10_300ms) -> BOTH swap to new phrase starting on Top-Left (3, 4)
+        val atCue = computeKaraokeClassicSlots(lines, 10_300L)
+        assertEquals(3, atCue.topLineIndex)
+        assertEquals(4, atCue.bottomLineIndex)
+        assertEquals(3, atCue.countdownTargetIndex)
+        assertEquals(3_500L, atCue.countdownRemainingMs)
     }
 
     @Test
@@ -166,15 +215,21 @@ class MvKaraokeClassicTest {
         assertEquals(1, cue.countdownTargetIndex)
         assertEquals(3_500L, cue.countdownRemainingMs)
 
-        // While singing line 1 after countdown -> stays seamlessly on TOP-LEFT, line 2 on BOTTOM-RIGHT
+        // While singing line 1 after countdown -> pair (1, 2)
         val singingLine1 = computeKaraokeClassicSlots(lines, 16_000L)
         assertEquals(1, singingLine1.topLineIndex)
         assertEquals(2, singingLine1.bottomLineIndex)
 
-        // While singing line 2 -> swaps to BOTTOM-RIGHT
+        // While singing line 2 -> line 1 MUST STAY visible on TOP-LEFT so both disappear together
         val singingLine2 = computeKaraokeClassicSlots(lines, 19_500L)
-        assertEquals(-1, singingLine2.topLineIndex)
+        assertEquals(1, singingLine2.topLineIndex)
         assertEquals(2, singingLine2.bottomLineIndex)
+        assertEquals(2, singingLine2.primaryLineIndex)
+
+        // After line 2 finishes -> BOTH lines clear together
+        val afterPhrase = computeKaraokeClassicSlots(lines, 21_600L)
+        assertEquals(-1, afterPhrase.topLineIndex)
+        assertEquals(-1, afterPhrase.bottomLineIndex)
 
         // 3.8s gap: countdown line 1 MUST be on LEFT, never preloaded on RIGHT
         val tight38Lines = listOf(
