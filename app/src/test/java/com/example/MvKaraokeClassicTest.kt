@@ -20,7 +20,9 @@ import com.example.ui.components.computeKaraokeCountdownSpacingDp
 import com.example.ui.components.computeKaraokeCountdownStrokePx
 import com.example.ui.components.computeEffectiveAtomFeatherPx
 import com.example.ui.components.computeKaraokeFeatherRange
+import com.example.ui.components.computeKaraokeInfoCards
 import com.example.ui.components.computeKaraokeIntroCardData
+import com.example.ui.components.KTV_MID_CARD_MAX_DURATION_MS
 import com.example.ui.components.computeKaraokeScaledFontSizes
 import com.example.ui.components.computeKaraokeStarAlphas
 import com.example.ui.components.computeKaraokeWidthFitScale
@@ -726,6 +728,52 @@ class MvKaraokeClassicTest {
         // And progress 0.15 already shows lit edge inside the glyph (no dead-air stall)
         val (_, eEarly) = computeKaraokeFeatherRange(progress = 0.15f, widthPx = 100f, bleedPx = 0f, featherPx = clampedFeather)
         assertTrue("Expected early feather edge well inside glyph, got $eEarly", eEarly > 15f)
+    }
+
+    @Test
+    fun midSongInfoCards_showBrieflyWhenInterludeHasRoom() {
+        // 《アイのシナリオ》: singing L1..L2 (ends 12.029s), mid-song credits L3..L5, singing L6 (starts 22.158s)
+        val scenarioAll = listOf(
+            wordTimedLine(0, 830L, 6_286L, text = "世界欺く"),
+            wordTimedLine(1, 6_371L, 12_029L, text = "ほどいて真実"),
+            LyricLine(2, 12_140L, 12_740L, listOf(LyricSegment("アイのシナリオ - CHiCO with HoneyWorks", 12_140L, 12_740L)), isWordTimed = false, isCredit = true),
+            LyricLine(3, 12_740L, 13_471L, listOf(LyricSegment("词：HoneyWorks", 12_740L, 13_471L)), isWordTimed = false, isCredit = true),
+            LyricLine(4, 13_471L, 14_079L, listOf(LyricSegment("曲：HoneyWorks", 13_471L, 14_079L)), isWordTimed = false, isCredit = true),
+            wordTimedLine(5, 22_158L, 27_187L, text = "大胆不敵な"),
+        )
+        val scenarioSingable = filterKaraokeSingableLines(scenarioAll)
+        assertEquals(3, scenarioSingable.size)
+
+        val cards = computeKaraokeInfoCards(scenarioAll, scenarioSingable, trackTitle = "", trackArtist = "")
+        assertEquals(1, cards.size)
+        val mid = cards[0]
+        assertEquals("アイのシナリオ", mid.title)
+        assertEquals("CHiCO with HoneyWorks", mid.artist)
+        assertEquals(listOf("词：HoneyWorks", "曲：HoneyWorks"), mid.credits)
+        assertEquals(12_449L, mid.displayStartMs)
+        assertEquals(KTV_MID_CARD_MAX_DURATION_MS, mid.displayEndMs - mid.displayStartMs)
+        assertEquals(16_449L, mid.displayEndMs)
+        // Leaves ample room before T-3.5s countdown (18_658ms)
+        assertTrue(mid.displayEndMs < 22_158L - 3_500L)
+
+        // Tighter interlude (gap 7.0s -> available 2.73s) shrinks cleanly
+        val tightMidAll = listOf(
+            wordTimedLine(0, 1_000L, 5_000L, text = "Verse 1"),
+            LyricLine(1, 5_200L, 6_000L, listOf(LyricSegment("词：Test", 5_200L, 6_000L)), isWordTimed = false, isCredit = true),
+            wordTimedLine(2, 12_000L, 16_000L, text = "Verse 2"),
+        )
+        val tightMidCards = computeKaraokeInfoCards(tightMidAll, filterKaraokeSingableLines(tightMidAll), "Song", "Artist")
+        assertEquals(1, tightMidCards.size)
+        assertEquals(5_420L, tightMidCards[0].displayStartMs)
+        assertEquals(8_150L, tightMidCards[0].displayEndMs)
+
+        // Too-short interlude (gap 4.5s) skips the mid-song card completely
+        val shortMidAll = listOf(
+            wordTimedLine(0, 1_000L, 5_000L, text = "Verse 1"),
+            LyricLine(1, 5_200L, 6_000L, listOf(LyricSegment("词：Test", 5_200L, 6_000L)), isWordTimed = false, isCredit = true),
+            wordTimedLine(2, 9_500L, 14_000L, text = "Verse 2"),
+        )
+        assertTrue(computeKaraokeInfoCards(shortMidAll, filterKaraokeSingableLines(shortMidAll), "Song", "Artist").isEmpty())
     }
 }
 

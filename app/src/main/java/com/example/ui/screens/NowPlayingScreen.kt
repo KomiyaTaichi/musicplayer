@@ -21,7 +21,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,8 +42,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MusicVideo
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,10 +67,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
@@ -285,7 +282,8 @@ fun NowPlayingScreen(
                         rubyCount = document?.totalRubyAnnotations ?: 0,
                         accentColor = accentColor,
                         onCoverClick = onToggleView,
-                        onInspectClick = onOpenTtmlInspector,
+                        onEnterMvMode = onEnterMvMode,
+                        onOpenQueue = onOpenQueue,
                         onOpenArtist = onOpenArtist,
                         onOpenAlbum = onOpenAlbum,
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -501,7 +499,8 @@ private fun CompactTrackHeader(
     rubyCount: Int,
     accentColor: Color,
     onCoverClick: () -> Unit,
-    onInspectClick: () -> Unit,
+    onEnterMvMode: () -> Unit,
+    onOpenQueue: () -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String, String?) -> Unit,
     modifier: Modifier = Modifier,
@@ -535,7 +534,7 @@ private fun CompactTrackHeader(
             .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -625,16 +624,29 @@ private fun CompactTrackHeader(
             )
         }
 
-        IconButton(
-            onClick = onInspectClick,
-            modifier = Modifier.testTag("inspect_ttml_button"),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Code,
-                contentDescription = stringResource(R.string.player_inspect_lyrics_cd),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onEnterMvMode,
+                modifier = Modifier.testTag("compact_enter_mv_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicVideo,
+                    contentDescription = stringResource(R.string.cd_enter_mv_mode),
+                    tint = accentColor,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            IconButton(
+                onClick = onOpenQueue,
+                modifier = Modifier.testTag("compact_open_queue_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                    contentDescription = stringResource(R.string.cd_open_queue),
+                    tint = accentColor,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
     }
 }
@@ -650,7 +662,6 @@ private fun TrackMetadataHeader(
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String, String?) -> Unit,
 ) {
-    val haptics = LocalHapticFeedback.current
     val displayArtist = track.artist.trim().ifEmpty { stringResource(R.string.common_unknown_artist) }
     val displayAlbum = track.album.trim().ifEmpty { stringResource(R.string.common_unknown_album) }
     val audioQuality = rememberAudioQuality(track)
@@ -705,26 +716,37 @@ private fun TrackMetadataHeader(
                 }
             }
         }
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .combinedClickable(
-                    onClick = onOpenQueue,
-                    onLongClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onEnterMvMode()
-                    },
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onEnterMvMode)
+                    .testTag("cover_enter_mv_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicVideo,
+                    contentDescription = stringResource(R.string.cd_enter_mv_mode),
+                    tint = accentColor,
+                    modifier = Modifier.size(24.dp),
                 )
-                .testTag("cover_open_queue_button"),
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                contentDescription = stringResource(R.string.cd_open_queue_or_mv),
-                tint = accentColor,
-                modifier = Modifier.size(24.dp),
-            )
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onOpenQueue)
+                    .testTag("cover_open_queue_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                    contentDescription = stringResource(R.string.cd_open_queue),
+                    tint = accentColor,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
     }
 }

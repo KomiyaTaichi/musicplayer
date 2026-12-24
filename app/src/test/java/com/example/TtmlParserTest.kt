@@ -1029,4 +1029,45 @@ class TtmlParserTest {
         assertTrue(doc.lines[5].isRightAligned)
         assertTrue(doc.lines[6].isCentered)
     }
+
+    @Test
+    fun parseMidSongCredits_aiNoScenarioMarksAllThreeAndPreservesSingable() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name type="full">CHiCO</ttm:name></ttm:agent>
+                  <ttm:agent type="other" xml:id="v2"/>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:00.830" end="0:27.187">
+                  <p begin="0:00.830" end="0:06.286" itunes:key="L1" ttm:agent="v1"><span begin="0:00.830" end="0:01.524">世</span><span begin="0:01.524" end="0:06.286">界</span></p>
+                  <p begin="0:06.371" end="0:12.029" itunes:key="L2" ttm:agent="v1"><span begin="0:06.371" end="0:06.776">ほ</span><span begin="0:06.776" end="0:12.029">ど</span></p>
+                  <p begin="0:12.140" end="0:12.740" itunes:key="L3" ttm:agent="v2"><span begin="0:12.140" end="0:12.740">アイのシナリオ - CHiCO with HoneyWorks</span></p>
+                  <p begin="0:12.740" end="0:13.471" itunes:key="L4" ttm:agent="v2"><span begin="0:12.740" end="0:13.471">词：HoneyWorks</span></p>
+                  <p begin="0:13.471" end="0:14.079" itunes:key="L5" ttm:agent="v2"><span begin="0:13.471" end="0:14.079">曲：HoneyWorks</span></p>
+                  <p begin="0:22.158" end="0:27.187" itunes:key="L6" ttm:agent="v1"><span begin="0:22.158" end="0:22.478">大</span><span begin="0:22.478" end="0:27.187">胆</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+        assertEquals(6, doc.lines.size)
+
+        assertTrue(!doc.lines[0].isCredit)
+        assertTrue(!doc.lines[1].isCredit)
+        val midCredits = doc.lines.subList(2, 5)
+        assertTrue("Expected L3..L5 marked as credits: ${midCredits.map { it.plainText to it.isCredit }}", midCredits.all { it.isCredit })
+        assertTrue(midCredits.all { !it.hasWordTiming && it.segments.size == 1 })
+        assertTrue(!doc.lines[5].isCredit)
+        assertTrue(!doc.hasMultipleSoloArtists)
+    }
 }

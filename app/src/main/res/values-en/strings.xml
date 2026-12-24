@@ -132,7 +132,7 @@
     <string name="backup_restart_later">Later</string>
     <string name="settings_auto_refresh_on_start_title">Auto-refresh library on launch</string>
     <string name="settings_auto_refresh_on_start_desc">Automatically scan MediaStore on launch for new tracks; turn off to update manually or by pull-to-refresh</string>
-    <string name="cd_open_queue_or_mv">Open queue (long-press for fullscreen MV)</string>
+    <string name="cd_enter_mv_mode">Enter fullscreen MV</string>
     <string name="mv_exit_double_back_hint">Press Back again to exit fullscreen MV</string>
     <string name="mv_settings_title">MV Subtitle Settings</string>
     <string name="mv_setting_ruby">Ruby</string>

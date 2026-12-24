@@ -110,7 +110,10 @@ import kotlinx.coroutines.flow.StateFlow
 private const val KTV_INTRO_PRELOAD_MS = 4_500L
 internal const val KTV_CLEAR_GAP_THRESHOLD_MS = 5_000L
 internal const val KTV_INTRO_CARD_MAX_DURATION_MS = 5_000L
+internal const val KTV_MID_CARD_MAX_DURATION_MS = 4_000L
 internal const val KTV_INTRO_CARD_MIN_DURATION_MS = 1_800L
+private const val KTV_MID_CARD_LEAD_BUFFER_MS = 420L
+private const val KTV_MID_CARD_TAIL_BUFFER_MS = 350L
 private const val KTV_RAPID_BURST_MAX_LINE_MS = 600L
 private const val KTV_RAPID_BURST_MIN_COUNT = 3
 
@@ -288,6 +291,7 @@ internal data class KaraokeIntroCardData(
     val versionNote: String = "",
     val artist: String,
     val credits: List<String>,
+    val displayStartMs: Long = 0L,
     val displayEndMs: Long,
 )
 
@@ -344,30 +348,24 @@ private val KTV_CORE_CREDIT_PATTERNS: List<Regex> = listOf(
     Regex("^[^:：]{0,12}(?:制作人?|製作人?|produced?)[^:：]{0,12}[:：]", RegexOption.IGNORE_CASE),
 )
 
-/**
- * Builds data for the classic KTV intro title card (Option A), capped strictly to
- * [KTV_INTRO_CARD_MAX_DURATION_MS] (5.0s) and always ending before the first lyric line preloads
- * at `firstSingable.startMs - 4.5s`.
- */
-internal fun computeKaraokeIntroCardData(
-    allLines: List<LyricLine>,
-    singableLines: List<LyricLine>,
+private fun buildKaraokeInfoCard(
+    creditPool: List<LyricLine>,
+    fallbackCreditPool: List<LyricLine>,
     trackTitle: String,
     trackArtist: String,
-    metadataTitle: String? = null,
-    metadataArtist: String? = null,
+    metadataTitle: String?,
+    metadataArtist: String?,
+    displayStartMs: Long,
+    displayEndMs: Long,
 ): KaraokeIntroCardData? {
-    val firstSingable = singableLines.firstOrNull() ?: return null
-    val availableWindowMs = firstSingable.startMs - KTV_INTRO_PRELOAD_MS
-    val displayEndMs = availableWindowMs.coerceAtMost(KTV_INTRO_CARD_MAX_DURATION_MS)
-    if (displayEndMs < KTV_INTRO_CARD_MIN_DURATION_MS) return null
+    fun findHeaderParts(pool: List<LyricLine>): List<String>? =
+        pool.firstNotNullOfOrNull { line ->
+            val txt = line.plainText.trim()
+            txt.takeIf { it.contains(" - ") && !it.contains('：') && !it.contains(':') }
+                ?.split(" - ", limit = 2)
+        }
 
-    val singableIndices = singableLines.mapTo(hashSetOf()) { it.index }
-    val creditLines = allLines.filter { it.isCredit || it.index !in singableIndices }
-
-    val parsedHeaderParts = creditLines.firstOrNull()?.plainText?.trim()
-        ?.takeIf { it.contains(" - ") && !it.contains('：') && !it.contains(':') }
-        ?.split(" - ", limit = 2)
+    val parsedHeaderParts = findHeaderParts(creditPool) ?: findHeaderParts(fallbackCreditPool)
 
     val rawTitle = trackTitle.trim().takeIf { it.isNotEmpty() }
         ?: metadataTitle?.trim()?.takeIf { it.isNotEmpty() }
@@ -390,26 +388,129 @@ internal fun computeKaraokeIntroCardData(
         ?: metadataArtist?.trim()?.takeIf { it.isNotEmpty() }
         ?: parsedHeaderParts?.getOrNull(1)?.trim().orEmpty()
 
-    val coreCredits = mutableListOf<String>()
-    for (pattern in KTV_CORE_CREDIT_PATTERNS) {
-        val match = creditLines.firstNotNullOfOrNull { line ->
-            val txt = line.plainText.trim()
-            txt.takeIf { it.length in 3..56 && pattern.containsMatchIn(it) }
+    fun extractCoreCredits(pool: List<LyricLine>): List<String> {
+        val result = mutableListOf<String>()
+        for (pattern in KTV_CORE_CREDIT_PATTERNS) {
+            val match = pool.firstNotNullOfOrNull { line ->
+                val txt = line.plainText.trim()
+                txt.takeIf { it.length in 3..56 && pattern.containsMatchIn(it) }
+            }
+            if (match != null && match !in result) {
+                result.add(match)
+            }
         }
-        if (match != null && match !in coreCredits) {
-            coreCredits.add(match)
-        }
+        return result
     }
 
+    val coreCredits = extractCoreCredits(creditPool).ifEmpty { extractCoreCredits(fallbackCreditPool) }
     if (baseTitle.isEmpty() && coreCredits.isEmpty()) return null
     return KaraokeIntroCardData(
         title = baseTitle,
         versionNote = resolvedVersionNote,
         artist = resolvedArtist,
         credits = coreCredits,
+        displayStartMs = displayStartMs,
         displayEndMs = displayEndMs,
     )
 }
+
+/**
+ * Builds both the classic KTV intro title card (when the opening has enough room before the
+ * `T - 4.5s` lyric preload) and any mid-song info cards for credit runs seated inside roomy
+ * interlude gaps (after the previous line fades out and before the `T - 3.5s` countdown).
+ * Every card is strictly capped to [KTV_INTRO_CARD_MAX_DURATION_MS] (5.0s).
+ */
+internal fun computeKaraokeInfoCards(
+    allLines: List<LyricLine>,
+    singableLines: List<LyricLine>,
+    trackTitle: String,
+    trackArtist: String,
+    metadataTitle: String? = null,
+    metadataArtist: String? = null,
+): List<KaraokeIntroCardData> {
+    val firstSingable = singableLines.firstOrNull() ?: return emptyList()
+    val singableIndices = singableLines.mapTo(hashSetOf()) { it.index }
+    val allCreditLines = allLines.filter { it.isCredit || it.index !in singableIndices }
+    val cards = mutableListOf<KaraokeIntroCardData>()
+
+    // 1. Intro card before the first singable line
+    val introDisplayEndMs = (firstSingable.startMs - KTV_INTRO_PRELOAD_MS)
+        .coerceAtMost(KTV_INTRO_CARD_MAX_DURATION_MS)
+    if (introDisplayEndMs >= KTV_INTRO_CARD_MIN_DURATION_MS) {
+        val leadingCredits = allLines.takeWhile { it.isCredit || it.index !in singableIndices }
+        buildKaraokeInfoCard(
+            creditPool = leadingCredits.ifEmpty { allCreditLines },
+            fallbackCreditPool = allCreditLines,
+            trackTitle = trackTitle,
+            trackArtist = trackArtist,
+            metadataTitle = metadataTitle,
+            metadataArtist = metadataArtist,
+            displayStartMs = 0L,
+            displayEndMs = introDisplayEndMs,
+        )?.let { cards.add(it) }
+    }
+
+    // 2. Mid-song cards for credit runs inside interlude gaps between singable lines
+    var prevSingable: LyricLine? = null
+    val pendingRun = mutableListOf<LyricLine>()
+    for (line in allLines) {
+        val isSingable = !line.isCredit && line.index in singableIndices
+        if (!isSingable) {
+            if (prevSingable != null) {
+                pendingRun.add(line)
+            }
+            continue
+        }
+        if (prevSingable != null && pendingRun.isNotEmpty()) {
+            val gapMs = line.startMs - prevSingable.endMs
+            if (gapMs >= KTV_CLEAR_GAP_THRESHOLD_MS) {
+                val windowStartMs = prevSingable.endMs + KTV_MID_CARD_LEAD_BUFFER_MS
+                val windowEndMs = line.startMs - KTV_COUNTDOWN_WINDOW_MS - KTV_MID_CARD_TAIL_BUFFER_MS
+                val availableMs = windowEndMs - windowStartMs
+                if (availableMs >= KTV_INTRO_CARD_MIN_DURATION_MS) {
+                    val durationMs = availableMs.coerceAtMost(KTV_MID_CARD_MAX_DURATION_MS)
+                    val latestStartMs = windowEndMs - durationMs
+                    val displayStartMs = pendingRun.first().startMs.coerceIn(windowStartMs, latestStartMs)
+                    buildKaraokeInfoCard(
+                        creditPool = pendingRun.toList(),
+                        fallbackCreditPool = allCreditLines,
+                        trackTitle = trackTitle,
+                        trackArtist = trackArtist,
+                        metadataTitle = metadataTitle,
+                        metadataArtist = metadataArtist,
+                        displayStartMs = displayStartMs,
+                        displayEndMs = displayStartMs + durationMs,
+                    )?.let { cards.add(it) }
+                }
+            }
+            pendingRun.clear()
+        }
+        prevSingable = line
+    }
+
+    return cards
+}
+
+/**
+ * Builds data for the classic KTV intro title card (Option A), capped strictly to
+ * [KTV_INTRO_CARD_MAX_DURATION_MS] (5.0s) and always ending before the first lyric line preloads
+ * at `firstSingable.startMs - 4.5s`.
+ */
+internal fun computeKaraokeIntroCardData(
+    allLines: List<LyricLine>,
+    singableLines: List<LyricLine>,
+    trackTitle: String,
+    trackArtist: String,
+    metadataTitle: String? = null,
+    metadataArtist: String? = null,
+): KaraokeIntroCardData? = computeKaraokeInfoCards(
+    allLines = allLines,
+    singableLines = singableLines,
+    trackTitle = trackTitle,
+    trackArtist = trackArtist,
+    metadataTitle = metadataTitle,
+    metadataArtist = metadataArtist,
+).firstOrNull { it.displayStartMs == 0L }
 
 /**
  * Computes per-star opacity for the 3-star 3.5-second KTV countdown:
@@ -767,8 +868,8 @@ fun MvKaraokeClassicStage(
 
     val allLines = document.lines
     val lines = remember(allLines) { filterKaraokeSingableLines(allLines) }
-    val introCardData = remember(allLines, lines, trackTitle, trackArtist, document.metadata.title, document.metadata.artist) {
-        computeKaraokeIntroCardData(
+    val infoCards = remember(allLines, lines, trackTitle, trackArtist, document.metadata.title, document.metadata.artist) {
+        computeKaraokeInfoCards(
             allLines = allLines,
             singableLines = lines,
             trackTitle = trackTitle,
@@ -780,9 +881,13 @@ fun MvKaraokeClassicStage(
     val slotState = remember(lines, adjustedPos) {
         computeKaraokeClassicSlots(lines, adjustedPos)
     }
-    val showIntroCard = !slotState.isLineTimedMode &&
-        introCardData != null &&
-        adjustedPos in 0L until introCardData.displayEndMs
+    val activeInfoCard = infoCards.firstOrNull { adjustedPos in it.displayStartMs until it.displayEndMs }
+    var lastDisplayedInfoCard by remember(lines) { mutableStateOf<KaraokeIntroCardData?>(null) }
+    if (activeInfoCard != null) {
+        lastDisplayedInfoCard = activeInfoCard
+    }
+    val showInfoCard = !slotState.isLineTimedMode && activeInfoCard != null
+    val forceHideSlotsInstant = showInfoCard && activeInfoCard.displayStartMs == 0L
 
     val heroFontSp = karaokeFontSizeSp.coerceIn(
         StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
@@ -1006,15 +1111,15 @@ fun MvKaraokeClassicStage(
                                 .fillMaxWidth()
                                 .padding(bottom = if (isCompactStage) 4.dp else 20.dp)
                                 .graphicsLayer {
-                                    alpha = if (showIntroCard) 0f else 1f
+                                    alpha = if (showInfoCard) 0f else 1f
                                 },
                             verticalArrangement = Arrangement.spacedBy(if (isCompactStage) 12.dp else 22.dp),
                         ) {
                             // Slot 0: ALWAYS Left-aligned (index 0 + every countdown line + alternating even offsets)
                             KaraokeFadeSlot(
-                                targetLineIndex = if (showIntroCard) -1 else slotState.topLineIndex,
+                                targetLineIndex = if (showInfoCard) -1 else slotState.topLineIndex,
                                 resetKey = lines,
-                                forceHideInstant = showIntroCard,
+                                forceHideInstant = forceHideSlotsInstant,
                                 contentAlignment = Alignment.CenterStart,
                                 modifier = Modifier.fillMaxWidth(),
                             ) { idx ->
@@ -1061,9 +1166,9 @@ fun MvKaraokeClassicStage(
 
                             // Slot 1: ALWAYS Right-aligned (never displays countdown stars)
                             KaraokeFadeSlot(
-                                targetLineIndex = if (showIntroCard) -1 else slotState.bottomLineIndex,
+                                targetLineIndex = if (showInfoCard) -1 else slotState.bottomLineIndex,
                                 resetKey = lines,
-                                forceHideInstant = showIntroCard,
+                                forceHideInstant = forceHideSlotsInstant,
                                 contentAlignment = Alignment.CenterEnd,
                                 modifier = Modifier.fillMaxWidth(),
                             ) { idx ->
@@ -1109,7 +1214,7 @@ fun MvKaraokeClassicStage(
                         }
 
                         AnimatedVisibility(
-                            visible = showIntroCard,
+                            visible = showInfoCard,
                             enter = fadeIn(tween(420, easing = LinearOutSlowInEasing)) +
                                 scaleIn(tween(420, easing = LinearOutSlowInEasing), initialScale = 0.96f),
                             exit = fadeOut(tween(380, easing = FastOutLinearInEasing)) +
@@ -1118,9 +1223,10 @@ fun MvKaraokeClassicStage(
                                 .align(Alignment.Center)
                                 .padding(horizontal = 20.dp),
                         ) {
-                            if (introCardData != null) {
+                            val cardToShow = activeInfoCard ?: lastDisplayedInfoCard
+                            if (cardToShow != null) {
                                 KaraokeIntroCard(
-                                    data = introCardData,
+                                    data = cardToShow,
                                     accentColor = fillColor,
                                     borderColor = unsungBorderColor,
                                     borderWidthDp = clampedBorderDp,
