@@ -137,6 +137,7 @@ fun YunmuApp(
     val mvShowRuby by viewModel.mvShowRuby.collectAsStateWithLifecycle()
     val mvShowTranslation by viewModel.mvShowTranslation.collectAsStateWithLifecycle()
     val mvShowAgentLabel by viewModel.mvShowAgentLabel.collectAsStateWithLifecycle()
+    val mvOrientationMode by viewModel.mvOrientationMode.collectAsStateWithLifecycle()
     val mvDynamicBackground by viewModel.mvDynamicBackground.collectAsStateWithLifecycle()
     val mvBackgroundStyleId by viewModel.mvBackgroundStyle.collectAsStateWithLifecycle()
     val mvUseCoverAsBg by viewModel.mvUseCoverAsBg.collectAsStateWithLifecycle()
@@ -809,6 +810,7 @@ fun YunmuApp(
                     showRuby = mvShowRuby,
                     showTranslation = mvShowTranslation,
                     showAgentLabel = mvShowAgentLabel,
+                    mvOrientationMode = mvOrientationMode,
                     dynamicBackgroundEnabled = mvDynamicBackground,
                     backgroundStyle = MvBackgroundStyle.fromId(mvBackgroundStyleId),
                     useCoverAsBg = mvUseCoverAsBg,
@@ -824,6 +826,7 @@ fun YunmuApp(
                     onToggleShowRuby = viewModel::updateMvShowRuby,
                     onToggleShowTranslation = viewModel::updateMvShowTranslation,
                     onToggleShowAgentLabel = viewModel::updateMvShowAgentLabel,
+                    onSelectMvOrientationMode = viewModel::updateMvOrientationMode,
                     onToggleDynamicBackground = viewModel::updateMvDynamicBackground,
                     onSelectBackgroundStyle = { viewModel.updateMvBackgroundStyle(it.name) },
                     onToggleUseCoverAsBg = viewModel::updateMvUseCoverAsBg,

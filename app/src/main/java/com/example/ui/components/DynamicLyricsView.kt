@@ -78,6 +78,7 @@ import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
 import com.example.model.TtmlDocument
 import com.example.model.applyArtistAlternatingAlignment
+import com.example.model.shouldShowAgentLabelAt
 import com.example.ui.theme.JetBrainsMono
 import kotlin.math.abs
 import kotlinx.coroutines.delay
@@ -453,12 +454,12 @@ fun DynamicLyricsView(
                     }
 
                     val vocalistLabel = line.agentLabel?.takeIf { it.isNotBlank() }
-                    if (effectiveConfig.showAgentLabel && vocalistLabel != null) {
+                    if (effectiveConfig.showAgentLabel && vocalistLabel != null && shouldShowAgentLabelAt(alignedLines, index)) {
                         Text(
                             text = vocalistLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.activeStart.copy(alpha = if (isActive) 0.82f else 0.56f),
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .padding(bottom = 4.dp)

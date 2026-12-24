@@ -265,6 +265,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = true,
     )
 
+    val mvOrientationMode: StateFlow<com.example.model.ScreenOrientationMode> =
+        styleRepository.mvOrientationModeFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = com.example.model.ScreenOrientationMode.LANDSCAPE,
+        )
+
     val mvControlsAlwaysVisible: StateFlow<Boolean> = styleRepository.mvControlsAlwaysVisibleFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -1273,6 +1280,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateMvShowAgentLabel(enabled: Boolean) {
         viewModelScope.launch {
             styleRepository.saveMvShowAgentLabel(enabled)
+        }
+    }
+
+    fun updateMvOrientationMode(mode: com.example.model.ScreenOrientationMode) {
+        viewModelScope.launch {
+            styleRepository.saveMvOrientationMode(mode)
         }
     }
 

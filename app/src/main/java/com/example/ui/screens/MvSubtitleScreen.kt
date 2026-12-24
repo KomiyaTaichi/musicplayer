@@ -120,9 +120,11 @@ import com.example.model.LyricLine
 import com.example.model.LyricThemePalette
 import com.example.model.LyricVisualStyle
 import com.example.model.RubyPosition
+import com.example.model.ScreenOrientationMode
 import com.example.model.TrackItem
 import com.example.model.TtmlDocument
 import com.example.model.applyArtistAlternatingAlignment
+import com.example.model.shouldShowAgentLabelAt
 import com.example.parser.TtmlTimeParser
 import com.example.ui.components.AmbientAuraBackground
 import com.example.ui.components.MvBackgroundStyle
@@ -176,6 +178,7 @@ fun MvSubtitleScreen(
     showRuby: Boolean,
     showTranslation: Boolean,
     showAgentLabel: Boolean = true,
+    mvOrientationMode: ScreenOrientationMode = ScreenOrientationMode.LANDSCAPE,
     dynamicBackgroundEnabled: Boolean,
     backgroundStyle: MvBackgroundStyle,
     useCoverAsBg: Boolean,
@@ -191,6 +194,7 @@ fun MvSubtitleScreen(
     onToggleShowRuby: (Boolean) -> Unit,
     onToggleShowTranslation: (Boolean) -> Unit,
     onToggleShowAgentLabel: (Boolean) -> Unit = {},
+    onSelectMvOrientationMode: (ScreenOrientationMode) -> Unit = {},
     onToggleDynamicBackground: (Boolean) -> Unit,
     onSelectBackgroundStyle: (MvBackgroundStyle) -> Unit,
     onToggleUseCoverAsBg: (Boolean) -> Unit,
@@ -215,7 +219,13 @@ fun MvSubtitleScreen(
     val view = LocalView.current
     val exitHint = stringResource(R.string.mv_exit_double_back_hint)
 
-    // Lock to sensor landscape, hide system bars, keep screen awake, and restore cleanly on exit
+    val targetMvOrientation = if (mvOrientationMode == ScreenOrientationMode.PORTRAIT) {
+        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    } else {
+        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+
+    // Apply independent MV orientation, hide system bars, keep screen awake, and restore global orientation on exit
     DisposableEffect(context, view) {
         val activity = context as? Activity
         val previousOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -228,7 +238,7 @@ fun MvSubtitleScreen(
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         val prevKeepScreenOn = view.keepScreenOn
 
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        activity?.requestedOrientation = targetMvOrientation
         if (window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val attrs = window.attributes
             attrs.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -254,6 +264,10 @@ fun MvSubtitleScreen(
             controller?.show(WindowInsetsCompat.Type.systemBars())
             activity?.requestedOrientation = previousOrientation
         }
+    }
+
+    LaunchedEffect(targetMvOrientation) {
+        (context as? Activity)?.requestedOrientation = targetMvOrientation
     }
 
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
@@ -592,6 +606,7 @@ fun MvSubtitleScreen(
                 showRuby = showRuby,
                 showTranslation = showTranslation,
                 showAgentLabel = showAgentLabel,
+                mvOrientationMode = mvOrientationMode,
                 useCoverAsBg = useCoverAsBg,
                 dynamicBackgroundEnabled = dynamicBackgroundEnabled,
                 backgroundStyle = backgroundStyle,
@@ -617,6 +632,10 @@ fun MvSubtitleScreen(
                 },
                 onToggleShowAgentLabel = {
                     onToggleShowAgentLabel(it)
+                    interactionToken++
+                },
+                onSelectMvOrientationMode = {
+                    onSelectMvOrientationMode(it)
                     interactionToken++
                 },
                 onToggleUseCoverAsBg = {
@@ -1078,7 +1097,7 @@ private fun MvLiveLyricStage(
                             fontWeight = mvFontWeight,
                             showRuby = showRuby,
                             showTranslation = showTranslation,
-                            showAgentLabel = showAgentLabel,
+                            showAgentLabel = showAgentLabel && shouldShowAgentLabelAt(alignedDocument.lines, gap.nextLineIndex),
                             translationFontSizeSp = mvTranslationFontSizeSp,
                             remainingSec = gap.remainingSeconds(livePos),
                             isDarkTheme = isDarkTheme,
@@ -1163,6 +1182,9 @@ private fun MvLiveLyricStage(
                     baseOverlapScale = baseOverlapScale,
                 )
 
+                val slotLineIndex = alignedDocument.lines.indexOfFirst {
+                    it.index == slot.line.index && it.startMs == slot.line.startMs
+                }
                 MvStageAnimatedLineSlot(
                     slot = slot,
                     targetOffsetX = baseSlotCenterX,
@@ -1173,7 +1195,7 @@ private fun MvLiveLyricStage(
                     heroFontSp = heroFontSp,
                     showRuby = showRuby,
                     showTranslation = showTranslation,
-                    showAgentLabel = showAgentLabel,
+                    showAgentLabel = showAgentLabel && shouldShowAgentLabelAt(alignedDocument.lines, slotLineIndex),
                     translationFontSizeSp = mvTranslationFontSizeSp,
                     palette = palette,
                     fontWeight = mvFontWeight,
@@ -1411,6 +1433,7 @@ private fun MvSettingsCard(
     showRuby: Boolean,
     showTranslation: Boolean,
     showAgentLabel: Boolean,
+    mvOrientationMode: ScreenOrientationMode,
     useCoverAsBg: Boolean,
     dynamicBackgroundEnabled: Boolean,
     backgroundStyle: MvBackgroundStyle,
@@ -1429,6 +1452,7 @@ private fun MvSettingsCard(
     onToggleShowRuby: (Boolean) -> Unit,
     onToggleShowTranslation: (Boolean) -> Unit,
     onToggleShowAgentLabel: (Boolean) -> Unit,
+    onSelectMvOrientationMode: (ScreenOrientationMode) -> Unit,
     onToggleUseCoverAsBg: (Boolean) -> Unit,
     onToggleDynamicBackground: (Boolean) -> Unit,
     onSelectBackgroundStyle: (MvBackgroundStyle) -> Unit,
@@ -1503,6 +1527,66 @@ private fun MvSettingsCard(
                 onCheckedChange = onToggleShowAgentLabel,
                 testTag = "mv_setting_agent_label_switch",
             )
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.mv_setting_orientation_title),
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                    color = ink.copy(alpha = 0.88f),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val mvOrientOptions = listOf(
+                        ScreenOrientationMode.LANDSCAPE to R.string.mv_setting_orientation_landscape,
+                        ScreenOrientationMode.PORTRAIT to R.string.mv_setting_orientation_portrait,
+                    )
+                    mvOrientOptions.forEach { (mode, labelRes) ->
+                        val selected = mvOrientationMode == mode
+                        Surface(
+                            onClick = { onSelectMvOrientationMode(mode) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) {
+                                accentColor.copy(alpha = if (isDarkTheme) 0.24f else 0.16f)
+                            } else {
+                                ink.copy(alpha = 0.055f)
+                            },
+                            border = BorderStroke(
+                                width = if (selected) 1.dp else 0.5.dp,
+                                color = if (selected) {
+                                    accentColor.copy(alpha = 0.85f)
+                                } else {
+                                    ink.copy(alpha = 0.14f)
+                                },
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("mv_orientation_${mode.name.lowercase()}"),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(labelRes),
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    ),
+                                    color = if (selected) accentColor else ink.copy(alpha = 0.82f),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
             // Always-visible background style gallery (18 styles)
             Column(

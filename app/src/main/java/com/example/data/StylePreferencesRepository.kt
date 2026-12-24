@@ -118,6 +118,7 @@ class StylePreferencesRepository(private val context: Context) {
         val MV_TRACK_INFO_SCALE = floatPreferencesKey("mv_track_info_scale")
         val MV_LYRIC_EFFECT_STYLE = stringPreferencesKey("mv_lyric_effect_style")
         val MV_FOLLOW_COVER_COLOR = booleanPreferencesKey("mv_follow_cover_color")
+        val MV_ORIENTATION_MODE = stringPreferencesKey("mv_orientation_mode")
     }
 
     val styleConfigFlow: Flow<LyricStyleConfig> = context.styleDataStore.data.map { prefs ->
@@ -465,6 +466,25 @@ class StylePreferencesRepository(private val context: Context) {
     suspend fun saveMvShowAgentLabel(enabled: Boolean) {
         context.styleDataStore.edit { prefs ->
             prefs[Keys.MV_SHOW_AGENT_LABEL] = enabled
+        }
+    }
+
+    val mvOrientationModeFlow: Flow<ScreenOrientationMode> = context.styleDataStore.data.map { prefs ->
+        val raw = prefs[Keys.MV_ORIENTATION_MODE]
+        val parsed = runCatching {
+            if (raw != null) ScreenOrientationMode.valueOf(raw) else ScreenOrientationMode.LANDSCAPE
+        }.getOrDefault(ScreenOrientationMode.LANDSCAPE)
+        if (parsed == ScreenOrientationMode.PORTRAIT) ScreenOrientationMode.PORTRAIT else ScreenOrientationMode.LANDSCAPE
+    }
+
+    suspend fun saveMvOrientationMode(mode: ScreenOrientationMode) {
+        val normalized = if (mode == ScreenOrientationMode.PORTRAIT) {
+            ScreenOrientationMode.PORTRAIT
+        } else {
+            ScreenOrientationMode.LANDSCAPE
+        }
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_ORIENTATION_MODE] = normalized.name
         }
     }
 

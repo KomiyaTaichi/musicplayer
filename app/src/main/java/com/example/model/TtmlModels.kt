@@ -575,3 +575,14 @@ fun applyArtistAlternatingAlignment(
     }
 }
 
+/**
+ * Returns true only when [lines]`[index]` carries a non-blank [LyricLine.agentLabel] and it differs
+ * from the immediately preceding line's vocalist label (first annotated line or after a vocalist switch).
+ */
+fun shouldShowAgentLabelAt(lines: List<LyricLine>, index: Int): Boolean {
+    if (index !in lines.indices) return false
+    val current = lines[index].agentLabel?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+    val previous = lines.getOrNull(index - 1)?.agentLabel?.trim()?.takeIf { it.isNotEmpty() }
+    return current != previous
+}
+

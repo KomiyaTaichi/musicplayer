@@ -137,7 +137,9 @@ object TtmlParser {
     ): Triple<TtmlMetadata, ITunesMetadataBundle, Set<String>> {
         val head = firstChildElementByLocalName(root, "head")
         val metadataElem = head?.let { firstChildElementByLocalName(it, "metadata") }
-        val agents = linkedMapOf<String, String>()
+        val rawAgents = linkedMapOf<String, String>()
+        val explicitAgentNames = linkedMapOf<String, String?>()
+        val groupActorRefs = linkedMapOf<String, List<String>>()
         val groupAgentIds = linkedSetOf<String>()
         var title: String? = null
         var artist: String? = null
@@ -154,11 +156,19 @@ object TtmlParser {
                     "agent" -> {
                         val id = attrAny(child, "id") ?: continue
                         val type = attrAny(child, "type")?.trim().orEmpty()
-                        val name = firstChildElementByLocalName(child, "name")?.textContent?.trim()
-                            ?: child.textContent?.trim()
-                            ?: id
-                        agents[id] = name
-                        if (isGroupOrChorusAgentDefinition(id = id, type = type, name = name)) {
+                        val isGroup = type.equals("group", ignoreCase = true) || id.equals("v1000", ignoreCase = true)
+                        val actorIds = collectChildElementsByLocalName(child, "actor")
+                            .mapNotNull { actorEl -> attrAny(actorEl, "agent")?.trim()?.takeIf { it.isNotEmpty() } }
+                            .flatMap { splitAgentTokens(it) }
+                            .distinct()
+                        if (actorIds.isNotEmpty()) {
+                            groupActorRefs[id] = actorIds
+                        }
+                        val explicitName = extractAgentDisplayName(child = child, isGroup = isGroup)
+                        val name = explicitName ?: id
+                        explicitAgentNames[id] = explicitName
+                        rawAgents[id] = name
+                        if (isGroupOrChorusAgentDefinition(id = id, type = type, name = name) || actorIds.size > 1) {
                             groupAgentIds.add(id)
                         }
                         if (artist == null && type.equals("person", ignoreCase = true) && id !in groupAgentIds) {
@@ -173,6 +183,24 @@ object TtmlParser {
                         }
                     }
                 }
+            }
+        }
+
+        // Expand <ttm:actor> members for group agents that don't declare explicit non-generic names
+        val agents = linkedMapOf<String, String>()
+        rawAgents.forEach { (id, rawName) ->
+            val actors = groupActorRefs[id].orEmpty()
+            val explicitName = explicitAgentNames[id]
+            val hasExplicitName = !explicitName.isNullOrBlank() && !GENERIC_AGENT_ID_REGEX.matches(explicitName)
+            if (actors.isNotEmpty() && !hasExplicitName) {
+                val expandedNames = actors.mapNotNull { actorId ->
+                    val resolved = rawAgents[actorId]?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: rawAgents.entries.firstOrNull { it.key.equals(actorId, ignoreCase = true) }?.value?.trim()
+                    resolved?.takeIf { it.isNotEmpty() && !GENERIC_AGENT_ID_REGEX.matches(it) }
+                }.distinct()
+                agents[id] = if (expandedNames.isNotEmpty()) expandedNames.joinToString("/") else rawName
+            } else {
+                agents[id] = rawName
             }
         }
 
@@ -193,6 +221,64 @@ object TtmlParser {
         )
     }
 
+    private fun collectChildElementsByLocalName(parent: Element, targetLocalName: String): List<Element> {
+        val result = mutableListOf<Element>()
+        val children = parent.childNodes
+        for (i in 0 until children.length) {
+            val el = children.item(i) as? Element ?: continue
+            if (localName(el) == targetLocalName) {
+                result.add(el)
+            }
+        }
+        return result
+    }
+
+    private fun extractAgentDisplayName(child: Element, isGroup: Boolean): String? {
+        val nameElements = collectChildElementsByLocalName(child, "name")
+        if (nameElements.isNotEmpty()) {
+            val fullNames = nameElements
+                .filter { attrAny(it, "type")?.equals("full", ignoreCase = true) == true }
+                .mapNotNull { it.textContent?.trim()?.takeIf { t -> t.isNotEmpty() } }
+                .distinct()
+            val untypedNames = nameElements
+                .filter { attrAny(it, "type").isNullOrBlank() || attrAny(it, "type")?.equals("other", ignoreCase = true) == true }
+                .mapNotNull { it.textContent?.trim()?.takeIf { t -> t.isNotEmpty() } }
+                .distinct()
+            val allNames = nameElements
+                .mapNotNull { it.textContent?.trim()?.takeIf { t -> t.isNotEmpty() } }
+                .distinct()
+            val chosen = when {
+                fullNames.isNotEmpty() -> fullNames
+                untypedNames.isNotEmpty() -> untypedNames
+                else -> allNames
+            }
+            if (chosen.isNotEmpty()) {
+                return if (isGroup) chosen.joinToString("/") else chosen.first()
+            }
+        }
+        return child.textContent?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun splitAgentTokens(raw: String): List<String> =
+        raw.split(AGENT_TOKEN_SPLIT_REGEX).map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun collectParagraphAgentIds(p: Element): String? {
+        val tokens = linkedSetOf<String>()
+        attrAny(p, "agent")?.let { tokens.addAll(splitAgentTokens(it)) }
+        fun visit(el: Element) {
+            val children = el.childNodes
+            for (i in 0 until children.length) {
+                val child = children.item(i) as? Element ?: continue
+                val role = attrAny(child, "role")?.lowercase()
+                if (role == "x-translation" || role == "x-roman") continue
+                attrAny(child, "agent")?.let { tokens.addAll(splitAgentTokens(it)) }
+                visit(child)
+            }
+        }
+        visit(p)
+        return tokens.takeIf { it.isNotEmpty() }?.joinToString(" ")
+    }
+
     private fun isGroupOrChorusAgentDefinition(id: String, type: String, name: String): Boolean {
         if (type.equals("group", ignoreCase = true)) return true
         if (id.equals("v1000", ignoreCase = true)) return true
@@ -205,23 +291,30 @@ object TtmlParser {
         val raw = agentId?.trim()?.takeIf { it.isNotEmpty() } ?: return false
         if (raw in groupAgentIds) return true
         if (raw.equals("v1000", ignoreCase = true)) return true
-        val tokens = raw.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val tokens = splitAgentTokens(raw)
         if (tokens.size > 1) return true
-        return tokens.any { it in groupAgentIds || it.equals("v1000", ignoreCase = true) }
+        return tokens.any { token ->
+            token in groupAgentIds ||
+                groupAgentIds.any { it.equals(token, ignoreCase = true) } ||
+                token.equals("v1000", ignoreCase = true)
+        }
     }
 
     internal fun resolveAgentLabel(agentId: String?, agents: Map<String, String>): String? {
         val raw = agentId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val tokens = raw.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val tokens = splitAgentTokens(raw)
         if (tokens.isEmpty()) return null
-        val names = tokens.mapNotNull { token ->
-            val resolved = agents[token]?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            if (GENERIC_AGENT_ID_REGEX.matches(resolved)) return@mapNotNull null
-            resolved
+        val names = tokens.flatMap { token ->
+            val resolved = agents[token]?.trim()?.takeIf { it.isNotEmpty() }
+                ?: agents.entries.firstOrNull { it.key.equals(token, ignoreCase = true) }?.value?.trim()
+                ?: return@flatMap emptyList()
+            if (GENERIC_AGENT_ID_REGEX.matches(resolved)) return@flatMap emptyList()
+            resolved.split("/").map { it.trim() }.filter { it.isNotEmpty() && !GENERIC_AGENT_ID_REGEX.matches(it) }
         }.distinct()
         return names.takeIf { it.isNotEmpty() }?.joinToString("/")
     }
 
+    private val AGENT_TOKEN_SPLIT_REGEX = Regex("""[\s,;/+&]+""")
     private val GENERIC_AGENT_ID_REGEX = Regex("""(?i)^v\d+$""")
 
     private val CHORUS_AGENT_NAME_REGEX = Regex(
@@ -474,7 +567,7 @@ object TtmlParser {
         val endMs = explicitEndMs ?: durMs?.let { beginMs + it } ?: inheritedEndMs ?: (beginMs + 4000L)
 
         val itunesKey = attrAny(p, "key")?.trim()
-        val agentId = attrAny(p, "agent")
+        val agentId = collectParagraphAgentIds(p)
         val agentLabel = resolveAgentLabel(agentId, agents)
         val songPart = attrAny(p, "songPart") ?: inheritedSongPart
         val isCentered = isChorusAgentRef(agentId, groupAgentIds)

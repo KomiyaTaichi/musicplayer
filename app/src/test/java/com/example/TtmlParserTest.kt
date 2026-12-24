@@ -370,4 +370,82 @@ class TtmlParserTest {
         assertTrue(!lines[2].isRightAligned)
         assertTrue(lines[3].isRightAligned)
     }
+
+    @Test
+    fun shouldShowAgentLabelAt_showsOnlyOnFirstLineOrWhenArtistChanges() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name>A</ttm:name></ttm:agent>
+                  <ttm:agent type="person" xml:id="v2"><ttm:name>B</ttm:name></ttm:agent>
+                </metadata>
+              </head>
+              <body>
+                <div>
+                  <p begin="00:00.000" end="00:02.000" ttm:agent="v1">A1</p>
+                  <p begin="00:02.000" end="00:04.000" ttm:agent="v1">A2</p>
+                  <p begin="00:04.000" end="00:06.000" ttm:agent="v2">B1</p>
+                  <p begin="00:06.000" end="00:08.000" ttm:agent="v2">B2</p>
+                  <p begin="00:08.000" end="00:10.000" ttm:agent="v1 v2">AB1</p>
+                  <p begin="00:10.000" end="00:12.000" ttm:agent="v1 v2">AB2</p>
+                  <p begin="00:12.000" end="00:14.000" ttm:agent="v1">A3</p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val lines = (TtmlParser.parse(xml) as TtmlParseResult.Success).document.lines
+        val flags = lines.indices.map { com.example.model.shouldShowAgentLabelAt(lines, it) }
+        assertEquals(listOf(true, false, true, false, true, false, true), flags)
+    }
+
+    @Test
+    fun parseChorusMultiArtistFormats_displaysAllArtistsJoinedWithSlash() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1">
+                    <ttm:name type="full">Artist A</ttm:name>
+                    <ttm:name type="family">A-Fam</ttm:name>
+                  </ttm:agent>
+                  <ttm:agent type="person" xml:id="v2">
+                    <ttm:name type="full">Artist B</ttm:name>
+                  </ttm:agent>
+                  <ttm:agent type="group" xml:id="gNames">
+                    <ttm:name type="full">Artist A</ttm:name>
+                    <ttm:name type="full">Artist B</ttm:name>
+                  </ttm:agent>
+                  <ttm:agent type="group" xml:id="gActors">
+                    <ttm:actor agent="v1"/>
+                    <ttm:actor agent="v2"/>
+                  </ttm:agent>
+                </metadata>
+              </head>
+              <body>
+                <div>
+                  <p begin="00:00.000" end="00:02.000" ttm:agent="v1">Solo A</p>
+                  <p begin="00:02.000" end="00:04.000" ttm:agent="gNames">Group names</p>
+                  <p begin="00:04.000" end="00:06.000" ttm:agent="gActors">Group actors</p>
+                  <p begin="00:06.000" end="00:08.000" ttm:agent="v1,v2">Comma duet</p>
+                  <p begin="00:08.000" end="00:10.000">
+                    <span begin="00:08.000" end="00:09.000" ttm:agent="v1">Hi </span>
+                    <span begin="00:09.000" end="00:10.000" ttm:agent="v2">There</span>
+                  </p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val lines = (TtmlParser.parse(xml) as TtmlParseResult.Success).document.lines
+        assertEquals(5, lines.size)
+        assertEquals("Artist A", lines[0].agentLabel)
+        assertEquals("Artist A/Artist B", lines[1].agentLabel)
+        assertTrue(lines[1].isCentered)
+        assertEquals("Artist A/Artist B", lines[2].agentLabel)
+        assertTrue(lines[2].isCentered)
+        assertEquals("Artist A/Artist B", lines[3].agentLabel)
+        assertTrue(lines[3].isCentered)
+        assertEquals("Artist A/Artist B", lines[4].agentLabel)
+        assertTrue(lines[4].isCentered)
+    }
 }
