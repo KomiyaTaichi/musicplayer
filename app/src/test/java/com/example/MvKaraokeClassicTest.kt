@@ -320,8 +320,14 @@ class MvKaraokeClassicTest {
         val narrow = computeKaraokeFeatherPx(widthPx = 36f, strokeBleedPx = bleed, minPx = minFeather, maxPx = maxFeather)
         assertEquals(minFeather, narrow, 0.001f)
 
-        val wide = computeKaraokeFeatherPx(widthPx = 600f, strokeBleedPx = bleed, minPx = minFeather, maxPx = maxFeather)
+        val wide = computeKaraokeFeatherPx(widthPx = 800f, strokeBleedPx = bleed, minPx = minFeather, maxPx = maxFeather)
         assertEquals(maxFeather, wide, 0.001f)
+
+        val mid = computeKaraokeFeatherPx(widthPx = 200f, strokeBleedPx = 1f, minPx = 6f, maxPx = 18f)
+        assertEquals(18f, mid, 0.001f)
+
+        val tight = computeKaraokeFeatherPx(widthPx = 100f, strokeBleedPx = 1f, minPx = 6f, maxPx = 18f)
+        assertEquals(10.15f, tight, 0.001f)
 
         val (start0, end0) = computeKaraokeFeatherRange(progress = 0f, widthPx = 200f, strokeBleedPx = bleed, featherPx = 50f)
         assertTrue(end0 <= -bleed + 0.001f)

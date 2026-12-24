@@ -36,10 +36,13 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +63,7 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -90,6 +94,7 @@ import com.example.model.TtmlDocument
 import com.example.model.shouldShowAgentLabelAt
 import com.example.ui.theme.LocalIsDarkTheme
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -519,6 +524,7 @@ fun MvKaraokeClassicStage(
     globalMonetSource: MonetColorSource,
     palette: LyricThemePalette,
     controlsVisible: Boolean,
+    isPlaying: Boolean = true,
     modifier: Modifier = Modifier,
     lineTimedFallback: (@Composable () -> Unit)? = null,
 ) {
@@ -526,6 +532,14 @@ fun MvKaraokeClassicStage(
     val isDarkTheme = LocalIsDarkTheme.current
     val rawPos by positionMsFlow.collectAsStateWithLifecycle()
     val adjustedPos = (rawPos + lyricOffsetMs).coerceAtLeast(0L)
+    val smoothPosMsState = rememberSmoothPlaybackPositionMs(
+        rawPosMs = rawPos,
+        isPlaying = isPlaying,
+    )
+    val latestOffsetMs by rememberUpdatedState(lyricOffsetMs)
+    val smoothAdjustedPosProvider = remember(smoothPosMsState) {
+        { (smoothPosMsState.doubleValue + latestOffsetMs.toDouble()).coerceAtLeast(0.0) }
+    }
 
     val lines = document.lines
     val slotState = remember(lines, adjustedPos) {
@@ -675,6 +689,7 @@ fun MvKaraokeClassicStage(
                                         overflowMode = karaokeOverflowMode,
                                         countdownStyle = karaokeCountdownStyle,
                                         countdownScale = karaokeCountdownScale,
+                                        smoothPosMsProvider = smoothAdjustedPosProvider,
                                     )
                                 } else {
                                     Spacer(modifier = Modifier.height(1.dp))
@@ -716,6 +731,7 @@ fun MvKaraokeClassicStage(
                                         overflowMode = karaokeOverflowMode,
                                         countdownStyle = karaokeCountdownStyle,
                                         countdownScale = karaokeCountdownScale,
+                                        smoothPosMsProvider = smoothAdjustedPosProvider,
                                     )
                                 } else {
                                     Spacer(modifier = Modifier.height(1.dp))
@@ -765,6 +781,7 @@ fun MvKaraokeClassicStage(
                                         overflowMode = karaokeOverflowMode,
                                         countdownStyle = karaokeCountdownStyle,
                                         countdownScale = karaokeCountdownScale,
+                                        smoothPosMsProvider = smoothAdjustedPosProvider,
                                     )
                                 } else {
                                     Spacer(modifier = Modifier.height(1.dp))
@@ -806,6 +823,7 @@ fun MvKaraokeClassicStage(
                                         overflowMode = karaokeOverflowMode,
                                         countdownStyle = karaokeCountdownStyle,
                                         countdownScale = karaokeCountdownScale,
+                                        smoothPosMsProvider = smoothAdjustedPosProvider,
                                     )
                                 } else {
                                     Spacer(modifier = Modifier.height(1.dp))
@@ -972,6 +990,7 @@ private fun KaraokeClassicLineBlock(
     overflowMode: KaraokeOverflowMode = KaraokeOverflowMode.WRAP,
     countdownStyle: KaraokeCountdownStyle = KaraokeCountdownStyle.STAR,
     countdownScale: Float = StylePreferencesRepository.DEFAULT_KARAOKE_COUNTDOWN_SCALE,
+    smoothPosMsProvider: () -> Double = { adjustedPosMs.toDouble() },
 ) {
     val density = LocalDensity.current
     val (effectiveBaseSp, effectiveRubySp, effectiveTransSp) = remember(
@@ -1084,11 +1103,13 @@ private fun KaraokeClassicLineBlock(
                             modifier = Modifier.breakSpace(true),
                         )
                     } else {
-                        val segDur = (segment.endMs - segment.startMs).coerceAtLeast(1L)
-                        val segProgress = when {
-                            adjustedPosMs <= segment.startMs -> 0f
-                            adjustedPosMs >= segment.endMs -> 1f
-                            else -> ((adjustedPosMs - segment.startMs).toFloat() / segDur.toFloat()).coerceIn(0f, 1f)
+                        val segStartMs = segment.startMs.toDouble()
+                        val segDurMs = (segment.endMs - segment.startMs).coerceAtLeast(1L).toDouble()
+                        val segProgressProvider = remember(segStartMs, segDurMs, smoothPosMsProvider) {
+                            {
+                                val nowMs = smoothPosMsProvider()
+                                ((nowMs - segStartMs) / segDurMs).toFloat().coerceIn(0f, 1f)
+                            }
                         }
                         KaraokeWordAtom(
                             text = segment.text,
@@ -1097,7 +1118,7 @@ private fun KaraokeClassicLineBlock(
                             rubySpacing = scaledRubySpacing,
                             showRubySlot = lineHasRuby,
                             showRubyText = showRuby,
-                            progress = segProgress,
+                            progressProvider = segProgressProvider,
                             baseFontSize = baseFontSize,
                             rubyFontSize = rubyFontSize,
                             baseWeight = baseWeight,
@@ -1179,7 +1200,7 @@ private fun KaraokeCenteredLineContent(
                         rubySpacing = rubySpacingDp,
                         showRubySlot = true,
                         showRubyText = showRuby,
-                        progress = if (activeFillProgress > 0.001f) 1f else 0f,
+                        progressProvider = { if (activeFillProgress > 0.001f) 1f else 0f },
                         baseFontSize = baseFontSize,
                         rubyFontSize = rubyFontSize,
                         baseWeight = baseWeight,
@@ -1222,6 +1243,87 @@ private enum class KaraokeAtomLayer {
     SUNG_COMPOSITE,
 }
 
+/**
+ * VSync-locked sub-millisecond playback clock anchored to [rawPosMs] with gentle PLL phase correction.
+ * Reads ONLY inside the Draw phase so 60/90/120Hz karaoke sweeps trigger zero Compose recompositions.
+ */
+@Composable
+private fun rememberSmoothPlaybackPositionMs(
+    rawPosMs: Long,
+    isPlaying: Boolean,
+): androidx.compose.runtime.DoubleState {
+    val smoothPosState = remember { mutableDoubleStateOf(rawPosMs.toDouble()) }
+    val anchorPosMsRef = remember { doubleArrayOf(rawPosMs.toDouble()) }
+    val anchorNanosRef = remember { longArrayOf(System.nanoTime()) }
+
+    LaunchedEffect(rawPosMs, isPlaying) {
+        val nowNanos = System.nanoTime()
+        val predictedMs = if (isPlaying) {
+            anchorPosMsRef[0] + (nowNanos - anchorNanosRef[0]) / 1_000_000.0
+        } else {
+            rawPosMs.toDouble()
+        }
+        val driftMs = rawPosMs.toDouble() - predictedMs
+        if (!isPlaying || abs(driftMs) > 150.0) {
+            anchorPosMsRef[0] = rawPosMs.toDouble()
+            anchorNanosRef[0] = nowNanos
+            smoothPosState.doubleValue = rawPosMs.toDouble()
+        } else {
+            // Smoothly absorb polling jitter without jumping backward or pausing between ticks
+            anchorPosMsRef[0] = predictedMs + driftMs * 0.25
+            anchorNanosRef[0] = nowNanos
+        }
+    }
+
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) return@LaunchedEffect
+        while (true) {
+            withFrameNanos {
+                val elapsedMs = (System.nanoTime() - anchorNanosRef[0]) / 1_000_000.0
+                smoothPosState.doubleValue = (anchorPosMsRef[0] + elapsedMs).coerceAtLeast(0.0)
+            }
+        }
+    }
+
+    return smoothPosState
+}
+
+/**
+ * Reusable zero-allocation GPU gradient mask for silky feathered Karaoke sweeps.
+ */
+private class FeatheredSweepState {
+    private var cachedFeatherPx: Float = -1f
+    private var cachedShader: android.graphics.LinearGradient? = null
+    private val localMatrix = android.graphics.Matrix()
+    val maskPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+    }
+
+    fun prepareMask(featherPx: Float, gradStart: Float) {
+        val safeFeather = featherPx.coerceAtLeast(1f)
+        var shader = cachedShader
+        if (shader == null || abs(safeFeather - cachedFeatherPx) > 0.5f) {
+            cachedFeatherPx = safeFeather
+            shader = android.graphics.LinearGradient(
+                0f, 0f, safeFeather, 0f,
+                intArrayOf(
+                    android.graphics.Color.argb(255, 0, 0, 0),
+                    android.graphics.Color.argb(217, 0, 0, 0),
+                    android.graphics.Color.argb(128, 0, 0, 0),
+                    android.graphics.Color.argb(38, 0, 0, 0),
+                    android.graphics.Color.argb(0, 0, 0, 0),
+                ),
+                floatArrayOf(0f, 0.25f, 0.50f, 0.75f, 1f),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+            cachedShader = shader
+            maskPaint.shader = shader
+        }
+        localMatrix.setTranslate(gradStart, 0f)
+        shader.setLocalMatrix(localMatrix)
+    }
+}
+
 internal fun computeKaraokeFeatherPx(
     widthPx: Float,
     strokeBleedPx: Float,
@@ -1230,7 +1332,7 @@ internal fun computeKaraokeFeatherPx(
 ): Float {
     val safeMin = minPx.coerceAtLeast(1f)
     val safeMax = maxPx.coerceAtLeast(safeMin)
-    return (widthPx.coerceAtLeast(0f) * 0.24f + strokeBleedPx.coerceAtLeast(0f) * 0.5f)
+    return (widthPx.coerceAtLeast(0f) * 0.10f + strokeBleedPx.coerceAtLeast(0f) * 0.15f)
         .coerceIn(safeMin, safeMax)
 }
 
@@ -1253,7 +1355,7 @@ private fun ContentDrawScope.drawFeatheredSweep(
     progress: Float,
     strokeBleedPx: Float,
     featherPx: Float,
-    layerPaint: Paint,
+    sweepState: FeatheredSweepState,
 ) {
     val clamped = progress.coerceIn(0f, 1f)
     if (clamped <= 0.001f) return
@@ -1261,36 +1363,23 @@ private fun ContentDrawScope.drawFeatheredSweep(
         drawContent()
         return
     }
-    val (gradStart, gradEnd) = computeKaraokeFeatherRange(
+    val (gradStart, _) = computeKaraokeFeatherRange(
         progress = clamped,
         widthPx = size.width,
         strokeBleedPx = strokeBleedPx,
         featherPx = featherPx,
     )
-    val layerRect = Rect(
-        left = -strokeBleedPx,
-        top = -strokeBleedPx,
-        right = size.width + strokeBleedPx,
-        bottom = size.height + strokeBleedPx,
-    )
+    val left = -strokeBleedPx
+    val top = -strokeBleedPx
+    val right = size.width + strokeBleedPx
+    val bottom = size.height + strokeBleedPx
+    sweepState.prepareMask(featherPx = featherPx, gradStart = gradStart)
     drawIntoCanvas { canvas ->
-        canvas.saveLayer(layerRect, layerPaint)
+        val native = canvas.nativeCanvas
+        val saveCount = native.saveLayer(left, top, right, bottom, null)
         this@drawFeatheredSweep.drawContent()
-        drawRect(
-            brush = Brush.horizontalGradient(
-                0.00f to Color.Black,
-                0.25f to Color.Black.copy(alpha = 0.85f),
-                0.50f to Color.Black.copy(alpha = 0.50f),
-                0.75f to Color.Black.copy(alpha = 0.15f),
-                1.00f to Color.Transparent,
-                startX = gradStart,
-                endX = gradEnd,
-            ),
-            topLeft = Offset(layerRect.left, layerRect.top),
-            size = Size(layerRect.width, layerRect.height),
-            blendMode = BlendMode.DstIn,
-        )
-        canvas.restore()
+        native.drawRect(left, top, right, bottom, sweepState.maskPaint)
+        native.restoreToCount(saveCount)
     }
 }
 
@@ -1367,7 +1456,7 @@ private fun KaraokeWordAtom(
     rubySpacing: Dp,
     showRubySlot: Boolean,
     showRubyText: Boolean,
-    progress: Float,
+    progressProvider: () -> Float,
     baseFontSize: TextUnit,
     rubyFontSize: TextUnit,
     baseWeight: FontWeight,
@@ -1426,12 +1515,16 @@ private fun KaraokeWordAtom(
     }
     val unsungOuterColor = remember(unsungBorderColor) { unsungBorderColor.copy(alpha = 0.96f) }
     val sungOuterColor = remember(sungBorderColor) { sungBorderColor.copy(alpha = 0.96f) }
-    val strokeBleedPx = remember(baseStrokeWidthPx, rubyStrokeWidthPx) {
-        maxOf(baseStrokeWidthPx, rubyStrokeWidthPx) + 4f
+    val strokeBleedPx = remember(hasSplitBorderColors, baseStrokeWidthPx, rubyStrokeWidthPx) {
+        if (hasSplitBorderColors) {
+            maxOf(baseStrokeWidthPx, rubyStrokeWidthPx) * 0.5f + 1f
+        } else {
+            1f
+        }
     }
-    val featherMinPx = remember(density) { with(density) { 10.dp.toPx() } }
-    val featherMaxPx = remember(density) { with(density) { 26.dp.toPx() } }
-    val layerPaint = remember { Paint() }
+    val featherMinPx = remember(density) { with(density) { 2.dp.toPx() } }
+    val featherMaxPx = remember(density) { with(density) { 6.dp.toPx() } }
+    val sweepState = remember { FeatheredSweepState() }
 
     @Composable
     fun AtomColumn(layer: KaraokeAtomLayer) {
@@ -1500,7 +1593,7 @@ private fun KaraokeWordAtom(
         }
     }
 
-    // Treat ruby and base text as a single unified wipe unit with a soft feathered transition edge
+    // Treat ruby and base text as a single unified wipe unit with a crisp, subtle feathered seam
     val sweepModifier = Modifier.drawWithContent {
         val featherPx = computeKaraokeFeatherPx(
             widthPx = size.width,
@@ -1509,10 +1602,10 @@ private fun KaraokeWordAtom(
             maxPx = featherMaxPx,
         )
         drawFeatheredSweep(
-            progress = progress,
+            progress = progressProvider(),
             strokeBleedPx = strokeBleedPx,
             featherPx = featherPx,
-            layerPaint = layerPaint,
+            sweepState = sweepState,
         )
     }
 
@@ -1589,10 +1682,12 @@ private fun KaraokeStrokedWipeText(
             lineHeightStyle = lineHeightStyle,
         )
     }
-    val strokeBleedPx = remember(strokeWidthPx) { strokeWidthPx + 4f }
-    val featherMinPx = remember(density) { with(density) { 10.dp.toPx() } }
-    val featherMaxPx = remember(density) { with(density) { 26.dp.toPx() } }
-    val layerPaint = remember { Paint() }
+    val strokeBleedPx = remember(hasSplitBorderColors, strokeWidthPx) {
+        if (hasSplitBorderColors) strokeWidthPx * 0.5f + 1f else 1f
+    }
+    val featherMinPx = remember(density) { with(density) { 2.dp.toPx() } }
+    val featherMaxPx = remember(density) { with(density) { 6.dp.toPx() } }
+    val sweepState = remember { FeatheredSweepState() }
     val sweepModifier = Modifier.drawWithContent {
         val featherPx = computeKaraokeFeatherPx(
             widthPx = size.width,
@@ -1604,7 +1699,7 @@ private fun KaraokeStrokedWipeText(
             progress = progress,
             strokeBleedPx = strokeBleedPx,
             featherPx = featherPx,
-            layerPaint = layerPaint,
+            sweepState = sweepState,
         )
     }
 
