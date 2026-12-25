@@ -72,6 +72,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import java.text.SimpleDateFormat
@@ -104,6 +105,7 @@ import com.example.ui.components.PlaybackQueueSheet
 import com.example.ui.components.QueueSheetPresentation
 import com.example.ui.components.TtmlInspectorDialog
 import com.example.ui.components.smoothOrientationTransition
+import com.example.ui.screens.LibraryDetailScrollSnapshots
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LyriconHubScreen
 import com.example.ui.screens.MvSubtitleScreen
@@ -212,6 +214,11 @@ fun YunmuApp(
     val libraryArtistsListState = rememberLazyListState()
     val libraryAlbumsGridState = rememberLazyGridState()
     val libraryFoldersListState = rememberLazyListState()
+    var libraryDetailStack by rememberSaveable(stateSaver = libraryDetailStackSaver) {
+        mutableStateOf(emptyList())
+    }
+    var libraryHandledNavToken by rememberSaveable { mutableIntStateOf(0) }
+    val libraryDetailScrollSnapshots = remember { LibraryDetailScrollSnapshots() }
 
     val openArtistInLibrary: (String) -> Unit = { artistName ->
         libraryNavToken++
@@ -714,6 +721,11 @@ fun YunmuApp(
                                     persistedFoldersListState = libraryFoldersListState,
                                     persistedDidAutoLocate = libraryDidAutoLocate,
                                     onPersistedDidAutoLocateChange = { libraryDidAutoLocate = it },
+                                    persistedDetailStack = libraryDetailStack,
+                                    onPersistedDetailStackChange = { libraryDetailStack = it },
+                                    persistedHandledNavToken = libraryHandledNavToken,
+                                    onPersistedHandledNavTokenChange = { libraryHandledNavToken = it },
+                                    persistedDetailScrollSnapshots = libraryDetailScrollSnapshots,
                                     styleConfig = styleConfig,
                                     onShowMessage = showFeedback,
                                 )
@@ -1397,6 +1409,11 @@ private fun LibraryScreenHost(
     persistedFoldersListState: LazyListState,
     persistedDidAutoLocate: Boolean,
     onPersistedDidAutoLocateChange: (Boolean) -> Unit,
+    persistedDetailStack: List<LibraryDetailTarget>,
+    onPersistedDetailStackChange: (List<LibraryDetailTarget>) -> Unit,
+    persistedHandledNavToken: Int,
+    onPersistedHandledNavTokenChange: (Int) -> Unit,
+    persistedDetailScrollSnapshots: LibraryDetailScrollSnapshots,
     styleConfig: com.example.model.LyricStyleConfig,
     onShowMessage: (String) -> Unit,
 ) {
@@ -1445,10 +1462,58 @@ private fun LibraryScreenHost(
         persistedFoldersListState = persistedFoldersListState,
         persistedDidAutoLocate = persistedDidAutoLocate,
         onPersistedDidAutoLocateChange = onPersistedDidAutoLocateChange,
+        persistedDetailStack = persistedDetailStack,
+        onPersistedDetailStackChange = onPersistedDetailStackChange,
+        persistedHandledNavToken = persistedHandledNavToken,
+        onPersistedHandledNavTokenChange = onPersistedHandledNavTokenChange,
+        persistedDetailScrollSnapshots = persistedDetailScrollSnapshots,
         styleConfig = styleConfig,
         onShowMessage = onShowMessage,
     )
 }
+
+private val libraryDetailStackSaver = listSaver<List<LibraryDetailTarget>, String>(
+    save = { stack ->
+        buildList(stack.size * 3) {
+            stack.forEach { target ->
+                when (target) {
+                    is LibraryDetailTarget.Artist -> {
+                        add("A")
+                        add(target.name)
+                        add("")
+                    }
+                    is LibraryDetailTarget.Album -> {
+                        add(if (target.artistHint != null) "B1" else "B0")
+                        add(target.name)
+                        add(target.artistHint.orEmpty())
+                    }
+                    is LibraryDetailTarget.Folder -> {
+                        add("F")
+                        add(target.path)
+                        add("")
+                    }
+                }
+            }
+        }
+    },
+    restore = { flat ->
+        buildList {
+            var i = 0
+            while (i + 2 < flat.size) {
+                val type = flat[i]
+                val first = flat[i + 1]
+                val second = flat[i + 2]
+                when (type) {
+                    "A" -> add(LibraryDetailTarget.Artist(first))
+                    "B1" -> add(LibraryDetailTarget.Album(first, second))
+                    "B0" -> add(LibraryDetailTarget.Album(first, null))
+                    "F" -> add(LibraryDetailTarget.Folder(first))
+                }
+                i += 3
+            }
+        }
+    },
+)
 
 private const val PLAYER_DOUBLE_BACK_EXIT_MS = 2_000L
 

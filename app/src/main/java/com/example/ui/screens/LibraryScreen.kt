@@ -144,6 +144,24 @@ private sealed interface LibraryScreenRoute {
     ) : LibraryScreenRoute
 }
 
+class LibraryDetailScrollSnapshots {
+    internal val artist = mutableMapOf<String, ArtistDetailScrollState>()
+    internal val album = mutableMapOf<LibraryDetailTarget.Album, DetailListScrollState>()
+    internal val folder = mutableMapOf<String, DetailListScrollState>()
+
+    internal fun retainOnly(stack: List<LibraryDetailTarget>) {
+        artist.keys.retainAll { key ->
+            stack.any { it is LibraryDetailTarget.Artist && it.name == key }
+        }
+        album.keys.retainAll { key ->
+            stack.any { it == key }
+        }
+        folder.keys.retainAll { key ->
+            stack.any { it is LibraryDetailTarget.Folder && it.path == key }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
@@ -188,6 +206,11 @@ fun LibraryScreen(
     persistedFoldersListState: LazyListState? = null,
     persistedDidAutoLocate: Boolean? = null,
     onPersistedDidAutoLocateChange: ((Boolean) -> Unit)? = null,
+    persistedDetailStack: List<LibraryDetailTarget>? = null,
+    onPersistedDetailStackChange: ((List<LibraryDetailTarget>) -> Unit)? = null,
+    persistedHandledNavToken: Int? = null,
+    onPersistedHandledNavTokenChange: ((Int) -> Unit)? = null,
+    persistedDetailScrollSnapshots: LibraryDetailScrollSnapshots? = null,
     styleConfig: LyricStyleConfig = LyricStyleConfig(),
     onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -216,11 +239,27 @@ fun LibraryScreen(
     var searchFocusToken by remember { mutableIntStateOf(0) }
     var detailTrackForDialog by remember { mutableStateOf<TrackItem?>(null) }
     var artistPickerChoices by remember { mutableStateOf<List<String>?>(null) }
-    var detailStack by remember {
+    var localDetailStack by remember {
         mutableStateOf(navRequest?.let { listOf(it.target) } ?: emptyList())
     }
-    var handledNavToken by remember {
+    val detailStack = persistedDetailStack ?: localDetailStack
+    val updateDetailStack: (List<LibraryDetailTarget>) -> Unit = { next ->
+        if (onPersistedDetailStackChange != null) {
+            onPersistedDetailStackChange(next)
+        } else {
+            localDetailStack = next
+        }
+    }
+    var localHandledNavToken by remember {
         mutableIntStateOf(navRequest?.token ?: 0)
+    }
+    val handledNavToken = persistedHandledNavToken ?: localHandledNavToken
+    val updateHandledNavToken: (Int) -> Unit = { token ->
+        if (onPersistedHandledNavTokenChange != null) {
+            onPersistedHandledNavTokenChange(token)
+        } else {
+            localHandledNavToken = token
+        }
     }
     val haptics = LocalHapticFeedback.current
     val searchFocusRequester = remember { FocusRequester() }
@@ -230,7 +269,7 @@ fun LibraryScreen(
     val artistsListState = persistedArtistsListState ?: rememberLazyListState()
     val albumsGridState = persistedAlbumsGridState ?: rememberLazyGridState()
     val foldersListState = persistedFoldersListState ?: rememberLazyListState()
-    val artistScrollSnapshots = remember { mutableMapOf<String, ArtistDetailScrollState>() }
+    val detailScrollSnapshots = persistedDetailScrollSnapshots ?: remember { LibraryDetailScrollSnapshots() }
     val scope = rememberCoroutineScope()
     val currentTrack = remember(tracks, currentTrackId) {
         if (currentTrackId == null) null else tracks.firstOrNull { it.id == currentTrackId }
@@ -282,9 +321,7 @@ fun LibraryScreen(
     var handledScrollToTopToken by remember { mutableIntStateOf(scrollToTopToken) }
 
     LaunchedEffect(detailStack) {
-        artistScrollSnapshots.keys.retainAll { key ->
-            detailStack.any { it is LibraryDetailTarget.Artist && it.name == key }
-        }
+        detailScrollSnapshots.retainOnly(detailStack)
     }
 
     LaunchedEffect(categoryPagerState.settledPage) {
@@ -308,22 +345,22 @@ fun LibraryScreen(
 
     val openArtistDetail: (String) -> Unit = { rawName ->
         val normalized = LibraryCatalog.normalizeArtistName(rawName)
-        detailStack = detailStack + LibraryDetailTarget.Artist(normalized)
+        updateDetailStack(detailStack + LibraryDetailTarget.Artist(normalized))
     }
     val openAlbumDetail: (String, String?) -> Unit = { rawAlbum, artistHint ->
         val normalized = LibraryCatalog.normalizeAlbumName(rawAlbum)
-        detailStack = detailStack + LibraryDetailTarget.Album(normalized, artistHint)
+        updateDetailStack(detailStack + LibraryDetailTarget.Album(normalized, artistHint))
     }
     val openFolderDetail: (String) -> Unit = { folderPath ->
-        detailStack = detailStack + LibraryDetailTarget.Folder(folderPath)
+        updateDetailStack(detailStack + LibraryDetailTarget.Folder(folderPath))
     }
 
     LaunchedEffect(navRequest?.token) {
         val req = navRequest ?: return@LaunchedEffect
         if (req.token > handledNavToken) {
-            handledNavToken = req.token
+            updateHandledNavToken(req.token)
             showTrashScreen = false
-            detailStack = listOf(req.target)
+            updateDetailStack(listOf(req.target))
             markAutoLocated()
             onConsumeNavRequest()
         } else if (req.token == handledNavToken) {
@@ -1149,17 +1186,17 @@ fun LibraryScreen(
                                         currentTrackId = currentTrackId,
                                         isPlaying = isPlaying,
                                         scrollToTopToken = scrollToTopToken,
-                                        onBack = { detailStack = detailStack.dropLast(1) },
+                                        onBack = { updateDetailStack(detailStack.dropLast(1)) },
                                         onSelectTrack = onSelectTrack,
                                         onOpenAlbum = openAlbumDetail,
                                         styleConfig = styleConfig,
                                         onPlayNext = onPlayNext,
                                         onDeleteTrack = onDeleteTrack,
                                         onShowMessage = onShowMessage,
-                                        initialScrollState = artistScrollSnapshots[detail.name] ?: ArtistDetailScrollState(),
+                                        initialScrollState = detailScrollSnapshots.artist[detail.name] ?: ArtistDetailScrollState(),
                                         onSaveScrollState = { snapshot ->
                                             if (detailStack.any { it is LibraryDetailTarget.Artist && it.name == detail.name }) {
-                                                artistScrollSnapshots[detail.name] = snapshot
+                                                detailScrollSnapshots.artist[detail.name] = snapshot
                                             }
                                         },
                                         modifier = Modifier.fillMaxSize(),
@@ -1175,7 +1212,7 @@ fun LibraryScreen(
                                         currentTrackId = currentTrackId,
                                         isPlaying = isPlaying,
                                         scrollToTopToken = scrollToTopToken,
-                                        onBack = { detailStack = detailStack.dropLast(1) },
+                                        onBack = { updateDetailStack(detailStack.dropLast(1)) },
                                         onSelectTrack = onSelectTrack,
                                         onPlayAlbum = onPlayAlbum,
                                         onOpenArtist = openArtistDetail,
@@ -1183,6 +1220,12 @@ fun LibraryScreen(
                                         onPlayNext = onPlayNext,
                                         onDeleteTrack = onDeleteTrack,
                                         onShowMessage = onShowMessage,
+                                        initialScrollState = detailScrollSnapshots.album[detail] ?: DetailListScrollState(),
+                                        onSaveScrollState = { snapshot ->
+                                            if (detailStack.any { it == detail }) {
+                                                detailScrollSnapshots.album[detail] = snapshot
+                                            }
+                                        },
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
@@ -1196,7 +1239,7 @@ fun LibraryScreen(
                                         currentTrackId = currentTrackId,
                                         isPlaying = isPlaying,
                                         scrollToTopToken = scrollToTopToken,
-                                        onBack = { detailStack = detailStack.dropLast(1) },
+                                        onBack = { updateDetailStack(detailStack.dropLast(1)) },
                                         onSelectTrack = onSelectTrack,
                                         onPlayFolder = onPlayFolder,
                                         onOpenArtist = openArtistDetail,
@@ -1205,6 +1248,12 @@ fun LibraryScreen(
                                         onPlayNext = onPlayNext,
                                         onDeleteTrack = onDeleteTrack,
                                         onShowMessage = onShowMessage,
+                                        initialScrollState = detailScrollSnapshots.folder[detail.path] ?: DetailListScrollState(),
+                                        onSaveScrollState = { snapshot ->
+                                            if (detailStack.any { it is LibraryDetailTarget.Folder && it.path == detail.path }) {
+                                                detailScrollSnapshots.folder[detail.path] = snapshot
+                                            }
+                                        },
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }

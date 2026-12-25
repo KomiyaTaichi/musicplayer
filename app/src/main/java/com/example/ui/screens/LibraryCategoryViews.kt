@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -511,6 +512,11 @@ internal fun FoldersCategoryList(
     }
 }
 
+internal data class DetailListScrollState(
+    val index: Int = 0,
+    val offset: Int = 0,
+)
+
 internal data class ArtistDetailScrollState(
     val page: Int = 0,
     val songsIndex: Int = 0,
@@ -549,9 +555,10 @@ internal fun ArtistDetailScreen(
         initialFirstVisibleItemIndex = initialScrollState.albumsIndex,
         initialFirstVisibleItemScrollOffset = initialScrollState.albumsOffset,
     )
+    val currentOnSaveScrollState by rememberUpdatedState(onSaveScrollState)
     DisposableEffect(Unit) {
         onDispose {
-            onSaveScrollState(
+            currentOnSaveScrollState(
                 ArtistDetailScrollState(
                     page = pagerState.currentPage,
                     songsIndex = songsListState.firstVisibleItemIndex,
@@ -768,11 +775,27 @@ internal fun AlbumDetailScreen(
     onPlayNext: (TrackItem) -> Unit = {},
     onDeleteTrack: (String) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
+    initialScrollState: DetailListScrollState = DetailListScrollState(),
+    onSaveScrollState: (DetailListScrollState) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
 
-    val listState = rememberLazyListState()
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = initialScrollState.index,
+        initialFirstVisibleItemScrollOffset = initialScrollState.offset,
+    )
+    val currentOnSaveScrollState by rememberUpdatedState(onSaveScrollState)
+    DisposableEffect(Unit) {
+        onDispose {
+            currentOnSaveScrollState(
+                DetailListScrollState(
+                    index = listState.firstVisibleItemIndex,
+                    offset = listState.firstVisibleItemScrollOffset,
+                )
+            )
+        }
+    }
     var handledScrollToTopToken by remember { mutableIntStateOf(scrollToTopToken) }
     var detailTrackForDialog by remember { mutableStateOf<TrackItem?>(null) }
 
@@ -1020,11 +1043,27 @@ internal fun FolderDetailScreen(
     onPlayNext: (TrackItem) -> Unit = {},
     onDeleteTrack: (String) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
+    initialScrollState: DetailListScrollState = DetailListScrollState(),
+    onSaveScrollState: (DetailListScrollState) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
 
-    val listState = rememberLazyListState()
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = initialScrollState.index,
+        initialFirstVisibleItemScrollOffset = initialScrollState.offset,
+    )
+    val currentOnSaveScrollState by rememberUpdatedState(onSaveScrollState)
+    DisposableEffect(Unit) {
+        onDispose {
+            currentOnSaveScrollState(
+                DetailListScrollState(
+                    index = listState.firstVisibleItemIndex,
+                    offset = listState.firstVisibleItemScrollOffset,
+                )
+            )
+        }
+    }
     var handledScrollToTopToken by remember { mutableIntStateOf(scrollToTopToken) }
     var detailTrackForDialog by remember { mutableStateOf<TrackItem?>(null) }
 
