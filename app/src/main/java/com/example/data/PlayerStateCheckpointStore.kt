@@ -14,6 +14,7 @@ data class PlayerStateCheckpoint(
     val positionMs: Long = 0L,
     val destination: String = "PLAYER",
     val showingLyrics: Boolean = true,
+    val showMvMode: Boolean = false,
     val fontSizeSp: Float = 26f,
     val translationFontSizeSp: Float = LyricVisualStyle.DEFAULT_TRANSLATION_FONT_SIZE_SP,
     val fontWeight: Int = 600,
@@ -78,12 +79,14 @@ data class PlayerStateCheckpoint(
             positionMs: Long,
             destination: String,
             showingLyrics: Boolean,
+            showMvMode: Boolean = false,
             style: LyricStyleConfig,
         ): PlayerStateCheckpoint = PlayerStateCheckpoint(
             trackId = trackId,
             positionMs = positionMs.coerceAtLeast(0L),
             destination = destination,
             showingLyrics = showingLyrics,
+            showMvMode = showMvMode,
             fontSizeSp = style.fontSizeSp.coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
             translationFontSizeSp = style.translationFontSizeSp.coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
             fontWeight = style.fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
@@ -186,6 +189,18 @@ class PlayerStateCheckpointStore(context: Context) {
             }
             commit()
         }
+    }
+
+    fun getStartupScreenMode(): com.example.model.StartupScreenMode {
+        val raw = prefs.getString(KEY_STARTUP_SCREEN_MODE, null)
+        return runCatching {
+            if (raw != null) com.example.model.StartupScreenMode.valueOf(raw)
+            else com.example.model.StartupScreenMode.LYRICS
+        }.getOrDefault(com.example.model.StartupScreenMode.LYRICS)
+    }
+
+    fun setStartupScreenMode(mode: com.example.model.StartupScreenMode) {
+        prefs.edit().putString(KEY_STARTUP_SCREEN_MODE, mode.name).commit()
     }
 
     /**
@@ -324,6 +339,7 @@ class PlayerStateCheckpointStore(context: Context) {
             put("positionMs", cp.positionMs.coerceAtLeast(0L))
             put("destination", cp.destination)
             put("showingLyrics", cp.showingLyrics)
+            put("showMvMode", cp.showMvMode)
             put("fontSizeSp", cp.fontSizeSp.toDouble())
             put("translationFontSizeSp", cp.translationFontSizeSp.toDouble())
             put("fontWeight", cp.fontWeight)
@@ -390,6 +406,7 @@ class PlayerStateCheckpointStore(context: Context) {
             positionMs = obj.optLong("positionMs", 0L).coerceAtLeast(0L),
             destination = obj.optString("destination", "PLAYER").ifBlank { "PLAYER" },
             showingLyrics = obj.optBoolean("showingLyrics", true),
+            showMvMode = obj.optBoolean("showMvMode", false),
             fontSizeSp = obj.optDouble("fontSizeSp", 26.0).toFloat(),
             translationFontSizeSp = obj.optDouble("translationFontSizeSp", LyricVisualStyle.DEFAULT_TRANSLATION_FONT_SIZE_SP.toDouble()).toFloat(),
             fontWeight = obj.optInt("fontWeight", 600),
@@ -424,6 +441,7 @@ class PlayerStateCheckpointStore(context: Context) {
         editor.putLong(prefix + KEY_POSITION_MS, cp.positionMs.coerceAtLeast(0L))
         editor.putString(prefix + KEY_DESTINATION, cp.destination)
         editor.putBoolean(prefix + KEY_SHOWING_LYRICS, cp.showingLyrics)
+        editor.putBoolean(prefix + KEY_SHOW_MV_MODE, cp.showMvMode)
         editor.putFloat(prefix + KEY_FONT_SIZE_SP, cp.fontSizeSp.coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP))
         editor.putFloat(prefix + KEY_TRANSLATION_FONT_SIZE_SP, cp.translationFontSizeSp.coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP))
         editor.putInt(prefix + KEY_FONT_WEIGHT, cp.fontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT))
@@ -481,6 +499,7 @@ class PlayerStateCheckpointStore(context: Context) {
             positionMs = prefs.getLong(prefix + KEY_POSITION_MS, 0L).coerceAtLeast(0L),
             destination = prefs.getString(prefix + KEY_DESTINATION, "PLAYER") ?: "PLAYER",
             showingLyrics = prefs.getBoolean(prefix + KEY_SHOWING_LYRICS, true),
+            showMvMode = prefs.getBoolean(prefix + KEY_SHOW_MV_MODE, false),
             fontSizeSp = prefs.getFloat(prefix + KEY_FONT_SIZE_SP, 26f).coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
             translationFontSizeSp = prefs.getFloat(prefix + KEY_TRANSLATION_FONT_SIZE_SP, LyricVisualStyle.DEFAULT_TRANSLATION_FONT_SIZE_SP)
                 .coerceIn(LyricVisualStyle.MIN_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
@@ -552,6 +571,7 @@ class PlayerStateCheckpointStore(context: Context) {
         private const val KEY_POSITION_MS = "position_ms"
         private const val KEY_DESTINATION = "destination"
         private const val KEY_SHOWING_LYRICS = "showing_lyrics"
+        private const val KEY_SHOW_MV_MODE = "show_mv_mode"
         private const val KEY_FONT_SIZE_SP = "font_size_sp"
         private const val KEY_TRANSLATION_FONT_SIZE_SP = "translation_font_size_sp"
         private const val KEY_FONT_WEIGHT = "font_weight"
@@ -596,6 +616,7 @@ class PlayerStateCheckpointStore(context: Context) {
         private const val KEY_CRASHED = "crashed"
         private const val KEY_STARTUP_IN_PROGRESS = "startup_in_progress"
         private const val KEY_CRASH_RECOVERY_ENABLED = "crash_recovery_enabled"
+        private const val KEY_STARTUP_SCREEN_MODE = "startup_screen_mode"
         private const val KEY_UNCLEAN_LAUNCH_COUNT = "unclean_launch_count"
         private const val KEY_CONSECUTIVE_ROLLBACKS = "consecutive_rollbacks"
         private const val KEY_LAST_CRASH_TIME_MS = "last_crash_time_ms"

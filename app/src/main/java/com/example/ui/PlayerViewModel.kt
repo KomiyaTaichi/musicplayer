@@ -80,6 +80,12 @@ enum class AppDestination {
     LYRICON,
 }
 
+data class InitialNavigationState(
+    val destination: AppDestination,
+    val showingLyrics: Boolean,
+    val showMvMode: Boolean,
+)
+
 data class FolderScanProgress(
     val isScanning: Boolean = false,
     val folderLabel: String = "",
@@ -501,6 +507,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _crashRecoveryEnabled = MutableStateFlow(checkpointStore.isCrashRecoveryEnabled())
     val crashRecoveryEnabled: StateFlow<Boolean> = _crashRecoveryEnabled.asStateFlow()
 
+    val initialNavigationState: InitialNavigationState = resolveInitialNavigationState(
+        configuredMode = checkpointStore.getStartupScreenMode(),
+        recoveryMode = launchRecovery.mode,
+        checkpoint = initialCheckpoint,
+    )
+
+    private val _startupScreenMode = MutableStateFlow(checkpointStore.getStartupScreenMode())
+    val startupScreenMode: StateFlow<com.example.model.StartupScreenMode> = _startupScreenMode.asStateFlow()
+
     private val _backupBusy = MutableStateFlow(false)
     val backupBusy: StateFlow<Boolean> = _backupBusy.asStateFlow()
 
@@ -591,6 +606,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var pendingRestorePositionMs: Long = initialCheckpoint.positionMs
     private var lastDestinationName: String = initialCheckpoint.destination
     private var lastShowingLyrics: Boolean = initialCheckpoint.showingLyrics
+    private var lastShowMvMode: Boolean = initialCheckpoint.showMvMode
     private var lastPeriodicSaveMs: Long = 0L
 
     private val mediaStoreObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -829,6 +845,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val activeLine = if (activeGap == null && idx >= 0) doc?.lines?.getOrNull(idx) else null
                 PlaybackSyncSnapshot(playing, pos, activeLine, activeGap, cfg)
             }.collect { snap ->
+                if (snap.isPlaying && snap.config.lyriconEnabled) {
+                    val hasDocLines = currentDocument.value?.lines?.isNotEmpty() == true
+                    if (!lyriconBridge.hasSyncedSong() || (!lyriconBridge.hasSyncedLyrics() && hasDocLines)) {
+                        currentTrack.value?.let { track ->
+                            lyriconBridge.syncSong(track, currentDocument.value, snap.config)
+                        }
+                    }
+                }
                 lyriconBridge.syncPlayback(
                     isPlaying = snap.isPlaying,
                     positionMs = snap.positionMs,
@@ -936,6 +960,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             tryLazyEnrichTrackMetadata(track)
             tryLazyExtractReplayGain(track)
             tryAutoLoadSameFolderTtml(track, force = false)
+            lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
             if (!playbackController.hasLoadedMediaItem()) {
                 playbackController.loadTrack(
                     track = track,
@@ -955,10 +980,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         saveCheckpointAsync(positionOverrideMs = targetMs)
     }
 
-    fun updateNavigationState(destination: AppDestination, showingLyrics: Boolean) {
-        if (lastDestinationName == destination.name && lastShowingLyrics == showingLyrics) return
+    fun updateNavigationState(
+        destination: AppDestination,
+        showingLyrics: Boolean,
+        showMvMode: Boolean = false,
+    ) {
+        if (lastDestinationName == destination.name &&
+            lastShowingLyrics == showingLyrics &&
+            lastShowMvMode == showMvMode
+        ) {
+            return
+        }
         lastDestinationName = destination.name
         lastShowingLyrics = showingLyrics
+        lastShowMvMode = showMvMode
         saveCheckpointAsync()
     }
 
@@ -992,6 +1027,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _toastMessage.tryEmit(
             if (enabled) "已開啟啟動失敗回溯保護" else "已關閉啟動失敗回溯保護"
         )
+    }
+
+    fun updateStartupScreenMode(mode: com.example.model.StartupScreenMode) {
+        _startupScreenMode.value = mode
+        checkpointStore.setStartupScreenMode(mode)
+        viewModelScope.launch {
+            styleRepository.saveStartupScreenMode(mode)
+        }
     }
 
     fun updateToastFontSizeSp(sp: Float) {
@@ -1048,6 +1091,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 )
                 result.onSuccess { summary ->
                     _crashRecoveryEnabled.value = checkpointStore.isCrashRecoveryEnabled()
+                    val restoredStartup = styleRepository.startupScreenModeFlow.first()
+                    checkpointStore.setStartupScreenMode(restoredStartup)
+                    _startupScreenMode.value = restoredStartup
                     _restoreSuccessSummary.value = summary
                 }.onFailure { err ->
                     _toastMessage.tryEmit("恢復失敗：${err.message ?: "檔案格式不正確"}")
@@ -1120,6 +1166,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             positionMs = positionOverrideMs,
             destination = lastDestinationName,
             showingLyrics = lastShowingLyrics,
+            showMvMode = lastShowMvMode,
             style = styleConfig.value,
         )
     }
@@ -2658,6 +2705,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onAppResumed() {
         isAppForeground = true
+        val cfg = styleConfig.value
+        if (cfg.lyriconEnabled) {
+            lyriconBridge.initialize(true)
+            val track = currentTrack.value
+            val hasDocLines = _currentDocument.value?.lines?.isNotEmpty() == true
+            if (track != null && (!lyriconBridge.hasSyncedSong() || (!lyriconBridge.hasSyncedLyrics() && hasDocLines))) {
+                lyriconBridge.syncSong(track, _currentDocument.value, cfg)
+            }
+        }
         refreshCurrentTrackLiveNow(checkSafLyrics = true, forceDeepCheck = false)
     }
 
@@ -2889,5 +2945,51 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     companion object {
         private const val ACTIVE_TRACK_POLL_INTERVAL_MS = 2_000L
         private const val MEDIASTORE_DEBOUNCE_MS = 600L
+
+        internal fun resolveInitialNavigationState(
+            configuredMode: com.example.model.StartupScreenMode,
+            recoveryMode: RecoveryMode,
+            checkpoint: PlayerStateCheckpoint,
+        ): InitialNavigationState {
+            if (recoveryMode != RecoveryMode.NORMAL_RESUME ||
+                configuredMode == com.example.model.StartupScreenMode.LAST_EXIT
+            ) {
+                val restoredDest = runCatching {
+                    AppDestination.valueOf(checkpoint.destination)
+                }.getOrDefault(AppDestination.PLAYER)
+                return InitialNavigationState(
+                    destination = restoredDest,
+                    showingLyrics = checkpoint.showingLyrics,
+                    showMvMode = checkpoint.showMvMode && restoredDest == AppDestination.PLAYER,
+                )
+            }
+            return when (configuredMode) {
+                com.example.model.StartupScreenMode.FULLSCREEN_MV -> InitialNavigationState(
+                    destination = AppDestination.PLAYER,
+                    showingLyrics = false,
+                    showMvMode = true,
+                )
+                com.example.model.StartupScreenMode.COVER -> InitialNavigationState(
+                    destination = AppDestination.PLAYER,
+                    showingLyrics = false,
+                    showMvMode = false,
+                )
+                com.example.model.StartupScreenMode.LYRICS -> InitialNavigationState(
+                    destination = AppDestination.PLAYER,
+                    showingLyrics = true,
+                    showMvMode = false,
+                )
+                com.example.model.StartupScreenMode.LIBRARY -> InitialNavigationState(
+                    destination = AppDestination.LIBRARY,
+                    showingLyrics = false,
+                    showMvMode = false,
+                )
+                com.example.model.StartupScreenMode.LAST_EXIT -> InitialNavigationState(
+                    destination = AppDestination.PLAYER,
+                    showingLyrics = true,
+                    showMvMode = false,
+                )
+            }
+        }
     }
 }

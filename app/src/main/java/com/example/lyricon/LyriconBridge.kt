@@ -30,16 +30,30 @@ import kotlinx.coroutines.flow.update
  */
 class LyriconBridge(private val context: Context) {
 
+    @Volatile
     private var provider: LyriconProvider? = null
+    @Volatile
     private var lastSyncedSongKey: String? = null
+    @Volatile
     private var lastSong: Song? = null
+    @Volatile
+    private var hasLyricsInLastSong: Boolean = false
+    @Volatile
     private var needsSongPush: Boolean = false
+    @Volatile
     private var lastPlaying: Boolean = false
+    @Volatile
     private var hasSentPausedState: Boolean = false
+    @Volatile
     private var lastPositionSentMs: Long = -1L
     private var wasInCountdownGap: Boolean = false
     private var lastCountdownSecond: Int = -1
+    @Volatile
     private var lastConfig: LyricStyleConfig = LyricStyleConfig()
+
+    fun hasSyncedSong(): Boolean = lastSong != null
+
+    fun hasSyncedLyrics(): Boolean = hasLyricsInLastSong
 
     private val _status = MutableStateFlow(
         LyriconStatus(
@@ -156,12 +170,13 @@ class LyriconBridge(private val context: Context) {
                 setDisplayTranslation(cfg.lyriconPushTranslation)
                 setDisplayRoma(cfg.showRomanization)
                 if (lastPlaying) {
-                    lastSong?.let {
-                        setSong(it)
-                        needsSongPush = false
+                    lastSong?.let { song ->
+                        val sent = setSong(song)
+                        needsSongPush = !sent
                     }
                     setPlaybackState(true)
                     if (lastPositionSentMs >= 0L) {
+                        seekTo(lastPositionSentMs)
                         setPosition(lastPositionSentMs)
                     }
                     hasSentPausedState = false
@@ -174,16 +189,19 @@ class LyriconBridge(private val context: Context) {
         }
     }
 
-    private fun pushSongToRemote(target: LyriconProvider, song: Song, config: LyricStyleConfig) {
-        runCatching {
-            target.player.apply {
+    private fun pushSongToRemote(target: LyriconProvider, song: Song, config: LyricStyleConfig): Boolean {
+        return runCatching {
+            val sent = target.player.run {
                 setPositionUpdateInterval(60)
                 setDisplayTranslation(config.lyriconPushTranslation)
                 setDisplayRoma(config.showRomanization)
                 setSong(song)
             }
-            needsSongPush = false
-        }
+            if (sent) {
+                needsSongPush = false
+            }
+            sent
+        }.getOrDefault(false)
     }
 
     private fun restoreSongAfterGap(
@@ -239,6 +257,7 @@ class LyriconBridge(private val context: Context) {
         ).normalize()
 
         lastSong = song
+        hasLyricsInLastSong = richLines.isNotEmpty()
         needsSongPush = true
 
         // Only push immediately when actively playing; when paused/stopped, defer until playback resumes.
@@ -297,6 +316,9 @@ class LyriconBridge(private val context: Context) {
                 runCatching {
                     currentProvider.player.apply {
                         setPlaybackState(true)
+                        if (resumed) {
+                            seekTo(positionMs)
+                        }
                         setPosition(positionMs)
                     }
                 }
@@ -334,7 +356,7 @@ class LyriconBridge(private val context: Context) {
         }
 
         val textChanged = previewText != _status.value.lastPushedText
-        val shouldPush = resumed || exitedGap || kotlin.math.abs(positionMs - lastPositionSentMs) >= 120L || textChanged
+        val shouldPush = needsSongPush || resumed || exitedGap || kotlin.math.abs(positionMs - lastPositionSentMs) >= 120L || textChanged
 
         if (shouldPush) {
             lastPositionSentMs = positionMs
@@ -346,7 +368,7 @@ class LyriconBridge(private val context: Context) {
                 runCatching {
                     currentProvider.player.apply {
                         setPlaybackState(true)
-                        if (exitedGap) {
+                        if (resumed || exitedGap) {
                             seekTo(positionMs)
                         }
                         setPosition(positionMs)
@@ -376,6 +398,7 @@ class LyriconBridge(private val context: Context) {
         lastCountdownSecond = -1
         lastPositionSentMs = 0L
         lastSong = null
+        hasLyricsInLastSong = false
         lastSyncedSongKey = null
         needsSongPush = false
         runCatching {
@@ -432,6 +455,8 @@ class LyriconBridge(private val context: Context) {
             provider?.destroy()
         }
         provider = null
+        lastSong = null
+        hasLyricsInLastSong = false
         lastSyncedSongKey = null
         needsSongPush = false
         hasSentPausedState = true

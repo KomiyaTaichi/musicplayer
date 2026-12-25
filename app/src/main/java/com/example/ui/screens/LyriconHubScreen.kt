@@ -93,6 +93,7 @@ import com.example.model.LyriconConnectionState
 import com.example.model.LyriconStatus
 import com.example.model.MonetColorSource
 import com.example.model.ScreenOrientationMode
+import com.example.model.StartupScreenMode
 import com.example.model.ThemeMode
 import com.example.parser.SameFolderTtmlFinder
 import com.example.ui.FolderScanProgress
@@ -121,6 +122,9 @@ fun LyriconHubScreen(
     onSelectMonetColorSource: (MonetColorSource) -> Unit = {},
     screenOrientationMode: ScreenOrientationMode = ScreenOrientationMode.SYSTEM,
     onSelectScreenOrientationMode: (ScreenOrientationMode) -> Unit = {},
+    startupScreenMode: StartupScreenMode = StartupScreenMode.LYRICS,
+    onSelectStartupScreenMode: (StartupScreenMode) -> Unit = {},
+    isLandscape: Boolean = false,
     globalDisplayScale: Float = StylePreferencesRepository.DEFAULT_GLOBAL_DISPLAY_SCALE,
     onUpdateGlobalDisplayScale: (Float) -> Unit = {},
     appLanguage: AppLanguage = AppLanguage.SYSTEM,
@@ -592,6 +596,94 @@ fun LyriconHubScreen(
                             style = MaterialTheme.typography.bodyLarge,
                             color = onSurface,
                         )
+                    }
+                }
+                HorizontalDivider(color = dividerColor)
+                Row(
+                    modifier = Modifier.padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        stringResource(R.string.settings_startup_screen_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = onSurface,
+                    )
+                }
+                if (isLandscape) {
+                    val isCoverLyricsSelected = startupScreenMode == StartupScreenMode.COVER ||
+                        startupScreenMode == StartupScreenMode.LYRICS
+                    val coverLyricsTarget = if (startupScreenMode == StartupScreenMode.COVER) {
+                        StartupScreenMode.COVER
+                    } else {
+                        StartupScreenMode.LYRICS
+                    }
+                    val landscapeStartupOptions = listOf(
+                        Triple(StartupScreenMode.LAST_EXIT, R.string.startup_screen_last_exit, startupScreenMode == StartupScreenMode.LAST_EXIT),
+                        Triple(StartupScreenMode.FULLSCREEN_MV, R.string.startup_screen_fullscreen_mv, startupScreenMode == StartupScreenMode.FULLSCREEN_MV),
+                        Triple(coverLyricsTarget, R.string.startup_screen_cover_lyrics, isCoverLyricsSelected),
+                        Triple(StartupScreenMode.LIBRARY, R.string.startup_screen_library, startupScreenMode == StartupScreenMode.LIBRARY),
+                    )
+                    landscapeStartupOptions.forEach { (targetMode, labelRes, isSelected) ->
+                        val tagSuffix = if (labelRes == R.string.startup_screen_cover_lyrics) "cover_lyrics" else targetMode.name.lowercase()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onSelectStartupScreenMode(targetMode) }
+                                .padding(horizontal = 4.dp)
+                                .testTag("startup_screen_option_$tagSuffix"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = { onSelectStartupScreenMode(targetMode) },
+                            )
+                            Text(
+                                text = stringResource(labelRes),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = onSurface,
+                            )
+                        }
+                    }
+                } else {
+                    val portraitStartupOptions = listOf(
+                        StartupScreenMode.LAST_EXIT to R.string.startup_screen_last_exit,
+                        StartupScreenMode.FULLSCREEN_MV to R.string.startup_screen_fullscreen_mv,
+                        StartupScreenMode.COVER to R.string.startup_screen_cover,
+                        StartupScreenMode.LYRICS to R.string.startup_screen_lyrics,
+                        StartupScreenMode.LIBRARY to R.string.startup_screen_library,
+                    )
+                    portraitStartupOptions.forEach { (mode, labelRes) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onSelectStartupScreenMode(mode) }
+                                .padding(horizontal = 4.dp)
+                                .testTag("startup_screen_option_${mode.name.lowercase()}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            RadioButton(
+                                selected = startupScreenMode == mode,
+                                onClick = { onSelectStartupScreenMode(mode) },
+                            )
+                            Text(
+                                text = stringResource(labelRes),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = onSurface,
+                            )
+                        }
                     }
                 }
                 HorizontalDivider(color = dividerColor)

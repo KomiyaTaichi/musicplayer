@@ -186,22 +186,20 @@ fun YunmuApp(
     val toastFontSizeSp by viewModel.toastFontSizeSp.collectAsStateWithLifecycle()
     val toastDurationSec by viewModel.toastDurationSec.collectAsStateWithLifecycle()
     val crashRecoveryEnabled by viewModel.crashRecoveryEnabled.collectAsStateWithLifecycle()
+    val startupScreenMode by viewModel.startupScreenMode.collectAsStateWithLifecycle()
     val backupBusy by viewModel.backupBusy.collectAsStateWithLifecycle()
     val restoreSuccessSummary by viewModel.restoreSuccessSummary.collectAsStateWithLifecycle()
     val recoveryNotice by viewModel.recoveryNotice.collectAsStateWithLifecycle()
     val isDarkTheme = darkTheme
 
-    val initialDestination = remember(viewModel.initialCheckpoint.destination) {
-        runCatching { AppDestination.valueOf(viewModel.initialCheckpoint.destination) }
-            .getOrDefault(AppDestination.PLAYER)
-    }
-    var destination by rememberSaveable { mutableStateOf(initialDestination) }
-    var showingLyrics by rememberSaveable { mutableStateOf(viewModel.initialCheckpoint.showingLyrics) }
+    val initialNav = viewModel.initialNavigationState
+    var destination by rememberSaveable { mutableStateOf(initialNav.destination) }
+    var showingLyrics by rememberSaveable { mutableStateOf(initialNav.showingLyrics) }
     var showStyleSheet by rememberSaveable { mutableStateOf(false) }
     var showTtmlInspector by rememberSaveable { mutableStateOf(false) }
     var showQueueSheet by rememberSaveable { mutableStateOf(false) }
     var coverPaneBounds by remember { mutableStateOf<CoverPaneBounds?>(null) }
-    var showMvMode by rememberSaveable { mutableStateOf(false) }
+    var showMvMode by rememberSaveable { mutableStateOf(initialNav.showMvMode) }
     var lastLibraryTapMs by remember { mutableLongStateOf(0L) }
     var libraryScrollToTopToken by remember { mutableIntStateOf(0) }
     var libraryNavToken by remember { mutableIntStateOf(0) }
@@ -344,8 +342,8 @@ fun YunmuApp(
         }
     }
 
-    LaunchedEffect(destination, showingLyrics) {
-        viewModel.updateNavigationState(destination, showingLyrics)
+    LaunchedEffect(destination, showingLyrics, showMvMode) {
+        viewModel.updateNavigationState(destination, showingLyrics, showMvMode)
     }
 
     LaunchedEffect(recoveryNotice) {
@@ -749,6 +747,9 @@ fun YunmuApp(
                                     onSelectMonetColorSource = viewModel::updateMonetColorSource,
                                     screenOrientationMode = screenOrientationMode,
                                     onSelectScreenOrientationMode = viewModel::updateScreenOrientationMode,
+                                    startupScreenMode = startupScreenMode,
+                                    onSelectStartupScreenMode = viewModel::updateStartupScreenMode,
+                                    isLandscape = isLandscapeViewport,
                                     globalDisplayScale = globalDisplayScale,
                                     onUpdateGlobalDisplayScale = viewModel::updateGlobalDisplayScale,
                                     appLanguage = appLanguage,
@@ -1267,6 +1268,9 @@ private fun LyriconHubPreviewHost(
     onSelectMonetColorSource: (com.example.model.MonetColorSource) -> Unit,
     screenOrientationMode: com.example.model.ScreenOrientationMode,
     onSelectScreenOrientationMode: (com.example.model.ScreenOrientationMode) -> Unit,
+    startupScreenMode: com.example.model.StartupScreenMode,
+    onSelectStartupScreenMode: (com.example.model.StartupScreenMode) -> Unit,
+    isLandscape: Boolean,
     globalDisplayScale: Float,
     onUpdateGlobalDisplayScale: (Float) -> Unit,
     appLanguage: com.example.data.AppLanguage,
@@ -1334,6 +1338,9 @@ private fun LyriconHubPreviewHost(
         onSelectMonetColorSource = onSelectMonetColorSource,
         screenOrientationMode = screenOrientationMode,
         onSelectScreenOrientationMode = onSelectScreenOrientationMode,
+        startupScreenMode = startupScreenMode,
+        onSelectStartupScreenMode = onSelectStartupScreenMode,
+        isLandscape = isLandscape,
         globalDisplayScale = globalDisplayScale,
         onUpdateGlobalDisplayScale = onUpdateGlobalDisplayScale,
         appLanguage = appLanguage,

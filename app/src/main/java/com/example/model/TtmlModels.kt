@@ -288,6 +288,14 @@ enum class AudioDecoderMode {
     SOFTWARE,
 }
 
+enum class StartupScreenMode {
+    LAST_EXIT,
+    FULLSCREEN_MV,
+    COVER,
+    LYRICS,
+    LIBRARY,
+}
+
 @Immutable
 data class LyricVisualStyle(
     val fontSizeSp: Float = 26f,

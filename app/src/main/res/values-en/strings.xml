@@ -131,6 +131,13 @@
     <string name="orientation_full_sensor">Follow gravity sensor (4-way)</string>
     <string name="orientation_landscape">Landscape (sensor flip only)</string>
     <string name="orientation_portrait">Portrait</string>
+    <string name="settings_startup_screen_title">Default startup screen</string>
+    <string name="startup_screen_last_exit">Last exited screen</string>
+    <string name="startup_screen_fullscreen_mv">Fullscreen MV</string>
+    <string name="startup_screen_cover">Cover</string>
+    <string name="startup_screen_lyrics">Lyrics</string>
+    <string name="startup_screen_cover_lyrics">Cover &amp; Lyrics</string>
+    <string name="startup_screen_library">Library</string>
     <string name="settings_display_scale_title">Global display scale</string>
     <string name="settings_display_scale_desc">Scale UI and text proportionally (default is 1, range 0.5–2; applied on release)</string>
     <string name="settings_display_scale_value">%1$s×</string>

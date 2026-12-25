@@ -23,6 +23,7 @@ import com.example.model.PlaybackMode
 import com.example.model.RubyPosition
 import com.example.model.ScreenOrientationMode
 import com.example.model.SortDirection
+import com.example.model.StartupScreenMode
 import com.example.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -108,6 +109,7 @@ class StylePreferencesRepository(private val context: Context) {
         val TOAST_DURATION_SEC = intPreferencesKey("toast_duration_sec")
         val CRASH_RECOVERY_ENABLED = booleanPreferencesKey("crash_recovery_enabled")
         val AUTO_REFRESH_LIBRARY_ON_START = booleanPreferencesKey("auto_refresh_library_on_start")
+        val STARTUP_SCREEN_MODE = stringPreferencesKey("startup_screen_mode")
         val MV_SHOW_RUBY = booleanPreferencesKey("mv_show_ruby")
         val MV_SHOW_TRANSLATION = booleanPreferencesKey("mv_show_translation")
         val MV_SHOW_AGENT_LABEL = booleanPreferencesKey("mv_show_agent_label")
@@ -489,6 +491,18 @@ class StylePreferencesRepository(private val context: Context) {
     suspend fun saveAutoRefreshLibraryOnStart(enabled: Boolean) {
         context.styleDataStore.edit { prefs ->
             prefs[Keys.AUTO_REFRESH_LIBRARY_ON_START] = enabled
+        }
+    }
+
+    val startupScreenModeFlow: Flow<StartupScreenMode> = context.styleDataStore.data.map { prefs ->
+        runCatching {
+            StartupScreenMode.valueOf(prefs[Keys.STARTUP_SCREEN_MODE] ?: StartupScreenMode.LYRICS.name)
+        }.getOrDefault(StartupScreenMode.LYRICS)
+    }
+
+    suspend fun saveStartupScreenMode(mode: StartupScreenMode) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.STARTUP_SCREEN_MODE] = mode.name
         }
     }
 

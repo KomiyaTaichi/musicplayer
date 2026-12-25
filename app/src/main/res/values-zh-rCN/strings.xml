@@ -131,6 +131,13 @@
     <string name="orientation_full_sensor">跟随重力传感器（四向）</string>
     <string name="orientation_landscape">横向屏幕（仅横向重力翻转）</string>
     <string name="orientation_portrait">纵向屏幕</string>
+    <string name="settings_startup_screen_title">启动默认界面</string>
+    <string name="startup_screen_last_exit">上次退出界面</string>
+    <string name="startup_screen_fullscreen_mv">全屏 MV</string>
+    <string name="startup_screen_cover">封面页</string>
+    <string name="startup_screen_lyrics">歌词页</string>
+    <string name="startup_screen_cover_lyrics">封面歌词页</string>
+    <string name="startup_screen_library">曲库</string>
     <string name="settings_display_scale_title">全局显示大小</string>
     <string name="settings_display_scale_desc">等比缩放界面与文字（原始大小计为 1，范围 0.5–2；松开滑块后应用）</string>
     <string name="settings_display_scale_value">%1$s×</string>
