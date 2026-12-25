@@ -110,6 +110,7 @@
     <string name="cd_queue_drag_reorder">拖動排序</string>
     <string name="cd_queue_remove">從播放佇列移除</string>
     <string name="cd_queue_search">搜尋播放佇列</string>
+    <string name="cd_queue_locate_current">定位到目前播放歌曲</string>
     <string name="cd_queue_close">關閉播放佇列</string>
     <string name="queue_search_hint">搜尋佇列中的歌曲、藝術家或專輯</string>
     <string name="queue_search_results_subtitle">%1$d / %2$d 首符合</string>

@@ -1878,6 +1878,7 @@ private fun KaraokeClassicLineBlock(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val lineHasRuby = showRuby && line.segments.any { it.hasRuby }
+    val renderSegments = remember(line.segments) { splitWhitespaceForWrap(line.segments) }
     val baseStrokeWidthPx = remember(density, borderWidthDp) {
         if (borderWidthDp <= 0.05f) 0f else with(density) { borderWidthDp.dp.toPx() }.coerceIn(0.5f, 40f)
     }
@@ -1886,7 +1887,8 @@ private fun KaraokeClassicLineBlock(
     }
     val widthFitScale = remember(
         textMeasurer,
-        line,
+        renderSegments,
+        line.plainText,
         showRuby,
         lineHasRuby,
         isLineTimedCentered,
@@ -1952,7 +1954,7 @@ private fun KaraokeClassicLineBlock(
                 val atomRubyPadPx = with(density) { 4.dp.toPx() }
                 val rubyOuterPadPx = with(density) { 4.dp.toPx() }
 
-                line.segments.forEach { segment ->
+                renderSegments.forEach { segment ->
                     if (segment.isWhitespace || isBreakSpaceText(segment.text)) {
                         scalableTextWidthPx += textMeasurer.measure(
                             text = segment.text,
@@ -2098,7 +2100,7 @@ private fun KaraokeClassicLineBlock(
                 alignTop = lineHasRuby && rubyPosition == RubyPosition.UNDER,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                line.segments.forEach { segment ->
+                renderSegments.forEach { segment ->
                     if (segment.isWhitespace || isBreakSpaceText(segment.text)) {
                         Text(
                             text = segment.text,
@@ -2186,13 +2188,14 @@ private fun KaraokeCenteredLineContent(
 ) {
     val activeFillProgress = wipeProgress.coerceIn(0f, 1f)
     if (lineHasRuby) {
+        val renderSegments = remember(line.segments) { splitWhitespaceForWrap(line.segments) }
         SpacePreferredWrapLayout(
             horizontalAlignment = Alignment.CenterHorizontally,
             rowSpacing = 4.dp,
             alignTop = rubyPosition == RubyPosition.UNDER,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            line.segments.forEach { segment ->
+            renderSegments.forEach { segment ->
                 if (segment.isWhitespace || isBreakSpaceText(segment.text)) {
                     Text(
                         text = segment.text,

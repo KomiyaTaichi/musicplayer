@@ -1,8 +1,11 @@
 package com.example
 
 import com.example.model.TrackItem
+import com.example.ui.components.QueueLocatePlan
+import com.example.ui.components.computeQueueLocatePlan
 import com.example.ui.components.filterQueueTracks
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,5 +58,31 @@ class PlaybackQueueFilterTest {
     @Test
     fun nonMatchingQuery_returnsEmptyList() {
         assertTrue(filterQueueTracks(sampleQueue, "nonexistent_song_xyz").isEmpty())
+    }
+
+    @Test
+    fun computeQueueLocatePlan_handlesVisibleFilteredAndMissingTracks() {
+        // Track visible directly in displayed list
+        assertEquals(
+            QueueLocatePlan(targetIndex = 1, shouldClearSearch = false),
+            computeQueueLocatePlan(sampleQueue, sampleQueue, "2"),
+        )
+
+        // Track hidden by active search filter triggers clearing search
+        val filtered = filterQueueTracks(sampleQueue, "lisa")
+        assertEquals(
+            QueueLocatePlan(targetIndex = 2, shouldClearSearch = true),
+            computeQueueLocatePlan(sampleQueue, filtered, "3"),
+        )
+
+        // Track still visible within filtered results does not clear search
+        assertEquals(
+            QueueLocatePlan(targetIndex = 0, shouldClearSearch = false),
+            computeQueueLocatePlan(sampleQueue, filtered, "2"),
+        )
+
+        // Null or absent track returns null
+        assertNull(computeQueueLocatePlan(sampleQueue, sampleQueue, null))
+        assertNull(computeQueueLocatePlan(sampleQueue, sampleQueue, "999"))
     }
 }

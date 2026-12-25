@@ -1533,6 +1533,8 @@ object TtmlParser {
         if (lines.size < 2) return lines
         val creditFlags = BooleanArray(lines.size)
 
+        val hasWordTimedDoc = lines.any { it.isWordTimed }
+
         // Pass 1: Leading intro credit block
         // Allow up to 2 short leading untagged title/tie-in header lines if an explicit credit run
         // (e.g. 作詞：/作曲：/編曲：/歌：/唄：) immediately follows them.
@@ -1558,15 +1560,17 @@ object TtmlParser {
                 val ht = h.plainText.trim()
                 val isDashedBanner = (ht.contains(" - ") || ht.contains(" – ") || ht.contains(" — ")) &&
                     !ht.contains('：') && !ht.contains(':')
-                val maxDur = if (isDashedBanner) 4_500L else 2_500L
+                val maxDur = when {
+                    isDashedBanner && hasWordTimedDoc && !h.isWordTimed && ht.length <= 80 -> 15_000L
+                    isDashedBanner -> 4_500L
+                    else -> 2_500L
+                }
                 h.durationMs <= maxDur && h.segments.all { !it.hasRuby }
             }
             if (leadingHeadersLookValid) {
                 scanStart = firstExplicitCreditIdx
             }
         }
-
-        val hasWordTimedDoc = lines.any { it.isWordTimed }
 
         var prefixEnd = -1
         for (i in scanStart until lines.lastIndex) {
@@ -1577,7 +1581,10 @@ object TtmlParser {
             val isRapidLine = line.durationMs <= 600L
             val isDashedBanner = (trimmedText.contains(" - ") || trimmedText.contains(" – ") || trimmedText.contains(" — ")) &&
                 !trimmedText.contains('：') && !trimmedText.contains(':')
-            val isFirstTitleBanner = i == 0 && line.durationMs <= 6_000L && isDashedBanner
+            val isFirstTitleBanner = i == 0 && isDashedBanner && (
+                line.durationMs <= 6_000L ||
+                    (hasWordTimedDoc && !line.isWordTimed && line.segments.all { !it.hasRuby } && trimmedText.length <= 80 && line.durationMs <= 15_000L)
+                )
             val isExplicitCreditText = CREDIT_LABEL_REGEX.containsMatchIn(trimmedText) ||
                 CREDIT_TIEIN_REGEX.containsMatchIn(trimmedText) ||
                 CREDIT_SECTION_BANNER_REGEX.matches(trimmedText)
@@ -1620,7 +1627,8 @@ object TtmlParser {
                 explicitLabelCount >= 1 &&
                 firstIsDashedBanner &&
                 (prefix.all { it.durationMs <= 4_500L } ||
-                    (lastIsLineTimedExplicit && prefix.dropLast(1).all { it.durationMs <= 4_500L }))
+                    (lastIsLineTimedExplicit && prefix.dropLast(1).all { it.durationMs <= 4_500L }) ||
+                    (hasWordTimedDoc && lastIsLineTimedExplicit && prefix.all { !it.isWordTimed && it.durationMs <= 15_000L }))
 
             val confirmed = when {
                 prefix.size >= 3 && avgDurationMs <= 600.0 && (hasStrongCreditText || allOtherAgent || gapAfterPrefixMs >= 1_000L) -> true
@@ -1691,7 +1699,7 @@ object TtmlParser {
                 if (trimmed.isEmpty() || trimmed.length > 80) return false
                 val isDashedBanner = (trimmed.contains(" - ") || trimmed.contains(" – ") || trimmed.contains(" — ")) &&
                     !trimmed.contains('：') && !trimmed.contains(':')
-                return (isDashedBanner && line.durationMs <= 4_000L) ||
+                return (isDashedBanner && (line.durationMs <= 4_000L || (!line.isWordTimed && trimmed.length <= 80 && line.durationMs <= 15_000L))) ||
                     (CREDIT_TIEIN_REGEX.containsMatchIn(trimmed) && line.durationMs <= 4_000L) ||
                     (CREDIT_BRACKETED_TITLE_REGEX.matches(trimmed) && line.durationMs <= 2_500L)
             }

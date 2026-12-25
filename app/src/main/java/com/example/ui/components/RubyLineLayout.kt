@@ -139,6 +139,99 @@ internal fun isBreakSpaceText(text: String): Boolean {
     return text.isNotEmpty() && text.all { it == ' ' || it == '\u3000' || it.isWhitespace() }
 }
 
+private fun isBreakSpaceChar(ch: Char): Boolean = ch == ' ' || ch == '\u3000' || ch.isWhitespace()
+
+/**
+ * Splits leading, trailing, and internal whitespace runs out of non-ruby segments so
+ * [SpacePreferredWrapLayout] always sees explicit break-space tokens (e.g. enhanced LRC
+ * segments like `"上 "` produced by `<00:31.316>上 <00:31.566>雄`).
+ */
+internal fun splitWhitespaceForWrap(segments: List<LyricSegment>): List<LyricSegment> {
+    if (segments.none { !it.isWhitespace && it.ruby.isNullOrBlank() && it.text.any(::isBreakSpaceChar) }) {
+        return segments
+    }
+    val result = ArrayList<LyricSegment>(segments.size + 4)
+    for (seg in segments) {
+        if (seg.isWhitespace || isBreakSpaceText(seg.text) || !seg.ruby.isNullOrBlank() ||
+            seg.text.none(::isBreakSpaceChar)
+        ) {
+            result.add(seg)
+            continue
+        }
+        val text = seg.text
+        val chunks = mutableListOf<Pair<String, Boolean>>()
+        var i = 0
+        while (i < text.length) {
+            val isWs = isBreakSpaceChar(text[i])
+            val start = i
+            while (i < text.length && isBreakSpaceChar(text[i]) == isWs) i++
+            chunks.add(text.substring(start, i) to isWs)
+        }
+        val nonWsChunks = chunks.filter { !it.second }
+        if (nonWsChunks.isEmpty()) {
+            result.add(seg.copy(isWhitespace = true))
+            continue
+        }
+        if (nonWsChunks.size == 1) {
+            var seenNonWs = false
+            for ((chunkText, isWs) in chunks) {
+                if (isWs) {
+                    val wsTime = if (seenNonWs) seg.endMs else seg.startMs
+                    result.add(
+                        LyricSegment(
+                            text = chunkText,
+                            startMs = wsTime,
+                            endMs = wsTime,
+                            isWhitespace = true,
+                        ),
+                    )
+                } else {
+                    seenNonWs = true
+                    result.add(seg.copy(text = chunkText, isWhitespace = false))
+                }
+            }
+        } else {
+            val totalChars = nonWsChunks.sumOf { it.first.length }.coerceAtLeast(1)
+            val totalDurMs = (seg.endMs - seg.startMs).coerceAtLeast(1L)
+            var consumedChars = 0
+            var lastEndMs = seg.startMs
+            for ((idx, chunk) in chunks.withIndex()) {
+                val (chunkText, isWs) = chunk
+                if (isWs) {
+                    result.add(
+                        LyricSegment(
+                            text = chunkText,
+                            startMs = lastEndMs,
+                            endMs = lastEndMs,
+                            isWhitespace = true,
+                        ),
+                    )
+                } else {
+                    val startMs = seg.startMs + (totalDurMs * consumedChars) / totalChars
+                    consumedChars += chunkText.length
+                    val isLastNonWs = idx == chunks.indexOfLast { !it.second }
+                    val endMs = if (isLastNonWs) {
+                        seg.endMs
+                    } else {
+                        (seg.startMs + (totalDurMs * consumedChars) / totalChars)
+                            .coerceIn(startMs + 1L, seg.endMs)
+                    }
+                    lastEndMs = endMs
+                    result.add(
+                        seg.copy(
+                            text = chunkText,
+                            startMs = startMs,
+                            endMs = endMs.coerceAtLeast(startMs + 1L),
+                            isWhitespace = false,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+    return result
+}
+
 private data class WrapTokenParentData(val isBreakSpace: Boolean)
 
 private class BreakSpaceModifier(val isBreakSpace: Boolean) : ParentDataModifier {

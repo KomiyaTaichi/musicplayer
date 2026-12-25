@@ -86,6 +86,8 @@ import com.example.parser.LyricFormatParser
 import com.example.parser.TtmlTimeParser
 import com.example.ui.components.AudioQualityBadge
 import com.example.ui.components.ClickableArtistText
+import com.example.ui.components.LazyGridFastScrollbar
+import com.example.ui.components.LazyListFastScrollbar
 import com.example.ui.components.TrackActionDropdownMenu
 import com.example.ui.components.TrackCoverImage
 import com.example.ui.components.TrackDetailsDialog
@@ -163,9 +165,10 @@ internal fun ArtistsCategoryList(
         return
     }
 
+    Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .testTag("library_artists_list"),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 148.dp),
@@ -237,6 +240,18 @@ internal fun ArtistsCategoryList(
             }
         }
     }
+    LazyListFastScrollbar(
+        listState = listState,
+        accentColor = MaterialTheme.colorScheme.primary,
+        topPadding = 8.dp,
+        bottomPadding = 128.dp,
+        endPadding = 3.dp,
+        testTag = "artists_fast_scrollbar",
+        labelProvider = { idx, _ ->
+            artists.getOrNull(idx)?.name?.trim()?.firstOrNull()?.uppercase()
+        },
+    )
+    }
 }
 
 @Composable
@@ -256,10 +271,11 @@ internal fun AlbumsCategoryGrid(
         return
     }
 
+    Box(modifier = modifier.fillMaxSize()) {
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Adaptive(minSize = 152.dp),
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .testTag("library_albums_grid"),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 148.dp),
@@ -275,6 +291,18 @@ internal fun AlbumsCategoryGrid(
                 } else null,
             )
         }
+    }
+    LazyGridFastScrollbar(
+        gridState = gridState,
+        accentColor = MaterialTheme.colorScheme.primary,
+        topPadding = 8.dp,
+        bottomPadding = 128.dp,
+        endPadding = 3.dp,
+        testTag = "albums_fast_scrollbar",
+        labelProvider = { idx, _ ->
+            albums.getOrNull(idx)?.name?.trim()?.firstOrNull()?.uppercase()
+        },
+    )
     }
 }
 
@@ -384,9 +412,10 @@ internal fun FoldersCategoryList(
         return
     }
 
+    Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .testTag("library_folders_list"),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 148.dp),
@@ -467,6 +496,18 @@ internal fun FoldersCategoryList(
                 )
             }
         }
+    }
+    LazyListFastScrollbar(
+        listState = listState,
+        accentColor = MaterialTheme.colorScheme.primary,
+        topPadding = 8.dp,
+        bottomPadding = 128.dp,
+        endPadding = 3.dp,
+        testTag = "folders_fast_scrollbar",
+        labelProvider = { idx, _ ->
+            folders.getOrNull(idx)?.name?.trim()?.firstOrNull()?.uppercase()
+        },
+    )
     }
 }
 
@@ -625,52 +666,79 @@ internal fun ArtistDetailScreen(
                 .testTag("artist_detail_pager"),
         ) { page ->
             if (page == 0) {
-                LazyColumn(
-                    state = songsListState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("artist_detail_songs_list"),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(items = artist.tracks, key = { it.id }) { track ->
-                        val albumName = LibraryCatalog.normalizeAlbumName(track.album)
-                        DetailTrackRow(
-                            track = track,
-                            indexNumber = null,
-                            isSelected = track.id == currentTrackId,
-                            isPlaying = isPlaying,
-                            subtitleText = albumName,
-                            onSubtitleClick = {
-                                onOpenAlbum(albumName, LibraryCatalog.resolveTrackAlbumArtist(track))
-                            },
-                            onClick = { onSelectTrack(track) },
-                            styleConfig = styleConfig,
-                            onViewDetails = { detailTrackForDialog = track },
-                            onPlayNext = { onPlayNext(track) },
-                            onDeleteTrack = { onDeleteTrack(track.id) },
-                            onShowMessage = onShowMessage,
-                        )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = songsListState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("artist_detail_songs_list"),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(items = artist.tracks, key = { it.id }) { track ->
+                            val albumName = LibraryCatalog.normalizeAlbumName(track.album)
+                            DetailTrackRow(
+                                track = track,
+                                indexNumber = null,
+                                isSelected = track.id == currentTrackId,
+                                isPlaying = isPlaying,
+                                subtitleText = albumName,
+                                onSubtitleClick = {
+                                    onOpenAlbum(albumName, LibraryCatalog.resolveTrackAlbumArtist(track))
+                                },
+                                onClick = { onSelectTrack(track) },
+                                styleConfig = styleConfig,
+                                onViewDetails = { detailTrackForDialog = track },
+                                onPlayNext = { onPlayNext(track) },
+                                onDeleteTrack = { onDeleteTrack(track.id) },
+                                onShowMessage = onShowMessage,
+                            )
+                        }
                     }
+                    LazyListFastScrollbar(
+                        listState = songsListState,
+                        accentColor = accent,
+                        topPadding = 8.dp,
+                        bottomPadding = 24.dp,
+                        endPadding = 3.dp,
+                        testTag = "artist_detail_songs_fast_scrollbar",
+                        labelProvider = { idx, _ ->
+                            val total = artist.tracks.size
+                            if (total <= 0) null else "${idx.coerceIn(0, total - 1) + 1} / $total"
+                        },
+                    )
                 }
             } else {
-                LazyVerticalGrid(
-                    state = albumsGridState,
-                    columns = GridCells.Adaptive(minSize = 152.dp),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("artist_detail_albums_grid"),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(items = artist.albums, key = { it.key }) { album ->
-                        AlbumCard(
-                            album = album,
-                            onClick = { onOpenAlbum(album.name, album.albumArtist) },
-                            onArtistClick = null,
-                        )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyVerticalGrid(
+                        state = albumsGridState,
+                        columns = GridCells.Adaptive(minSize = 152.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("artist_detail_albums_grid"),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(items = artist.albums, key = { it.key }) { album ->
+                            AlbumCard(
+                                album = album,
+                                onClick = { onOpenAlbum(album.name, album.albumArtist) },
+                                onArtistClick = null,
+                            )
+                        }
                     }
+                    LazyGridFastScrollbar(
+                        gridState = albumsGridState,
+                        accentColor = accent,
+                        topPadding = 8.dp,
+                        bottomPadding = 24.dp,
+                        endPadding = 3.dp,
+                        testTag = "artist_detail_albums_fast_scrollbar",
+                        labelProvider = { idx, _ ->
+                            artist.albums.getOrNull(idx)?.name?.trim()?.firstOrNull()?.uppercase()
+                        },
+                    )
                 }
             }
         }
@@ -739,11 +807,15 @@ internal fun AlbumDetailScreen(
         val isMultiDisc = remember(album.tracks) {
             album.tracks.map { it.discNumber }.filter { it > 0 }.distinct().size > 1
         }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
         LazyColumn(
             state = listState,
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
                 .testTag("album_detail_tracks_list"),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -908,6 +980,19 @@ internal fun AlbumDetailScreen(
                 )
             }
         }
+        LazyListFastScrollbar(
+            listState = listState,
+            accentColor = accent,
+            topPadding = 8.dp,
+            bottomPadding = 24.dp,
+            endPadding = 3.dp,
+            testTag = "album_detail_fast_scrollbar",
+            labelProvider = { idx, _ ->
+                val total = album.tracks.size
+                if (total <= 0) null else "${(idx - 1).coerceIn(0, total - 1) + 1} / $total"
+            },
+        )
+        }
     }
 
     detailTrackForDialog?.let { target ->
@@ -978,11 +1063,15 @@ internal fun FolderDetailScreen(
 
         val accent = folder.coverTrack?.let { Color(it.accentHex) } ?: MaterialTheme.colorScheme.primary
         val playAllContentColor = if (accent.luminance() > 0.45f) Color(0xFF0B1215) else Color.White
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
         LazyColumn(
             state = listState,
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
                 .testTag("folder_detail_tracks_list"),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1095,6 +1184,19 @@ internal fun FolderDetailScreen(
                     onShowMessage = onShowMessage,
                 )
             }
+        }
+        LazyListFastScrollbar(
+            listState = listState,
+            accentColor = accent,
+            topPadding = 8.dp,
+            bottomPadding = 24.dp,
+            endPadding = 3.dp,
+            testTag = "folder_detail_fast_scrollbar",
+            labelProvider = { idx, _ ->
+                val total = folder.tracks.size
+                if (total <= 0) null else "${(idx - 1).coerceIn(0, total - 1) + 1} / $total"
+            },
+        )
         }
     }
 

@@ -161,9 +161,9 @@ fun NowPlayingScreen(
         if (isExpanded) {
             val isCompactHeight = maxHeight < 500.dp
             val leftColumnWeight = when {
-                maxWidth >= 1000.dp -> 0.38f
-                isCompactHeight -> 0.33f
-                else -> 0.35f
+                maxWidth >= 1000.dp -> 0.25f
+                isCompactHeight -> 0.22f
+                else -> 0.23f
             }
             val rightColumnWeight = 1f - leftColumnWeight
             Row(

@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Restore
@@ -77,6 +79,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -114,6 +117,7 @@ import com.example.model.SortDirection
 import com.example.model.TrackItem
 import com.example.model.TrackSorter
 import com.example.parser.TtmlTimeParser
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class QueueSheetPresentation {
@@ -138,6 +142,28 @@ fun filterQueueTracks(items: List<TrackItem>, rawQuery: String): List<TrackItem>
             track.albumArtist.lowercase().contains(needle) ||
             track.filePath.lowercase().contains(needle)
     }
+}
+
+internal data class QueueLocatePlan(
+    val targetIndex: Int,
+    val shouldClearSearch: Boolean,
+)
+
+internal fun computeQueueLocatePlan(
+    allItems: List<TrackItem>,
+    displayedItems: List<TrackItem>,
+    currentTrackId: String?,
+): QueueLocatePlan? {
+    if (currentTrackId == null) return null
+    val displayedIdx = displayedItems.indexOfFirst { it.id == currentTrackId }
+    if (displayedIdx >= 0) {
+        return QueueLocatePlan(targetIndex = displayedIdx, shouldClearSearch = false)
+    }
+    val allIdx = allItems.indexOfFirst { it.id == currentTrackId }
+    if (allIdx >= 0) {
+        return QueueLocatePlan(targetIndex = allIdx, shouldClearSearch = true)
+    }
+    return null
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -298,7 +324,7 @@ fun PlaybackQueueSheet(
                 val (sheetStartDp, sheetWidthDp) = if (
                     measuredStartDp != null &&
                     measuredWidthDp != null &&
-                    measuredWidthDp >= 160.dp
+                    measuredWidthDp >= 140.dp
                 ) {
                     val clampedW = measuredWidthDp.coerceIn(180.dp, maxWidth)
                     val clampedS = measuredStartDp.coerceIn(0.dp, (maxWidth - clampedW).coerceAtLeast(0.dp))
@@ -310,9 +336,9 @@ fun PlaybackQueueSheet(
                     val horizontalPad = if (isCompactHeight) 12.dp else 24.dp
                     val columnGap = if (isCompactHeight) 14.dp else 24.dp
                     val leftWeight = when {
-                        contentWidth >= 1000.dp -> 0.38f
-                        isCompactHeight -> 0.33f
-                        else -> 0.35f
+                        contentWidth >= 1000.dp -> 0.25f
+                        isCompactHeight -> 0.22f
+                        else -> 0.23f
                     }
                     val innerWidth = (contentWidth - horizontalPad * 2 - columnGap).coerceAtLeast(180.dp)
                     val fallbackW = (innerWidth * leftWeight).coerceIn(180.dp, maxWidth)
@@ -475,6 +501,8 @@ private fun PlaybackQueueContent(
     var showClearConfirm by remember { mutableStateOf(false) }
     var isSearchVisible by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var shouldLocateCurrent by remember { mutableStateOf(false) }
+    var locatedHighlightTrackId by remember { mutableStateOf<String?>(null) }
 
     val isFiltering = searchQuery.trim().isNotEmpty()
     val isOrderLockedByTrueRandom = playbackMode == PlaybackMode.TRUE_RANDOM
@@ -491,6 +519,18 @@ private fun PlaybackQueueContent(
             )
         } else {
             filtered
+        }
+    }
+    val hasCurrentTrackInQueue = remember(localItems, currentTrackId) {
+        currentTrackId != null && localItems.any { it.id == currentTrackId }
+    }
+    val currentTrackIndexInDisplayed = remember(displayedItems, currentTrackId) {
+        if (currentTrackId == null) -1 else displayedItems.indexOfFirst { it.id == currentTrackId }
+    }
+    val isCurrentTrackVisible by remember(currentTrackIndexInDisplayed) {
+        derivedStateOf {
+            if (currentTrackIndexInDisplayed < 0) false
+            else listState.layoutInfo.visibleItemsInfo.any { it.index == currentTrackIndexInDisplayed }
         }
     }
 
@@ -517,8 +557,31 @@ private fun PlaybackQueueContent(
             searchQuery = ""
             showModeMenu = false
             showClearConfirm = false
+            shouldLocateCurrent = false
+            locatedHighlightTrackId = null
             draggingTrackId = null
             focusManager.clearFocus()
+        }
+    }
+
+    LaunchedEffect(shouldLocateCurrent, currentTrackIndexInDisplayed, isFiltering) {
+        if (!shouldLocateCurrent) return@LaunchedEffect
+        val targetIdx = currentTrackIndexInDisplayed
+        if (targetIdx >= 0) {
+            val viewportHeight = listState.layoutInfo.viewportSize.height
+            val scrollOffset = if (viewportHeight > 0) -(viewportHeight / 3) else 0
+            listState.animateScrollToItem(index = targetIdx, scrollOffset = scrollOffset)
+            locatedHighlightTrackId = currentTrackId
+            shouldLocateCurrent = false
+        } else if (!isFiltering) {
+            shouldLocateCurrent = false
+        }
+    }
+
+    LaunchedEffect(locatedHighlightTrackId) {
+        if (locatedHighlightTrackId != null) {
+            delay(900L)
+            locatedHighlightTrackId = null
         }
     }
 
@@ -590,46 +653,103 @@ private fun PlaybackQueueContent(
         }
         val modeContentDesc = "${stringResource(R.string.cd_playback_mode)}: $modeLabel"
 
-        val restoreButton: @Composable () -> Unit = {
-            TextButton(
-                onClick = onRestoreFullQueue,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("queue_restore_full_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Restore,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = stringResource(R.string.queue_restore_all),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        val restoreButton: @Composable (iconOnly: Boolean) -> Unit = { iconOnly ->
+            if (iconOnly) {
+                IconButton(
+                    onClick = onRestoreFullQueue,
+                    modifier = Modifier.testTag("queue_restore_full_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Restore,
+                        contentDescription = stringResource(R.string.queue_restore_all),
+                        tint = accentColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            } else {
+                TextButton(
+                    onClick = onRestoreFullQueue,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("queue_restore_full_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Restore,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.queue_restore_all),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
-        val clearButton: @Composable () -> Unit = {
-            TextButton(
-                onClick = { showClearConfirm = true },
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("queue_clear_button"),
+        val clearButton: @Composable (iconOnly: Boolean) -> Unit = { iconOnly ->
+            if (iconOnly) {
+                IconButton(
+                    onClick = { showClearConfirm = true },
+                    modifier = Modifier.testTag("queue_clear_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteSweep,
+                        contentDescription = stringResource(R.string.queue_clear_all),
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            } else {
+                TextButton(
+                    onClick = { showClearConfirm = true },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("queue_clear_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteSweep,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.queue_clear_all),
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        val locateButton: @Composable () -> Unit = {
+            IconButton(
+                onClick = {
+                    val plan = computeQueueLocatePlan(
+                        allItems = localItems,
+                        displayedItems = displayedItems,
+                        currentTrackId = currentTrackId,
+                    ) ?: return@IconButton
+                    if (plan.shouldClearSearch) {
+                        searchQuery = ""
+                        focusManager.clearFocus()
+                    }
+                    shouldLocateCurrent = true
+                },
+                modifier = Modifier.testTag("queue_locate_current_button"),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.DeleteSweep,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(17.dp),
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = stringResource(R.string.queue_clear_all),
-                    color = MaterialTheme.colorScheme.error,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    imageVector = Icons.Rounded.MyLocation,
+                    contentDescription = stringResource(R.string.cd_queue_locate_current),
+                    tint = if (!isCurrentTrackVisible) {
+                        accentColor
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(21.dp),
                 )
             }
         }
@@ -734,6 +854,7 @@ private fun PlaybackQueueContent(
                 .padding(horizontal = 16.dp, vertical = 2.dp),
         ) {
             val isWideHeader = maxWidth >= 480.dp
+            val useIconOnlySecondaryActions = maxWidth < 330.dp
             val useCompactMode = maxWidth < 380.dp || (showCloseButton && maxWidth < 430.dp)
             val showQueueIcon = maxWidth >= 320.dp
             val useCompactTitle = maxWidth < 300.dp
@@ -787,10 +908,13 @@ private fun PlaybackQueueContent(
                         )
                     }
                     if (hasRemovedItems && isWideHeader) {
-                        restoreButton()
+                        restoreButton(false)
                     }
                     if (localItems.isNotEmpty() && isWideHeader) {
-                        clearButton()
+                        clearButton(false)
+                    }
+                    if (hasCurrentTrackInQueue && isWideHeader) {
+                        locateButton()
                     }
                     searchButton()
                     modeButton(useCompactMode)
@@ -816,11 +940,14 @@ private fun PlaybackQueueContent(
                         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (hasCurrentTrackInQueue) {
+                            locateButton()
+                        }
                         if (hasRemovedItems) {
-                            restoreButton()
+                            restoreButton(useIconOnlySecondaryActions)
                         }
                         if (localItems.isNotEmpty()) {
-                            clearButton()
+                            clearButton(useIconOnlySecondaryActions)
                         }
                     }
                 }
@@ -1009,10 +1136,36 @@ private fun PlaybackQueueContent(
                 ) {
                     itemsIndexed(items = displayedItems, key = { _, item -> item.id }) { _, track ->
                         val isCurrent = track.id == currentTrackId
+                        val isLocateHighlighted = isCurrent && locatedHighlightTrackId == track.id
                         val isDragging = !isReorderLocked && draggingTrackId == track.id
                         val elevation by animateDpAsState(
                             targetValue = if (isDragging) 10.dp else 0.dp,
                             label = "queue_item_elevation",
+                        )
+                        val itemBorderWidth by animateDpAsState(
+                            targetValue = if (isLocateHighlighted) 2.dp else 1.dp,
+                            animationSpec = tween(durationMillis = 220),
+                            label = "queue_item_border_width",
+                        )
+                        val itemBackgroundColor by animateColorAsState(
+                            targetValue = when {
+                                isDragging -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                isLocateHighlighted -> accentColor.copy(alpha = 0.24f)
+                                isCurrent -> accentColor.copy(alpha = 0.14f)
+                                else -> MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                            animationSpec = tween(durationMillis = 240),
+                            label = "queue_item_bg",
+                        )
+                        val itemBorderColor by animateColorAsState(
+                            targetValue = when {
+                                isDragging -> accentColor.copy(alpha = 0.7f)
+                                isLocateHighlighted -> accentColor
+                                isCurrent -> accentColor.copy(alpha = 0.45f)
+                                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+                            },
+                            animationSpec = tween(durationMillis = 240),
+                            label = "queue_item_border",
                         )
                         val audioQuality = rememberAudioQuality(track)
 
@@ -1027,20 +1180,10 @@ private fun PlaybackQueueContent(
                                 }
                                 .shadow(elevation, RoundedCornerShape(14.dp))
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    when {
-                                        isDragging -> MaterialTheme.colorScheme.surfaceContainerHigh
-                                        isCurrent -> accentColor.copy(alpha = 0.14f)
-                                        else -> MaterialTheme.colorScheme.surfaceContainerLow
-                                    }
-                                )
+                                .background(itemBackgroundColor)
                                 .border(
-                                    width = 1.dp,
-                                    color = when {
-                                        isDragging -> accentColor.copy(alpha = 0.7f)
-                                        isCurrent -> accentColor.copy(alpha = 0.45f)
-                                        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-                                    },
+                                    width = itemBorderWidth,
+                                    color = itemBorderColor,
                                     shape = RoundedCornerShape(14.dp),
                                 )
                                 .clickable { onSelectTrack(track) }
@@ -1201,6 +1344,19 @@ private fun PlaybackQueueContent(
 
                     item { Spacer(modifier = Modifier.height(16.dp)) }
                 }
+
+                LazyListFastScrollbar(
+                    listState = listState,
+                    accentColor = accentColor,
+                    topPadding = 6.dp,
+                    bottomPadding = 12.dp,
+                    endPadding = 2.dp,
+                    testTag = "queue_fast_scrollbar",
+                    labelProvider = { idx, _ ->
+                        val total = displayedItems.size
+                        if (total <= 0) null else "${(idx + 1).coerceIn(1, total)} / $total"
+                    },
+                )
             }
         }
     }

@@ -31,9 +31,12 @@ import com.example.ui.components.computeKaraokeWidthFitScale
 import com.example.ui.components.computeSweepBrushStops
 import com.example.ui.components.filterKaraokeSingableLines
 import androidx.compose.ui.geometry.Rect
+import com.example.ui.components.WrapItemSpec
 import com.example.ui.components.isPureClipSweep
+import com.example.ui.components.packIntoSpacePreferredRows
 import com.example.ui.components.sanitizeKaraokeCreditText
 import com.example.ui.components.splitTitleAndVersionNote
+import com.example.ui.components.splitWhitespaceForWrap
 import com.example.ui.screens.computeTrackInfoAvoidance
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -1218,6 +1221,86 @@ class MvKaraokeClassicTest {
             listOf("词：应晓璃", "曲：应晓璃", "编曲：侯江浩", "制作人：侯江浩"),
             card.credits,
         )
+    }
+
+    @Test
+    fun enhancedLrc_guangMangLongDashedIntroCredits_produceIntroInfoCard() {
+        val lrc = """
+            [00:00.00]光芒 - 凤凰传奇
+            [00:06.94]词：郭永利
+            [00:13.88]曲：郭永利
+            [00:20.00]
+            [00:29.82]<00:29.825>纯<00:30.376>净<00:30.441>天<00:31.006>空<00:31.316>上 <00:31.566>雄<00:31.876>鹰<00:32.001>在<00:32.376>飞<00:32.692>翔<00:33.126>
+            [00:34.39]<00:34.391>守<00:34.874>望<00:35.066>着<00:35.626>那<00:35.876>片 <00:36.192>圣<00:36.441>洁<00:36.753>的<00:37.001>天<00:37.314>堂<00:38.501>
+        """.trimIndent()
+
+        val doc = (com.example.parser.LyricFormatParser.parse(lrc) as com.example.model.TtmlParseResult.Success).document
+        assertTrue(doc.lines.take(3).all { it.isCredit })
+        assertFalse(doc.lines[3].isCredit)
+        assertEquals(20_000L, doc.lines[2].endMs)
+
+        val singable = filterKaraokeSingableLines(doc.lines)
+        assertEquals(2, singable.size)
+        assertEquals(29_820L, singable[0].startMs)
+
+        val result = computeKaraokeInfoCardsWithCoverage(
+            allLines = doc.lines,
+            singableLines = singable,
+            trackTitle = "",
+            trackArtist = "",
+        )
+        assertEquals(1, result.cards.size)
+        val card = result.cards.single()
+        assertEquals(0L, card.displayStartMs)
+        assertEquals(5_000L, card.displayEndMs)
+        assertEquals("光芒", card.title)
+        assertEquals("凤凰传奇", card.artist)
+        assertEquals(listOf("词：郭永利", "曲：郭永利"), card.credits)
+        assertEquals(setOf(0, 1, 2), result.coveredLineIndices)
+
+        val displayLines = resolveKaraokeDisplayLines(doc.lines, singable, result.coveredLineIndices)
+        assertEquals(listOf(3, 4), displayLines.map { it.index })
+    }
+
+    @Test
+    fun enhancedLrc_splitWhitespaceForWrap_breaksPortraitKaraokeAtSpaces() {
+        val lrc = "[00:29.82]<00:29.825>纯<00:30.376>净<00:30.441>天<00:31.006>空<00:31.316>上 <00:31.566>雄<00:31.876>鹰<00:32.001>在<00:32.376>飞<00:32.692>翔<00:33.126>"
+        val doc = (com.example.parser.LyricFormatParser.parse(lrc) as com.example.model.TtmlParseResult.Success).document
+        val line = doc.lines.single()
+
+        // LrcParser keeps trailing space attached to "上 ", which must be split out for SpacePreferredWrapLayout
+        val split = splitWhitespaceForWrap(line.segments)
+        val spaceIdx = split.indexOfFirst { it.isWhitespace }
+        assertTrue(spaceIdx > 0)
+        assertEquals(" ", split[spaceIdx].text)
+        assertEquals("上", split[spaceIdx - 1].text)
+        assertEquals(31_316L, split[spaceIdx - 1].startMs)
+        assertEquals(31_566L, split[spaceIdx - 1].endMs)
+        assertEquals("雄", split[spaceIdx + 1].text)
+        assertEquals(31_566L, split[spaceIdx + 1].startMs)
+
+        // Simulate portrait viewport width fitting 7 chars per row (10 chars total -> must break at space)
+        val specs = split.mapIndexed { idx, seg ->
+            WrapItemSpec(index = idx, width = if (seg.isWhitespace) 34 else 100, isBreakSpace = seg.isWhitespace)
+        }
+        val rows = packIntoSpacePreferredRows(specs, maxWidth = 700)
+        assertEquals(
+            listOf("纯净天空上", "雄鹰在飞翔"),
+            rows.map { row -> row.joinToString("") { split[it].text } },
+        )
+
+        // Leading space & internal space split cleanly while ruby segments stay untouched
+        val mixed = listOf(
+            LyricSegment(" 上", 1_000L, 1_500L),
+            LyricSegment("汉", 1_500L, 2_000L, ruby = "かん"),
+            LyricSegment("A B", 2_000L, 3_000L),
+        )
+        val mixedSplit = splitWhitespaceForWrap(mixed)
+        assertEquals(listOf(" ", "上", "汉", "A", " ", "B"), mixedSplit.map { it.text })
+        assertEquals(listOf(true, false, false, false, true, false), mixedSplit.map { it.isWhitespace })
+        assertEquals("かん", mixedSplit[2].ruby)
+        assertEquals(2_000L, mixedSplit[3].startMs)
+        assertEquals(3_000L, mixedSplit[5].endMs)
     }
 }
 

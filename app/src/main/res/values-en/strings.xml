@@ -110,6 +110,7 @@
     <string name="cd_queue_drag_reorder">Drag to reorder</string>
     <string name="cd_queue_remove">Remove from queue</string>
     <string name="cd_queue_search">Search queue</string>
+    <string name="cd_queue_locate_current">Jump to currently playing song</string>
     <string name="cd_queue_close">Close queue</string>
     <string name="queue_search_hint">Search songs, artists, or albums in queue</string>
     <string name="queue_search_results_subtitle">%1$d of %2$d matching</string>

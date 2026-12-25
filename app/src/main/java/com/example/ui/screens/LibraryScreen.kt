@@ -117,6 +117,7 @@ import com.example.parser.TtmlTimeParser
 import com.example.ui.FolderScanProgress
 import com.example.ui.components.AudioQualityBadge
 import com.example.ui.components.ClickableArtistText
+import com.example.ui.components.LazyListFastScrollbar
 import com.example.ui.components.TrackActionDropdownMenu
 import com.example.ui.components.TrackCoverImage
 import com.example.ui.components.TrackDetailsDialog
@@ -880,6 +881,25 @@ fun LibraryScreen(
 
         item { Spacer(modifier = Modifier.height(24.dp)) }
                             }
+
+                            LazyListFastScrollbar(
+                                listState = listState,
+                                accentColor = MaterialTheme.colorScheme.primary,
+                                topPadding = 8.dp,
+                                bottomPadding = 128.dp,
+                                endPadding = 3.dp,
+                                testTag = "library_songs_fast_scrollbar",
+                                labelProvider = { idx, _ ->
+                                    val total = filteredTracks.size
+                                    if (total <= 0) return@LazyListFastScrollbar null
+                                    val trackIdx = (idx - 1).coerceIn(0, total - 1)
+                                    if (sortOption.field == LibrarySortField.NAME) {
+                                        filteredTracks[trackIdx].title.trim().firstOrNull()?.uppercase()
+                                    } else {
+                                        "${trackIdx + 1} / $total"
+                                    }
+                                },
+                            )
                         }
                     }
                     1 -> {
@@ -1208,8 +1228,11 @@ private fun RemovedTracksScreen(
 ) {
     BackHandler(onBack = onBack)
 
+    val trashListState = rememberLazyListState()
+    Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
-        modifier = modifier
+        state = trashListState,
+        modifier = Modifier
             .fillMaxSize()
             .testTag("removed_tracks_list"),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
@@ -1346,6 +1369,19 @@ private fun RemovedTracksScreen(
         }
 
         item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+    LazyListFastScrollbar(
+        listState = trashListState,
+        accentColor = MaterialTheme.colorScheme.primary,
+        topPadding = 12.dp,
+        bottomPadding = 24.dp,
+        endPadding = 3.dp,
+        testTag = "trash_fast_scrollbar",
+        labelProvider = { idx, _ ->
+            val total = removedTracks.size
+            if (total <= 0) null else "${idx.coerceIn(0, total - 1) + 1} / $total"
+        },
+    )
     }
 }
 
