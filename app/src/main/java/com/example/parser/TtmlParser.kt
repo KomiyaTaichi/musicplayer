@@ -1603,6 +1603,14 @@ object TtmlParser {
                 val h = lines[hIdx]
                 val ht = h.plainText.trim()
                 val isDashedBanner = isDashedTitleBanner(ht)
+                val looksCreditOrBanner = isDashedBanner || looksLikeCreditText(ht)
+                val isSingingAgentBeforeOther = otherAgentIds.isNotEmpty() &&
+                    !h.agentId.isNullOrBlank() &&
+                    !isOtherAgentRef(h.agentId, otherAgentIds)
+                val hasLyricTranslation = !h.translation.isNullOrBlank()
+                if ((isSingingAgentBeforeOther || hasLyricTranslation) && !looksCreditOrBanner) {
+                    return@all false
+                }
                 val maxDur = when {
                     isDashedBanner && hasWordTimedDoc && ht.length <= 80 -> 15_000L
                     isDashedBanner -> 4_500L
