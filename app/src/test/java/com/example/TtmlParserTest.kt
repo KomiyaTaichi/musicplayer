@@ -1209,4 +1209,94 @@ class TtmlParserTest {
         assertTrue("Expected L2..L3 to be marked as credits", doc.lines[1].isCredit && doc.lines[2].isCredit)
         assertTrue(!doc.lines[3].isCredit)
     }
+
+    @Test
+    fun parseMidSongCompoundCreditsSingleAgent_poLangMarksAllCreditLinesAndKeepsLyrics() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:tts="http://www.w3.org/ns/ttml#styling"
+                xmlns:amll="http://www.example.com/ns/amll"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"/>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:00.704" end="0:19.105">
+                  <p begin="0:00.704" end="0:05.555" itunes:key="L1" ttm:agent="v1"><span begin="0:00.704" end="0:00.957">我</span><span begin="0:00.957" end="0:01.300">欲乘风</span><span begin="0:01.300" end="0:01.533">破</span><span begin="0:01.533" end="0:01.835">浪</span> <span begin="0:02.367" end="0:02.691">万</span><span begin="0:02.691" end="0:02.893">里</span><span begin="0:02.893" end="0:05.555">长</span></p>
+                  <p begin="0:05.566" end="0:05.708" itunes:key="L2" ttm:agent="v1"><span begin="0:05.566" end="0:05.600">破浪</span> <span begin="0:05.600" end="0:05.617">(TV</span> <span begin="0:05.617" end="0:05.634">Version)</span> <span begin="0:05.634" end="0:05.651">-</span> <span begin="0:05.651" end="0:05.668">王</span><span begin="0:05.668" end="0:05.708">啸坤</span></p>
+                  <p begin="0:05.708" end="0:05.910" itunes:key="L3" ttm:agent="v1"><span begin="0:05.708" end="0:05.910">作词：方羌羌</span></p>
+                  <p begin="0:05.910" end="0:06.112" itunes:key="L4" ttm:agent="v1"><span begin="0:05.910" end="0:06.112">词OP：方羌羌</span></p>
+                  <p begin="0:06.112" end="0:06.253" itunes:key="L5" ttm:agent="v1"><span begin="0:06.112" end="0:06.253">作曲：Nao</span></p>
+                  <p begin="0:06.253" end="0:06.457" itunes:key="L6" ttm:agent="v1"><span begin="0:06.253" end="0:06.457">曲OP：好撑音乐有限公司</span></p>
+                  <p begin="0:06.457" end="0:06.560" itunes:key="L7" ttm:agent="v1"><span begin="0:06.457" end="0:06.560">制作人：陈起贤</span></p>
+                  <p begin="0:06.560" end="0:06.774" itunes:key="L8" ttm:agent="v1"><span begin="0:06.560" end="0:06.774">编曲：Nao</span></p>
+                  <p begin="0:06.774" end="0:06.875" itunes:key="L9" ttm:agent="v1"><span begin="0:06.774" end="0:06.875">配唱制作人：陈起贤</span></p>
+                  <p begin="0:06.875" end="0:07.096" itunes:key="L10" ttm:agent="v1"><span begin="0:06.875" end="0:07.096">和声&amp;和声编配：黄晟峰</span></p>
+                  <p begin="0:07.096" end="0:07.316" itunes:key="L11" ttm:agent="v1"><span begin="0:07.096" end="0:07.316">人声录音师：柯嘉森</span></p>
+                  <p begin="0:07.316" end="0:07.486" itunes:key="L12" ttm:agent="v1"><span begin="0:07.316" end="0:07.486">人声录音室：行人Studio</span></p>
+                  <p begin="0:07.486" end="0:07.700" itunes:key="L13" ttm:agent="v1"><span begin="0:07.486" end="0:07.700">混音师：柯嘉森</span></p>
+                  <p begin="0:07.700" end="0:07.851" itunes:key="L14" ttm:agent="v1"><span begin="0:07.700" end="0:07.851">混音室：强力录音室</span></p>
+                  <p begin="0:07.851" end="0:08.074" itunes:key="L15" ttm:agent="v1"><span begin="0:07.851" end="0:08.074">母带工程师：柯嘉森</span></p>
+                  <p begin="0:08.074" end="0:08.248" itunes:key="L16" ttm:agent="v1"><span begin="0:08.074" end="0:08.248">母带制作室：强力录音室</span></p>
+                  <p begin="0:08.248" end="0:08.454" itunes:key="L17" ttm:agent="v1"><span begin="0:08.248" end="0:08.454">母带权利归属：乐室（北京）文化传媒有限公司</span></p>
+                  <p begin="0:08.454" end="0:08.722" itunes:key="L18" ttm:agent="v1"><span begin="0:08.454" end="0:08.722">剪辑：狐狸小宮</span></p>
+                  <p begin="0:15.969" end="0:19.105" itunes:key="L19" ttm:agent="v1"><span begin="0:15.969" end="0:16.460">月照四</span><span begin="0:16.460" end="0:16.816">方</span> <span begin="0:17.614" end="0:17.847">风</span><span begin="0:17.847" end="0:18.252">吹</span><span begin="0:18.252" end="0:18.353">过</span><span begin="0:18.353" end="0:18.760">山</span><span begin="0:18.760" end="0:19.105">岗</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+        assertEquals(19, doc.lines.size)
+
+        assertTrue("Expected L1 to remain singable", !doc.lines[0].isCredit && doc.lines[0].hasWordTiming)
+        val credits = doc.lines.subList(1, 18)
+        assertTrue(
+            "Expected ALL L2..L18 marked as credits: ${credits.map { it.plainText to it.isCredit }}",
+            credits.all { it.isCredit },
+        )
+        assertTrue(credits.all { !it.hasWordTiming && it.segments.size == 1 })
+        assertTrue("Expected L19 to remain singable", !doc.lines[18].isCredit && doc.lines[18].hasWordTiming)
+    }
+
+    @Test
+    fun parseMidSongCredits_unknownRapidKeyValueLinesAbsorbedAroundExplicitLabel() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"/>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:01.000" end="0:20.000">
+                  <p begin="0:01.000" end="0:04.000" itunes:key="L1" ttm:agent="v1"><span begin="0:01.000" end="0:02.000">你</span><span begin="0:02.000" end="0:04.000">好</span></p>
+                  <p begin="0:04.100" end="0:04.300" itunes:key="L2" ttm:agent="v1"><span begin="0:04.100" end="0:04.300">特邀顾问：张三</span></p>
+                  <p begin="0:04.300" end="0:04.500" itunes:key="L3" ttm:agent="v1"><span begin="0:04.300" end="0:04.500">作词：李四</span></p>
+                  <p begin="0:04.500" end="0:04.700" itunes:key="L4" ttm:agent="v1"><span begin="0:04.500" end="0:04.700">神秘职衔：王五</span></p>
+                  <p begin="0:14.000" end="0:18.000" itunes:key="L5" ttm:agent="v1"><span begin="0:14.000" end="0:16.000">再</span><span begin="0:16.000" end="0:18.000">见</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+        assertEquals(5, doc.lines.size)
+        assertTrue(!doc.lines[0].isCredit)
+        assertTrue("Expected L2..L4 marked as credits: ${doc.lines.subList(1, 4).map { it.plainText to it.isCredit }}", doc.lines.subList(1, 4).all { it.isCredit })
+        assertTrue(!doc.lines[4].isCredit)
+    }
 }

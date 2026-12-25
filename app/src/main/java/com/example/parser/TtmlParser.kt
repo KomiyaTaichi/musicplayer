@@ -1463,8 +1463,8 @@ object TtmlParser {
             "\\(\\s*Short\\s*Ver\\.?\\s*\\)|（\\s*Short\\s*Ver\\.?\\s*）)",
     )
     private val CREDIT_LABEL_REGEX = Regex(
-        "^(?:(?:(?:日本語|日本|日文|中国語|中國語|中文|漢語|汉语|国语|國語|粤语|粵語|広東語|廣東語|台語|台语|英語|英语|英文|韓国語|韓語|韩语|韓文|韩文|原|補|补|共同|協力|协力|副|填|訳|譯|译)?(?:作?词|作?詞|歌?词|歌?詞|填词|填詞|改詞|改词|訳詞|譯詞|译词)|作?曲|编曲|編曲|制作人?|製作人?|歌|唄|主唱|演唱|演奏|监制|監製|監督|監修|混音|混音工程|混音师|混音師|录音|錄音|録音|录音师|錄音師|母带|母帶|和声|和聲|合声|合聲|合唱编写|合唱編寫|譯|訳|翻譯|翻訳)" +
-            "(?:[・/／＆&+＋、,]?(?:(?:日本語|日本|日文|中国語|中國語|中文|漢語|汉语|国语|國語|粤语|粵語|広東語|廣東語|台語|台语|英語|英语|英文|韓国語|韓語|韩语|韓文|韩文|原|補|补|共同|協力|协力|副|填|訳|譯|译)?(?:作?词|作?詞|歌?词|歌?詞|填词|填詞|改詞|改词|訳詞|譯詞|译词)|作?曲|编曲|編曲|制作人?|製作人?|歌|唄|主唱|演唱|演奏|监制|監製|監督|監修|混音|混音工程|混音师|混音師|录音|錄音|録音|录音师|錄音師|母带|母帶|和声|和聲|合声|合聲|合唱编写|合唱編寫|譯|訳|翻譯|翻訳))*" +
+        "^(?:(?:(?:日本語|日本|日文|中国語|中國語|中文|漢語|汉语|国语|國語|粤语|粵語|広東語|廣東語|台語|台语|英語|英语|英文|韓国語|韓語|韩语|韓文|韩文|原|補|补|共同|協力|协力|副|填|訳|譯|译)?(?:作?词|作?詞|歌?词|歌?詞|填词|填詞|改詞|改词|訳詞|譯詞|译词)|作?曲|编曲|編曲|(?:配唱|执行|執行)?(?:制作人?|製作人?)|歌|唄|主唱|演唱|演奏|监制|監製|監督|監修|混音(?:工程|师|師|室|棚)?|(?:人声|人聲|乐器|樂器|弦乐|弦樂|鼓)?(?:录音|錄音|録音)(?:工程师|工程師|师|師|室|棚)?|(?:母带|母帶)(?:工程师|工程師|制作室|製作室|工作室|权利归属|權利歸屬|版权|版權|后期|後期|处理|處理)?|(?:和声|和聲|合声|合聲)(?:编写|編寫|编配|編配|设计|設計)?|合唱编写|合唱編寫|譯|訳|翻譯|翻訳)" +
+            "(?:[・/／＆&+＋、,]?(?:(?:日本語|日本|日文|中国語|中國語|中文|漢語|汉语|国语|國語|粤语|粵語|広東語|廣東語|台語|台语|英語|英语|英文|韓国語|韓語|韩语|韓文|韩文|原|補|补|共同|協力|协力|副|填|訳|譯|译)?(?:作?词|作?詞|歌?词|歌?詞|填词|填詞|改詞|改词|訳詞|譯詞|译词)|作?曲|编曲|編曲|(?:配唱|执行|執行)?(?:制作人?|製作人?)|歌|唄|主唱|演唱|演奏|监制|監製|監督|監修|混音(?:工程|师|師|室|棚)?|(?:人声|人聲|乐器|樂器|弦乐|弦樂|鼓)?(?:录音|錄音|録音)(?:工程师|工程師|师|師|室|棚)?|(?:母带|母帶)(?:工程师|工程師|制作室|製作室|工作室|权利归属|權利歸屬|版权|版權|后期|後期|处理|處理)?|(?:和声|和聲|合声|合聲)(?:编写|編寫|编配|編配|设计|設計)?|合唱编写|合唱編寫|譯|訳|翻譯|翻訳))*" +
             "|总监制|總監製|総監督|出品人?|混音室?|录音室?|錄音室?|録音スタジオ|" +
             "吉他|贝斯|貝斯|鼓|弦乐|弦樂|钢琴|鋼琴|键盘|鍵盤|总导演|總導演|导演|導演|制片|製片|摄影指导|攝影指導|平面摄影师?|平面攝影師?|摄影|攝影|撮影|" +
             "剪辑|剪輯|編集|调色|調色|合成|灯光师?|燈光師?|照明|道具师?|道具師?|妆发|妝髮|服装|服裝|衣装|造型|宣传|宣傳|宣伝|" +
@@ -1473,7 +1473,7 @@ object TtmlParser {
             "音乐发行|音樂發行|发行|發行|发售|発賣|特别鸣谢|特別鳴謝|鸣谢|鳴謝|音乐版权顾问|音樂版權顧問|版权|版權|创意顾问|創意顧問|翻译|翻譯|翻訳|" +
             "音乐总监|音樂總監|制作总监|製作總監|首席运营官|首席運營官|策略行销|策略行銷|平面设计|平面設計|海报设计团队|海報設計團隊|" +
             "宣传物料及黑胶设计|宣傳物料及黑膠設計|花絮拍摄|花絮拍攝|制作协力|製作協力|制作進行|製作進行|助理|执行|執行|媒介|承制|承製|工作室|平台|" +
-            "op|sp|(?:japanese|chinese|mandarin|cantonese|english|korean|original|additional|co-)?\\s*lyrics?|composed?|arranged?|produced?|mixed?|mastered?|vocals?|recording|studio|publisher|title|artist|credits?)" +
+            "(?:词|詞|曲)?(?:op|sp)|(?:japanese|chinese|mandarin|cantonese|english|korean|original|additional|co-)?\\s*lyrics?|composed?|arranged?|produced?|mixed?|mastered?|vocals?|recording|studio|publisher|title|artist|credits?)" +
             "\\s*[:：]",
         RegexOption.IGNORE_CASE,
     )
@@ -1745,8 +1745,26 @@ object TtmlParser {
                 return matchesExplicit && (!line.isWordTimed || line.durationMs <= 15_000L)
             }
 
+            fun isGenericCreditKeyValueLine(line: LyricLine): Boolean {
+                if (line.segments.any { it.hasRuby }) return false
+                if (!line.translation.isNullOrBlank()) return false
+                val trimmed = line.plainText.trim()
+                if (trimmed.isEmpty() || trimmed.length > 80) return false
+                if (line.isWordTimed && (line.durationMs > 800L || line.segments.size > 1)) return false
+                if (!line.isWordTimed && line.durationMs > 4_000L) return false
+                val colonIdx = trimmed.indexOfAny(charArrayOf('：', ':'))
+                if (colonIdx !in 2..14) return false
+                val prefix = trimmed.substring(0, colonIdx).trim()
+                if (prefix.length < 2) return false
+                if (prefix.any { it == '，' || it == ',' || it == '。' || it == '！' || it == '!' || it == '？' || it == '?' }) {
+                    return false
+                }
+                return trimmed.substring(colonIdx + 1).trim().isNotEmpty()
+            }
+
             fun isAdjacentHeaderLine(line: LyricLine): Boolean {
                 if (line.segments.any { it.hasRuby }) return false
+                if (!line.translation.isNullOrBlank()) return false
                 val trimmed = line.plainText.trim()
                 if (trimmed.isEmpty() || trimmed.length > 80) return false
                 val isDashedBanner = isDashedTitleBanner(trimmed)
@@ -1762,13 +1780,18 @@ object TtmlParser {
                     continue
                 }
                 var runStart = i
+                var prevEndMs = lines[i].endMs
                 while (i < lines.size && !creditFlags[i]) {
                     val line = lines[i]
                     val trimmed = line.plainText.trim()
                     val isDashedStart = i == runStart && line.segments.all { !it.hasRuby } &&
                         trimmed.length <= 80 && line.durationMs <= 15_000L &&
                         isDashedTitleBanner(trimmed)
-                    if (isStrictCreditBodyLine(line) || isDashedStart) {
+                    val isContiguousKv = i > runStart &&
+                        line.startMs - prevEndMs <= 500L &&
+                        isGenericCreditKeyValueLine(line)
+                    if (isStrictCreditBodyLine(line) || isDashedStart || isContiguousKv) {
+                        prevEndMs = maxOf(prevEndMs, line.endMs)
                         i++
                     } else {
                         break
@@ -1781,6 +1804,17 @@ object TtmlParser {
                     CREDIT_LABEL_REGEX.containsMatchIn(trimmed) || CREDIT_SECTION_BANNER_REGEX.matches(trimmed)
                 }
                 if (!hasExplicitCreditLabel) continue
+
+                // Pull in any immediately preceding contiguous unknown key:value credit lines
+                while (runStart > 0 && !creditFlags[runStart - 1]) {
+                    val prev = lines[runStart - 1]
+                    val nextStart = lines[runStart].startMs
+                    if (nextStart - prev.endMs <= 500L && isGenericCreditKeyValueLine(prev)) {
+                        runStart--
+                    } else {
+                        break
+                    }
+                }
 
                 // Pull in up to 2 immediately preceding non-ruby title/tie-in header lines (e.g. 「セツナユメミシ」 or "Song - Artist")
                 var pulled = 0
