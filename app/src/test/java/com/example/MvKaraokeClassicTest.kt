@@ -1301,6 +1301,51 @@ class MvKaraokeClassicTest {
     }
 
     @Test
+    fun enhancedLrc_guYongZheParentheticalColonHeader_extractsTitleAnnotation() {
+        val lrc = """
+            [00:00.00]孤勇者 (《英雄联盟：双城之战》动画剧集中文主题曲) - 陈奕迅
+            [00:02.43]词：唐恬
+            [00:03.22]曲：钱雷
+            [00:04.34]编曲：钱雷
+            [00:05.55]吉他：高飞
+            [00:08.07]混音/母带：周天澈@Studio 21A
+            [00:11.63]制作人：钱雷
+            [00:12.52]
+            [00:22.262]<00:22.262>都 <00:23.331><00:25.274>是<00:25.619>勇敢<00:26.056>的 <00:26.922>
+            [00:28.600]<00:28.600>你<00:28.850>额头<00:29.318>的<00:29.516>伤<00:29.796>口 <00:30.376>
+        """.trimIndent()
+
+        val doc = (com.example.parser.LyricFormatParser.parse(lrc) as com.example.model.TtmlParseResult.Success).document
+        assertTrue(doc.lines.take(7).all { it.isCredit })
+        assertFalse(doc.lines[7].isCredit)
+        assertFalse(doc.lines[8].isCredit)
+
+        val singable = filterKaraokeSingableLines(doc.lines)
+        val fromLyricHeader = computeKaraokeInfoCardsWithCoverage(
+            allLines = doc.lines,
+            singableLines = singable,
+            trackTitle = "",
+            trackArtist = "",
+        ).cards.single()
+        assertEquals("孤勇者", fromLyricHeader.title)
+        assertEquals("《英雄联盟：双城之战》动画剧集中文主题曲", fromLyricHeader.versionNote)
+        assertEquals("陈奕迅", fromLyricHeader.artist)
+        assertEquals("", fromLyricHeader.tieInNote)
+        assertEquals(listOf("词：唐恬", "曲：钱雷", "编曲：钱雷", "制作人：钱雷"), fromLyricHeader.credits)
+
+        val fromBareTrackTitle = computeKaraokeInfoCardsWithCoverage(
+            allLines = doc.lines,
+            singableLines = singable,
+            trackTitle = "孤勇者",
+            trackArtist = "陈奕迅",
+        ).cards.single()
+        assertEquals("孤勇者", fromBareTrackTitle.title)
+        assertEquals("《英雄联盟：双城之战》动画剧集中文主题曲", fromBareTrackTitle.versionNote)
+        assertEquals("陈奕迅", fromBareTrackTitle.artist)
+        assertEquals("", fromBareTrackTitle.tieInNote)
+    }
+
+    @Test
     fun enhancedLrc_splitWhitespaceForWrap_breaksPortraitKaraokeAtSpaces() {
         val lrc = "[00:29.82]<00:29.825>纯<00:30.376>净<00:30.441>天<00:31.006>空<00:31.316>上 <00:31.566>雄<00:31.876>鹰<00:32.001>在<00:32.376>飞<00:32.692>翔<00:33.126>"
         val doc = (com.example.parser.LyricFormatParser.parse(lrc) as com.example.model.TtmlParseResult.Success).document

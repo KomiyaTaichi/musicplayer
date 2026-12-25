@@ -645,7 +645,7 @@ object TtmlParser {
         val lineDurationMs = safeEndMs - beginMs
         val isOtherAgent = isOtherAgentRef(agentId, otherAgentIds)
         val rawPlainText = rubyAlignedMain.joinToString("") { it.text }.trim()
-        val isTitleBanner = rawPlainText.contains(" - ") && !rawPlainText.contains('：') && !rawPlainText.contains(':')
+        val isTitleBanner = isDashedTitleBanner(rawPlainText)
         val isLikelySingleSpanCredit = rubyAlignedMain.size == 1 && (
             (isOtherAgent && (lineDurationMs <= 6_000L || looksLikeCreditText(rawPlainText) || isTitleBanner)) ||
                 (lineDurationMs <= 1_500L && looksLikeCreditText(rawPlainText)) ||
@@ -1482,6 +1482,50 @@ object TtmlParser {
         RegexOption.IGNORE_CASE,
     )
 
+    private val PARENTHETICAL_REGEX = Regex("\\([^()]*\\)|（[^（）]*）")
+    private val DASH_BANNER_SEPARATORS = listOf(" - ", " – ", " — ")
+
+    internal fun stripParentheticals(raw: String): String {
+        var result = raw
+        repeat(4) {
+            val next = PARENTHETICAL_REGEX.replace(result, "")
+            if (next == result) return next
+            result = next
+        }
+        return result
+    }
+
+    internal fun splitDashedTitleBanner(raw: String): Pair<String, String>? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val withoutParens = stripParentheticals(trimmed)
+        if (withoutParens.contains('：') || withoutParens.contains(':')) return null
+        var depth = 0
+        var i = 0
+        while (i < trimmed.length) {
+            when (trimmed[i]) {
+                '(', '（' -> depth++
+                ')', '）' -> if (depth > 0) depth--
+                else -> if (depth == 0) {
+                    for (sep in DASH_BANNER_SEPARATORS) {
+                        if (trimmed.startsWith(sep, startIndex = i)) {
+                            val left = trimmed.substring(0, i).trim()
+                            val right = trimmed.substring(i + sep.length).trim()
+                            if (left.isNotEmpty() && right.isNotEmpty()) {
+                                return left to right
+                            }
+                            return null
+                        }
+                    }
+                }
+            }
+            i++
+        }
+        return null
+    }
+
+    internal fun isDashedTitleBanner(raw: String): Boolean = splitDashedTitleBanner(raw) != null
+
     internal fun looksLikeCreditText(raw: String): Boolean {
         val text = raw.trim()
         if (text.isEmpty()) return false
@@ -1558,8 +1602,7 @@ object TtmlParser {
             val leadingHeadersLookValid = (0 until firstExplicitCreditIdx).all { hIdx ->
                 val h = lines[hIdx]
                 val ht = h.plainText.trim()
-                val isDashedBanner = (ht.contains(" - ") || ht.contains(" – ") || ht.contains(" — ")) &&
-                    !ht.contains('：') && !ht.contains(':')
+                val isDashedBanner = isDashedTitleBanner(ht)
                 val maxDur = when {
                     isDashedBanner && hasWordTimedDoc && ht.length <= 80 -> 15_000L
                     isDashedBanner -> 4_500L
@@ -1579,8 +1622,7 @@ object TtmlParser {
             val trimmedText = line.plainText.trim()
             val textLooksCredit = looksLikeCreditText(trimmedText)
             val isRapidLine = line.durationMs <= 600L
-            val isDashedBanner = (trimmedText.contains(" - ") || trimmedText.contains(" – ") || trimmedText.contains(" — ")) &&
-                !trimmedText.contains('：') && !trimmedText.contains(':')
+            val isDashedBanner = isDashedTitleBanner(trimmedText)
             val isFirstTitleBanner = i == 0 && isDashedBanner && (
                 line.durationMs <= 6_000L ||
                     (hasWordTimedDoc && line.segments.all { !it.hasRuby } && trimmedText.length <= 80 && line.durationMs <= 15_000L)
@@ -1621,8 +1663,7 @@ object TtmlParser {
                 !prefix.last().isWordTimed &&
                 CREDIT_LABEL_REGEX.containsMatchIn(prefix.last().plainText.trim())
             val firstTrimmed = prefix[0].plainText.trim()
-            val firstIsDashedBanner = (firstTrimmed.contains(" - ") || firstTrimmed.contains(" – ") || firstTrimmed.contains(" — ")) &&
-                !firstTrimmed.contains('：') && !firstTrimmed.contains(':')
+            val firstIsDashedBanner = isDashedTitleBanner(firstTrimmed)
 
             val hasTitleBannerPlusLabel = prefix.size >= 2 &&
                 explicitLabelCount >= 1 &&
@@ -1700,8 +1741,7 @@ object TtmlParser {
                 if (line.segments.any { it.hasRuby }) return false
                 val trimmed = line.plainText.trim()
                 if (trimmed.isEmpty() || trimmed.length > 80) return false
-                val isDashedBanner = (trimmed.contains(" - ") || trimmed.contains(" – ") || trimmed.contains(" — ")) &&
-                    !trimmed.contains('：') && !trimmed.contains(':')
+                val isDashedBanner = isDashedTitleBanner(trimmed)
                 return (isDashedBanner && line.durationMs <= 15_000L) ||
                     (CREDIT_TIEIN_REGEX.containsMatchIn(trimmed) && line.durationMs <= 4_000L) ||
                     (CREDIT_BRACKETED_TITLE_REGEX.matches(trimmed) && line.durationMs <= 2_500L)
@@ -1719,8 +1759,7 @@ object TtmlParser {
                     val trimmed = line.plainText.trim()
                     val isDashedStart = i == runStart && line.segments.all { !it.hasRuby } &&
                         trimmed.length <= 80 && line.durationMs <= 15_000L &&
-                        (trimmed.contains(" - ") || trimmed.contains(" – ") || trimmed.contains(" — ")) &&
-                        !trimmed.contains('：') && !trimmed.contains(':')
+                        isDashedTitleBanner(trimmed)
                     if (isStrictCreditBodyLine(line) || isDashedStart) {
                         i++
                     } else {

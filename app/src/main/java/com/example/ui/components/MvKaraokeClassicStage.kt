@@ -396,9 +396,8 @@ private fun buildKaraokeInfoCard(
     displayEndMs: Long,
 ): KaraokeIntroCardData? {
     fun splitHeaderLine(txt: String): List<String>? {
-        if (txt.contains('：') || txt.contains(':')) return null
-        val sep = listOf(" - ", " – ", " — ").firstOrNull { txt.contains(it) } ?: return null
-        return txt.split(sep, limit = 2)
+        val pair = com.example.parser.TtmlParser.splitDashedTitleBanner(txt) ?: return null
+        return listOf(pair.first, pair.second)
     }
 
     fun findHeaderParts(pool: List<LyricLine>): List<String>? =
@@ -1623,7 +1622,7 @@ private fun KaraokeIntroCard(
                             ),
                         ),
                         color = Color.White.copy(alpha = 0.82f),
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("mv_karaoke_intro_version_note"),
                     )
