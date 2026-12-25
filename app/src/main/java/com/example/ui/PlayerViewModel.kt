@@ -567,6 +567,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val folderScanProgress: StateFlow<FolderScanProgress> = _folderScanProgress.asStateFlow()
 
     private var loadedTrackKey: String? = null
+    private var failedParseTrackKey: String? = null
     private var loadedTrackMetaKey: String? = null
     private var loadedTrackDurationMs: Long = 0L
     private var loadedTrackCanonicalPath: String? = null
@@ -674,6 +675,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 if (track == null) {
                     if (!isPlaying.value && !playbackController.hasLoadedMediaItem()) {
                         loadedTrackKey = null
+                        failedParseTrackKey = null
                         loadedTrackMetaKey = null
                         loadedTrackDurationMs = 0L
                         loadedTrackCanonicalPath = null
@@ -741,14 +743,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
                 } else {
                     loadedTrackCanonicalPath = newPath
+                    val needsRecoveryParse = _currentDocument.value == null &&
+                        !track.ttmlXml.isNullOrBlank() &&
+                        failedParseTrackKey != trackKey
                     if (loadedTrackMetaKey != metaKey) {
                         val durationChanged = loadedTrackDurationMs != track.durationMs
                         loadedTrackMetaKey = metaKey
                         loadedTrackDurationMs = track.durationMs
-                        if (durationChanged) {
-                            parseAndPublishTtml(track.ttmlXml, track.durationMs)
+                        if (durationChanged || needsRecoveryParse) {
+                            parseAndPublishTtml(track.ttmlXml, track.durationMs, trackKey)
                         }
                         playbackController.updateCurrentCover(track)
+                        lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
+                    } else if (needsRecoveryParse) {
+                        parseAndPublishTtml(track.ttmlXml, track.durationMs, trackKey)
                         lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
                     } else {
                         // Ensure updated cover artwork propagates to the media notification
@@ -840,8 +848,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val config: LyricStyleConfig,
     )
 
-    private fun parseAndPublishTtml(rawXml: String?, fallbackDurationMs: Long = currentTrack.value?.durationMs ?: 0L) {
+    private fun parseAndPublishTtml(
+        rawXml: String?,
+        fallbackDurationMs: Long = currentTrack.value?.durationMs ?: 0L,
+        trackKey: String? = loadedTrackKey,
+    ) {
         if (rawXml.isNullOrBlank()) {
+            failedParseTrackKey = null
             if (_currentDocument.value != null) {
                 _currentDocument.value = null
             }
@@ -849,11 +862,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         when (val result = LyricFormatParser.parse(rawXml, fallbackDurationMs)) {
             is TtmlParseResult.Success -> {
+                failedParseTrackKey = null
                 if (_currentDocument.value != result.document) {
                     _currentDocument.value = result.document
                 }
             }
             is TtmlParseResult.Error -> {
+                failedParseTrackKey = trackKey
                 if (_currentDocument.value != null) {
                     _currentDocument.value = null
                 }
@@ -885,16 +900,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectTrack(track: TrackItem, autoPlay: Boolean = true) {
         viewModelScope.launch {
-            if (track.id in _removedFromQueueIds.value) {
-                _removedFromQueueIds.value = _removedFromQueueIds.value - track.id
+            val latestTrack = rawTracks.value.firstOrNull { it.id == track.id } ?: track
+            if (latestTrack.id in _removedFromQueueIds.value) {
+                _removedFromQueueIds.value = _removedFromQueueIds.value - latestTrack.id
             }
             pendingRestoreTrackId = null
             pendingRestorePositionMs = 0L
-            _currentTrackId.value = track.id
-            loadedTrackKey = "${track.id}|${track.ttmlXml.hashCode()}"
-            loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(track)
-            val playbackTrack = effectiveTrackForPlayback(track)
-            parseAndPublishTtml(playbackTrack.ttmlXml, playbackTrack.durationMs)
+            val trackKey = "${latestTrack.id}|${latestTrack.ttmlXml.hashCode()}"
+            _currentTrackId.value = latestTrack.id
+            loadedTrackKey = trackKey
+            loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(latestTrack)
+            val playbackTrack = effectiveTrackForPlayback(latestTrack)
+            parseAndPublishTtml(playbackTrack.ttmlXml, playbackTrack.durationMs, trackKey)
             playbackController.loadTrack(playbackTrack, autoPlay = autoPlay)
             lyriconBridge.syncSong(playbackTrack, _currentDocument.value, styleConfig.value)
             saveCheckpointSync(trackIdOverride = playbackTrack.id, positionOverrideMs = 0L)
@@ -2262,10 +2279,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val currentId = _currentTrackId.value ?: return
         val winnerId = idRemap[currentId] ?: return
         val winner = mergeResult.mergedTracks.firstOrNull { it.id == winnerId } ?: return
+        val winnerKey = "${winner.id}|${winner.ttmlXml.hashCode()}"
         _currentTrackId.value = winner.id
-        loadedTrackKey = "${winner.id}|${winner.ttmlXml.hashCode()}"
+        loadedTrackKey = winnerKey
         loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(winner)
         playbackController.remapCurrentMediaId(winner.id)
+        if (_currentDocument.value == null && !winner.ttmlXml.isNullOrBlank()) {
+            parseAndPublishTtml(winner.ttmlXml, winner.durationMs, winnerKey)
+            lyriconBridge.syncSong(winner, _currentDocument.value, styleConfig.value)
+        }
     }
 
     fun deleteTrack(trackId: String) {
@@ -2751,13 +2773,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val updated = result.updatedTrack
         trackRepository.addTrack(updated)
 
-        loadedTrackKey = "${updated.id}|${updated.ttmlXml.hashCode()}"
+        val updatedKey = "${updated.id}|${updated.ttmlXml.hashCode()}"
+        loadedTrackKey = updatedKey
         loadedTrackMetaKey = buildTrackMetaKey(updated)
         loadedTrackDurationMs = updated.durationMs
         loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(updated)
 
-        if (result.lyricsChanged || result.durationChanged) {
-            parseAndPublishTtml(updated.ttmlXml, updated.durationMs)
+        val needsRecoveryParse = _currentDocument.value == null &&
+            !updated.ttmlXml.isNullOrBlank() &&
+            failedParseTrackKey != updatedKey
+        if (result.lyricsChanged || result.durationChanged || needsRecoveryParse) {
+            parseAndPublishTtml(updated.ttmlXml, updated.durationMs, updatedKey)
         }
         playbackController.updateCurrentCover(updated)
         lyriconBridge.syncSong(updated, _currentDocument.value, styleConfig.value)

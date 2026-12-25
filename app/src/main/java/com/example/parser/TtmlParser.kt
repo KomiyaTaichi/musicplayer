@@ -1561,7 +1561,7 @@ object TtmlParser {
                 val isDashedBanner = (ht.contains(" - ") || ht.contains(" – ") || ht.contains(" — ")) &&
                     !ht.contains('：') && !ht.contains(':')
                 val maxDur = when {
-                    isDashedBanner && hasWordTimedDoc && !h.isWordTimed && ht.length <= 80 -> 15_000L
+                    isDashedBanner && hasWordTimedDoc && ht.length <= 80 -> 15_000L
                     isDashedBanner -> 4_500L
                     else -> 2_500L
                 }
@@ -1583,7 +1583,7 @@ object TtmlParser {
                 !trimmedText.contains('：') && !trimmedText.contains(':')
             val isFirstTitleBanner = i == 0 && isDashedBanner && (
                 line.durationMs <= 6_000L ||
-                    (hasWordTimedDoc && !line.isWordTimed && line.segments.all { !it.hasRuby } && trimmedText.length <= 80 && line.durationMs <= 15_000L)
+                    (hasWordTimedDoc && line.segments.all { !it.hasRuby } && trimmedText.length <= 80 && line.durationMs <= 15_000L)
                 )
             val isExplicitCreditText = CREDIT_LABEL_REGEX.containsMatchIn(trimmedText) ||
                 CREDIT_TIEIN_REGEX.containsMatchIn(trimmedText) ||
@@ -1591,7 +1591,8 @@ object TtmlParser {
             val isHighConfidenceCredit = hasWordTimedDoc &&
                 line.segments.all { !it.hasRuby } &&
                 isExplicitCreditText &&
-                (!line.isWordTimed || line.durationMs <= 5_000L)
+                trimmedText.length <= 80 &&
+                (!line.isWordTimed || line.durationMs <= 15_000L)
             val isCandidate = when {
                 isOther && (line.durationMs <= 6_000L || textLooksCredit || isFirstTitleBanner) -> true
                 isHighConfidenceCredit -> true
@@ -1628,7 +1629,9 @@ object TtmlParser {
                 firstIsDashedBanner &&
                 (prefix.all { it.durationMs <= 4_500L } ||
                     (lastIsLineTimedExplicit && prefix.dropLast(1).all { it.durationMs <= 4_500L }) ||
-                    (hasWordTimedDoc && lastIsLineTimedExplicit && prefix.all { !it.isWordTimed && it.durationMs <= 15_000L }))
+                    (hasWordTimedDoc &&
+                        CREDIT_LABEL_REGEX.containsMatchIn(prefix.last().plainText.trim()) &&
+                        prefix.all { it.durationMs <= 15_000L && it.plainText.trim().length <= 80 && it.segments.all { seg -> !seg.hasRuby } }))
 
             val confirmed = when {
                 prefix.size >= 3 && avgDurationMs <= 600.0 && (hasStrongCreditText || allOtherAgent || gapAfterPrefixMs >= 1_000L) -> true
@@ -1690,7 +1693,7 @@ object TtmlParser {
                     CREDIT_TIEIN_REGEX.containsMatchIn(trimmed) ||
                     CREDIT_SECTION_BANNER_REGEX.matches(trimmed) ||
                     CREDIT_PLATFORM_REGEX.containsMatchIn(trimmed)
-                return matchesExplicit && (!line.isWordTimed || line.durationMs <= 4_000L)
+                return matchesExplicit && (!line.isWordTimed || line.durationMs <= 15_000L)
             }
 
             fun isAdjacentHeaderLine(line: LyricLine): Boolean {
@@ -1699,7 +1702,7 @@ object TtmlParser {
                 if (trimmed.isEmpty() || trimmed.length > 80) return false
                 val isDashedBanner = (trimmed.contains(" - ") || trimmed.contains(" – ") || trimmed.contains(" — ")) &&
                     !trimmed.contains('：') && !trimmed.contains(':')
-                return (isDashedBanner && (line.durationMs <= 4_000L || (!line.isWordTimed && trimmed.length <= 80 && line.durationMs <= 15_000L))) ||
+                return (isDashedBanner && line.durationMs <= 15_000L) ||
                     (CREDIT_TIEIN_REGEX.containsMatchIn(trimmed) && line.durationMs <= 4_000L) ||
                     (CREDIT_BRACKETED_TITLE_REGEX.matches(trimmed) && line.durationMs <= 2_500L)
             }
@@ -1714,7 +1717,8 @@ object TtmlParser {
                 while (i < lines.size && !creditFlags[i]) {
                     val line = lines[i]
                     val trimmed = line.plainText.trim()
-                    val isDashedStart = i == runStart && !line.isWordTimed &&
+                    val isDashedStart = i == runStart && line.segments.all { !it.hasRuby } &&
+                        trimmed.length <= 80 && line.durationMs <= 15_000L &&
                         (trimmed.contains(" - ") || trimmed.contains(" – ") || trimmed.contains(" — ")) &&
                         !trimmed.contains('：') && !trimmed.contains(':')
                     if (isStrictCreditBodyLine(line) || isDashedStart) {

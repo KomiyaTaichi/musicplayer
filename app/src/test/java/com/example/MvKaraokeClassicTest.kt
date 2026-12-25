@@ -1263,6 +1263,44 @@ class MvKaraokeClassicTest {
     }
 
     @Test
+    fun enhancedLrc_woDeGeShengLiWordTimedCredits_produceIntroInfoCard() {
+        val lrc = """
+            [00:00.000]<00:00.000>我<00:00.335>的<00:00.670>歌<00:01.005>声<00:01.340>里<00:01.675> <00:02.010>-<00:02.345> <00:02.680>庄<00:03.015>心<00:03.350>妍<00:03.685> <00:04.020>(<00:04.355>Ada<00:04.690> <00:05.025>Zhuang<00:05.360>)<00:05.695>
+            [00:05.710]<00:05.710>词<00:06.854>：<00:07.998>曲<00:09.142>婉<00:10.286>婷<00:11.430>
+            [00:11.430]<00:11.430>曲<00:12.572>：<00:13.714>曲<00:14.856>婉<00:15.998>婷<00:17.140>
+            [00:17.148]<00:17.148>没<00:17.343>有<00:17.530>一<00:17.715>点<00:17.910>点<00:18.138>防<00:18.303>备<00:18.653>
+            [00:18.872]<00:18.872>也<00:19.065>没<00:19.246>有<00:19.469>一<00:19.632>丝<00:19.910>顾<00:20.086>虑<00:20.380>
+        """.trimIndent()
+
+        val doc = (com.example.parser.LyricFormatParser.parse(lrc) as com.example.model.TtmlParseResult.Success).document
+        assertTrue(doc.lines.take(3).all { it.isCredit })
+        assertFalse(doc.lines[3].isCredit)
+        assertFalse(doc.lines[4].isCredit)
+
+        val singable = filterKaraokeSingableLines(doc.lines)
+        assertEquals(2, singable.size)
+        assertEquals(17_148L, singable[0].startMs)
+
+        val result = computeKaraokeInfoCardsWithCoverage(
+            allLines = doc.lines,
+            singableLines = singable,
+            trackTitle = "",
+            trackArtist = "",
+        )
+        assertEquals(1, result.cards.size)
+        val card = result.cards.single()
+        assertEquals(0L, card.displayStartMs)
+        assertEquals(5_000L, card.displayEndMs)
+        assertEquals("我的歌声里", card.title)
+        assertEquals("庄心妍 (Ada Zhuang)", card.artist)
+        assertEquals(listOf("词：曲婉婷", "曲：曲婉婷"), card.credits)
+        assertEquals(setOf(0, 1, 2), result.coveredLineIndices)
+
+        val displayLines = resolveKaraokeDisplayLines(doc.lines, singable, result.coveredLineIndices)
+        assertEquals(listOf(3, 4), displayLines.map { it.index })
+    }
+
+    @Test
     fun enhancedLrc_splitWhitespaceForWrap_breaksPortraitKaraokeAtSpaces() {
         val lrc = "[00:29.82]<00:29.825>纯<00:30.376>净<00:30.441>天<00:31.006>空<00:31.316>上 <00:31.566>雄<00:31.876>鹰<00:32.001>在<00:32.376>飞<00:32.692>翔<00:33.126>"
         val doc = (com.example.parser.LyricFormatParser.parse(lrc) as com.example.model.TtmlParseResult.Success).document

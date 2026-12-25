@@ -405,6 +405,14 @@ object TrackLiveSyncHelper {
             track
         }
 
+        val audioFileActuallyChanged =
+            (resolvedAudioModifiedMs > 0L && track.modifiedAtMs > 0L && resolvedAudioModifiedMs != track.modifiedAtMs) ||
+                (resolvedAudioSizeBytes > 0L && track.fileSizeBytes > 0L && resolvedAudioSizeBytes != track.fileSizeBytes)
+        val embeddedLyricsConfirmedAbsent = refreshMetadata &&
+            audioFileActuallyChanged &&
+            extracted?.embeddedLyricsReadOk == true &&
+            extracted.embeddedLyrics.isNullOrBlank()
+
         val withLyrics = mergeRefreshedLyrics(
             current = withMeta,
             embeddedLyrics = extracted?.embeddedLyrics,
@@ -414,6 +422,7 @@ object TrackLiveSyncHelper {
             refreshMetadata = refreshMetadata,
             refreshLyric = refreshLyric,
             externalLyricRemoved = externalLyricRemoved,
+            embeddedLyricsConfirmedAbsent = embeddedLyricsConfirmedAbsent,
         )
 
         if (withLyrics == track) return null
@@ -553,6 +562,7 @@ object TrackLiveSyncHelper {
         refreshMetadata: Boolean,
         refreshLyric: Boolean,
         externalLyricRemoved: Boolean,
+        embeddedLyricsConfirmedAbsent: Boolean = false,
     ): TrackItem {
         val currentLyrics = current.ttmlXml
         val currentSource = current.lyricsSource
@@ -618,8 +628,8 @@ object TrackLiveSyncHelper {
             }
         }
 
-        // 4. If audio file was refreshed, track was using EMBEDDED lyrics, and embedded lyrics were removed
-        if (refreshMetadata && embeddedLyrics == null &&
+        // 4. If audio file actually changed, container tags were cleanly read, and embedded lyrics were removed
+        if (refreshMetadata && embeddedLyrics == null && embeddedLyricsConfirmedAbsent &&
             currentSource.equals(TrackItem.LYRICS_SOURCE_EMBEDDED, ignoreCase = true)
         ) {
             return if (validExternal != null) {

@@ -329,4 +329,41 @@ class TrackLiveSyncHelperTest {
         )
         assertEquals("file:///covers/ms_1.jpg", noTimestamp.coverUri)
     }
+
+    @Test
+    fun mergeRefreshedLyrics_preservesEmbeddedWhenNotConfirmedAbsent() {
+        val old = baseTrack(
+            ttmlXml = "[00:01.00]Embedded line",
+            lyricsSource = TrackItem.LYRICS_SOURCE_EMBEDDED,
+        )
+        // Transient extraction failure / unchanged file must NEVER wipe embedded lyrics
+        val kept = TrackLiveSyncHelper.mergeRefreshedLyrics(
+            current = old,
+            embeddedLyrics = null,
+            externalLyrics = null,
+            externalLyricModifiedMs = 0L,
+            audioModifiedMs = old.modifiedAtMs,
+            refreshMetadata = true,
+            refreshLyric = true,
+            externalLyricRemoved = false,
+            embeddedLyricsConfirmedAbsent = false,
+        )
+        assertEquals("[00:01.00]Embedded line", kept.ttmlXml)
+        assertEquals(TrackItem.LYRICS_SOURCE_EMBEDDED, kept.lyricsSource)
+
+        // When the file actually changed and container tags were cleanly read with zero lyrics, clear
+        val cleared = TrackLiveSyncHelper.mergeRefreshedLyrics(
+            current = old,
+            embeddedLyrics = null,
+            externalLyrics = null,
+            externalLyricModifiedMs = 0L,
+            audioModifiedMs = old.modifiedAtMs + 10_000L,
+            refreshMetadata = true,
+            refreshLyric = true,
+            externalLyricRemoved = false,
+            embeddedLyricsConfirmedAbsent = true,
+        )
+        assertNull(cleared.ttmlXml)
+        assertEquals("", cleared.lyricsSource)
+    }
 }

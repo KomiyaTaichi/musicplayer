@@ -32,6 +32,7 @@ data class ExtractedAudioMetadata(
     val discNumber: Int = 0,
     val replayGainDb: Float? = null,
     val replayGainPeak: Float? = null,
+    val embeddedLyricsReadOk: Boolean = false,
 )
 
 /**
@@ -78,6 +79,7 @@ object EmbeddedMediaMetadataExtractor {
         runCatching { retriever.release() }
 
         var embeddedLyrics: String? = null
+        var embeddedLyricsReadOk = false
         var fallbackCoverBytes: ByteArray? = null
         var replayGain = ReplayGainInfo()
 
@@ -91,6 +93,7 @@ object EmbeddedMediaMetadataExtractor {
                         embeddedLyrics = parsed.lyrics
                         fallbackCoverBytes = parsed.coverBytes
                         replayGain = parsed.replayGain
+                        embeddedLyricsReadOk = true
                     }
                     header.startsWithAscii("fLaC") -> {
                         val parsed = parseFlac(header)
@@ -107,11 +110,13 @@ object EmbeddedMediaMetadataExtractor {
                         embeddedLyrics = resolved.lyrics
                         fallbackCoverBytes = resolved.coverBytes
                         replayGain = resolved.replayGain
+                        embeddedLyricsReadOk = resolved.lyrics != null || header.size < MAX_SCAN_BYTES
                     }
                     header.startsWithAscii("OggS") -> {
                         val parsed = parseOggComments(header)
                         embeddedLyrics = parsed.lyrics
                         replayGain = parsed.replayGain
+                        embeddedLyricsReadOk = true
                     }
                     header.size >= 12 &&
                         header[4] == 'f'.code.toByte() &&
@@ -127,6 +132,7 @@ object EmbeddedMediaMetadataExtractor {
                         embeddedLyrics = resolved.lyrics
                         fallbackCoverBytes = resolved.coverBytes
                         replayGain = resolved.replayGain
+                        embeddedLyricsReadOk = resolved.lyrics != null || header.size < MAX_SCAN_BYTES
                     }
                 }
             }
@@ -153,6 +159,7 @@ object EmbeddedMediaMetadataExtractor {
             discNumber = discNumber,
             replayGainDb = replayGain.gainDb,
             replayGainPeak = replayGain.peak,
+            embeddedLyricsReadOk = embeddedLyricsReadOk,
         )
     }
 
