@@ -321,4 +321,53 @@ class LrcParserTest {
         assertEquals(null, lines[2].agentLabel)
         assertTrue(lines[2].isCentered)
     }
+
+    @Test
+    fun parseEnhancedAndWordLrc_marksLineTimedCreditsForKaraokeInfoCards() {
+        val yuDie = """
+            [00:00.76]雨蝶 - 李翊君
+            [00:01.58]词：许常德/琼瑶
+            [00:02.69]曲：张宇
+            [00:03.37]
+            [00:30.896]<00:30.896>爱到<00:31.564>心<00:32.244>破<00:32.546>碎<00:32.996> <00:33.105>也别去怪<00:34.361>谁<00:34.765>
+            [00:38.360]<00:38.360>就算<00:39.082>流干泪<00:40.870>心成灰<00:42.821>
+        """.trimIndent()
+        val result = LyricFormatParser.parse(yuDie)
+        assertTrue(result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+        assertEquals(5, doc.lines.size)
+        assertTrue(doc.lines.take(3).all { it.isCredit && !it.hasWordTiming })
+        assertFalse(doc.lines[3].isCredit)
+        assertTrue(doc.lines[3].hasWordTiming)
+
+        // Same intro credits WITHOUT a blank terminator line before singing
+        val noBlankTerminator = """
+            [00:00.76]雨蝶 - 李翊君
+            [00:01.58]词：许常德/琼瑶
+            [00:02.69]曲：张宇
+            [00:30.896]<00:30.896>爱到<00:31.564>心<00:32.244>破<00:32.546>碎<00:32.996>
+        """.trimIndent()
+        val noBlankDoc = (LyricFormatParser.parse(noBlankTerminator) as TtmlParseResult.Success).document
+        assertTrue(noBlankDoc.lines.take(3).all { it.isCredit })
+        assertFalse(noBlankDoc.lines[3].isCredit)
+
+        // Inline word-by-word LRC with line-timed intro + mid-song credits
+        val wordLrcWithMidCredits = """
+            [00:00.50]雨蝶 - 李翊君
+            [00:01.20]词：许常德/琼瑶
+            [00:02.00]曲：张宇
+            [00:02.80]
+            [00:20.00]爱[00:20.50]到[00:21.00]心[00:21.50]碎[00:22.00]
+            [00:23.00]雨蝶 - 李翊君
+            [00:24.00]词：许常德/琼瑶
+            [00:25.00]曲：张宇
+            [00:26.00]
+            [00:40.00]我[00:40.50]向[00:41.00]你[00:41.50]飞[00:42.00]
+        """.trimIndent()
+        val wordDoc = (LyricFormatParser.parse(wordLrcWithMidCredits) as TtmlParseResult.Success).document
+        assertTrue(wordDoc.lines.subList(0, 3).all { it.isCredit })
+        assertFalse(wordDoc.lines[3].isCredit)
+        assertTrue(wordDoc.lines.subList(4, 7).all { it.isCredit })
+        assertFalse(wordDoc.lines[7].isCredit)
+    }
 }

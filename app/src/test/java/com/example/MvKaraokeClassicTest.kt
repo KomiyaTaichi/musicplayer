@@ -855,5 +855,239 @@ class MvKaraokeClassicTest {
         val lineOnlyDisplay = resolveKaraokeDisplayLines(lineOnlyAll, lineOnlySingable, emptySet())
         assertTrue(lineOnlyDisplay.none { it.hasWordTiming })
     }
+
+    @Test
+    fun enhancedLrcAndUntaggedBracketedMidTtml_produceKaraokeInfoCards() {
+        // 1. Enhanced LRC with line-timed intro credits (《雨蝶 - 李翊君》)
+        val yuDieLrc = """
+            [00:00.76]雨蝶 - 李翊君
+            [00:01.58]词：许常德/琼瑶
+            [00:02.69]曲：张宇
+            [00:03.37]
+            [00:30.896]<00:30.896>爱到<00:31.564>心<00:32.244>破<00:32.546>碎<00:32.996> <00:33.105>也别去怪<00:34.361>谁<00:34.765>
+            [00:38.360]<00:38.360>就算<00:39.082>流干泪<00:40.870>心成灰<00:42.821>
+        """.trimIndent()
+        val yuDieDoc = (com.example.parser.LyricFormatParser.parse(yuDieLrc) as com.example.model.TtmlParseResult.Success).document
+        val yuDieSingable = filterKaraokeSingableLines(yuDieDoc.lines)
+        val yuDieResult = computeKaraokeInfoCardsWithCoverage(
+            allLines = yuDieDoc.lines,
+            singableLines = yuDieSingable,
+            trackTitle = "",
+            trackArtist = "",
+        )
+        assertEquals(1, yuDieResult.cards.size)
+        val introCard = yuDieResult.cards[0]
+        assertEquals("雨蝶", introCard.title)
+        assertEquals("李翊君", introCard.artist)
+        assertEquals(listOf("词：许常德/琼瑶", "曲：张宇"), introCard.credits)
+        assertEquals(0L, introCard.displayStartMs)
+        assertEquals(5_000L, introCard.displayEndMs)
+        assertEquals(setOf(0, 1, 2), yuDieResult.coveredLineIndices)
+        val yuDieDisplay = resolveKaraokeDisplayLines(yuDieDoc.lines, yuDieSingable, yuDieResult.coveredLineIndices)
+        assertEquals(listOf(3, 4), yuDieDisplay.map { it.index })
+
+        // 2. Untagged mid-song TTML credit block with bracketed title (《セツナユメミシ》)
+        val ttml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word">
+              <head><metadata><ttm:agent type="person" xml:id="v1"/></metadata></head>
+              <body>
+                <div begin="0:00.001" end="0:25.730">
+                  <p begin="0:00.001" end="0:05.562" itunes:key="L1" ttm:agent="v1"><span begin="0:00.001" end="0:02.000">刹那</span><span begin="0:02.000" end="0:05.562">の憂い</span></p>
+                  <p begin="0:05.868" end="0:10.968" itunes:key="L2" ttm:agent="v1"><span begin="0:05.868" end="0:08.000">ふたり</span><span begin="0:08.000" end="0:10.968">風に乗る</span></p>
+                  <p begin="0:11.331" end="0:11.837" itunes:key="L3" ttm:agent="v1"><span begin="0:11.331" end="0:11.837">「セツナユメミシ」</span></p>
+                  <p begin="0:11.837" end="0:12.374" itunes:key="L4" ttm:agent="v1"><span begin="0:11.837" end="0:12.374">作詞：首藤義勝</span></p>
+                  <p begin="0:12.374" end="0:13.105" itunes:key="L5" ttm:agent="v1"><span begin="0:12.374" end="0:13.105">作曲：首藤義勝</span></p>
+                  <p begin="0:13.105" end="0:13.806" itunes:key="L6" ttm:agent="v1"><span begin="0:13.105" end="0:13.806">編曲：KEYTALK &amp; NARASAKI</span></p>
+                  <p begin="0:13.806" end="0:14.311" itunes:key="L7" ttm:agent="v1"><span begin="0:13.806" end="0:14.311">歌：KEYTALK</span></p>
+                  <p begin="0:20.336" end="0:25.730" itunes:key="L8" ttm:agent="v1"><span begin="0:20.336" end="0:23.000">放課後は</span><span begin="0:23.000" end="0:25.730">奇想天外</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val ttmlDoc = (com.example.parser.LyricFormatParser.parse(ttml) as com.example.model.TtmlParseResult.Success).document
+        assertTrue("Expected L3..L7 marked as credits: ${ttmlDoc.lines.map { it.plainText to it.isCredit }}", ttmlDoc.lines.subList(2, 7).all { it.isCredit })
+        assertFalse(ttmlDoc.lines[0].isCredit)
+        assertFalse(ttmlDoc.lines[1].isCredit)
+        assertFalse(ttmlDoc.lines[7].isCredit)
+
+        val ttmlSingable = filterKaraokeSingableLines(ttmlDoc.lines)
+        val ttmlResult = computeKaraokeInfoCardsWithCoverage(
+            allLines = ttmlDoc.lines,
+            singableLines = ttmlSingable,
+            trackTitle = "",
+            trackArtist = "",
+        )
+        assertEquals(1, ttmlResult.cards.size)
+        val midCard = ttmlResult.cards[0]
+        assertEquals("セツナユメミシ", midCard.title)
+        assertEquals("KEYTALK", midCard.artist)
+        assertEquals(listOf("作詞：首藤義勝", "作曲：首藤義勝", "編曲：KEYTALK & NARASAKI"), midCard.credits)
+        assertEquals(11_388L, midCard.displayStartMs)
+        assertEquals(15_388L, midCard.displayEndMs)
+        assertEquals(setOf(2, 3, 4, 5, 6), ttmlResult.coveredLineIndices)
+        val ttmlDisplay = resolveKaraokeDisplayLines(ttmlDoc.lines, ttmlSingable, ttmlResult.coveredLineIndices)
+        assertEquals(listOf(0, 1, 7), ttmlDisplay.map { it.index })
+    }
+
+    @Test
+    fun languageQualifiedLyricCredits_areAllMarkedAndDisplayedOnKaraokeInfoCard() {
+        val musicIsMyThingTtml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word">
+              <head><metadata><ttm:agent type="person" xml:id="v1"/></metadata></head>
+              <body>
+                <div begin="0:00.240" end="0:24.988">
+                  <p begin="0:00.240" end="0:01.414" itunes:key="L1" ttm:agent="v1"><span begin="0:00.240" end="0:01.414">MUSIC IS MY THING - Dream</span></p>
+                  <p begin="0:01.414" end="0:02.528" itunes:key="L2" ttm:agent="v1"><span begin="0:01.414" end="0:02.528">作詞：Fonny De Wulf・John Saull</span></p>
+                  <p begin="0:02.528" end="0:03.665" itunes:key="L3" ttm:agent="v1"><span begin="0:02.528" end="0:03.665">日本語作詞：海老根祐子</span></p>
+                  <p begin="0:03.665" end="0:04.565" itunes:key="L4" ttm:agent="v1"><span begin="0:03.665" end="0:04.565">作曲：Fonny De Wulf・John Saull</span></p>
+                  <p begin="0:16.751" end="0:24.988" itunes:key="L5" ttm:agent="v1"><span begin="0:16.751" end="0:18.061">Ring</span> <span begin="0:18.061" end="0:19.995">my bell</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val doc = (com.example.parser.LyricFormatParser.parse(musicIsMyThingTtml) as com.example.model.TtmlParseResult.Success).document
+        assertTrue(doc.lines.subList(0, 4).all { it.isCredit && !it.hasWordTiming })
+        assertFalse(doc.lines[4].isCredit)
+        assertTrue(com.example.parser.TtmlParser.looksLikeCreditText("日本語作詞：海老根祐子"))
+        assertTrue(com.example.parser.TtmlParser.looksLikeCreditText("中国語歌詞：某某"))
+        assertTrue(com.example.parser.TtmlParser.looksLikeCreditText("中文歌詞：某某"))
+
+        val singable = filterKaraokeSingableLines(doc.lines)
+        val result = computeKaraokeInfoCardsWithCoverage(doc.lines, singable, "", "")
+        assertEquals(1, result.cards.size)
+        val card = result.cards[0]
+        assertEquals("MUSIC IS MY THING", card.title)
+        assertEquals("Dream", card.artist)
+        assertEquals(
+            listOf(
+                "作詞：Fonny De Wulf・John Saull",
+                "日本語作詞：海老根祐子",
+                "作曲：Fonny De Wulf・John Saull",
+            ),
+            card.credits,
+        )
+        assertEquals(0L, card.displayStartMs)
+        assertEquals(5_000L, card.displayEndMs)
+
+        // Mid-song untagged block with 中国語歌詞 / 中文歌詞 / 訳詞
+        val midChineseTtml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word">
+              <head><metadata><ttm:agent type="person" xml:id="v1"/></metadata></head>
+              <body>
+                <div begin="0:00.000" end="0:25.000">
+                  <p begin="0:00.000" end="0:05.000" ttm:agent="v1"><span begin="0:00.000" end="0:02.000">First</span> <span begin="0:02.000" end="0:05.000">verse</span></p>
+                  <p begin="0:05.500" end="0:06.200" ttm:agent="v1"><span begin="0:05.500" end="0:06.200">作詞：Original Author</span></p>
+                  <p begin="0:06.200" end="0:06.900" ttm:agent="v1"><span begin="0:06.200" end="0:06.900">中国語歌詞：Translated Author</span></p>
+                  <p begin="0:06.900" end="0:07.600" ttm:agent="v1"><span begin="0:06.900" end="0:07.600">中文歌詞：TW Author</span></p>
+                  <p begin="0:18.000" end="0:25.000" ttm:agent="v1"><span begin="0:18.000" end="0:21.000">Second</span> <span begin="0:21.000" end="0:25.000">verse</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val midDoc = (com.example.parser.LyricFormatParser.parse(midChineseTtml) as com.example.model.TtmlParseResult.Success).document
+        assertTrue(midDoc.lines.subList(1, 4).all { it.isCredit })
+        val midResult = computeKaraokeInfoCardsWithCoverage(midDoc.lines, filterKaraokeSingableLines(midDoc.lines), "Song", "Artist")
+        assertEquals(1, midResult.cards.size)
+        assertEquals(
+            listOf(
+                "作詞：Original Author",
+                "中国語歌詞：Translated Author",
+                "中文歌詞：TW Author",
+            ),
+            midResult.cards[0].credits,
+        )
+    }
+
+    @Test
+    fun tieInThemesAndJapaneseOpEd_areShownOnKaraokeInfoCard() {
+        // Chinese tie-in (《穿越 (TV版)》)
+        val chuanyueAll = listOf(
+            LyricLine(0, 343L, 1_971L, listOf(LyricSegment("穿越 (TV版) - 张萌/王海祥", 343L, 1_971L)), isWordTimed = false, isCredit = true),
+            LyricLine(1, 1_971L, 3_289L, listOf(LyricSegment("电视剧《神话》片头曲", 1_971L, 3_289L)), isWordTimed = false, isCredit = true),
+            LyricLine(2, 3_289L, 4_303L, listOf(LyricSegment("作词：严丹丹", 3_289L, 4_303L)), isWordTimed = false, isCredit = true),
+            wordTimedLine(3, 16_300L, 19_000L, text = "前世注定"),
+        )
+        val chuanyueCard = computeKaraokeIntroCardData(chuanyueAll, filterKaraokeSingableLines(chuanyueAll), "", "")
+        assertEquals("TV版", chuanyueCard?.versionNote)
+        assertEquals("电视剧《神话》片头曲", chuanyueCard?.tieInNote)
+        assertEquals(listOf("作词：严丹丹"), chuanyueCard?.credits)
+
+        // Japanese work title + OP/ED (e.g. TVアニメ「名探偵コナン」OP / 境界のRINNE OP / 銀魂 ED2)
+        val jpTtml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word">
+              <head><metadata><ttm:agent type="person" xml:id="v1"/></metadata></head>
+              <body>
+                <div begin="0:00.000" end="0:22.000">
+                  <p begin="0:00.000" end="0:01.000" ttm:agent="v1"><span begin="0:00.000" end="0:01.000">Growing of my heart - 倉木麻衣</span></p>
+                  <p begin="0:01.000" end="0:02.000" ttm:agent="v1"><span begin="0:01.000" end="0:02.000">名探偵コナン OP16</span></p>
+                  <p begin="0:02.000" end="0:03.000" ttm:agent="v1"><span begin="0:02.000" end="0:03.000">作詞：倉木麻衣</span></p>
+                  <p begin="0:16.000" end="0:22.000" ttm:agent="v1"><span begin="0:16.000" end="0:19.000">未来へ</span> <span begin="0:19.000" end="0:22.000">走ろう</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val jpDoc = (com.example.parser.LyricFormatParser.parse(jpTtml) as com.example.model.TtmlParseResult.Success).document
+        assertTrue(jpDoc.lines.subList(0, 3).all { it.isCredit })
+        val jpCard = computeKaraokeIntroCardData(jpDoc.lines, filterKaraokeSingableLines(jpDoc.lines), "", "")
+        assertEquals("名探偵コナン OP16", jpCard?.tieInNote)
+        assertEquals(listOf("作詞：倉木麻衣"), jpCard?.credits)
+
+        // Ensure regex recognizes diverse Chinese/Japanese tie-in variants without matching plain lyrics
+        assertTrue(com.example.parser.TtmlParser.looksLikeCreditText("TVアニメ「境界のRINNE」OPテーマ"))
+        assertTrue(com.example.parser.TtmlParser.looksLikeCreditText("劇場版『名探偵コナン』主題歌"))
+        assertTrue(com.example.parser.TtmlParser.looksLikeCreditText("銀魂 ED2"))
+        assertTrue(com.example.parser.TtmlParser.looksLikeCreditText("电影《你的名字。》片尾曲"))
+        assertTrue(com.example.parser.TtmlParser.looksLikeCreditText("游戏《原神》主题曲"))
+        assertFalse(com.example.parser.TtmlParser.looksLikeCreditText("I closed my eyes"))
+        assertFalse(com.example.parser.TtmlParser.looksLikeCreditText("OPEN YOUR HEART"))
+        assertFalse(com.example.parser.TtmlParser.looksLikeCreditText("Wake up ed"))
+    }
+
+    @Test
+    fun wordTimedCredits_inEnhancedLrcAndTtml_areRecognizedAndBuildInfoCards() {
+        // Enhanced LRC where intro credit lines themselves carry word-by-word <mm:ss.xx> tags
+        val wordTimedElrc = """
+            [00:00.50]<00:00.50>雨蝶<00:01.30> - <00:02.10>李翊君<00:03.20>
+            [00:03.30]<00:03.30>词：<00:03.80>许常德/<00:04.80>琼瑶<00:06.10>
+            [00:06.20]<00:06.20>曲：<00:06.70>张宇<00:08.00>
+            [00:25.00]<00:25.00>爱到<00:25.60>心<00:26.20>碎<00:27.50>
+        """.trimIndent()
+        val elrcDoc = (com.example.parser.LyricFormatParser.parse(wordTimedElrc) as com.example.model.TtmlParseResult.Success).document
+        assertTrue(elrcDoc.lines.take(3).all { it.isCredit && !it.hasWordTiming && it.segments.size == 1 })
+        assertFalse(elrcDoc.lines[3].isCredit)
+        val elrcCard = computeKaraokeIntroCardData(elrcDoc.lines, filterKaraokeSingableLines(elrcDoc.lines), "", "")
+        assertEquals("雨蝶", elrcCard?.title)
+        assertEquals("李翊君", elrcCard?.artist)
+        assertEquals(listOf("词：许常德/琼瑶", "曲：张宇"), elrcCard?.credits)
+        assertEquals(5_000L, elrcCard?.displayEndMs)
+
+        // TTML where mid-song credit lines have multi-span word timing (2.0–3.2s each) and en-dash header
+        val wordMidTtml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word">
+              <head><metadata><ttm:agent type="person" xml:id="v1"/></metadata></head>
+              <body>
+                <div begin="0:00.000" end="0:40.000">
+                  <p begin="0:00.000" end="0:05.000" ttm:agent="v1"><span begin="0:00.000" end="0:02.000">First</span> <span begin="0:02.000" end="0:05.000">line</span></p>
+                  <p begin="0:05.500" end="0:08.500" ttm:agent="v1"><span begin="0:05.500" end="0:06.800">Test Song</span> <span begin="0:06.800" end="0:07.200">–</span> <span begin="0:07.200" end="0:08.500">Artist Name</span></p>
+                  <p begin="0:08.500" end="0:11.500" ttm:agent="v1"><span begin="0:08.500" end="0:09.200">作詞：</span><span begin="0:09.200" end="0:11.500">Author A</span></p>
+                  <p begin="0:11.500" end="0:14.700" ttm:agent="v1"><span begin="0:11.500" end="0:12.200">作曲：</span><span begin="0:12.200" end="0:14.700">Author B</span></p>
+                  <p begin="0:26.000" end="0:32.000" ttm:agent="v1"><span begin="0:26.000" end="0:29.000">Second</span> <span begin="0:29.000" end="0:32.000">line</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val midDoc = (com.example.parser.LyricFormatParser.parse(wordMidTtml) as com.example.model.TtmlParseResult.Success).document
+        assertTrue(midDoc.lines.subList(1, 4).all { it.isCredit && !it.hasWordTiming && it.segments.size == 1 })
+        val midCards = computeKaraokeInfoCards(midDoc.lines, filterKaraokeSingableLines(midDoc.lines), "", "")
+        assertEquals(1, midCards.size)
+        assertEquals("Test Song", midCards[0].title)
+        assertEquals("Artist Name", midCards[0].artist)
+        assertEquals(listOf("作詞：Author A", "作曲：Author B"), midCards[0].credits)
+    }
 }
 

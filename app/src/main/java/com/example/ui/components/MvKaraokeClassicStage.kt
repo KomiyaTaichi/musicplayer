@@ -290,6 +290,7 @@ internal data class KaraokeIntroCardData(
     val title: String,
     val versionNote: String = "",
     val artist: String,
+    val tieInNote: String = "",
     val credits: List<String>,
     val displayStartMs: Long = 0L,
     val displayEndMs: Long,
@@ -341,11 +342,22 @@ internal fun filterKaraokeSingableLines(lines: List<LyricLine>): List<LyricLine>
     }
 }
 
+private const val KTV_MAX_CARD_CREDITS = 6
 private val KTV_CORE_CREDIT_PATTERNS: List<Regex> = listOf(
-    Regex("^[^:：]{0,12}(?:作?词|作?詞|lyrics?)[^:：]{0,12}[:：]", RegexOption.IGNORE_CASE),
+    Regex("^[^:：]{0,12}(?:作?词|作?詞|歌?词|歌?詞|填词|填詞|改詞|改词|訳詞|譯詞|译词|lyrics?)[^:：]{0,12}[:：]", RegexOption.IGNORE_CASE),
     Regex("^[^:：]{0,12}(?:作?曲|music|composed?)[^:：]{0,12}[:：]", RegexOption.IGNORE_CASE),
     Regex("^[^:：]{0,12}(?:编曲|編曲|arranged?)[^:：]{0,12}[:：]", RegexOption.IGNORE_CASE),
     Regex("^[^:：]{0,12}(?:制作人?|製作人?|produced?)[^:：]{0,12}[:：]", RegexOption.IGNORE_CASE),
+)
+private val KTV_BRACKETED_TITLE_REGEX = Regex("^[「『《【]([^」』》】]{1,40})[」』》】]$")
+private val KTV_VOCALIST_CREDIT_REGEX = Regex("^(?:歌|唄|主唱|演唱|vocals?)\\s*[:：]\\s*(.+)$", RegexOption.IGNORE_CASE)
+private val KTV_TIEIN_DISPLAY_REGEX = Regex(
+    "(?:TVアニメ|アニメ[「『《]|劇場版|ドラマ[「『《]|映画[「『《]|ゲーム[「『《]|OVA[「『《]|" +
+        "OPテーマ|EDテーマ|オープニング(?:テーマ)?|エンディング(?:テーマ)?|テーマソング|イメージソング|キャラクターソング|主題歌|主题曲|" +
+        "電視劇[《「『]|电视剧[《「『]|電影[《「『]|电影[《「『]|動畫[《「『]|动画[《「『]|動漫[《「『]|动漫[《「『]|" +
+        "網劇[《「『]|网剧[《「『]|影視劇|影视剧|遊戲[《「『]|游戏[《「『]|手遊[《「『]|手游[《「『]|" +
+        "片頭曲|片头曲|片尾曲|挿入歌|插入歌|插曲|推廣曲|推广曲|概念曲|宣傳曲|宣传曲|印象曲|角色曲|\\bOST\\b|" +
+        "(?:[」』》\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}]\\s*|\\s)(?:OP|ED)\\d*(?:\\s*テーマ|\\s*主題歌|\\s*主题曲|\\s*曲)?(?:\\s|$|[/・、,]|版|Ver\\.?))",
 )
 
 private fun buildKaraokeInfoCard(
@@ -358,18 +370,32 @@ private fun buildKaraokeInfoCard(
     displayStartMs: Long,
     displayEndMs: Long,
 ): KaraokeIntroCardData? {
+    fun splitHeaderLine(txt: String): List<String>? {
+        if (txt.contains('：') || txt.contains(':')) return null
+        val sep = listOf(" - ", " – ", " — ").firstOrNull { txt.contains(it) } ?: return null
+        return txt.split(sep, limit = 2)
+    }
+
     fun findHeaderParts(pool: List<LyricLine>): List<String>? =
-        pool.firstNotNullOfOrNull { line ->
-            val txt = line.plainText.trim()
-            txt.takeIf { it.contains(" - ") && !it.contains('：') && !it.contains(':') }
-                ?.split(" - ", limit = 2)
-        }
+        pool.firstNotNullOfOrNull { line -> splitHeaderLine(line.plainText.trim()) }
 
     val parsedHeaderParts = findHeaderParts(creditPool) ?: findHeaderParts(fallbackCreditPool)
 
+    fun findBracketedTitle(pool: List<LyricLine>): String? =
+        pool.firstNotNullOfOrNull { line ->
+            KTV_BRACKETED_TITLE_REGEX.matchEntire(line.plainText.trim())?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+        }
+
+    fun findVocalistArtist(pool: List<LyricLine>): String? =
+        pool.firstNotNullOfOrNull { line ->
+            KTV_VOCALIST_CREDIT_REGEX.matchEntire(line.plainText.trim())?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+        }
+
     val rawTitle = trackTitle.trim().takeIf { it.isNotEmpty() }
         ?: metadataTitle?.trim()?.takeIf { it.isNotEmpty() }
-        ?: parsedHeaderParts?.getOrNull(0)?.trim().orEmpty()
+        ?: parsedHeaderParts?.getOrNull(0)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: findBracketedTitle(creditPool)
+        ?: findBracketedTitle(fallbackCreditPool).orEmpty()
     val (baseTitle, titleVersionNote) = splitTitleAndVersionNote(rawTitle)
     val resolvedVersionNote = titleVersionNote.ifEmpty {
         val headerTitle = parsedHeaderParts?.getOrNull(0)?.trim().orEmpty()
@@ -386,28 +412,59 @@ private fun buildKaraokeInfoCard(
     }
     val resolvedArtist = trackArtist.trim().takeIf { it.isNotEmpty() }
         ?: metadataArtist?.trim()?.takeIf { it.isNotEmpty() }
-        ?: parsedHeaderParts?.getOrNull(1)?.trim().orEmpty()
+        ?: parsedHeaderParts?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: findVocalistArtist(creditPool)
+        ?: findVocalistArtist(fallbackCreditPool).orEmpty()
 
     fun extractCoreCredits(pool: List<LyricLine>): List<String> {
         val result = mutableListOf<String>()
         for (pattern in KTV_CORE_CREDIT_PATTERNS) {
-            val match = pool.firstNotNullOfOrNull { line ->
+            for (line in pool) {
+                if (result.size >= KTV_MAX_CARD_CREDITS) return result
                 val txt = line.plainText.trim()
-                txt.takeIf { it.length in 3..56 && pattern.containsMatchIn(it) }
-            }
-            if (match != null && match !in result) {
-                result.add(match)
+                if (txt.length in 3..56 && pattern.containsMatchIn(txt) && txt !in result) {
+                    result.add(txt)
+                }
             }
         }
         return result
     }
 
+    fun findHeaderLineText(pool: List<LyricLine>): String? =
+        pool.firstNotNullOfOrNull { line ->
+            val txt = line.plainText.trim()
+            txt.takeIf { splitHeaderLine(it) != null }
+        }
+
+    val headerLineText = findHeaderLineText(creditPool) ?: findHeaderLineText(fallbackCreditPool)
+
+    fun extractTieInNotes(pool: List<LyricLine>): List<String> {
+        val result = mutableListOf<String>()
+        for (line in pool) {
+            if (result.size >= 2) break
+            val txt = line.plainText.trim()
+            if (txt.length !in 3..64) continue
+            if (headerLineText != null && txt == headerLineText) continue
+            if (KTV_CORE_CREDIT_PATTERNS.any { it.containsMatchIn(txt) }) continue
+            if (KTV_VOCALIST_CREDIT_REGEX.matches(txt)) continue
+            if (KTV_TIEIN_DISPLAY_REGEX.containsMatchIn(txt) && txt !in result) {
+                result.add(txt)
+            }
+        }
+        return result
+    }
+
+    val tieInNote = extractTieInNotes(creditPool)
+        .ifEmpty { extractTieInNotes(fallbackCreditPool) }
+        .joinToString(separator = "  ·  ")
+
     val coreCredits = extractCoreCredits(creditPool).ifEmpty { extractCoreCredits(fallbackCreditPool) }
-    if (baseTitle.isEmpty() && coreCredits.isEmpty()) return null
+    if (baseTitle.isEmpty() && coreCredits.isEmpty() && tieInNote.isEmpty()) return null
     return KaraokeIntroCardData(
         title = baseTitle,
         versionNote = resolvedVersionNote,
         artist = resolvedArtist,
+        tieInNote = tieInNote,
         credits = coreCredits,
         displayStartMs = displayStartMs,
         displayEndMs = displayEndMs,
@@ -1434,6 +1491,27 @@ private fun KaraokeIntroCard(
                 color = Color.White.copy(alpha = 0.94f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        if (data.tieInNote.isNotEmpty()) {
+            Text(
+                text = data.tieInNote,
+                style = TextStyle(
+                    fontSize = (creditSp * 1.05f).coerceIn(12f, 22f).sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    lineHeight = ((creditSp * 1.05f).coerceIn(12f, 22f) * 1.28f).sp,
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.72f),
+                        offset = Offset(0f, 1.5f),
+                        blurRadius = 6f,
+                    ),
+                ),
+                color = Color.White.copy(alpha = 0.90f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("mv_karaoke_intro_tiein"),
             )
         }
 

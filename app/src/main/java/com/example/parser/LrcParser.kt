@@ -297,7 +297,16 @@ object LrcParser {
             }
         }
 
-        val alignedLines = applyArtistAlternatingAlignment(finalLines)
+        val hasWordTiming = finalLines.any { it.isWordTimed }
+        val creditsMarkedLines = if (hasWordTiming) {
+            TtmlParser.markLeadingCreditLines(
+                lines = finalLines,
+                otherAgentIds = emptySet(),
+            )
+        } else {
+            finalLines
+        }
+        val alignedLines = applyArtistAlternatingAlignment(creditsMarkedLines)
         return TtmlParseResult.Success(
             TtmlDocument(
                 metadata = metadata.copy(
