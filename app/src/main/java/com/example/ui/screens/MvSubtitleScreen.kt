@@ -35,6 +35,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -982,7 +983,15 @@ fun MvSubtitleScreen(
                         ),
                         color = chromeInk.copy(alpha = 0.92f),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                        modifier = Modifier
+                            .basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                initialDelayMillis = 1200,
+                                repeatDelayMillis = 1500,
+                            )
+                            .testTag("mv_track_info_title"),
                     )
                     val subtitleText = if (track != null) {
                         track.artist.takeIf { it.isNotBlank() }
@@ -998,7 +1007,15 @@ fun MvSubtitleScreen(
                             ),
                             color = chromeInk.copy(alpha = 0.62f),
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier
+                                .basicMarquee(
+                                    iterations = Int.MAX_VALUE,
+                                    initialDelayMillis = 1200,
+                                    repeatDelayMillis = 1500,
+                                )
+                                .testTag("mv_track_info_artist"),
                         )
                     }
                 }
