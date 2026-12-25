@@ -1263,153 +1263,181 @@ fun MvSubtitleScreen(
                 .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val controlsCapsule: @Composable () -> Unit = {
+                val controlsCapsule: @Composable (Boolean) -> Unit = { fillWidth ->
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = chromeBg,
                         border = BorderStroke(1.dp, chromeBorder),
                         shadowElevation = 8.dp,
-                        modifier = Modifier.testTag("mv_playback_controls_capsule"),
+                        modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+                            .testTag("mv_playback_controls_capsule"),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            horizontalArrangement = if (fillWidth) Arrangement.Center else Arrangement.spacedBy(2.dp),
+                            modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+                                .padding(horizontal = if (fillWidth) 8.dp else 6.dp, vertical = 4.dp),
                         ) {
+                            val slotModifier: Modifier = if (fillWidth) Modifier.weight(1f) else Modifier
                             val queueContentDesc = stringResource(R.string.cd_open_queue)
-                            if (onSelectPlaybackMode != null) {
-                                Box {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(CircleShape)
-                                            .combinedClickable(
-                                                role = Role.Button,
-                                                onClick = {
-                                                    interactionToken++
-                                                    onOpenQueue()
-                                                },
-                                                onLongClick = {
-                                                    interactionToken++
-                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    showModeMenu = true
-                                                },
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = slotModifier,
+                            ) {
+                                if (onSelectPlaybackMode != null) {
+                                    Box {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(CircleShape)
+                                                .combinedClickable(
+                                                    role = Role.Button,
+                                                    onClick = {
+                                                        interactionToken++
+                                                        onOpenQueue()
+                                                    },
+                                                    onLongClick = {
+                                                        interactionToken++
+                                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        showModeMenu = true
+                                                    },
+                                                )
+                                                .semantics { contentDescription = queueContentDesc }
+                                                .testTag("mv_queue_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                                contentDescription = null,
+                                                tint = chromeInk.copy(alpha = 0.88f),
+                                                modifier = Modifier.size(22.dp),
                                             )
-                                            .semantics { contentDescription = queueContentDesc }
-                                            .testTag("mv_queue_button"),
+                                        }
+                                        PlaybackModeDropdownMenu(
+                                            expanded = showModeMenu,
+                                            playbackMode = playbackMode,
+                                            accentColor = mvAccent,
+                                            testTagPrefix = "mv_playback_mode",
+                                            onSelectMode = { mode ->
+                                                showModeMenu = false
+                                                interactionToken++
+                                                onSelectPlaybackMode(mode)
+                                            },
+                                            onDismissRequest = {
+                                                showModeMenu = false
+                                                interactionToken++
+                                            },
+                                        )
+                                    }
+                                } else {
+                                    IconButton(
+                                        onClick = {
+                                            interactionToken++
+                                            onOpenQueue()
+                                        },
+                                        modifier = Modifier.testTag("mv_queue_button"),
                                     ) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                                            contentDescription = null,
+                                            contentDescription = queueContentDesc,
                                             tint = chromeInk.copy(alpha = 0.88f),
                                             modifier = Modifier.size(22.dp),
                                         )
                                     }
-                                    PlaybackModeDropdownMenu(
-                                        expanded = showModeMenu,
-                                        playbackMode = playbackMode,
-                                        accentColor = mvAccent,
-                                        testTagPrefix = "mv_playback_mode",
-                                        onSelectMode = { mode ->
-                                            showModeMenu = false
-                                            interactionToken++
-                                            onSelectPlaybackMode(mode)
-                                        },
-                                        onDismissRequest = {
-                                            showModeMenu = false
-                                            interactionToken++
-                                        },
-                                    )
-                                }
-                            } else {
-                                IconButton(
-                                    onClick = {
-                                        interactionToken++
-                                        onOpenQueue()
-                                    },
-                                    modifier = Modifier.testTag("mv_queue_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                                        contentDescription = queueContentDesc,
-                                        tint = chromeInk.copy(alpha = 0.88f),
-                                        modifier = Modifier.size(22.dp),
-                                    )
                                 }
                             }
 
                             Box(
                                 modifier = Modifier
-                                    .padding(horizontal = 2.dp)
+                                    .padding(horizontal = if (fillWidth) 0.dp else 2.dp)
                                     .width(1.dp)
                                     .height(20.dp)
                                     .background(chromeInk.copy(alpha = 0.16f)),
                             )
 
-                            IconButton(
-                                onClick = {
-                                    interactionToken++
-                                    onPrevious()
-                                },
-                                modifier = Modifier.testTag("mv_prev_button"),
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = slotModifier,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SkipPrevious,
-                                    contentDescription = stringResource(R.string.cd_previous_track),
-                                    tint = chromeInk.copy(alpha = 0.92f),
-                                    modifier = Modifier.size(26.dp),
-                                )
+                                IconButton(
+                                    onClick = {
+                                        interactionToken++
+                                        onPrevious()
+                                    },
+                                    modifier = Modifier.testTag("mv_prev_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SkipPrevious,
+                                        contentDescription = stringResource(R.string.cd_previous_track),
+                                        tint = chromeInk.copy(alpha = 0.92f),
+                                        modifier = Modifier.size(26.dp),
+                                    )
+                                }
                             }
 
                             Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(mvAccent.copy(alpha = if (isDarkTheme) 0.18f else 0.14f))
-                                    .clickable {
-                                        interactionToken++
-                                        onPlayPause()
-                                    }
-                                    .testTag("mv_play_pause_button"),
                                 contentAlignment = Alignment.Center,
+                                modifier = slotModifier,
                             ) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (isPlaying) stringResource(R.string.action_pause) else stringResource(R.string.action_play),
-                                    tint = mvAccent,
-                                    modifier = Modifier.size(28.dp),
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(mvAccent.copy(alpha = if (isDarkTheme) 0.18f else 0.14f))
+                                        .clickable {
+                                            interactionToken++
+                                            onPlayPause()
+                                        }
+                                        .testTag("mv_play_pause_button"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (isPlaying) stringResource(R.string.action_pause) else stringResource(R.string.action_play),
+                                        tint = mvAccent,
+                                        modifier = Modifier.size(28.dp),
+                                    )
+                                }
                             }
 
-                            IconButton(
-                                onClick = {
-                                    interactionToken++
-                                    onNext()
-                                },
-                                modifier = Modifier.testTag("mv_next_button"),
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = slotModifier,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SkipNext,
-                                    contentDescription = stringResource(R.string.cd_next_track),
-                                    tint = chromeInk.copy(alpha = 0.92f),
-                                    modifier = Modifier.size(26.dp),
-                                )
+                                IconButton(
+                                    onClick = {
+                                        interactionToken++
+                                        onNext()
+                                    },
+                                    modifier = Modifier.testTag("mv_next_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SkipNext,
+                                        contentDescription = stringResource(R.string.cd_next_track),
+                                        tint = chromeInk.copy(alpha = 0.92f),
+                                        modifier = Modifier.size(26.dp),
+                                    )
+                                }
                             }
 
-                            IconButton(
-                                onClick = {
-                                    interactionToken++
-                                    showSettingsPanel = !showSettingsPanel
-                                },
-                                modifier = Modifier.testTag("mv_settings_button"),
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = slotModifier,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Tune,
-                                    contentDescription = stringResource(R.string.cd_mv_settings),
-                                    tint = if (showSettingsPanel) mvAccent else chromeInk.copy(alpha = 0.84f),
-                                    modifier = Modifier.size(22.dp),
-                                )
+                                IconButton(
+                                    onClick = {
+                                        interactionToken++
+                                        showSettingsPanel = !showSettingsPanel
+                                    },
+                                    modifier = Modifier.testTag("mv_settings_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tune,
+                                        contentDescription = stringResource(R.string.cd_mv_settings),
+                                        tint = if (showSettingsPanel) mvAccent else chromeInk.copy(alpha = 0.84f),
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1437,7 +1465,7 @@ fun MvSubtitleScreen(
                             },
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        controlsCapsule()
+                        controlsCapsule(true)
                     }
                 } else {
                     Row(
@@ -1461,7 +1489,7 @@ fun MvSubtitleScreen(
                             },
                             modifier = Modifier.weight(1f),
                         )
-                        controlsCapsule()
+                        controlsCapsule(false)
                     }
                 }
             }

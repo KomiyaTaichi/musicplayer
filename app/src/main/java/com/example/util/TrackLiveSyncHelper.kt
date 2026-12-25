@@ -17,6 +17,7 @@ import com.example.parser.ExtractedAudioMetadata
 import com.example.parser.LyricFormatParser
 import com.example.parser.SameFolderTtmlFinder
 import java.io.File
+import kotlin.math.abs
 
 /**
  * Lightweight snapshot of file timestamps/sizes and MediaStore metadata fields
@@ -406,7 +407,7 @@ object TrackLiveSyncHelper {
         }
 
         val audioFileActuallyChanged =
-            (resolvedAudioModifiedMs > 0L && track.modifiedAtMs > 0L && resolvedAudioModifiedMs != track.modifiedAtMs) ||
+            (resolvedAudioModifiedMs > 0L && track.modifiedAtMs > 0L && abs(resolvedAudioModifiedMs - track.modifiedAtMs) > TIMESTAMP_TOLERANCE_MS) ||
                 (resolvedAudioSizeBytes > 0L && track.fileSizeBytes > 0L && resolvedAudioSizeBytes != track.fileSizeBytes)
         val embeddedLyricsConfirmedAbsent = refreshMetadata &&
             audioFileActuallyChanged &&
@@ -480,8 +481,8 @@ object TrackLiveSyncHelper {
         val existingCoverBase = track.coverUri?.substringBefore('?')
         val freshCoverBase = rawFreshCover?.substringBefore('?')
         val audioFileActuallyChanged =
-            (audioModifiedMs > 0L && audioModifiedMs != track.modifiedAtMs) ||
-                (audioSizeBytes > 0L && audioSizeBytes != track.fileSizeBytes)
+            (audioModifiedMs > 0L && track.modifiedAtMs > 0L && abs(audioModifiedMs - track.modifiedAtMs) > TIMESTAMP_TOLERANCE_MS) ||
+                (audioSizeBytes > 0L && track.fileSizeBytes > 0L && audioSizeBytes != track.fileSizeBytes)
         val freshCover = when {
             rawFreshCover != null && rawFreshCover.startsWith("file://", ignoreCase = true) -> {
                 if (freshCoverBase == existingCoverBase && !audioFileActuallyChanged) {

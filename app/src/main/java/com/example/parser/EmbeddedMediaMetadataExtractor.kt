@@ -93,7 +93,7 @@ object EmbeddedMediaMetadataExtractor {
                         embeddedLyrics = parsed.lyrics
                         fallbackCoverBytes = parsed.coverBytes
                         replayGain = parsed.replayGain
-                        embeddedLyricsReadOk = true
+                        embeddedLyricsReadOk = parsed.lyrics != null || header.size < MAX_SCAN_BYTES
                     }
                     header.startsWithAscii("fLaC") -> {
                         val parsed = parseFlac(header)
@@ -116,7 +116,7 @@ object EmbeddedMediaMetadataExtractor {
                         val parsed = parseOggComments(header)
                         embeddedLyrics = parsed.lyrics
                         replayGain = parsed.replayGain
-                        embeddedLyricsReadOk = true
+                        embeddedLyricsReadOk = parsed.lyrics != null || header.size < MAX_SCAN_BYTES
                     }
                     header.size >= 12 &&
                         header[4] == 'f'.code.toByte() &&

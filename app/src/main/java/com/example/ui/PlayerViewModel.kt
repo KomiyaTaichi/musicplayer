@@ -706,8 +706,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
 
                 if (loadedTrackKey == null || !loadedTrackKey!!.startsWith("${track.id}|")) {
-                    // Never interrupt an already-playing session with a background-driven auto-load
+                    // Never interrupt an already-playing session with a background-driven auto-load,
+                    // but still parse & publish lyrics if the ViewModel reconnected with _currentDocument == null.
                     if (isPlaying.value && playbackController.hasLoadedMediaItem()) {
+                        if (_currentDocument.value == null && !track.ttmlXml.isNullOrBlank() && failedParseTrackKey != trackKey) {
+                            loadedTrackKey = trackKey
+                            loadedTrackMetaKey = metaKey
+                            loadedTrackDurationMs = track.durationMs
+                            loadedTrackCanonicalPath = newPath
+                            parseAndPublishTtml(track.ttmlXml, track.durationMs, trackKey)
+                            lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
+                        }
                         return@collect
                     }
                     val isInitialRestore = loadedTrackKey == null &&
@@ -2728,6 +2737,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val refreshLyric: Boolean
         val externalLyricRemoved: Boolean
 
+        val recoverCurrentDocumentIfMissing = {
+            val activeKey = "${track.id}|${track.ttmlXml.hashCode()}"
+            if (_currentDocument.value == null && !track.ttmlXml.isNullOrBlank() && failedParseTrackKey != activeKey) {
+                loadedTrackKey = activeKey
+                loadedTrackMetaKey = buildTrackMetaKey(track)
+                loadedTrackDurationMs = track.durationMs
+                loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(track)
+                parseAndPublishTtml(track.ttmlXml, track.durationMs, activeKey)
+                lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
+            }
+        }
+
         if (isNewObservation || prevSig == null) {
             lastObservedTrackId = track.id
             lastObservedSignature = newSig
@@ -2735,19 +2756,32 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             refreshMetadata = audioStale || forceDeepCheck
             refreshLyric = newSig.lyricFilePath != null || checkSafLyrics
             externalLyricRemoved = false
-            if (!refreshMetadata && !refreshLyric) return
+            if (!refreshMetadata && !refreshLyric) {
+                recoverCurrentDocumentIfMissing()
+                return
+            }
         } else {
             val audioChanged = newSig.hasAudioChangedFrom(prevSig)
             val msChanged = newSig.hasMediaStoreChangedFrom(prevSig)
             val lyricChanged = newSig.hasLyricChangedFrom(prevSig)
-            // Treat a sibling lyric as deleted only when the previous file no longer exists on disk
-            // (avoids clearing lyrics during a transient 0-byte rewrite).
+            // Treat a sibling lyric as deleted only when its parent folder is accessible/readable
+            // AND the previous file genuinely no longer exists on disk (avoids clearing lyrics
+            // during a transient 0-byte rewrite or brief background storage restriction).
             val prevLyricPath = prevSig.lyricFilePath
             val genuinelyRemoved = prevLyricPath != null &&
                 newSig.lyricFilePath == null &&
-                withContext(Dispatchers.IO) { !runCatching { File(prevLyricPath).exists() }.getOrDefault(false) }
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val prevFile = File(prevLyricPath)
+                        val parent = prevFile.parentFile
+                        parent != null && parent.isDirectory && parent.canRead() && !prevFile.exists()
+                    }.getOrDefault(false)
+                }
 
-            if (!forceDeepCheck && !audioChanged && !msChanged && !lyricChanged && !checkSafLyrics) return
+            if (!forceDeepCheck && !audioChanged && !msChanged && !lyricChanged && !checkSafLyrics) {
+                recoverCurrentDocumentIfMissing()
+                return
+            }
 
             lastObservedSignature = newSig
             refreshMetadata = audioChanged || msChanged || forceDeepCheck
@@ -2767,7 +2801,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 audioModifiedMsHint = newSig.audioModifiedMs,
                 audioSizeBytesHint = newSig.audioSizeBytes,
             )
-        } ?: return
+        }
+        if (result == null) {
+            if (_currentTrackId.value == track.id) {
+                recoverCurrentDocumentIfMissing()
+            }
+            return
+        }
 
         if (_currentTrackId.value != track.id) return
         val updated = result.updatedTrack
