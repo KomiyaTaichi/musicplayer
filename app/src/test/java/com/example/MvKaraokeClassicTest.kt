@@ -30,8 +30,10 @@ import com.example.ui.components.computeKaraokeStarAlphas
 import com.example.ui.components.computeKaraokeWidthFitScale
 import com.example.ui.components.computeSweepBrushStops
 import com.example.ui.components.filterKaraokeSingableLines
+import androidx.compose.ui.geometry.Rect
 import com.example.ui.components.isPureClipSweep
 import com.example.ui.components.splitTitleAndVersionNote
+import com.example.ui.screens.computeTrackInfoAvoidance
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1088,6 +1090,37 @@ class MvKaraokeClassicTest {
         assertEquals("Test Song", midCards[0].title)
         assertEquals("Artist Name", midCards[0].artist)
         assertEquals(listOf("作詞：Author A", "作曲：Author B"), midCards[0].credits)
+    }
+
+    @Test
+    fun trackInfoAvoidance_usesHysteresisAndHandlesEmptyBounds() {
+        val badge = Rect(left = 40f, top = 32f, right = 420f, bottom = 120f)
+        val enterMargin = 20f
+        val exitMargin = 44f
+
+        // Null/empty badge or content never triggers avoidance
+        assertFalse(computeTrackInfoAvoidance(null, listOf(badge), currentlyAvoiding = false, enterMargin, exitMargin))
+        assertFalse(computeTrackInfoAvoidance(Rect.Zero, listOf(badge), currentlyAvoiding = true, enterMargin, exitMargin))
+        assertFalse(computeTrackInfoAvoidance(badge, emptyList(), currentlyAvoiding = true, enterMargin, exitMargin))
+        assertFalse(computeTrackInfoAvoidance(badge, listOf(Rect.Zero), currentlyAvoiding = true, enterMargin, exitMargin))
+
+        // Clearly separated lyric well below badge stays visible
+        val farBelow = Rect(left = 56f, top = 400f, right = 1800f, bottom = 700f)
+        assertFalse(computeTrackInfoAvoidance(badge, listOf(farBelow), currentlyAvoiding = false, enterMargin, exitMargin))
+        assertFalse(computeTrackInfoAvoidance(badge, listOf(farBelow), currentlyAvoiding = true, enterMargin, exitMargin))
+
+        // Wrapped Slot 0 lyric overlapping the badge triggers avoidance
+        val overlapping = Rect(left = 56f, top = 110f, right = 1800f, bottom = 700f)
+        assertTrue(computeTrackInfoAvoidance(badge, listOf(overlapping), currentlyAvoiding = false, enterMargin, exitMargin))
+
+        // Hysteresis band: top = 150f is outside enterMargin (120+20=140) but inside exitMargin (120+44=164)
+        val inHysteresisBand = Rect(left = 56f, top = 150f, right = 1800f, bottom = 700f)
+        assertFalse(computeTrackInfoAvoidance(badge, listOf(inHysteresisBand), currentlyAvoiding = false, enterMargin, exitMargin))
+        assertTrue(computeTrackInfoAvoidance(badge, listOf(inHysteresisBand), currentlyAvoiding = true, enterMargin, exitMargin))
+
+        // Once lyric clears beyond exitMargin (170f > 164f), badge re-expands
+        val cleared = Rect(left = 56f, top = 170f, right = 1800f, bottom = 700f)
+        assertFalse(computeTrackInfoAvoidance(badge, listOf(cleared), currentlyAvoiding = true, enterMargin, exitMargin))
     }
 }
 

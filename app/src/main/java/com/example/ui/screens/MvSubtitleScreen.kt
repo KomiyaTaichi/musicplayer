@@ -99,6 +99,8 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -107,6 +109,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -114,6 +119,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -179,6 +186,30 @@ private val MvStageEase = CubicBezierEasing(0.16f, 1f, 0.30f, 1f)
 private val MvExitEase = CubicBezierEasing(0.32f, 0f, 0.67f, 1f)
 private val MvSlideSpring = spring<Float>(dampingRatio = 0.88f, stiffness = 200f)
 private val MvScaleSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 230f)
+
+/**
+ * Pure overlap check with hysteresis so the top-left track info badge collapses smoothly
+ * when wrapped Karaoke lyrics (or the info card) reach into its bounds, without flickering.
+ */
+internal fun computeTrackInfoAvoidance(
+    badgeBounds: Rect?,
+    contentBoundsList: List<Rect>,
+    currentlyAvoiding: Boolean,
+    enterMarginPx: Float,
+    exitMarginPx: Float,
+): Boolean {
+    if (badgeBounds == null || badgeBounds.isEmpty || contentBoundsList.isEmpty()) return false
+    val margin = if (currentlyAvoiding) exitMarginPx else enterMarginPx
+    val expandedBadge = Rect(
+        left = badgeBounds.left - margin,
+        top = badgeBounds.top - margin,
+        right = badgeBounds.right + margin,
+        bottom = badgeBounds.bottom + margin,
+    )
+    return contentBoundsList.any { bounds ->
+        !bounds.isEmpty && bounds.overlaps(expandedBadge)
+    }
+}
 
 /**
  * Fullscreen landscape live-subtitle MV stage entered by long-pressing the queue button.
@@ -689,7 +720,14 @@ fun MvSubtitleScreen(
                     },
             )
         }
-        if (isKaraokeSelected && document != null && document.lines.isNotEmpty() && hasWordTimedLyrics) {
+        var karaokeOccupiedBounds by remember(track.id) { mutableStateOf<List<Rect>>(emptyList()) }
+        val isKaraokeActive = isKaraokeSelected && document != null && document.lines.isNotEmpty() && hasWordTimedLyrics
+        LaunchedEffect(isKaraokeActive) {
+            if (!isKaraokeActive) {
+                karaokeOccupiedBounds = emptyList()
+            }
+        }
+        if (isKaraokeActive) {
             key(track.id) {
                 MvKaraokeClassicStage(
                     document = document,
@@ -725,6 +763,7 @@ fun MvSubtitleScreen(
                     trackTitle = track.title,
                     trackArtist = track.artist,
                     lineTimedFallback = { defaultStageContent(true) },
+                    onOccupiedBoundsChanged = { rects -> karaokeOccupiedBounds = rects },
                     modifier = Modifier
                         .fillMaxSize()
                         .windowInsetsPadding(WindowInsets.displayCutout),
@@ -740,22 +779,91 @@ fun MvSubtitleScreen(
         )
         val maxBadgeWidth = (maxWidth * 0.62f).coerceAtMost((320f * infoScale).dp)
 
-        // Minimal top-left track badge (visibility managed separately from playback controls, scaled 1.0x–3.0x)
-        AnimatedVisibility(
-            visible = trackInfoVisible,
-            enter = fadeIn(tween(MV_CONTROLS_FADE_IN_MS, easing = MvStageEase)) +
-                slideInVertically(tween(360, easing = MvStageEase)) { -it / 3 },
-            exit = fadeOut(tween(280, easing = FastOutSlowInEasing)) +
-                slideOutVertically(tween(280, easing = MvExitEase)) { -it / 3 },
+        // Continuously track the badge's resting bounds (unaffected by graphicsLayer enter/exit animations)
+        var badgeAnchorInRoot by remember { mutableStateOf<Offset?>(null) }
+        var badgeSizePx by remember { mutableStateOf(IntSize.Zero) }
+        val badgeRestBounds = remember(badgeAnchorInRoot, badgeSizePx) {
+            val anchor = badgeAnchorInRoot
+            if (anchor != null && badgeSizePx.width > 0 && badgeSizePx.height > 0) {
+                Rect(offset = anchor, size = badgeSizePx.toSize())
+            } else {
+                null
+            }
+        }
+        val avoidEnterMarginPx = with(coverDensity) { 10.dp.toPx() }
+        val avoidExitMarginPx = with(coverDensity) { 22.dp.toPx() }
+        var isTrackInfoAvoiding by remember { mutableStateOf(false) }
+        LaunchedEffect(badgeRestBounds, karaokeOccupiedBounds, isKaraokeActive, avoidEnterMarginPx, avoidExitMarginPx) {
+            isTrackInfoAvoiding = if (isKaraokeActive) {
+                computeTrackInfoAvoidance(
+                    badgeBounds = badgeRestBounds,
+                    contentBoundsList = karaokeOccupiedBounds,
+                    currentlyAvoiding = isTrackInfoAvoiding,
+                    enterMarginPx = avoidEnterMarginPx,
+                    exitMarginPx = avoidExitMarginPx,
+                )
+            } else {
+                false
+            }
+        }
+        val shouldShowTrackInfoBadge = trackInfoVisible && !isTrackInfoAvoiding
+        val badgeAlpha by animateFloatAsState(
+            targetValue = if (shouldShowTrackInfoBadge) 1f else 0f,
+            animationSpec = tween(
+                durationMillis = if (shouldShowTrackInfoBadge) MV_CONTROLS_FADE_IN_MS else 260,
+                easing = if (shouldShowTrackInfoBadge) MvStageEase else FastOutSlowInEasing,
+            ),
+            label = "mv_track_info_alpha",
+        )
+        val badgeSlideFactor by animateFloatAsState(
+            targetValue = if (shouldShowTrackInfoBadge) 0f else -1f,
+            animationSpec = tween(
+                durationMillis = if (shouldShowTrackInfoBadge) 360 else 280,
+                easing = if (shouldShowTrackInfoBadge) MvStageEase else MvExitEase,
+            ),
+            label = "mv_track_info_slide",
+        )
+        val badgeScale by animateFloatAsState(
+            targetValue = if (shouldShowTrackInfoBadge) 1f else 0.90f,
+            animationSpec = tween(
+                durationMillis = if (shouldShowTrackInfoBadge) 360 else 280,
+                easing = if (shouldShowTrackInfoBadge) MvStageEase else MvExitEase,
+            ),
+            label = "mv_track_info_scale",
+        )
+        val coverSpinTransition = rememberInfiniteTransition(label = "mv_badge_cover_spin")
+        val coverRotationDeg by coverSpinTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 16_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "mv_badge_cover_rotation",
+        )
+
+        // Minimal top-left track badge (persistent anchor avoids flicker when auto-retreating under wrapped Karaoke lines)
+        Box(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .windowInsetsPadding(WindowInsets.displayCutout)
-                .padding(start = 20.dp, top = 16.dp),
+                .padding(start = 20.dp, top = 16.dp)
+                .onGloballyPositioned { coords ->
+                    badgeAnchorInRoot = coords.positionInRoot()
+                },
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy((10f * infoScale).dp),
                 modifier = Modifier
+                    .onSizeChanged { badgeSizePx = it }
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        alpha = badgeAlpha
+                        scaleX = badgeScale
+                        scaleY = badgeScale
+                        translationY = badgeSlideFactor * (size.height * 0.45f)
+                    }
                     .clip(RoundedCornerShape(999.dp))
                     .background(if (isDarkTheme) Color(0x660B0F1A) else Color(0xCCF7F9FE))
                     .padding(
@@ -777,6 +885,11 @@ fun MvSubtitleScreen(
                         contentDescription = stringResource(R.string.cd_album_cover),
                         contentScale = ContentScale.Crop,
                         thumbnailSizeDp = if (infoScale > 1.8f) 256.dp else 128.dp,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                rotationZ = coverRotationDeg
+                            },
                     )
                 }
                 Column {

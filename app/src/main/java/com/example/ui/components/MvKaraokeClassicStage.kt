@@ -72,7 +72,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -972,6 +975,7 @@ fun MvKaraokeClassicStage(
     trackArtist: String = "",
     modifier: Modifier = Modifier,
     lineTimedFallback: (@Composable () -> Unit)? = null,
+    onOccupiedBoundsChanged: (List<Rect>) -> Unit = {},
 ) {
     val context = LocalContext.current
     val isDarkTheme = LocalIsDarkTheme.current
@@ -1094,15 +1098,68 @@ fun MvKaraokeClassicStage(
     }
 
     // GPU-accelerated smooth vertical elevation/descent in sync with the bottom bar (no relayout stutter)
+    val targetSubtitleLiftDp = if (controlsVisible) 58.dp else 0.dp
     val subtitleLiftDp by animateDpAsState(
-        targetValue = if (controlsVisible) 58.dp else 0.dp,
+        targetValue = targetSubtitleLiftDp,
         animationSpec = spring(dampingRatio = 0.88f, stiffness = 260f),
         label = "ktv_subtitle_lift",
     )
 
+    val density = LocalDensity.current
+    val padStartPx = with(density) { 28.dp.toPx() }
+    val padTopPx = with(density) { 16.dp.toPx() }
+    val targetLiftPx = with(density) { targetSubtitleLiftDp.toPx() }
+
+    val latestOnOccupiedBoundsChanged by rememberUpdatedState(onOccupiedBoundsChanged)
+    var outerOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var innerStageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val occupiedLocalBounds = remember { androidx.compose.runtime.mutableStateMapOf<Int, Rect>() }
+
+    val emitOccupiedBounds: () -> Unit = {
+        if (slotState.isLineTimedMode) {
+            latestOnOccupiedBoundsChanged(emptyList())
+        } else {
+            val activeKeys = if (showInfoCard) {
+                listOf(2)
+            } else {
+                buildList {
+                    if (slotState.topLineIndex >= 0) add(0)
+                    if (slotState.bottomLineIndex >= 0) add(1)
+                }
+            }
+            val rects = activeKeys.mapNotNull { key ->
+                occupiedLocalBounds[key]?.takeIf { !it.isEmpty }?.translate(
+                    translateX = outerOriginInRoot.x + padStartPx,
+                    translateY = outerOriginInRoot.y + padTopPx - targetLiftPx,
+                )
+            }
+            latestOnOccupiedBoundsChanged(rects)
+        }
+    }
+
+    LaunchedEffect(
+        showInfoCard,
+        slotState.isLineTimedMode,
+        slotState.topLineIndex,
+        slotState.bottomLineIndex,
+        outerOriginInRoot,
+        targetLiftPx,
+    ) {
+        emitOccupiedBounds()
+    }
+
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            latestOnOccupiedBoundsChanged(emptyList())
+        }
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                outerOriginInRoot = coords.positionInRoot()
+            }
             .testTag("mv_karaoke_classic_stage"),
     ) {
         val stageMaxHeight = maxHeight
@@ -1129,6 +1186,9 @@ fun MvKaraokeClassicStage(
                         .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 30.dp)
                         .graphicsLayer {
                             translationY = -subtitleLiftDp.toPx()
+                        }
+                        .onGloballyPositioned { coords ->
+                            innerStageCoords = coords
                         },
                     contentAlignment = Alignment.BottomCenter,
                 ) {
@@ -1253,6 +1313,13 @@ fun MvKaraokeClassicStage(
                             ) { idx ->
                                 val line = lines.getOrNull(idx)
                                 if (line != null) {
+                                    androidx.compose.runtime.DisposableEffect(idx) {
+                                        onDispose {
+                                            if (occupiedLocalBounds.remove(0) != null) {
+                                                emitOccupiedBounds()
+                                            }
+                                        }
+                                    }
                                     KaraokeClassicLineBlock(
                                         line = line,
                                         lineIndex = idx,
@@ -1286,6 +1353,13 @@ fun MvKaraokeClassicStage(
                                         sweepBlurDp = sweepBlurDp,
                                         sweepFeatherDp = sweepFeatherDp,
                                         smoothPosMsProvider = smoothAdjustedPosProvider,
+                                        modifier = Modifier.onGloballyPositioned { childCoords ->
+                                            val stageCoords = innerStageCoords
+                                            if (stageCoords != null && stageCoords.isAttached && childCoords.isAttached) {
+                                                occupiedLocalBounds[0] = stageCoords.localBoundingBoxOf(childCoords, clipBounds = false)
+                                                emitOccupiedBounds()
+                                            }
+                                        },
                                     )
                                 } else {
                                     Spacer(modifier = Modifier.height(1.dp))
@@ -1302,6 +1376,13 @@ fun MvKaraokeClassicStage(
                             ) { idx ->
                                 val line = lines.getOrNull(idx)
                                 if (line != null) {
+                                    androidx.compose.runtime.DisposableEffect(idx) {
+                                        onDispose {
+                                            if (occupiedLocalBounds.remove(1) != null) {
+                                                emitOccupiedBounds()
+                                            }
+                                        }
+                                    }
                                     KaraokeClassicLineBlock(
                                         line = line,
                                         lineIndex = idx,
@@ -1334,6 +1415,13 @@ fun MvKaraokeClassicStage(
                                         sweepBlurDp = sweepBlurDp,
                                         sweepFeatherDp = sweepFeatherDp,
                                         smoothPosMsProvider = smoothAdjustedPosProvider,
+                                        modifier = Modifier.onGloballyPositioned { childCoords ->
+                                            val stageCoords = innerStageCoords
+                                            if (stageCoords != null && stageCoords.isAttached && childCoords.isAttached) {
+                                                occupiedLocalBounds[1] = stageCoords.localBoundingBoxOf(childCoords, clipBounds = false)
+                                                emitOccupiedBounds()
+                                            }
+                                        },
                                     )
                                 } else {
                                     Spacer(modifier = Modifier.height(1.dp))
@@ -1353,6 +1441,13 @@ fun MvKaraokeClassicStage(
                         ) {
                             val cardToShow = activeInfoCard ?: lastDisplayedInfoCard
                             if (cardToShow != null) {
+                                androidx.compose.runtime.DisposableEffect(Unit) {
+                                    onDispose {
+                                        if (occupiedLocalBounds.remove(2) != null) {
+                                            emitOccupiedBounds()
+                                        }
+                                    }
+                                }
                                 KaraokeIntroCard(
                                     data = cardToShow,
                                     accentColor = fillColor,
@@ -1361,6 +1456,13 @@ fun MvKaraokeClassicStage(
                                     heroFontSp = heroFontSp,
                                     fontWeight = baseWeight,
                                     isCompactStage = isCompactStage,
+                                    modifier = Modifier.onGloballyPositioned { childCoords ->
+                                        val stageCoords = innerStageCoords
+                                        if (stageCoords != null && stageCoords.isAttached && childCoords.isAttached) {
+                                            occupiedLocalBounds[2] = stageCoords.localBoundingBoxOf(childCoords, clipBounds = false)
+                                            emitOccupiedBounds()
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -1709,6 +1811,7 @@ private fun KaraokeClassicLineBlock(
     sweepBlurDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_BLUR_DP,
     sweepFeatherDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_FEATHER_DP,
     smoothPosMsProvider: () -> Double = { adjustedPosMs.toDouble() },
+    modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
@@ -1872,7 +1975,7 @@ private fun KaraokeClassicLineBlock(
     Column(
         horizontalAlignment = horizontalAlignment,
         verticalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         if (showCountdownStars && countdownRemainingMs > 0L) {
             KaraokeCountdownStars(
