@@ -1002,6 +1002,7 @@ fun MvKaraokeClassicStage(
     globalMonetSource: MonetColorSource,
     palette: LyricThemePalette,
     controlsVisible: Boolean,
+    controlsStacked: Boolean = false,
     isPlaying: Boolean = true,
     trackTitle: String = "",
     trackArtist: String = "",
@@ -1130,7 +1131,11 @@ fun MvKaraokeClassicStage(
     }
 
     // GPU-accelerated smooth vertical elevation/descent in sync with the bottom bar (no relayout stutter)
-    val targetSubtitleLiftDp = if (controlsVisible) 58.dp else 0.dp
+    val targetSubtitleLiftDp = if (controlsVisible) {
+        if (controlsStacked) 122.dp else 58.dp
+    } else {
+        0.dp
+    }
     val subtitleLiftDp by animateDpAsState(
         targetValue = targetSubtitleLiftDp,
         animationSpec = spring(dampingRatio = 0.88f, stiffness = 260f),

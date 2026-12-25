@@ -150,29 +150,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = false,
     )
 
-    private val _queueOrderIds = MutableStateFlow<List<String>>(emptyList())
+    private val _queueSnapshotIds = MutableStateFlow<List<String>?>(null)
     private val _removedFromQueueIds = MutableStateFlow<Set<String>>(emptySet())
     private val _restrictQueueToCustomOrder = MutableStateFlow(false)
     private val _albumSequentialOverride = MutableStateFlow(false)
 
     val playbackQueue: StateFlow<List<TrackItem>> = combine(
         tracks,
-        _queueOrderIds,
+        _queueSnapshotIds,
         _removedFromQueueIds,
-        _restrictQueueToCustomOrder,
-    ) { libraryTracks, customOrder, removedIds, restrictToOrder ->
+    ) { libraryTracks, snapshotIds, removedIds ->
         val filtered = if (removedIds.isEmpty()) libraryTracks else libraryTracks.filter { it.id !in removedIds }
-        if (customOrder.isEmpty()) {
+        if (snapshotIds == null) {
             filtered
         } else {
             val byId = filtered.associateBy { it.id }
-            val ordered = customOrder.mapNotNull { byId[it] }
-            if (restrictToOrder) {
-                ordered
-            } else {
-                val orderedSet = ordered.mapTo(HashSet()) { it.id }
-                ordered + filtered.filter { it.id !in orderedSet }
-            }
+            snapshotIds.mapNotNull { byId[it] }
         }
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -631,6 +624,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             trackRepository.clearLegacyDemoTracks()
         }
         viewModelScope.launch {
+            tracks.collect { list ->
+                if (_queueSnapshotIds.value == null && list.isNotEmpty()) {
+                    _queueSnapshotIds.value = list.map { it.id }
+                }
+            }
+        }
+        viewModelScope.launch {
             if (launchRecovery.mode != RecoveryMode.NORMAL_RESUME) {
                 val restoredStyle = if (launchRecovery.mode == RecoveryMode.SAFE_RESET) {
                     LyricStyleConfig()
@@ -862,14 +862,29 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /**
+     * Plays a track clicked explicitly from the Library (Songs / Artists / Albums / Folders).
+     * Snapshots the current library order into the playback queue and restores the user's
+     * saved playback mode (clearing any temporary Album/Folder Play All sequential override).
+     */
+    fun selectTrackFromLibrary(track: TrackItem, autoPlay: Boolean = true) {
+        val currentLibraryIds = tracks.value.map { it.id }
+        val snapshot = if (track.id in currentLibraryIds) {
+            currentLibraryIds
+        } else {
+            listOf(track.id) + currentLibraryIds
+        }
+        queueController.clearUpNext()
+        queueController.resetShuffleState()
+        _removedFromQueueIds.value = emptySet()
+        _restrictQueueToCustomOrder.value = false
+        _albumSequentialOverride.value = false
+        _queueSnapshotIds.value = snapshot
+        selectTrack(track, autoPlay = autoPlay)
+    }
+
     fun selectTrack(track: TrackItem, autoPlay: Boolean = true) {
         viewModelScope.launch {
-            if (_restrictQueueToCustomOrder.value && track.id !in _queueOrderIds.value) {
-                _restrictQueueToCustomOrder.value = false
-                _albumSequentialOverride.value = false
-                _queueOrderIds.value = emptyList()
-                queueController.clearUpNext()
-            }
             if (track.id in _removedFromQueueIds.value) {
                 _removedFromQueueIds.value = _removedFromQueueIds.value - track.id
             }
@@ -1127,11 +1142,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         queueController.clearUpNext()
         queueController.resetShuffleState()
         _removedFromQueueIds.value = emptySet()
-        _queueOrderIds.value = sorted.map { it.id }
+        _queueSnapshotIds.value = sorted.map { it.id }
         _restrictQueueToCustomOrder.value = true
         _albumSequentialOverride.value = true
         selectTrack(sorted.first(), autoPlay = true)
         _toastMessage.tryEmit("已開始播放「${album.name}」（共 ${sorted.size} 首，順序播放）")
+    }
+
+    fun playFolder(folder: com.example.model.FolderGroup) {
+        val sorted = LibraryCatalog.sortFolderTracks(folder.tracks)
+        if (sorted.isEmpty()) return
+        queueController.clearUpNext()
+        queueController.resetShuffleState()
+        _removedFromQueueIds.value = emptySet()
+        _queueSnapshotIds.value = sorted.map { it.id }
+        _restrictQueueToCustomOrder.value = true
+        _albumSequentialOverride.value = true
+        selectTrack(sorted.first(), autoPlay = true)
+        _toastMessage.tryEmit("已開始播放「${folder.name}」（共 ${sorted.size} 首，順序播放）")
     }
 
     fun skipPrevious() {
@@ -1154,7 +1182,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (fromIndex !in currentIds.indices || toIndex !in currentIds.indices || fromIndex == toIndex) return
         val moved = currentIds.removeAt(fromIndex)
         currentIds.add(toIndex, moved)
-        _queueOrderIds.value = currentIds
+        _queueSnapshotIds.value = currentIds
     }
 
     fun playNext(track: TrackItem) {
@@ -1164,7 +1192,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         if (currentId == null) {
-            selectTrack(track, autoPlay = true)
+            selectTrackFromLibrary(track, autoPlay = true)
             return
         }
         if (track.id in _removedFromQueueIds.value) {
@@ -1178,7 +1206,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         } else {
             orderedIds.add(0, track.id)
         }
-        _queueOrderIds.value = orderedIds
+        _queueSnapshotIds.value = orderedIds
         queueController.enqueueNext(track.id)
         _toastMessage.tryEmit("已將「${track.title}」添加至下一首播放")
     }
@@ -1193,7 +1221,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         } else null
 
         queueController.removeUpNext(trackId)
-        _queueOrderIds.value = currentQueue.map { it.id }.filterNot { it == trackId }
+        _queueSnapshotIds.value = currentQueue.map { it.id }.filterNot { it == trackId }
         _removedFromQueueIds.value = _removedFromQueueIds.value + trackId
 
         if (wasCurrent) {
@@ -1214,7 +1242,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun restoreFullQueue() {
         queueController.clearUpNext()
         _removedFromQueueIds.value = emptySet()
-        _queueOrderIds.value = emptyList()
+        _queueSnapshotIds.value = tracks.value.map { it.id }
         _restrictQueueToCustomOrder.value = false
         _albumSequentialOverride.value = false
     }
@@ -1232,10 +1260,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun cyclePlaybackMode() {
+    fun cyclePlaybackMode(): PlaybackMode {
         val values = PlaybackMode.entries
         val next = values[(values.indexOf(playbackMode.value) + 1) % values.size]
         updatePlaybackMode(next)
+        return next
     }
 
     fun updateThemeMode(mode: ThemeMode) {
@@ -1410,6 +1439,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             if (!hadActiveTrack) {
                 // Pre-set active track key so the Room emission doesn't trigger a duplicate autoPlay=false load
                 _currentTrackId.value = newTrack.id
+                if (_queueSnapshotIds.value.isNullOrEmpty()) {
+                    _queueSnapshotIds.value = listOf(newTrack.id)
+                }
                 loadedTrackKey = "${newTrack.id}|${newTrack.ttmlXml.hashCode()}"
                 trackRepository.addTrack(newTrack)
                 parseAndPublishTtml(newTrack.ttmlXml, newTrack.durationMs)
@@ -2177,25 +2209,44 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         mergeResult: TrackDeduplicator.MergeResult,
         beforeTracks: List<TrackItem>,
     ) {
-        val currentId = _currentTrackId.value ?: return
-        if (currentId !in mergeResult.idsToDelete) return
-        val oldTrack = beforeTracks.firstOrNull { it.id == currentId } ?: return
-        val oldPath = TrackDeduplicator.canonicalPathOf(oldTrack)
-        val winner = mergeResult.mergedTracks.firstOrNull { candidate ->
-            val candidatePath = TrackDeduplicator.canonicalPathOf(candidate)
-            (oldPath != null && candidatePath != null && oldPath == candidatePath) ||
-                (!oldTrack.audioUri.isNullOrBlank() && candidate.audioUri == oldTrack.audioUri)
-        } ?: return
+        if (mergeResult.idsToDelete.isEmpty()) return
 
+        val winnerByPath = HashMap<String, TrackItem>()
+        val winnerByUri = HashMap<String, TrackItem>()
+        for (candidate in mergeResult.mergedTracks) {
+            TrackDeduplicator.canonicalPathOf(candidate)?.let { winnerByPath[it] = candidate }
+            candidate.audioUri?.takeIf { it.isNotBlank() }?.let { winnerByUri[it] = candidate }
+        }
+        val oldTrackById = beforeTracks.associateBy { it.id }
+        val idRemap = HashMap<String, String>()
+        for (deletedId in mergeResult.idsToDelete) {
+            val oldTrack = oldTrackById[deletedId] ?: continue
+            val oldPath = TrackDeduplicator.canonicalPathOf(oldTrack)
+            val winner = (if (oldPath != null) winnerByPath[oldPath] else null)
+                ?: oldTrack.audioUri?.takeIf { it.isNotBlank() }?.let { winnerByUri[it] }
+            if (winner != null && winner.id != deletedId) {
+                idRemap[deletedId] = winner.id
+            }
+        }
+        if (idRemap.isEmpty()) return
+
+        // Keep every track in the frozen playback queue at its exact slot when duplicate IDs merge
+        val snapshot = _queueSnapshotIds.value
+        if (snapshot != null && snapshot.any { it in idRemap }) {
+            _queueSnapshotIds.value = snapshot.map { idRemap[it] ?: it }.distinct()
+        }
+        val removed = _removedFromQueueIds.value
+        if (removed.any { it in idRemap }) {
+            _removedFromQueueIds.value = removed.mapTo(HashSet()) { idRemap[it] ?: it }
+        }
+
+        val currentId = _currentTrackId.value ?: return
+        val winnerId = idRemap[currentId] ?: return
+        val winner = mergeResult.mergedTracks.firstOrNull { it.id == winnerId } ?: return
         _currentTrackId.value = winner.id
         loadedTrackKey = "${winner.id}|${winner.ttmlXml.hashCode()}"
         loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(winner)
         playbackController.remapCurrentMediaId(winner.id)
-
-        // Keep custom queue order consistent with the winning merged ID
-        if (_queueOrderIds.value.contains(currentId)) {
-            _queueOrderIds.value = _queueOrderIds.value.map { if (it == currentId) winner.id else it }.distinct()
-        }
     }
 
     fun deleteTrack(trackId: String) {
@@ -2203,6 +2254,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val wasCurrent = currentTrack.value?.id == trackId
             trackRepository.markTrackRemoved(trackId)
             styleRepository.setHasUnseenTrash(true)
+            _queueSnapshotIds.value = _queueSnapshotIds.value?.filterNot { it == trackId }
             if (wasCurrent) {
                 sameFolderLookupJob?.cancel()
                 _currentTrackId.value = null

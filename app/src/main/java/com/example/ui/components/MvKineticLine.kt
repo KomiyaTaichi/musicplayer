@@ -53,7 +53,7 @@ enum class MvLyricEffectStyle(
     @StringRes val labelRes: Int,
     val landscapeOnly: Boolean = false,
 ) {
-    KARAOKE_CLASSIC(R.string.mv_effect_karaoke_classic, landscapeOnly = true),
+    KARAOKE_CLASSIC(R.string.mv_effect_karaoke_classic, landscapeOnly = false),
     LUMINOUS_UNFOLD(R.string.mv_effect_luminous),
     AURORA_SWEEP(R.string.mv_effect_aurora),
     NEON_PULSE(R.string.mv_effect_neon),

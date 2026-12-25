@@ -39,12 +39,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MusicVideo
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -112,7 +111,7 @@ fun NowPlayingScreen(
     onSeek: (Long) -> Unit,
     onOpenStyleSheet: () -> Unit,
     onOpenTtmlInspector: () -> Unit,
-    onImportAudio: () -> Unit,
+    onImportAudio: () -> Unit = {},
     modifier: Modifier = Modifier,
     resolvedPalette: LyricThemePalette? = null,
     miniResolvedPalette: LyricThemePalette? = null,
@@ -127,15 +126,10 @@ fun NowPlayingScreen(
     positionMsFlow: StateFlow<Long>? = null,
     replayGainEnabled: Boolean = false,
 ) {
-    if (track == null) {
-        EmptyPlayerState(
-            onImportAudio = onImportAudio,
-            modifier = modifier,
-        )
-        return
-    }
-
-    var showCoverPreview by remember(track.id) { mutableStateOf(false) }
+    val activeDocument = if (track != null) document else null
+    val effectiveIsPlaying = track != null && isPlaying
+    val effectiveDurationMs = if (track != null) durationMs else 0L
+    var showCoverPreview by remember(track?.id) { mutableStateOf(false) }
 
     val palette = resolvedPalette ?: LyricStylePresets.byId(styleConfig.preset)
     val accentColor = palette.activeStart
@@ -198,23 +192,33 @@ fun NowPlayingScreen(
                 ) {
                     Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 4.dp))
 
-                    HeroCoverStage(
-                        track = track,
-                        isPlaying = isPlaying,
-                        onLongPressCover = { showCoverPreview = true },
-                        fillAvailableBounds = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                    )
+                    if (track != null) {
+                        HeroCoverStage(
+                            track = track,
+                            isPlaying = effectiveIsPlaying,
+                            onLongPressCover = { showCoverPreview = true },
+                            fillAvailableBounds = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        )
+                    } else {
+                        EmptyCoverArtStage(
+                            accentColor = accentColor,
+                            secondaryColor = secondaryColor,
+                            fillAvailableBounds = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 8.dp))
 
                     TrackMetadataHeader(
                         track = track,
-                        rubyCount = document?.totalRubyAnnotations ?: 0,
+                        rubyCount = activeDocument?.totalRubyAnnotations ?: 0,
                         accentColor = accentColor,
-                        onOpenQueue = onOpenQueue,
                         onEnterMvMode = onEnterMvMode,
                         onOpenArtist = onOpenArtist,
                         onOpenAlbum = onOpenAlbum,
@@ -222,14 +226,15 @@ fun NowPlayingScreen(
 
                     LivePlaybackControlsBar(
                         positionMsFlow = positionMsFlow,
-                        fallbackPositionMs = positionMs,
-                        isPlaying = isPlaying,
-                        durationMs = durationMs,
+                        fallbackPositionMs = if (track != null) positionMs else 0L,
+                        isPlaying = effectiveIsPlaying,
+                        durationMs = effectiveDurationMs,
                         accentColor = accentColor,
                         secondaryAccent = secondaryColor,
                         showingLyrics = true,
                         showViewToggle = false,
                         useSolidPlayButton = styleConfig.playButtonSolidColor,
+                        onOpenQueue = onOpenQueue,
                         playbackMode = playbackMode,
                         onSelectPlaybackMode = onSelectPlaybackMode,
                         onSeek = onSeek,
@@ -239,20 +244,21 @@ fun NowPlayingScreen(
                         onToggleView = onToggleView,
                         onOpenStyleSheet = onOpenStyleSheet,
                         replayGainEnabled = replayGainEnabled,
-                        replayGainDb = track.replayGainDb,
-                        replayGainPeak = track.replayGainPeak,
+                        replayGainDb = track?.replayGainDb,
+                        replayGainPeak = track?.replayGainPeak,
                         horizontalPaddingOverride = 0.dp,
                     )
                 }
 
                 LiveDynamicLyricsView(
                     positionMsFlow = positionMsFlow,
-                    fallbackPositionMs = positionMs,
-                    document = document,
+                    fallbackPositionMs = if (track != null) positionMs else 0L,
+                    document = activeDocument,
                     styleConfig = styleConfig,
                     onSeekToLine = onSeek,
                     onOpenImporter = onOpenTtmlInspector,
                     resolvedPalette = palette,
+                    showEmptyImportButton = track != null,
                     modifier = Modifier
                         .weight(rightColumnWeight)
                         .fillMaxHeight(),
@@ -296,11 +302,10 @@ fun NowPlayingScreen(
                 ) {
                     CompactTrackHeader(
                         track = track,
-                        rubyCount = document?.totalRubyAnnotations ?: 0,
+                        rubyCount = activeDocument?.totalRubyAnnotations ?: 0,
                         accentColor = accentColor,
                         onCoverClick = onToggleView,
                         onEnterMvMode = onEnterMvMode,
-                        onOpenQueue = onOpenQueue,
                         onOpenArtist = onOpenArtist,
                         onOpenAlbum = onOpenAlbum,
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -317,18 +322,19 @@ fun NowPlayingScreen(
                     if (page == 1) {
                         LiveDynamicLyricsView(
                             positionMsFlow = positionMsFlow,
-                            fallbackPositionMs = positionMs,
-                            document = document,
+                            fallbackPositionMs = if (track != null) positionMs else 0L,
+                            document = activeDocument,
                             styleConfig = styleConfig,
                             onSeekToLine = onSeek,
                             onOpenImporter = onOpenTtmlInspector,
                             resolvedPalette = palette,
+                            showEmptyImportButton = track != null,
                         )
                     } else {
-                        val hasLyrics = document != null && document.lines.isNotEmpty()
-                        var renderedDocument by remember { mutableStateOf(document) }
+                        val hasLyrics = activeDocument != null && activeDocument.lines.isNotEmpty()
+                        var renderedDocument by remember { mutableStateOf(activeDocument) }
                         if (hasLyrics) {
-                            renderedDocument = document
+                            renderedDocument = activeDocument
                         }
                         val animDuration = 440
                         val topFraction by animateFloatAsState(
@@ -360,19 +366,25 @@ fun NowPlayingScreen(
                                 Spacer(modifier = Modifier.weight(topFraction))
                             }
 
-                            HeroCoverStage(
-                                track = track,
-                                isPlaying = isPlaying,
-                                onLongPressCover = { showCoverPreview = true },
-                            )
+                            if (track != null) {
+                                HeroCoverStage(
+                                    track = track,
+                                    isPlaying = effectiveIsPlaying,
+                                    onLongPressCover = { showCoverPreview = true },
+                                )
+                            } else {
+                                EmptyCoverArtStage(
+                                    accentColor = accentColor,
+                                    secondaryColor = secondaryColor,
+                                )
+                            }
 
                             Spacer(modifier = Modifier.height(24.dp))
 
                             TrackMetadataHeader(
                                 track = track,
-                                rubyCount = document?.totalRubyAnnotations ?: 0,
+                                rubyCount = activeDocument?.totalRubyAnnotations ?: 0,
                                 accentColor = accentColor,
-                                onOpenQueue = onOpenQueue,
                                 onEnterMvMode = onEnterMvMode,
                                 onOpenArtist = onOpenArtist,
                                 onOpenAlbum = onOpenAlbum,
@@ -424,14 +436,15 @@ fun NowPlayingScreen(
 
                 LivePlaybackControlsBar(
                     positionMsFlow = positionMsFlow,
-                    fallbackPositionMs = positionMs,
-                    isPlaying = isPlaying,
-                    durationMs = durationMs,
+                    fallbackPositionMs = if (track != null) positionMs else 0L,
+                    isPlaying = effectiveIsPlaying,
+                    durationMs = effectiveDurationMs,
                     accentColor = accentColor,
                     secondaryAccent = secondaryColor,
                     showingLyrics = showingLyrics,
                     showViewToggle = true,
                     useSolidPlayButton = styleConfig.playButtonSolidColor,
+                    onOpenQueue = onOpenQueue,
                     playbackMode = playbackMode,
                     onSelectPlaybackMode = onSelectPlaybackMode,
                     onSeek = onSeek,
@@ -441,14 +454,14 @@ fun NowPlayingScreen(
                     onToggleView = onToggleView,
                     onOpenStyleSheet = onOpenStyleSheet,
                     replayGainEnabled = replayGainEnabled,
-                    replayGainDb = track.replayGainDb,
-                    replayGainPeak = track.replayGainPeak,
+                    replayGainDb = track?.replayGainDb,
+                    replayGainPeak = track?.replayGainPeak,
                 )
             }
         }
     }
 
-    if (showCoverPreview) {
+    if (showCoverPreview && track != null) {
         CoverPreviewDialog(
             track = track,
             onDismiss = { showCoverPreview = false },
@@ -458,70 +471,131 @@ fun NowPlayingScreen(
 }
 
 @Composable
-private fun EmptyPlayerState(
-    onImportAudio: () -> Unit,
+private fun EmptyCoverArtStage(
+    accentColor: Color,
+    secondaryColor: Color,
     modifier: Modifier = Modifier,
+    fillAvailableBounds: Boolean = false,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
+    val coverBrush = remember(accentColor, secondaryColor) {
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            colors = listOf(
+                accentColor.copy(alpha = 0.20f),
+                secondaryColor.copy(alpha = 0.14f),
+            ),
+        )
+    }
+
+    val cardContent: @Composable (Modifier) -> Unit = { boxModifier ->
         Box(
-            modifier = Modifier
-                .size(84.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), RoundedCornerShape(26.dp)),
+            modifier = boxModifier
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.42f))
+                .background(coverBrush)
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
+                    shape = RoundedCornerShape(28.dp),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.LibraryMusic,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(40.dp),
+                imageVector = Icons.Rounded.MusicNote,
+                contentDescription = stringResource(R.string.cd_album_cover),
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.34f),
+                modifier = Modifier.size(64.dp),
             )
         }
-        Spacer(modifier = Modifier.height(20.dp))
-        Text(
-            text = stringResource(R.string.player_empty_title),
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.player_empty_desc),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(modifier = Modifier.height(24.dp))
-        Button(
-            onClick = onImportAudio,
-            modifier = Modifier.testTag("empty_player_import_audio_button"),
+    }
+
+    if (fillAvailableBounds) {
+        BoxWithConstraints(
+            modifier = modifier.testTag("hero_album_cover"),
+            contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.size(8.dp))
-            Text(stringResource(R.string.player_empty_import_audio))
+            val side = (minOf(maxWidth, maxHeight) - 16.dp).coerceAtLeast(48.dp)
+            cardContent(Modifier.size(side))
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .widthIn(max = 320.dp)
+                .aspectRatio(1f)
+                .testTag("hero_album_cover"),
+            contentAlignment = Alignment.Center,
+        ) {
+            cardContent(Modifier.fillMaxSize())
         }
     }
 }
 
 @Composable
 private fun CompactTrackHeader(
-    track: TrackItem,
+    track: TrackItem?,
     rubyCount: Int,
     accentColor: Color,
     onCoverClick: () -> Unit,
     onEnterMvMode: () -> Unit,
-    onOpenQueue: () -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String, String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (track == null) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
+                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable(onClick = onCoverClick)
+                    .testTag("compact_cover_thumbnail"),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 56.dp, height = 56.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                        .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = stringResource(R.string.player_switch_to_cover_cd),
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f),
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.player_no_track_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                    maxLines = 1,
+                )
+                Text(
+                    text = stringResource(R.string.player_no_track_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    maxLines = 1,
+                )
+            }
+        }
+        return
+    }
+
     val displayArtist = track.artist.trim().ifEmpty { stringResource(R.string.common_unknown_artist) }
     val displayAlbum = track.album.trim().ifEmpty { stringResource(R.string.common_unknown_album) }
     var coverAspectRatio by remember(track.coverUri) { mutableFloatStateOf(1f) }
@@ -641,29 +715,16 @@ private fun CompactTrackHeader(
             )
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-                onClick = onEnterMvMode,
-                modifier = Modifier.testTag("compact_enter_mv_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MusicVideo,
-                    contentDescription = stringResource(R.string.cd_enter_mv_mode),
-                    tint = accentColor,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            IconButton(
-                onClick = onOpenQueue,
-                modifier = Modifier.testTag("compact_open_queue_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                    contentDescription = stringResource(R.string.cd_open_queue),
-                    tint = accentColor,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
+        IconButton(
+            onClick = onEnterMvMode,
+            modifier = Modifier.testTag("compact_enter_mv_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MusicVideo,
+                contentDescription = stringResource(R.string.cd_enter_mv_mode),
+                tint = accentColor,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }
@@ -671,14 +732,32 @@ private fun CompactTrackHeader(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TrackMetadataHeader(
-    track: TrackItem,
+    track: TrackItem?,
     rubyCount: Int,
     accentColor: Color,
-    onOpenQueue: () -> Unit,
     onEnterMvMode: () -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String, String?) -> Unit,
 ) {
+    if (track == null) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = stringResource(R.string.player_no_track_title),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f),
+                maxLines = 1,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.player_no_track_subtitle),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                maxLines = 1,
+            )
+        }
+        return
+    }
+
     val displayArtist = track.artist.trim().ifEmpty { stringResource(R.string.common_unknown_artist) }
     val displayAlbum = track.album.trim().ifEmpty { stringResource(R.string.common_unknown_album) }
     val audioQuality = rememberAudioQuality(track)
@@ -733,37 +812,20 @@ private fun TrackMetadataHeader(
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onEnterMvMode)
-                    .testTag("cover_enter_mv_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MusicVideo,
-                    contentDescription = stringResource(R.string.cd_enter_mv_mode),
-                    tint = accentColor,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onOpenQueue)
-                    .testTag("cover_open_queue_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                    contentDescription = stringResource(R.string.cd_open_queue),
-                    tint = accentColor,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onEnterMvMode)
+                .testTag("cover_enter_mv_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MusicVideo,
+                contentDescription = stringResource(R.string.cd_enter_mv_mode),
+                tint = accentColor,
+                modifier = Modifier.size(24.dp),
+            )
         }
     }
 }
@@ -877,8 +939,9 @@ private fun LivePlaybackControlsBar(
     showingLyrics: Boolean,
     showViewToggle: Boolean,
     useSolidPlayButton: Boolean,
-    playbackMode: PlaybackMode,
-    onSelectPlaybackMode: (PlaybackMode) -> Unit,
+    onOpenQueue: () -> Unit,
+    playbackMode: PlaybackMode = PlaybackMode.LIST_LOOP,
+    onSelectPlaybackMode: ((PlaybackMode) -> Unit)? = null,
     onSeek: (Long) -> Unit,
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
@@ -905,6 +968,7 @@ private fun LivePlaybackControlsBar(
         showingLyrics = showingLyrics,
         showViewToggle = showViewToggle,
         useSolidPlayButton = useSolidPlayButton,
+        onOpenQueue = onOpenQueue,
         playbackMode = playbackMode,
         onSelectPlaybackMode = onSelectPlaybackMode,
         onSeek = onSeek,
@@ -932,6 +996,7 @@ private fun LiveDynamicLyricsView(
     resolvedPalette: LyricThemePalette? = null,
     compactMode: Boolean = false,
     showEmptyState: Boolean = true,
+    showEmptyImportButton: Boolean = true,
     onTapLineOverride: ((Long) -> Unit)? = null,
 ) {
     val livePos = if (positionMsFlow != null) {
@@ -950,6 +1015,7 @@ private fun LiveDynamicLyricsView(
         resolvedPalette = resolvedPalette,
         compactMode = compactMode,
         showEmptyState = showEmptyState,
+        showEmptyImportButton = showEmptyImportButton,
         onTapLineOverride = onTapLineOverride,
     )
 }

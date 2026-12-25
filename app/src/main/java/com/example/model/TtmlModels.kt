@@ -278,6 +278,7 @@ enum class MonetColorSource {
 
 enum class ScreenOrientationMode {
     SYSTEM,
+    FULL_SENSOR,
     LANDSCAPE,
     PORTRAIT,
 }

@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import android.app.Activity
@@ -35,6 +36,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -98,6 +103,7 @@ import com.example.ui.components.MvLyricEffectStyle
 import com.example.ui.components.PlaybackQueueSheet
 import com.example.ui.components.QueueSheetPresentation
 import com.example.ui.components.TtmlInspectorDialog
+import com.example.ui.components.smoothOrientationTransition
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LyriconHubScreen
 import com.example.ui.screens.MvSubtitleScreen
@@ -198,6 +204,14 @@ fun YunmuApp(
     var libraryScrollToTopToken by remember { mutableIntStateOf(0) }
     var libraryNavToken by remember { mutableIntStateOf(0) }
     var libraryNavRequest by remember { mutableStateOf<LibraryNavRequest?>(null) }
+    var librarySearchVisible by rememberSaveable { mutableStateOf(false) }
+    var librarySearchQuery by rememberSaveable { mutableStateOf("") }
+    var libraryCategoryPage by rememberSaveable { mutableIntStateOf(0) }
+    var libraryDidAutoLocate by rememberSaveable { mutableStateOf(false) }
+    val librarySongsListState = rememberLazyListState()
+    val libraryArtistsListState = rememberLazyListState()
+    val libraryAlbumsGridState = rememberLazyGridState()
+    val libraryFoldersListState = rememberLazyListState()
 
     val openArtistInLibrary: (String) -> Unit = { artistName ->
         libraryNavToken++
@@ -238,6 +252,17 @@ fun YunmuApp(
         lastToastText = message
         activeToastText = message
         toastSeq += 1L
+    }
+    val selectPlaybackModeWithToast: (com.example.model.PlaybackMode) -> Unit = { mode ->
+        viewModel.updatePlaybackMode(mode)
+        val labelRes = when (mode) {
+            com.example.model.PlaybackMode.SINGLE_LOOP -> R.string.mode_single_loop
+            com.example.model.PlaybackMode.SEQUENTIAL -> R.string.mode_sequential
+            com.example.model.PlaybackMode.LIST_LOOP -> R.string.mode_list_loop
+            com.example.model.PlaybackMode.SMART_SHUFFLE -> R.string.mode_smart_shuffle
+            com.example.model.PlaybackMode.TRUE_RANDOM -> R.string.mode_true_random
+        }
+        showFeedback(context.getString(R.string.playback_mode_switched_toast, context.getString(labelRes)))
     }
     LaunchedEffect(toastSeq, toastDurationSec) {
         if (activeToastText == null) return@LaunchedEffect
@@ -327,8 +352,34 @@ fun YunmuApp(
         viewModel.markSessionHealthy()
     }
 
+    val playerExitHint = stringResource(R.string.player_exit_double_back_hint)
+    var lastPlayerBackPressMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(destination, showMvMode, showingLyrics) {
+        if (destination != AppDestination.PLAYER || showMvMode || showingLyrics) {
+            lastPlayerBackPressMs = 0L
+        }
+    }
+
     BackHandler(enabled = !showMvMode && destination != AppDestination.PLAYER) {
         destination = AppDestination.PLAYER
+    }
+
+    BackHandler(
+        enabled = !showMvMode &&
+            !showQueueSheet &&
+            !showStyleSheet &&
+            !showTtmlInspector &&
+            destination == AppDestination.PLAYER,
+    ) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (lastPlayerBackPressMs > 0L && now - lastPlayerBackPressMs <= PLAYER_DOUBLE_BACK_EXIT_MS) {
+            lastPlayerBackPressMs = 0L
+            (context as? Activity)?.moveTaskToBack(true)
+        } else {
+            lastPlayerBackPressMs = now
+            showFeedback(playerExitHint)
+        }
     }
 
     val audioPicker = rememberLauncherForActivityResult(
@@ -450,6 +501,7 @@ fun YunmuApp(
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 700.dp
+            val isLandscapeViewport = maxWidth >= maxHeight
 
             Scaffold(
                 containerColor = Color.Transparent,
@@ -487,7 +539,12 @@ fun YunmuApp(
                     }
                 },
                 bottomBar = {
-                    if (!useRail) {
+                    AnimatedVisibility(
+                        visible = !useRail,
+                        enter = fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                            slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 3 },
+                        exit = fadeOut(tween(110, easing = FastOutSlowInEasing)),
+                    ) {
                         YunmuNavigationBar(
                             current = destination,
                             accent = navAccent,
@@ -502,7 +559,12 @@ fun YunmuApp(
                         .fillMaxSize()
                         .then(if (useRail) Modifier else Modifier.padding(innerPadding)),
                 ) {
-                    if (useRail) {
+                    AnimatedVisibility(
+                        visible = useRail,
+                        enter = fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                            slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 3 },
+                        exit = fadeOut(tween(110, easing = FastOutSlowInEasing)),
+                    ) {
                         YunmuNavigationRail(
                             current = destination,
                             accent = navAccent,
@@ -542,6 +604,7 @@ fun YunmuApp(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
+                            .smoothOrientationTransition(isLandscape = isLandscapeViewport, slideOffset = 12.dp)
                             .then(
                                 if (useRail) {
                                     Modifier.windowInsetsPadding(
@@ -579,7 +642,7 @@ fun YunmuApp(
                                     resolvedPalette = palette,
                                     miniResolvedPalette = miniPalette,
                                     playbackMode = playbackMode,
-                                    onSelectPlaybackMode = viewModel::updatePlaybackMode,
+                                    onSelectPlaybackMode = selectPlaybackModeWithToast,
                                     onOpenArtist = openArtistInLibrary,
                                     onOpenAlbum = openAlbumInLibrary,
                                     onOpenQueue = { showQueueSheet = true },
@@ -605,7 +668,7 @@ fun YunmuApp(
                                     onScanSystemMediaStore = triggerMediaStoreScan,
                                     onRefreshLibrary = triggerLibraryRefresh,
                                     onSelectTrack = { track ->
-                                        viewModel.selectTrack(track, autoPlay = true)
+                                        viewModel.selectTrackFromLibrary(track, autoPlay = true)
                                         destination = AppDestination.PLAYER
                                     },
                                     onImportAudio = {
@@ -630,6 +693,10 @@ fun YunmuApp(
                                         viewModel.playAlbum(album)
                                         destination = AppDestination.PLAYER
                                     },
+                                    onPlayFolder = { folder ->
+                                        viewModel.playFolder(folder)
+                                        destination = AppDestination.PLAYER
+                                    },
                                     onDeleteTrack = viewModel::deleteTrack,
                                     removedTracks = removedTracks,
                                     hasUnseenTrash = hasUnseenTrash,
@@ -639,6 +706,18 @@ fun YunmuApp(
                                     scrollToTopToken = libraryScrollToTopToken,
                                     navRequest = libraryNavRequest,
                                     onConsumeNavRequest = { libraryNavRequest = null },
+                                    persistedSearchVisible = librarySearchVisible,
+                                    onPersistedSearchVisibleChange = { librarySearchVisible = it },
+                                    persistedSearchQuery = librarySearchQuery,
+                                    onPersistedSearchQueryChange = { librarySearchQuery = it },
+                                    persistedCategoryPage = libraryCategoryPage,
+                                    onPersistedCategoryPageChange = { libraryCategoryPage = it },
+                                    persistedSongsListState = librarySongsListState,
+                                    persistedArtistsListState = libraryArtistsListState,
+                                    persistedAlbumsGridState = libraryAlbumsGridState,
+                                    persistedFoldersListState = libraryFoldersListState,
+                                    persistedDidAutoLocate = libraryDidAutoLocate,
+                                    onPersistedDidAutoLocateChange = { libraryDidAutoLocate = it },
                                     styleConfig = styleConfig,
                                     onShowMessage = showFeedback,
                                 )
@@ -907,6 +986,8 @@ fun YunmuApp(
                     onPrevious = viewModel::skipPrevious,
                     onNext = viewModel::skipNext,
                     onOpenQueue = { showQueueSheet = true },
+                    playbackMode = playbackMode,
+                    onSelectPlaybackMode = selectPlaybackModeWithToast,
                     onExit = { showMvMode = false },
                     onShowMessage = showFeedback,
                 )
@@ -1299,6 +1380,7 @@ private fun LibraryScreenHost(
     onClearAuthorizedFolders: () -> Unit,
     onPlayNext: (com.example.model.TrackItem) -> Unit,
     onPlayAlbum: (com.example.model.AlbumGroup) -> Unit,
+    onPlayFolder: (com.example.model.FolderGroup) -> Unit,
     onDeleteTrack: (String) -> Unit,
     removedTracks: List<com.example.model.TrackItem>,
     hasUnseenTrash: Boolean,
@@ -1308,6 +1390,18 @@ private fun LibraryScreenHost(
     scrollToTopToken: Int,
     navRequest: LibraryNavRequest?,
     onConsumeNavRequest: () -> Unit,
+    persistedSearchVisible: Boolean,
+    onPersistedSearchVisibleChange: (Boolean) -> Unit,
+    persistedSearchQuery: String,
+    onPersistedSearchQueryChange: (String) -> Unit,
+    persistedCategoryPage: Int,
+    onPersistedCategoryPageChange: (Int) -> Unit,
+    persistedSongsListState: LazyListState,
+    persistedArtistsListState: LazyListState,
+    persistedAlbumsGridState: LazyGridState,
+    persistedFoldersListState: LazyListState,
+    persistedDidAutoLocate: Boolean,
+    onPersistedDidAutoLocateChange: (Boolean) -> Unit,
     styleConfig: com.example.model.LyricStyleConfig,
     onShowMessage: (String) -> Unit,
 ) {
@@ -1334,6 +1428,7 @@ private fun LibraryScreenHost(
         onClearAuthorizedFolders = onClearAuthorizedFolders,
         onPlayNext = onPlayNext,
         onPlayAlbum = onPlayAlbum,
+        onPlayFolder = onPlayFolder,
         onDeleteTrack = onDeleteTrack,
         removedTracks = removedTracks,
         hasUnseenTrash = hasUnseenTrash,
@@ -1343,8 +1438,22 @@ private fun LibraryScreenHost(
         scrollToTopToken = scrollToTopToken,
         navRequest = navRequest,
         onConsumeNavRequest = onConsumeNavRequest,
+        persistedSearchVisible = persistedSearchVisible,
+        onPersistedSearchVisibleChange = onPersistedSearchVisibleChange,
+        persistedSearchQuery = persistedSearchQuery,
+        onPersistedSearchQueryChange = onPersistedSearchQueryChange,
+        persistedCategoryPage = persistedCategoryPage,
+        onPersistedCategoryPageChange = onPersistedCategoryPageChange,
+        persistedSongsListState = persistedSongsListState,
+        persistedArtistsListState = persistedArtistsListState,
+        persistedAlbumsGridState = persistedAlbumsGridState,
+        persistedFoldersListState = persistedFoldersListState,
+        persistedDidAutoLocate = persistedDidAutoLocate,
+        onPersistedDidAutoLocateChange = onPersistedDidAutoLocateChange,
         styleConfig = styleConfig,
         onShowMessage = onShowMessage,
     )
 }
+
+private const val PLAYER_DOUBLE_BACK_EXIT_MS = 2_000L
 

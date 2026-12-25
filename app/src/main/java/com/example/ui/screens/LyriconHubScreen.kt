@@ -567,6 +567,7 @@ fun LyriconHubScreen(
                 }
                 val orientationOptions = listOf(
                     ScreenOrientationMode.SYSTEM to R.string.orientation_system,
+                    ScreenOrientationMode.FULL_SENSOR to R.string.orientation_full_sensor,
                     ScreenOrientationMode.LANDSCAPE to R.string.orientation_landscape,
                     ScreenOrientationMode.PORTRAIT to R.string.orientation_portrait,
                 )

@@ -33,8 +33,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -112,11 +114,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
@@ -138,6 +143,7 @@ import com.example.model.LyricLine
 import com.example.model.LyricThemePalette
 import com.example.model.LyricVisualStyle
 import com.example.model.MonetColorSource
+import com.example.model.PlaybackMode
 import com.example.model.RubyPosition
 import com.example.model.ScreenOrientationMode
 import com.example.model.TrackItem
@@ -161,10 +167,12 @@ import com.example.ui.components.MvKaraokeClassicStage
 import com.example.ui.components.MvKineticLyricLine
 import com.example.ui.components.MvLyricEffectStyle
 import com.example.ui.components.MvUpcomingLinePreview
+import com.example.ui.components.PlaybackModeDropdownMenu
 import com.example.ui.components.TrackCoverImage
 import com.example.ui.components.computeCoverDynamicViewportTransform
 import com.example.ui.components.computeMvOverlapScale
 import com.example.ui.components.formatFontWeightLabel
+import com.example.ui.components.smoothOrientationTransition
 import com.example.ui.components.softenMvTint
 import com.example.ui.theme.CoverPaletteExtractor
 import com.example.ui.theme.JetBrainsMono
@@ -219,6 +227,7 @@ internal fun computeTrackInfoAvoidance(
  *   overlapping/duet lines shrink automatically and share the stage simultaneously.
  * - Houses frosted playback controls + MV-specific settings in the bottom-right corner.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MvSubtitleScreen(
     track: TrackItem,
@@ -316,11 +325,14 @@ fun MvSubtitleScreen(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onOpenQueue: () -> Unit = {},
+    playbackMode: PlaybackMode = PlaybackMode.LIST_LOOP,
+    onSelectPlaybackMode: ((PlaybackMode) -> Unit)? = null,
     onExit: () -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val view = LocalView.current
     val exitHint = stringResource(R.string.mv_exit_double_back_hint)
 
@@ -330,6 +342,7 @@ fun MvSubtitleScreen(
         mvOrientationMode
     }
     val targetMvOrientation = when (effectiveMvOrientationMode) {
+        ScreenOrientationMode.FULL_SENSOR -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
         ScreenOrientationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         ScreenOrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         ScreenOrientationMode.SYSTEM -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -373,6 +386,7 @@ fun MvSubtitleScreen(
             }
             controller?.show(WindowInsetsCompat.Type.systemBars())
             val restoreOrientation = when (latestGlobalOrientation) {
+                ScreenOrientationMode.FULL_SENSOR -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
                 ScreenOrientationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 ScreenOrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 ScreenOrientationMode.SYSTEM -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -387,8 +401,13 @@ fun MvSubtitleScreen(
 
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
     var showSettingsPanel by remember { mutableStateOf(false) }
+    var showModeMenu by remember { mutableStateOf(false) }
 
     BackHandler(enabled = true) {
+        if (showModeMenu) {
+            showModeMenu = false
+            return@BackHandler
+        }
         if (showSettingsPanel) {
             showSettingsPanel = false
             return@BackHandler
@@ -407,8 +426,8 @@ fun MvSubtitleScreen(
     var isSeeking by remember { mutableStateOf(false) }
     var interactionToken by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(controlsAlwaysVisible, controlsTimeoutSec, showSettingsPanel, isSeeking, isQueueOpen, interactionToken) {
-        if (controlsAlwaysVisible || showSettingsPanel || isSeeking || isQueueOpen) {
+    LaunchedEffect(controlsAlwaysVisible, controlsTimeoutSec, showSettingsPanel, showModeMenu, isSeeking, isQueueOpen, interactionToken) {
+        if (controlsAlwaysVisible || showSettingsPanel || showModeMenu || isSeeking || isQueueOpen) {
             controlsVisible = true
             return@LaunchedEffect
         }
@@ -417,8 +436,8 @@ fun MvSubtitleScreen(
         controlsVisible = false
     }
 
-    LaunchedEffect(trackInfoAlwaysVisible, controlsTimeoutSec, showSettingsPanel, isSeeking, isQueueOpen, interactionToken) {
-        if (trackInfoAlwaysVisible || showSettingsPanel || isSeeking || isQueueOpen) {
+    LaunchedEffect(trackInfoAlwaysVisible, controlsTimeoutSec, showSettingsPanel, showModeMenu, isSeeking, isQueueOpen, interactionToken) {
+        if (trackInfoAlwaysVisible || showSettingsPanel || showModeMenu || isSeeking || isQueueOpen) {
             trackInfoVisible = true
             return@LaunchedEffect
         }
@@ -559,6 +578,7 @@ fun MvSubtitleScreen(
     ) {
         val maxSettingsHeight = (maxHeight - 108.dp).coerceAtLeast(180.dp)
         val isLandscapeStage = maxWidth >= maxHeight
+        val stackProgressAboveControls = !isLandscapeStage || maxWidth < 520.dp
         val effectiveLyricEffectStyle = if (lyricEffectStyle.landscapeOnly && !isLandscapeStage) {
             MvLyricEffectStyle.LUMINOUS_UNFOLD
         } else {
@@ -665,8 +685,8 @@ fun MvSubtitleScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Dark-mode-only background dimming veil (0%-100%)
-        if (isDarkTheme && mvBgDimPercent > 0) {
+        // Background dimming veil across all MV backgrounds in both dark and light mode (0%-100%)
+        if (mvBgDimPercent > 0) {
             val dimAlpha = mvBgDimPercent.coerceIn(
                 StylePreferencesRepository.MIN_MV_BG_DIM_PERCENT,
                 StylePreferencesRepository.MAX_MV_BG_DIM_PERCENT,
@@ -683,7 +703,11 @@ fun MvSubtitleScreen(
 
         // Live lyric stage (collects positionMs locally so parent stays untouched at 30fps)
         val liveLyricLiftDp by animateDpAsState(
-            targetValue = if (controlsVisible) 24.dp else 0.dp,
+            targetValue = if (controlsVisible) {
+                if (stackProgressAboveControls) 64.dp else 24.dp
+            } else {
+                0.dp
+            },
             animationSpec = spring(dampingRatio = 0.88f, stiffness = 260f),
             label = "mv_live_lyric_lift",
         )
@@ -711,10 +735,12 @@ fun MvSubtitleScreen(
                 palette = effectivePalette,
                 isDarkTheme = isDarkTheme,
                 forceCenterAlignment = forceCenter,
+                stackOverlapVertically = !isLandscapeStage,
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.displayCutout)
                     .padding(horizontal = 28.dp, vertical = 10.dp)
+                    .smoothOrientationTransition(isLandscape = isLandscapeStage, slideOffset = 10.dp)
                     .graphicsLayer {
                         translationY = -liveLyricLiftDp.toPx()
                     },
@@ -759,6 +785,7 @@ fun MvSubtitleScreen(
                     globalMonetSource = globalMonetSource,
                     palette = effectivePalette,
                     controlsVisible = controlsVisible,
+                    controlsStacked = stackProgressAboveControls,
                     isPlaying = isPlaying,
                     trackTitle = track.title,
                     trackArtist = track.artist,
@@ -766,7 +793,8 @@ fun MvSubtitleScreen(
                     onOccupiedBoundsChanged = { rects -> karaokeOccupiedBounds = rects },
                     modifier = Modifier
                         .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.displayCutout),
+                        .windowInsetsPadding(WindowInsets.displayCutout)
+                        .smoothOrientationTransition(isLandscape = isLandscapeStage, slideOffset = 10.dp),
                 )
             }
         } else {
@@ -946,7 +974,7 @@ fun MvSubtitleScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.displayCutout)
-                .padding(end = 20.dp, bottom = 82.dp),
+                .padding(end = 20.dp, bottom = if (stackProgressAboveControls) 148.dp else 82.dp),
         ) {
             MvSettingsCard(
                 showRuby = showRuby,
@@ -1156,6 +1184,7 @@ fun MvSubtitleScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .smoothOrientationTransition(isLandscape = isLandscapeStage, slideOffset = 8.dp)
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
@@ -1173,19 +1202,67 @@ fun MvSubtitleScreen(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                         ) {
-                            IconButton(
-                                onClick = {
-                                    interactionToken++
-                                    onOpenQueue()
-                                },
-                                modifier = Modifier.testTag("mv_queue_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                                    contentDescription = stringResource(R.string.cd_open_queue),
-                                    tint = chromeInk.copy(alpha = 0.88f),
-                                    modifier = Modifier.size(22.dp),
-                                )
+                            val queueContentDesc = stringResource(R.string.cd_open_queue)
+                            if (onSelectPlaybackMode != null) {
+                                Box {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .combinedClickable(
+                                                role = Role.Button,
+                                                onClick = {
+                                                    interactionToken++
+                                                    onOpenQueue()
+                                                },
+                                                onLongClick = {
+                                                    interactionToken++
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    showModeMenu = true
+                                                },
+                                            )
+                                            .semantics { contentDescription = queueContentDesc }
+                                            .testTag("mv_queue_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                            contentDescription = null,
+                                            tint = chromeInk.copy(alpha = 0.88f),
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                    PlaybackModeDropdownMenu(
+                                        expanded = showModeMenu,
+                                        playbackMode = playbackMode,
+                                        accentColor = mvAccent,
+                                        testTagPrefix = "mv_playback_mode",
+                                        onSelectMode = { mode ->
+                                            showModeMenu = false
+                                            interactionToken++
+                                            onSelectPlaybackMode(mode)
+                                        },
+                                        onDismissRequest = {
+                                            showModeMenu = false
+                                            interactionToken++
+                                        },
+                                    )
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = {
+                                        interactionToken++
+                                        onOpenQueue()
+                                    },
+                                    modifier = Modifier.testTag("mv_queue_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                        contentDescription = queueContentDesc,
+                                        tint = chromeInk.copy(alpha = 0.88f),
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
                             }
 
                             Box(
@@ -1264,7 +1341,7 @@ fun MvSubtitleScreen(
                     }
                 }
 
-                if (maxWidth < 520.dp) {
+                if (stackProgressAboveControls) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1426,6 +1503,7 @@ private fun MvLiveLyricStage(
     isDarkTheme: Boolean,
     modifier: Modifier = Modifier,
     forceCenterAlignment: Boolean = false,
+    stackOverlapVertically: Boolean = false,
 ) {
     if (document == null || document.lines.isEmpty()) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
@@ -1576,6 +1654,18 @@ private fun MvLiveLyricStage(
         val previewHeightBudgetDp = (stageMaxHeightDp - 140f).coerceAtLeast(88f)
         val activeCount = if (activeGap != null) 0 else displayLines.size
         val dividerHeightDp = (stageMaxHeightDp * 0.38f).coerceIn(58f, 132f).dp
+        val dividerWidthDp = (stageWidthDp * 0.56f).coerceIn(110f, 260f).dp
+
+        fun verticalSlotStrideDp(count: Int): Float {
+            if (count <= 1) return 0f
+            val maxBandDp = (stageMaxHeightDp - 96f).coerceAtLeast(160f)
+            val targetBandDp = (stageMaxHeightDp * if (count == 2) 0.60f else 0.72f)
+                .coerceAtMost(maxBandDp)
+            return (targetBandDp / count.toFloat()).coerceIn(
+                minimumValue = (maxBandDp / count.toFloat()).coerceAtMost(88f),
+                maximumValue = 236f,
+            )
+        }
 
         // Smooth interlude countdown overlay
         AnimatedVisibility(
@@ -1628,9 +1718,10 @@ private fun MvLiveLyricStage(
             }
         }
 
-        // Smooth fading vertical dividers between overlapping duet/trio columns
+        // Smooth fading dividers between overlapping duet/trio slots (horizontal in portrait, vertical in landscape)
         if (activeCount >= 2 || stageSlots.values.any { it.slotCount >= 2 }) {
             val dividerCount = (activeCount - 1).coerceAtLeast(0)
+            val activeStridePx = with(density) { verticalSlotStrideDp(activeCount).dp.toPx() }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1639,15 +1730,25 @@ private fun MvLiveLyricStage(
             ) {
                 for (d in 0 until 2) {
                     val showDiv = d < dividerCount
-                    val divOffsetX = if (activeCount >= 2) {
+                    val targetDivX = if (!stackOverlapVertically && activeCount >= 2) {
                         (((d + 1) - activeCount * 0.5f) * (stageWidthPx / activeCount.toFloat()))
                     } else {
                         0f
                     }
-                    val animDivOffset by animateFloatAsState(
-                        targetValue = divOffsetX,
+                    val targetDivY = if (stackOverlapVertically && activeCount >= 2) {
+                        (((d + 1) - activeCount * 0.5f) * activeStridePx)
+                    } else {
+                        0f
+                    }
+                    val animDivOffsetX by animateFloatAsState(
+                        targetValue = targetDivX,
                         animationSpec = MvSlideSpring,
                         label = "mv_divider_x_$d",
+                    )
+                    val animDivOffsetY by animateFloatAsState(
+                        targetValue = targetDivY,
+                        animationSpec = MvSlideSpring,
+                        label = "mv_divider_y_$d",
                     )
                     AnimatedVisibility(
                         visible = showDiv,
@@ -1655,22 +1756,42 @@ private fun MvLiveLyricStage(
                             scaleIn(initialScale = 0.4f, animationSpec = tween(460, easing = MvStageEase)),
                         exit = fadeOut(tween(260, easing = MvExitEase)) +
                             scaleOut(targetScale = 0.4f, animationSpec = tween(260, easing = MvExitEase)),
-                        modifier = Modifier.graphicsLayer { translationX = animDivOffset },
+                        modifier = Modifier.graphicsLayer {
+                            translationX = animDivOffsetX
+                            translationY = animDivOffsetY
+                        },
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .width(1.2.dp)
-                                .height(dividerHeightDp)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            splitDividerColor,
-                                            Color.Transparent,
+                        if (stackOverlapVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .width(dividerWidthDp)
+                                    .height(1.2.dp)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                splitDividerColor,
+                                                Color.Transparent,
+                                            ),
                                         ),
                                     ),
-                                ),
-                        )
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.2.dp)
+                                    .height(dividerHeightDp)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                splitDividerColor,
+                                                Color.Transparent,
+                                            ),
+                                        ),
+                                    ),
+                            )
+                        }
                     }
                 }
             }
@@ -1680,24 +1801,41 @@ private fun MvLiveLyricStage(
         val renderedSlots = stageSlots.values.toList()
         renderedSlots.forEach { slot ->
             key(slot.key) {
-                val baseSlotCenterX = if (slot.slotCount <= 1) {
+                val useVerticalStack = stackOverlapVertically && slot.slotCount >= 2
+                val slotStrideDp = if (useVerticalStack) verticalSlotStrideDp(slot.slotCount) else 0f
+                val slotStridePx = with(density) { slotStrideDp.dp.toPx() }
+                val baseSlotCenterX = if (slot.slotCount <= 1 || useVerticalStack) {
                     0f
                 } else {
                     (slot.slotIndex - (slot.slotCount - 1) * 0.5f) * (stageWidthPx / slot.slotCount.toFloat())
                 }
-                val slotHorizontalAlignment = if (slot.slotCount <= 1) {
+                val baseSlotCenterY = if (useVerticalStack) {
+                    (slot.slotIndex - (slot.slotCount - 1) * 0.5f) * slotStridePx
+                } else {
+                    0f
+                }
+                val slotHorizontalAlignment = if (slot.slotCount <= 1 || useVerticalStack) {
                     horizontalAlignmentFor(slot.line)
                 } else {
                     Alignment.CenterHorizontally
                 }
                 val baseOverlapScale = computeMvOverlapScale(slot.slotCount)
-                val targetSlotScale = computeSafeMvSlotScale(
-                    line = slot.line,
-                    heroFontSp = heroFontSp,
-                    stageWidthDp = stageWidthDp,
-                    slotCount = slot.slotCount,
-                    baseOverlapScale = baseOverlapScale,
-                )
+                val targetSlotScale = if (useVerticalStack) {
+                    baseOverlapScale
+                } else {
+                    computeSafeMvSlotScale(
+                        line = slot.line,
+                        heroFontSp = heroFontSp,
+                        stageWidthDp = stageWidthDp,
+                        slotCount = slot.slotCount,
+                        baseOverlapScale = baseOverlapScale,
+                    )
+                }
+                val slotAvailableHeightDp = if (useVerticalStack) {
+                    (slotStrideDp - 28f).coerceAtLeast(64f)
+                } else {
+                    singleLineHeightBudgetDp
+                }
 
                 val slotLineIndex = alignedDocument.lines.indexOfFirst {
                     it.index == slot.line.index && it.startMs == slot.line.startMs
@@ -1705,6 +1843,7 @@ private fun MvLiveLyricStage(
                 MvStageAnimatedLineSlot(
                     slot = slot,
                     targetOffsetX = baseSlotCenterX,
+                    targetOffsetY = baseSlotCenterY,
                     targetSlotScale = targetSlotScale,
                     enterDriftPx = enterDriftPx,
                     exitDriftPx = exitDriftPx,
@@ -1724,7 +1863,7 @@ private fun MvLiveLyricStage(
                     sweepBlurDp = mvSweepBlurDp,
                     sweepFeatherDp = mvSweepFeatherDp,
                     horizontalAlignment = slotHorizontalAlignment,
-                    availableHeightDp = singleLineHeightBudgetDp,
+                    availableHeightDp = slotAvailableHeightDp,
                     onExitFinished = { finishedKey ->
                         val current = stageSlots[finishedKey]
                         if (current != null && !current.isActive) {
@@ -1774,6 +1913,7 @@ private fun computeSafeMvSlotScale(
 private fun MvStageAnimatedLineSlot(
     slot: MvStageLineSlot,
     targetOffsetX: Float,
+    targetOffsetY: Float = 0f,
     targetSlotScale: Float,
     enterDriftPx: Float,
     exitDriftPx: Float,
@@ -1796,8 +1936,9 @@ private fun MvStageAnimatedLineSlot(
     availableHeightDp: Float,
     onExitFinished: (String) -> Unit,
 ) {
-    // Initialize position & scale directly at target so new duet lines float in at their own column
+    // Initialize position & scale directly at target so new duet lines float in at their own slot
     val offsetX = remember { Animatable(targetOffsetX) }
+    val offsetY = remember { Animatable(targetOffsetY) }
     val slotScale = remember { Animatable(targetSlotScale) }
     val visibility = remember { Animatable(0f) }
     val driftY = remember { Animatable(enterDriftPx) }
@@ -1807,6 +1948,11 @@ private fun MvStageAnimatedLineSlot(
     LaunchedEffect(targetOffsetX) {
         if (slot.isActive) {
             offsetX.animateTo(targetOffsetX, animationSpec = MvSlideSpring)
+        }
+    }
+    LaunchedEffect(targetOffsetY) {
+        if (slot.isActive) {
+            offsetY.animateTo(targetOffsetY, animationSpec = MvSlideSpring)
         }
     }
     LaunchedEffect(targetSlotScale) {
@@ -1843,7 +1989,7 @@ private fun MvStageAnimatedLineSlot(
                 clip = false
                 transformOrigin = slotTransformOrigin
                 translationX = offsetX.value
-                translationY = driftY.value
+                translationY = offsetY.value + driftY.value
                 val s = slotScale.value * depthScale.value
                 scaleX = s
                 scaleY = s
@@ -2109,51 +2255,63 @@ private fun MvSettingsCard(
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                     color = ink.copy(alpha = 0.88f),
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val mvOrientOptions = listOf(
+                val mvOrientRows = listOf(
+                    listOf(
                         ScreenOrientationMode.SYSTEM to R.string.mv_setting_orientation_follow_global,
+                        ScreenOrientationMode.FULL_SENSOR to R.string.mv_setting_orientation_full_sensor,
+                    ),
+                    listOf(
                         ScreenOrientationMode.LANDSCAPE to R.string.mv_setting_orientation_landscape,
                         ScreenOrientationMode.PORTRAIT to R.string.mv_setting_orientation_portrait,
-                    )
-                    mvOrientOptions.forEach { (mode, labelRes) ->
-                        val selected = mvOrientationMode == mode
-                        Surface(
-                            onClick = { onSelectMvOrientationMode(mode) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) {
-                                accentColor.copy(alpha = if (isDarkTheme) 0.24f else 0.16f)
-                            } else {
-                                ink.copy(alpha = 0.055f)
-                            },
-                            border = BorderStroke(
-                                width = if (selected) 1.dp else 0.5.dp,
-                                color = if (selected) {
-                                    accentColor.copy(alpha = 0.85f)
-                                } else {
-                                    ink.copy(alpha = 0.14f)
-                                },
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("mv_orientation_${mode.name.lowercase()}"),
+                    ),
+                )
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    mvOrientRows.forEach { rowOptions ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(labelRes),
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            rowOptions.forEach { (mode, labelRes) ->
+                                val selected = mvOrientationMode == mode
+                                Surface(
+                                    onClick = { onSelectMvOrientationMode(mode) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) {
+                                        accentColor.copy(alpha = if (isDarkTheme) 0.24f else 0.16f)
+                                    } else {
+                                        ink.copy(alpha = 0.055f)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (selected) 1.dp else 0.5.dp,
+                                        color = if (selected) {
+                                            accentColor.copy(alpha = 0.85f)
+                                        } else {
+                                            ink.copy(alpha = 0.14f)
+                                        },
                                     ),
-                                    color = if (selected) accentColor else ink.copy(alpha = 0.82f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("mv_orientation_${mode.name.lowercase()}"),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                    ) {
+                                        Text(
+                                            text = stringResource(labelRes),
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            ),
+                                            color = if (selected) accentColor else ink.copy(alpha = 0.82f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -2224,57 +2382,55 @@ private fun MvSettingsCard(
                     }
                 }
             }
-            if (isDarkTheme) {
-                HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
-                val clampedDim = mvBgDimPercent.coerceIn(
-                    StylePreferencesRepository.MIN_MV_BG_DIM_PERCENT,
-                    StylePreferencesRepository.MAX_MV_BG_DIM_PERCENT,
-                )
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 2.dp),
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+            val clampedDim = mvBgDimPercent.coerceIn(
+                StylePreferencesRepository.MIN_MV_BG_DIM_PERCENT,
+                StylePreferencesRepository.MAX_MV_BG_DIM_PERCENT,
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 2.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.mv_setting_bg_dim),
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = ink.copy(alpha = 0.88f),
-                        )
-                        Text(
-                            text = stringResource(R.string.mv_setting_bg_dim_value, clampedDim),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = JetBrainsMono,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = accentColor,
-                        )
-                    }
-                    Slider(
-                        value = clampedDim.toFloat(),
-                        onValueChange = { raw ->
-                            onUpdateMvBgDimPercent(
-                                raw.roundToInt().coerceIn(
-                                    StylePreferencesRepository.MIN_MV_BG_DIM_PERCENT,
-                                    StylePreferencesRepository.MAX_MV_BG_DIM_PERCENT,
-                                ),
-                            )
-                        },
-                        valueRange = StylePreferencesRepository.MIN_MV_BG_DIM_PERCENT.toFloat()..StylePreferencesRepository.MAX_MV_BG_DIM_PERCENT.toFloat(),
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = accentColor,
-                            inactiveTrackColor = ink.copy(alpha = 0.20f),
+                    Text(
+                        text = stringResource(R.string.mv_setting_bg_dim),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = ink.copy(alpha = 0.88f),
+                    )
+                    Text(
+                        text = stringResource(R.string.mv_setting_bg_dim_value, clampedDim),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.SemiBold,
                         ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("mv_setting_bg_dim_slider"),
+                        color = accentColor,
                     )
                 }
+                Slider(
+                    value = clampedDim.toFloat(),
+                    onValueChange = { raw ->
+                        onUpdateMvBgDimPercent(
+                            raw.roundToInt().coerceIn(
+                                StylePreferencesRepository.MIN_MV_BG_DIM_PERCENT,
+                                StylePreferencesRepository.MAX_MV_BG_DIM_PERCENT,
+                            ),
+                        )
+                    },
+                    valueRange = StylePreferencesRepository.MIN_MV_BG_DIM_PERCENT.toFloat()..StylePreferencesRepository.MAX_MV_BG_DIM_PERCENT.toFloat(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = if (isDarkTheme) Color.White else accentColor,
+                        activeTrackColor = accentColor,
+                        inactiveTrackColor = ink.copy(alpha = 0.20f),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("mv_setting_bg_dim_slider"),
+                )
             }
             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
             MvSettingToggleRow(
@@ -2329,7 +2485,7 @@ private fun MvSettingsCard(
                 )
                 val karaokeStyle = MvLyricEffectStyle.KARAOKE_CLASSIC
                 val karaokeSelected = lyricEffectStyle == karaokeStyle
-                val karaokeEnabled = isLandscapeStage
+                val karaokeEnabled = !karaokeStyle.landscapeOnly || isLandscapeStage
                 Surface(
                     onClick = {
                         if (karaokeEnabled) {
@@ -2375,27 +2531,6 @@ private fun MvSettingsCard(
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.mv_effect_landscape_only_badge),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                            color = when {
-                                !karaokeEnabled -> ink.copy(alpha = 0.38f)
-                                karaokeSelected -> accentColor
-                                else -> ink.copy(alpha = 0.62f)
-                            },
-                            maxLines = 1,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(
-                                    if (karaokeSelected && karaokeEnabled) {
-                                        accentColor.copy(alpha = 0.18f)
-                                    } else {
-                                        ink.copy(alpha = 0.08f)
-                                    }
-                                )
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }
                 }

@@ -105,8 +105,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
+import com.example.model.LibrarySortField
+import com.example.model.LibrarySortOption
 import com.example.model.PlaybackMode
+import com.example.model.SortDirection
 import com.example.model.TrackItem
+import com.example.model.TrackSorter
 import com.example.parser.TtmlTimeParser
 import kotlinx.coroutines.launch
 
@@ -465,19 +469,38 @@ private fun PlaybackQueueContent(
     var searchQuery by remember { mutableStateOf("") }
 
     val isFiltering = searchQuery.trim().isNotEmpty()
-    val displayedItems = remember(localItems, searchQuery) {
-        filterQueueTracks(localItems, searchQuery)
+    val isOrderLockedByTrueRandom = playbackMode == PlaybackMode.TRUE_RANDOM
+    val isReorderLocked = isFiltering || isOrderLockedByTrueRandom
+    val displayedItems = remember(localItems, searchQuery, isOrderLockedByTrueRandom) {
+        val filtered = filterQueueTracks(localItems, searchQuery)
+        if (isOrderLockedByTrueRandom) {
+            TrackSorter.sortTracks(
+                tracks = filtered,
+                option = LibrarySortOption(
+                    field = LibrarySortField.NAME,
+                    direction = SortDirection.ASC,
+                ),
+            )
+        } else {
+            filtered
+        }
     }
 
-    LaunchedEffect(queue, draggingTrackId) {
-        if (draggingTrackId == null) {
+    LaunchedEffect(queue, draggingTrackId, isOrderLockedByTrueRandom) {
+        if (isOrderLockedByTrueRandom) {
+            draggingTrackId = null
+            dragStartIndex = -1
+            dragCurrentIndex = -1
+            dragOffsetY = 0f
+            localItems = queue
+        } else if (draggingTrackId == null) {
             localItems = queue
         }
     }
 
     LaunchedEffect(isVisible) {
         if (isVisible) {
-            val currentIdx = queue.indexOfFirst { it.id == currentTrackId }
+            val currentIdx = displayedItems.indexOfFirst { it.id == currentTrackId }
             if (currentIdx > 2) {
                 listState.scrollToItem((currentIdx - 1).coerceAtLeast(0))
             }
@@ -659,52 +682,17 @@ private fun PlaybackQueueContent(
                         }
                     }
                 }
-                DropdownMenu(
+                PlaybackModeDropdownMenu(
                     expanded = showModeMenu,
+                    playbackMode = playbackMode,
+                    accentColor = accentColor,
+                    testTagPrefix = "queue_playback_mode",
+                    onSelectMode = { mode ->
+                        showModeMenu = false
+                        onSelectPlaybackMode(mode)
+                    },
                     onDismissRequest = { showModeMenu = false },
-                ) {
-                    val options = listOf(
-                        PlaybackMode.SINGLE_LOOP to R.string.mode_single_loop,
-                        PlaybackMode.SEQUENTIAL to R.string.mode_sequential,
-                        PlaybackMode.LIST_LOOP to R.string.mode_list_loop,
-                        PlaybackMode.SMART_SHUFFLE to R.string.mode_smart_shuffle,
-                        PlaybackMode.TRUE_RANDOM to R.string.mode_true_random,
-                    )
-                    options.forEach { (mode, labelRes) ->
-                        val icon = when (mode) {
-                            PlaybackMode.SINGLE_LOOP -> Icons.Rounded.RepeatOne
-                            PlaybackMode.SEQUENTIAL -> Icons.Rounded.FormatListNumbered
-                            PlaybackMode.LIST_LOOP -> Icons.Rounded.Repeat
-                            PlaybackMode.SMART_SHUFFLE -> Icons.Rounded.Shuffle
-                            PlaybackMode.TRUE_RANDOM -> Icons.Rounded.Casino
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(labelRes)) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            },
-                            trailingIcon = {
-                                if (mode == playbackMode) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = accentColor,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            },
-                            onClick = {
-                                showModeMenu = false
-                                onSelectPlaybackMode(mode)
-                            },
-                            modifier = Modifier.testTag("queue_playback_mode_${mode.name.lowercase()}"),
-                        )
-                    }
-                }
+                )
             }
         }
 
@@ -748,14 +736,17 @@ private fun PlaybackQueueContent(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = if (isFiltering) {
-                                stringResource(
+                            text = when {
+                                isFiltering -> stringResource(
                                     R.string.queue_search_results_subtitle,
                                     displayedItems.size,
                                     localItems.size,
                                 )
-                            } else {
-                                stringResource(R.string.queue_subtitle, localItems.size)
+                                isOrderLockedByTrueRandom -> stringResource(
+                                    R.string.queue_subtitle_true_random_locked,
+                                    localItems.size,
+                                )
+                                else -> stringResource(R.string.queue_subtitle, localItems.size)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -941,7 +932,7 @@ private fun PlaybackQueueContent(
                 ) {
                     itemsIndexed(items = displayedItems, key = { _, item -> item.id }) { _, track ->
                         val isCurrent = track.id == currentTrackId
-                        val isDragging = !isFiltering && draggingTrackId == track.id
+                        val isDragging = !isReorderLocked && draggingTrackId == track.id
                         val elevation by animateDpAsState(
                             targetValue = if (isDragging) 10.dp else 0.dp,
                             label = "queue_item_elevation",
@@ -980,7 +971,7 @@ private fun PlaybackQueueContent(
                                 .testTag("queue_item_${track.id}"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (isFiltering) {
+                            if (isReorderLocked) {
                                 Spacer(modifier = Modifier.width(if (isCompactRow) 8.dp else 12.dp))
                             } else {
                                 // Dedicated 48dp drag handle for immediate reorder
@@ -1134,6 +1125,60 @@ private fun PlaybackQueueContent(
                     item { Spacer(modifier = Modifier.height(16.dp)) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun PlaybackModeDropdownMenu(
+    expanded: Boolean,
+    playbackMode: PlaybackMode,
+    accentColor: Color,
+    testTagPrefix: String,
+    onSelectMode: (PlaybackMode) -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+    ) {
+        val options = listOf(
+            PlaybackMode.SINGLE_LOOP to R.string.mode_single_loop,
+            PlaybackMode.SEQUENTIAL to R.string.mode_sequential,
+            PlaybackMode.LIST_LOOP to R.string.mode_list_loop,
+            PlaybackMode.SMART_SHUFFLE to R.string.mode_smart_shuffle,
+            PlaybackMode.TRUE_RANDOM to R.string.mode_true_random,
+        )
+        options.forEach { (mode, labelRes) ->
+            val icon = when (mode) {
+                PlaybackMode.SINGLE_LOOP -> Icons.Rounded.RepeatOne
+                PlaybackMode.SEQUENTIAL -> Icons.Rounded.FormatListNumbered
+                PlaybackMode.LIST_LOOP -> Icons.Rounded.Repeat
+                PlaybackMode.SMART_SHUFFLE -> Icons.Rounded.Shuffle
+                PlaybackMode.TRUE_RANDOM -> Icons.Rounded.Casino
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(labelRes)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                trailingIcon = {
+                    if (mode == playbackMode) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                },
+                onClick = { onSelectMode(mode) },
+                modifier = Modifier.testTag("${testTagPrefix}_${mode.name.lowercase()}"),
+            )
         }
     }
 }

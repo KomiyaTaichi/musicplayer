@@ -6,6 +6,7 @@ enum class LibraryCategory {
     SONGS,
     ARTISTS,
     ALBUMS,
+    FOLDERS,
 }
 
 enum class ArtistDetailTab {
@@ -16,6 +17,7 @@ enum class ArtistDetailTab {
 sealed interface LibraryDetailTarget {
     data class Artist(val name: String) : LibraryDetailTarget
     data class Album(val name: String, val artistHint: String? = null) : LibraryDetailTarget
+    data class Folder(val path: String) : LibraryDetailTarget
 }
 
 @Immutable
@@ -45,10 +47,21 @@ data class ArtistGroup(
     val coverTrack: TrackItem?,
 )
 
+@Immutable
+data class FolderGroup(
+    val path: String,
+    val name: String,
+    val displayPath: String,
+    val tracks: List<TrackItem>,
+    val totalDurationMs: Long,
+    val coverTrack: TrackItem?,
+)
+
 object LibraryCatalog {
     const val UNKNOWN_ARTIST = "未知藝術家"
     const val UNKNOWN_ALBUM = "未知專輯"
     const val VARIOUS_ARTISTS = "多位藝術家"
+    const val UNKNOWN_FOLDER = "未知資料夾"
 
     // Half-width delimiters: '/', '+', '&'; full-width delimiter: '、'
     private val artistDelimiterRegex = Regex("""\s*[/+&、]\s*""")
@@ -348,5 +361,77 @@ object LibraryCatalog {
 
     fun findAlbum(tracks: List<TrackItem>, rawAlbumName: String, artistHint: String? = null): AlbumGroup? {
         return findAlbumInGroups(groupByAlbum(tracks), rawAlbumName, artistHint)
+    }
+
+    fun resolveTrackFolderPath(track: TrackItem): String {
+        val canonical = TrackDeduplicator.canonicalPathOf(track) ?: return UNKNOWN_FOLDER
+        val slash = canonical.lastIndexOf('/')
+        return when {
+            slash < 0 -> UNKNOWN_FOLDER
+            slash == 0 -> "/"
+            else -> canonical.substring(0, slash)
+        }
+    }
+
+    fun folderDisplayName(folderPath: String): String {
+        val trimmed = folderPath.trim().trimEnd('/')
+        return when {
+            trimmed.isEmpty() -> if (folderPath.trim() == "/") "/" else UNKNOWN_FOLDER
+            trimmed == UNKNOWN_FOLDER -> UNKNOWN_FOLDER
+            else -> trimmed.substringAfterLast('/').ifBlank { UNKNOWN_FOLDER }
+        }
+    }
+
+    fun formatDisplayFolderPath(folderPath: String): String {
+        if (folderPath == UNKNOWN_FOLDER) return UNKNOWN_FOLDER
+        val trimmed = folderPath.trim()
+        return when {
+            trimmed.equals("/storage/emulated/0", ignoreCase = true) -> "/"
+            trimmed.startsWith("/storage/emulated/0/", ignoreCase = true) ->
+                trimmed.substring("/storage/emulated/0/".length)
+            else -> trimmed
+        }
+    }
+
+    fun sortFolderTracks(tracks: List<TrackItem>): List<TrackItem> {
+        if (tracks.size <= 1) return tracks
+        return tracks.sortedWith { a, b ->
+            val pathA = TrackDeduplicator.canonicalPathOf(a) ?: a.filePath
+            val pathB = TrackDeduplicator.canonicalPathOf(b) ?: b.filePath
+            val fileCmp = compareNaturalIgnoreCase(
+                pathA.substringAfterLast('/').ifEmpty { a.title },
+                pathB.substringAfterLast('/').ifEmpty { b.title },
+            )
+            if (fileCmp != 0) return@sortedWith fileCmp
+            compareNaturalIgnoreCase(a.title, b.title)
+        }
+    }
+
+    fun groupByFolder(tracks: List<TrackItem>): List<FolderGroup> {
+        if (tracks.isEmpty()) return emptyList()
+        val grouped = tracks.groupBy { resolveTrackFolderPath(it) }
+        return grouped.entries.map { (path, rawTracks) ->
+            val sortedTracks = sortFolderTracks(rawTracks)
+            val cover = sortedTracks.firstOrNull {
+                !it.coverUri.isNullOrBlank() || !it.coverDrawableKey.isNullOrBlank()
+            } ?: sortedTracks.firstOrNull()
+            FolderGroup(
+                path = path,
+                name = folderDisplayName(path),
+                displayPath = formatDisplayFolderPath(path),
+                tracks = sortedTracks,
+                totalDurationMs = sortedTracks.sumOf { it.durationMs.coerceAtLeast(0L) },
+                coverTrack = cover,
+            )
+        }.sortedWith(
+            compareBy<FolderGroup> { it.path == UNKNOWN_FOLDER }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.displayPath },
+        )
+    }
+
+    fun findFolderInGroups(folders: List<FolderGroup>, path: String): FolderGroup? {
+        return folders.firstOrNull { it.path == path }
+            ?: folders.firstOrNull { it.path.equals(path, ignoreCase = true) }
     }
 }

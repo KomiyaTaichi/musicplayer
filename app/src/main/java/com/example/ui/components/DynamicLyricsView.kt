@@ -111,12 +111,14 @@ fun DynamicLyricsView(
     resolvedPalette: LyricThemePalette? = null,
     compactMode: Boolean = false,
     showEmptyState: Boolean = true,
+    showEmptyImportButton: Boolean = true,
     onTapLineOverride: ((Long) -> Unit)? = null,
 ) {
     if (document == null || document.lines.isEmpty()) {
         if (showEmptyState) {
             EmptyLyricsState(
                 onOpenImporter = onOpenImporter,
+                showImportAction = showEmptyImportButton,
                 modifier = modifier,
             )
         } else {
@@ -583,6 +585,7 @@ internal fun LyricGapCountdownRow(
 @Composable
 private fun EmptyLyricsState(
     onOpenImporter: () -> Unit,
+    showImportAction: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -604,18 +607,20 @@ private fun EmptyLyricsState(
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.lyrics_empty_desc),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(modifier = Modifier.height(20.dp))
-        Button(
-            onClick = onOpenImporter,
-            modifier = Modifier.testTag("empty_import_ttml_button"),
-        ) {
-            Text(stringResource(R.string.action_import_ttml))
+        if (showImportAction) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.lyrics_empty_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+            Button(
+                onClick = onOpenImporter,
+                modifier = Modifier.testTag("empty_import_ttml_button"),
+            ) {
+                Text(stringResource(R.string.action_import_ttml))
+            }
         }
     }
 }

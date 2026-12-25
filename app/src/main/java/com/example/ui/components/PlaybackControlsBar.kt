@@ -9,8 +9,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,19 +25,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Casino
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.FormatListNumbered
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,12 +46,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -65,6 +66,7 @@ import com.example.model.PlaybackMode
 import com.example.model.ReplayGainCalculator
 import com.example.parser.TtmlTimeParser
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PlaybackControlsBar(
     isPlaying: Boolean,
@@ -75,8 +77,9 @@ fun PlaybackControlsBar(
     showingLyrics: Boolean,
     showViewToggle: Boolean,
     useSolidPlayButton: Boolean = false,
+    onOpenQueue: () -> Unit = {},
     playbackMode: PlaybackMode = PlaybackMode.LIST_LOOP,
-    onSelectPlaybackMode: (PlaybackMode) -> Unit = {},
+    onSelectPlaybackMode: ((PlaybackMode) -> Unit)? = null,
     onSeek: (Long) -> Unit,
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
@@ -92,7 +95,6 @@ fun PlaybackControlsBar(
     val safeDuration = durationMs.coerceAtLeast(1000L)
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
-    var showModeMenu by remember { mutableStateOf(false) }
 
     val sliderValue = if (isDragging) {
         dragFraction
@@ -119,21 +121,6 @@ fun PlaybackControlsBar(
         label = "progress_bar_rg_lift",
     )
 
-    val modeIcon = when (playbackMode) {
-        PlaybackMode.SINGLE_LOOP -> Icons.Rounded.RepeatOne
-        PlaybackMode.SEQUENTIAL -> Icons.Rounded.FormatListNumbered
-        PlaybackMode.LIST_LOOP -> Icons.Rounded.Repeat
-        PlaybackMode.SMART_SHUFFLE -> Icons.Rounded.Shuffle
-        PlaybackMode.TRUE_RANDOM -> Icons.Rounded.Casino
-    }
-    val modeLabel = when (playbackMode) {
-        PlaybackMode.SINGLE_LOOP -> stringResource(R.string.mode_single_loop)
-        PlaybackMode.SEQUENTIAL -> stringResource(R.string.mode_sequential)
-        PlaybackMode.LIST_LOOP -> stringResource(R.string.mode_list_loop)
-        PlaybackMode.SMART_SHUFFLE -> stringResource(R.string.mode_smart_shuffle)
-        PlaybackMode.TRUE_RANDOM -> stringResource(R.string.mode_true_random)
-    }
-
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val isTightWidth = maxWidth < 300.dp
         val isUltraTightWidth = maxWidth < 248.dp
@@ -143,53 +130,58 @@ fun PlaybackControlsBar(
         val playButtonSize = if (isTightWidth) 54.dp else 68.dp
         val playIconSize = if (isTightWidth) 28.dp else 36.dp
 
-        val modeButton: @Composable () -> Unit = {
-            Box {
+        val haptics = LocalHapticFeedback.current
+        val queueContentDesc = stringResource(R.string.cd_open_queue)
+        var showModeMenu by remember { mutableStateOf(false) }
+        val queueButton: @Composable () -> Unit = {
+            if (onSelectPlaybackMode != null) {
+                Box {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .combinedClickable(
+                                role = Role.Button,
+                                onClick = onOpenQueue,
+                                onLongClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    showModeMenu = true
+                                },
+                            )
+                            .semantics { contentDescription = queueContentDesc }
+                            .testTag("open_queue_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(sideIconSize),
+                        )
+                    }
+                    PlaybackModeDropdownMenu(
+                        expanded = showModeMenu,
+                        playbackMode = playbackMode,
+                        accentColor = accentColor,
+                        testTagPrefix = "controls_playback_mode",
+                        onSelectMode = { mode ->
+                            showModeMenu = false
+                            onSelectPlaybackMode(mode)
+                        },
+                        onDismissRequest = { showModeMenu = false },
+                    )
+                }
+            } else {
                 IconButton(
-                    onClick = { showModeMenu = true },
-                    modifier = Modifier.testTag("playback_mode_button"),
+                    onClick = onOpenQueue,
+                    modifier = Modifier.testTag("open_queue_button"),
                 ) {
                     Icon(
-                        imageVector = modeIcon,
-                        contentDescription = "${stringResource(R.string.cd_playback_mode)}: $modeLabel",
+                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = queueContentDesc,
                         tint = accentColor,
                         modifier = Modifier.size(sideIconSize),
                     )
-                }
-                DropdownMenu(
-                    expanded = showModeMenu,
-                    onDismissRequest = { showModeMenu = false },
-                ) {
-                    val options = listOf(
-                        PlaybackMode.SINGLE_LOOP to R.string.mode_single_loop,
-                        PlaybackMode.SEQUENTIAL to R.string.mode_sequential,
-                        PlaybackMode.LIST_LOOP to R.string.mode_list_loop,
-                        PlaybackMode.SMART_SHUFFLE to R.string.mode_smart_shuffle,
-                        PlaybackMode.TRUE_RANDOM to R.string.mode_true_random,
-                    )
-                    options.forEach { (mode, labelRes) ->
-                        val icon = when (mode) {
-                            PlaybackMode.SINGLE_LOOP -> Icons.Rounded.RepeatOne
-                            PlaybackMode.SEQUENTIAL -> Icons.Rounded.FormatListNumbered
-                            PlaybackMode.LIST_LOOP -> Icons.Rounded.Repeat
-                            PlaybackMode.SMART_SHUFFLE -> Icons.Rounded.Shuffle
-                            PlaybackMode.TRUE_RANDOM -> Icons.Rounded.Casino
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(labelRes)) },
-                            leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            trailingIcon = {
-                                if (mode == playbackMode) {
-                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
-                                }
-                            },
-                            onClick = {
-                                showModeMenu = false
-                                onSelectPlaybackMode(mode)
-                            },
-                            modifier = Modifier.testTag("playback_mode_${mode.name.lowercase()}"),
-                        )
-                    }
                 }
             }
         }
@@ -358,7 +350,7 @@ fun PlaybackControlsBar(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    modeButton()
+                    queueButton()
                     styleButton()
                 }
             } else {
@@ -367,7 +359,7 @@ fun PlaybackControlsBar(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    modeButton()
+                    queueButton()
                     previousButton()
                     playPauseButton()
                     nextButton()

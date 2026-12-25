@@ -76,9 +76,9 @@ class MvKaraokeClassicTest {
     )
 
     @Test
-    fun karaokeClassicStyle_isAlwaysFirstAndLandscapeOnly() {
+    fun karaokeClassicStyle_isAlwaysFirstAndSupportsPortrait() {
         assertEquals(MvLyricEffectStyle.KARAOKE_CLASSIC, MvLyricEffectStyle.entries.first())
-        assertTrue(MvLyricEffectStyle.KARAOKE_CLASSIC.landscapeOnly)
+        assertFalse(MvLyricEffectStyle.KARAOKE_CLASSIC.landscapeOnly)
         assertFalse(MvLyricEffectStyle.LUMINOUS_UNFOLD.landscapeOnly)
         assertEquals(MvLyricEffectStyle.LUMINOUS_UNFOLD, MvLyricEffectStyle.fromId(null))
         assertEquals(KaraokeColorSource.FOLLOW_GLOBAL, KaraokeColorSource.fromId(null))

@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -30,6 +31,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -85,16 +88,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.AlbumGroup
+import com.example.model.FolderGroup
 import com.example.model.LibraryCatalog
 import com.example.model.LibraryDetailTarget
 import com.example.model.LibraryNavRequest
@@ -157,6 +165,7 @@ fun LibraryScreen(
     onClearAuthorizedFolders: () -> Unit,
     onPlayNext: (TrackItem) -> Unit = {},
     onPlayAlbum: (AlbumGroup) -> Unit = {},
+    onPlayFolder: (FolderGroup) -> Unit = {},
     onDeleteTrack: (String) -> Unit,
     removedTracks: List<TrackItem> = emptyList(),
     hasUnseenTrash: Boolean = false,
@@ -166,6 +175,18 @@ fun LibraryScreen(
     scrollToTopToken: Int = 0,
     navRequest: LibraryNavRequest? = null,
     onConsumeNavRequest: () -> Unit = {},
+    persistedSearchVisible: Boolean? = null,
+    onPersistedSearchVisibleChange: ((Boolean) -> Unit)? = null,
+    persistedSearchQuery: String? = null,
+    onPersistedSearchQueryChange: ((String) -> Unit)? = null,
+    persistedCategoryPage: Int? = null,
+    onPersistedCategoryPageChange: ((Int) -> Unit)? = null,
+    persistedSongsListState: LazyListState? = null,
+    persistedArtistsListState: LazyListState? = null,
+    persistedAlbumsGridState: LazyGridState? = null,
+    persistedFoldersListState: LazyListState? = null,
+    persistedDidAutoLocate: Boolean? = null,
+    onPersistedDidAutoLocateChange: ((Boolean) -> Unit)? = null,
     styleConfig: LyricStyleConfig = LyricStyleConfig(),
     onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -173,8 +194,25 @@ fun LibraryScreen(
     val context = LocalContext.current
     var showSortMenu by remember { mutableStateOf(false) }
     var showTrashScreen by remember { mutableStateOf(false) }
-    var isSearchVisible by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
+    var localSearchVisible by remember { mutableStateOf(false) }
+    var localSearchQuery by remember { mutableStateOf("") }
+    val isSearchVisible = persistedSearchVisible ?: localSearchVisible
+    val searchQuery = persistedSearchQuery ?: localSearchQuery
+    val updateSearchVisible: (Boolean) -> Unit = { visible ->
+        if (onPersistedSearchVisibleChange != null) {
+            onPersistedSearchVisibleChange(visible)
+        } else {
+            localSearchVisible = visible
+        }
+    }
+    val updateSearchQuery: (String) -> Unit = { query ->
+        if (onPersistedSearchQueryChange != null) {
+            onPersistedSearchQueryChange(query)
+        } else {
+            localSearchQuery = query
+        }
+    }
+    var searchFocusToken by remember { mutableIntStateOf(0) }
     var detailTrackForDialog by remember { mutableStateOf<TrackItem?>(null) }
     var artistPickerChoices by remember { mutableStateOf<List<String>?>(null) }
     var detailStack by remember {
@@ -185,10 +223,13 @@ fun LibraryScreen(
     }
     val haptics = LocalHapticFeedback.current
     val searchFocusRequester = remember { FocusRequester() }
-    val categoryPagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
-    val listState = rememberLazyListState()
-    val artistsListState = rememberLazyListState()
-    val albumsGridState = rememberLazyGridState()
+    val initialCategoryPage = (persistedCategoryPage ?: 0).coerceIn(0, 3)
+    val categoryPagerState = rememberPagerState(initialPage = initialCategoryPage, pageCount = { 4 })
+    val listState = persistedSongsListState ?: rememberLazyListState()
+    val artistsListState = persistedArtistsListState ?: rememberLazyListState()
+    val albumsGridState = persistedAlbumsGridState ?: rememberLazyGridState()
+    val foldersListState = persistedFoldersListState ?: rememberLazyListState()
+    val artistScrollSnapshots = remember { mutableMapOf<String, ArtistDetailScrollState>() }
     val scope = rememberCoroutineScope()
     val currentTrack = remember(tracks, currentTrackId) {
         if (currentTrackId == null) null else tracks.firstOrNull { it.id == currentTrackId }
@@ -198,6 +239,7 @@ fun LibraryScreen(
     }
     val artists = remember(tracks) { LibraryCatalog.groupByArtist(tracks) }
     val albums = remember(tracks) { LibraryCatalog.groupByAlbum(tracks) }
+    val folders = remember(tracks) { LibraryCatalog.groupByFolder(tracks) }
     val trimmedQuery = searchQuery.trim()
     val filteredTracks = remember(tracks, trimmedQuery) {
         if (trimmedQuery.isEmpty()) tracks
@@ -219,8 +261,34 @@ fun LibraryScreen(
                 it.albumArtist.contains(trimmedQuery, ignoreCase = true)
         }
     }
-    var didAutoLocateOnEntry by remember { mutableStateOf(false) }
+    val filteredFolders = remember(folders, trimmedQuery) {
+        if (trimmedQuery.isEmpty()) folders
+        else folders.filter {
+            it.name.contains(trimmedQuery, ignoreCase = true) ||
+                it.displayPath.contains(trimmedQuery, ignoreCase = true) ||
+                it.path.contains(trimmedQuery, ignoreCase = true)
+        }
+    }
+    var localDidAutoLocateOnEntry by remember { mutableStateOf(false) }
+    val didAutoLocateOnEntry = persistedDidAutoLocate ?: localDidAutoLocateOnEntry
+    val markAutoLocated: () -> Unit = {
+        if (onPersistedDidAutoLocateChange != null) {
+            onPersistedDidAutoLocateChange(true)
+        } else {
+            localDidAutoLocateOnEntry = true
+        }
+    }
     var handledScrollToTopToken by remember { mutableIntStateOf(scrollToTopToken) }
+
+    LaunchedEffect(detailStack) {
+        artistScrollSnapshots.keys.retainAll { key ->
+            detailStack.any { it is LibraryDetailTarget.Artist && it.name == key }
+        }
+    }
+
+    LaunchedEffect(categoryPagerState.settledPage) {
+        onPersistedCategoryPageChange?.invoke(categoryPagerState.settledPage)
+    }
 
     val locateArtistInList: (String) -> Unit = { targetArtist ->
         val idx = filteredArtists.indexOfFirst { it.name.equals(targetArtist, ignoreCase = true) }
@@ -231,8 +299,8 @@ fun LibraryScreen(
         }
     }
 
-    LaunchedEffect(isSearchVisible) {
-        if (isSearchVisible) {
+    LaunchedEffect(searchFocusToken) {
+        if (searchFocusToken > 0 && isSearchVisible) {
             runCatching { searchFocusRequester.requestFocus() }
         }
     }
@@ -245,6 +313,9 @@ fun LibraryScreen(
         val normalized = LibraryCatalog.normalizeAlbumName(rawAlbum)
         detailStack = detailStack + LibraryDetailTarget.Album(normalized, artistHint)
     }
+    val openFolderDetail: (String) -> Unit = { folderPath ->
+        detailStack = detailStack + LibraryDetailTarget.Folder(folderPath)
+    }
 
     LaunchedEffect(navRequest?.token) {
         val req = navRequest ?: return@LaunchedEffect
@@ -252,20 +323,29 @@ fun LibraryScreen(
             handledNavToken = req.token
             showTrashScreen = false
             detailStack = listOf(req.target)
-            didAutoLocateOnEntry = true
+            markAutoLocated()
             onConsumeNavRequest()
         } else if (req.token == handledNavToken) {
-            didAutoLocateOnEntry = true
+            markAutoLocated()
             onConsumeNavRequest()
         }
     }
 
     LaunchedEffect(Unit) {
-        if (!didAutoLocateOnEntry && currentTrackIndex >= 0 && !showTrashScreen && detailStack.isEmpty() && navRequest == null) {
-            didAutoLocateOnEntry = true
+        if (!didAutoLocateOnEntry &&
+            currentTrackIndex >= 0 &&
+            trimmedQuery.isEmpty() &&
+            !showTrashScreen &&
+            detailStack.isEmpty() &&
+            navRequest == null &&
+            categoryPagerState.currentPage == 0 &&
+            listState.firstVisibleItemIndex == 0 &&
+            listState.firstVisibleItemScrollOffset == 0
+        ) {
+            markAutoLocated()
             listState.scrollToItem(LIBRARY_HEADER_ITEM_COUNT + currentTrackIndex)
         } else {
-            didAutoLocateOnEntry = true
+            markAutoLocated()
         }
     }
 
@@ -277,6 +357,7 @@ fun LibraryScreen(
                     0 -> listState.animateScrollToItem(0)
                     1 -> artistsListState.animateScrollToItem(0)
                     2 -> albumsGridState.animateScrollToItem(0)
+                    3 -> foldersListState.animateScrollToItem(0)
                 }
             }
         }
@@ -291,92 +372,37 @@ fun LibraryScreen(
         else -> LibraryScreenRoute.Home
     }
 
-    AnimatedContent(
-        targetState = currentRoute,
-        transitionSpec = {
-            val forward = targetState.depth >= initialState.depth
-            if (forward) {
-                (slideInHorizontally(
-                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-                ) { it / 4 } + fadeIn(
-                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-                )) togetherWith (slideOutHorizontally(
-                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-                ) { -it / 6 } + fadeOut(
-                    animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
-                ))
-            } else {
-                (slideInHorizontally(
-                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-                ) { -it / 6 } + fadeIn(
-                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-                )) togetherWith (slideOutHorizontally(
-                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-                ) { it / 4 } + fadeOut(
-                    animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
-                ))
-            }
-        },
-        label = "library_route_transition",
-        modifier = modifier.fillMaxSize(),
-    ) { route ->
-        when (route) {
-            is LibraryScreenRoute.Trash -> {
-                RemovedTracksScreen(
-                    removedTracks = removedTracks,
-                    onBack = { showTrashScreen = false },
-                    onRestoreTrack = onRestoreTrack,
-                    onRestoreAll = onRestoreAllRemoved,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            is LibraryScreenRoute.Detail -> {
-                when (val detail = route.target) {
-                    is LibraryDetailTarget.Artist -> {
-                        val artistGroup = remember(artists, detail.name) {
-                            artists.firstOrNull { it.name == detail.name }
-                                ?: artists.firstOrNull { it.name.equals(detail.name, ignoreCase = true) }
-                        }
-                        ArtistDetailScreen(
-                            artistName = detail.name,
-                            artist = artistGroup,
-                            currentTrackId = currentTrackId,
-                            isPlaying = isPlaying,
-                            scrollToTopToken = scrollToTopToken,
-                            onBack = { detailStack = detailStack.dropLast(1) },
-                            onSelectTrack = onSelectTrack,
-                            onOpenAlbum = openAlbumDetail,
-                            styleConfig = styleConfig,
-                            onPlayNext = onPlayNext,
-                            onDeleteTrack = onDeleteTrack,
-                            onShowMessage = onShowMessage,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                    is LibraryDetailTarget.Album -> {
-                        val albumGroup = remember(albums, detail.name, detail.artistHint) {
-                            LibraryCatalog.findAlbumInGroups(albums, detail.name, detail.artistHint)
-                        }
-                        AlbumDetailScreen(
-                            albumName = detail.name,
-                            album = albumGroup,
-                            currentTrackId = currentTrackId,
-                            isPlaying = isPlaying,
-                            scrollToTopToken = scrollToTopToken,
-                            onBack = { detailStack = detailStack.dropLast(1) },
-                            onSelectTrack = onSelectTrack,
-                            onPlayAlbum = onPlayAlbum,
-                            onOpenArtist = openArtistDetail,
-                            styleConfig = styleConfig,
-                            onPlayNext = onPlayNext,
-                            onDeleteTrack = onDeleteTrack,
-                            onShowMessage = onShowMessage,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+    val isOverlayActive = currentRoute != LibraryScreenRoute.Home
+    val overlayTarget: LibraryScreenRoute? = if (isOverlayActive) currentRoute else null
+    val homeAlpha by animateFloatAsState(
+        targetValue = if (isOverlayActive) 0f else 1f,
+        animationSpec = tween(
+            durationMillis = if (isOverlayActive) 190 else 240,
+            easing = FastOutSlowInEasing,
+        ),
+        label = "library_home_alpha",
+    )
+    val homeOffsetFraction by animateFloatAsState(
+        targetValue = if (isOverlayActive) -1f / 6f else 0f,
+        animationSpec = tween(
+            durationMillis = if (isOverlayActive) 260 else 280,
+            easing = FastOutSlowInEasing,
+        ),
+        label = "library_home_offset",
+    )
+
+    // Keep Home permanently composed behind Trash/Detail overlays so exiting any tab detail
+    // returns to the exact pixel scroll offset without a re-layout flash or jump to top.
+    Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = homeAlpha
+                    translationX = size.width * homeOffsetFraction
                 }
-            }
-            is LibraryScreenRoute.Home -> {
+                .then(if (isOverlayActive) Modifier.clearAndSetSemantics {} else Modifier),
+        ) {
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Pinned top header & category tabs
@@ -401,29 +427,41 @@ fun LibraryScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Box(contentAlignment = Alignment.TopEnd) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = {
-                            onOpenTrash()
-                            showTrashScreen = true
-                        },
-                        modifier = Modifier.testTag("open_trash_button"),
+                        onClick = onImportAudio,
+                        modifier = Modifier.testTag("library_header_import_audio_button"),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = stringResource(R.string.cd_open_trash),
-                            tint = if (hasUnseenTrash && removedTracks.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f),
+                            imageVector = Icons.Rounded.AudioFile,
+                            contentDescription = stringResource(R.string.action_import_audio),
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f),
                         )
                     }
-                    if (hasUnseenTrash && removedTracks.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .padding(top = 10.dp, end = 10.dp)
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.error)
-                                .testTag("trash_unread_dot"),
-                        )
+                    Box(contentAlignment = Alignment.TopEnd) {
+                        IconButton(
+                            onClick = {
+                                onOpenTrash()
+                                showTrashScreen = true
+                            },
+                            modifier = Modifier.testTag("open_trash_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = stringResource(R.string.cd_open_trash),
+                                tint = if (hasUnseenTrash && removedTracks.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f),
+                            )
+                        }
+                        if (hasUnseenTrash && removedTracks.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 10.dp, end = 10.dp)
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.error)
+                                    .testTag("trash_unread_dot"),
+                            )
+                        }
                     }
                 }
             }
@@ -433,6 +471,7 @@ fun LibraryScreen(
                     stringResource(R.string.library_tab_songs),
                     stringResource(R.string.library_tab_artists),
                     stringResource(R.string.library_tab_albums),
+                    stringResource(R.string.library_tab_folders),
                 ),
                 selectedIndex = categoryPagerState.currentPage,
                 onSelectTab = { index ->
@@ -450,11 +489,12 @@ fun LibraryScreen(
                 val placeholder = when (categoryPagerState.currentPage) {
                     1 -> stringResource(R.string.library_search_artists_hint)
                     2 -> stringResource(R.string.library_search_albums_hint)
+                    3 -> stringResource(R.string.library_search_folders_hint)
                     else -> stringResource(R.string.library_search_songs_hint)
                 }
                 OutlinedTextField(
                     value = searchQuery,
-                    onValueChange = { searchQuery = it },
+                    onValueChange = updateSearchQuery,
                     singleLine = true,
                     placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = {
@@ -467,9 +507,9 @@ fun LibraryScreen(
                         IconButton(
                             onClick = {
                                 if (searchQuery.isNotEmpty()) {
-                                    searchQuery = ""
+                                    updateSearchQuery("")
                                 } else {
-                                    isSearchVisible = false
+                                    updateSearchVisible(false)
                                 }
                             },
                             modifier = Modifier.testTag("library_search_clear_button"),
@@ -631,12 +671,38 @@ fun LibraryScreen(
                         text = stringResource(R.string.library_empty_title),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
                     )
                     Text(
                         text = stringResource(R.string.library_empty_desc),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = onScanSystemMediaStore,
+                        enabled = !scanProgress.isScanning,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("library_empty_scan_mediastore_button"),
+                    ) {
+                        Icon(Icons.Rounded.LibraryMusic, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(stringResource(R.string.library_scan_mediastore), maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onImportAudio,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("library_empty_import_audio_button"),
+                    ) {
+                        Icon(Icons.Rounded.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(stringResource(R.string.action_import_audio), maxLines = 1)
+                    }
                 }
             }
         }
@@ -831,6 +897,13 @@ fun LibraryScreen(
                             onOpenArtist = openArtistDetail,
                         )
                     }
+                    3 -> {
+                        FoldersCategoryList(
+                            folders = filteredFolders,
+                            listState = foldersListState,
+                            onOpenFolder = openFolderDetail,
+                        )
+                    }
                 }
             }
         }
@@ -845,9 +918,13 @@ fun LibraryScreen(
             FloatingActionButton(
                 onClick = {
                     if (isSearchVisible && searchQuery.isNotEmpty()) {
-                        searchQuery = ""
+                        updateSearchQuery("")
                     }
-                    isSearchVisible = !isSearchVisible
+                    val nextVisible = !isSearchVisible
+                    updateSearchVisible(nextVisible)
+                    if (nextVisible) {
+                        searchFocusToken++
+                    }
                 },
                 shape = CircleShape,
                 containerColor = if (isSearchVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
@@ -898,6 +975,17 @@ fun LibraryScreen(
                                     }
                                 } else {
                                     onShowMessage(context.getString(R.string.library_current_album_not_in_search))
+                                }
+                            }
+                            3 -> {
+                                val folderPath = LibraryCatalog.resolveTrackFolderPath(currentTrack)
+                                val idx = filteredFolders.indexOfFirst { it.path.equals(folderPath, ignoreCase = true) }
+                                if (idx >= 0) {
+                                    scope.launch {
+                                        foldersListState.animateScrollToItem(idx)
+                                    }
+                                } else {
+                                    onShowMessage(context.getString(R.string.library_current_folder_not_in_search))
                                 }
                             }
                         }
@@ -973,6 +1061,138 @@ fun LibraryScreen(
             )
         }
     }
+        }
+
+        AnimatedContent(
+            targetState = overlayTarget,
+            transitionSpec = {
+                val initialDepth = initialState?.depth ?: 0
+                val targetDepth = targetState?.depth ?: 0
+                val forward = targetDepth >= initialDepth
+                if (forward) {
+                    (slideInHorizontally(
+                        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                    ) { it / 4 } + fadeIn(
+                        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                    )) togetherWith (slideOutHorizontally(
+                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                    ) { -it / 6 } + fadeOut(
+                        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                    ))
+                } else {
+                    (slideInHorizontally(
+                        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                    ) { -it / 6 } + fadeIn(
+                        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                    )) togetherWith (slideOutHorizontally(
+                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                    ) { it / 4 } + fadeOut(
+                        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+                    ))
+                }
+            },
+            label = "library_overlay_transition",
+            modifier = Modifier.fillMaxSize(),
+        ) { route ->
+            if (route != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent().changes.forEach { it.consume() }
+                                }
+                            }
+                        },
+                ) {
+                    when (route) {
+                        is LibraryScreenRoute.Trash -> {
+                            RemovedTracksScreen(
+                                removedTracks = removedTracks,
+                                onBack = { showTrashScreen = false },
+                                onRestoreTrack = onRestoreTrack,
+                                onRestoreAll = onRestoreAllRemoved,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        is LibraryScreenRoute.Detail -> {
+                            when (val detail = route.target) {
+                                is LibraryDetailTarget.Artist -> {
+                                    val artistGroup = remember(artists, detail.name) {
+                                        artists.firstOrNull { it.name == detail.name }
+                                            ?: artists.firstOrNull { it.name.equals(detail.name, ignoreCase = true) }
+                                    }
+                                    ArtistDetailScreen(
+                                        artistName = detail.name,
+                                        artist = artistGroup,
+                                        currentTrackId = currentTrackId,
+                                        isPlaying = isPlaying,
+                                        scrollToTopToken = scrollToTopToken,
+                                        onBack = { detailStack = detailStack.dropLast(1) },
+                                        onSelectTrack = onSelectTrack,
+                                        onOpenAlbum = openAlbumDetail,
+                                        styleConfig = styleConfig,
+                                        onPlayNext = onPlayNext,
+                                        onDeleteTrack = onDeleteTrack,
+                                        onShowMessage = onShowMessage,
+                                        initialScrollState = artistScrollSnapshots[detail.name] ?: ArtistDetailScrollState(),
+                                        onSaveScrollState = { snapshot ->
+                                            if (detailStack.any { it is LibraryDetailTarget.Artist && it.name == detail.name }) {
+                                                artistScrollSnapshots[detail.name] = snapshot
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                                is LibraryDetailTarget.Album -> {
+                                    val albumGroup = remember(albums, detail.name, detail.artistHint) {
+                                        LibraryCatalog.findAlbumInGroups(albums, detail.name, detail.artistHint)
+                                    }
+                                    AlbumDetailScreen(
+                                        albumName = detail.name,
+                                        album = albumGroup,
+                                        currentTrackId = currentTrackId,
+                                        isPlaying = isPlaying,
+                                        scrollToTopToken = scrollToTopToken,
+                                        onBack = { detailStack = detailStack.dropLast(1) },
+                                        onSelectTrack = onSelectTrack,
+                                        onPlayAlbum = onPlayAlbum,
+                                        onOpenArtist = openArtistDetail,
+                                        styleConfig = styleConfig,
+                                        onPlayNext = onPlayNext,
+                                        onDeleteTrack = onDeleteTrack,
+                                        onShowMessage = onShowMessage,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                                is LibraryDetailTarget.Folder -> {
+                                    val folderGroup = remember(folders, detail.path) {
+                                        LibraryCatalog.findFolderInGroups(folders, detail.path)
+                                    }
+                                    FolderDetailScreen(
+                                        folderPath = detail.path,
+                                        folder = folderGroup,
+                                        currentTrackId = currentTrackId,
+                                        isPlaying = isPlaying,
+                                        scrollToTopToken = scrollToTopToken,
+                                        onBack = { detailStack = detailStack.dropLast(1) },
+                                        onSelectTrack = onSelectTrack,
+                                        onPlayFolder = onPlayFolder,
+                                        onOpenArtist = openArtistDetail,
+                                        onOpenAlbum = openAlbumDetail,
+                                        styleConfig = styleConfig,
+                                        onPlayNext = onPlayNext,
+                                        onDeleteTrack = onDeleteTrack,
+                                        onShowMessage = onShowMessage,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
+                        }
+                        is LibraryScreenRoute.Home -> Unit
+                    }
+                }
             }
         }
     }

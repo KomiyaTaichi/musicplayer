@@ -40,6 +40,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Person
@@ -51,6 +53,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -75,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AlbumGroup
 import com.example.model.ArtistGroup
+import com.example.model.FolderGroup
 import com.example.model.LibraryCatalog
 import com.example.model.LyricStyleConfig
 import com.example.model.TrackItem
@@ -125,7 +129,7 @@ internal fun LibraryPillTabBar(
                     .clip(RoundedCornerShape(12.dp))
                     .background(bgColor)
                     .clickable { onSelectTab(index) }
-                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                    .padding(horizontal = 6.dp, vertical = 10.dp)
                     .testTag("${testTagPrefix}_tab_$index"),
                 contentAlignment = Alignment.Center,
             ) {
@@ -365,6 +369,116 @@ private fun AlbumCard(
 }
 
 @Composable
+internal fun FoldersCategoryList(
+    folders: List<FolderGroup>,
+    listState: LazyListState,
+    onOpenFolder: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (folders.isEmpty()) {
+        CategoryEmptyState(
+            icon = Icons.Rounded.FolderOpen,
+            message = stringResource(R.string.library_folders_empty),
+            modifier = modifier,
+        )
+        return
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("library_folders_list"),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 148.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(items = folders, key = { it.path }) { folder ->
+            val accent = folder.coverTrack?.let { Color(it.accentHex) } ?: MaterialTheme.colorScheme.primary
+            val displayTitle = if (folder.name == LibraryCatalog.UNKNOWN_FOLDER) {
+                stringResource(R.string.library_unknown_folder)
+            } else {
+                folder.name
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.68f))
+                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f), RoundedCornerShape(18.dp))
+                    .clickable { onOpenFolder(folder.path) }
+                    .padding(12.dp)
+                    .testTag("folder_row_${folder.path}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Folder,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = displayTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (folder.displayPath != folder.name && folder.path != LibraryCatalog.UNKNOWN_FOLDER) {
+                        Text(
+                            text = folder.displayPath,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = stringResource(
+                            R.string.library_folder_summary,
+                            folder.tracks.size,
+                            formatDuration(folder.totalDurationMs),
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+    }
+}
+
+internal data class ArtistDetailScrollState(
+    val page: Int = 0,
+    val songsIndex: Int = 0,
+    val songsOffset: Int = 0,
+    val albumsIndex: Int = 0,
+    val albumsOffset: Int = 0,
+)
+
+@Composable
 internal fun ArtistDetailScreen(
     artistName: String,
     artist: ArtistGroup?,
@@ -378,14 +492,35 @@ internal fun ArtistDetailScreen(
     onPlayNext: (TrackItem) -> Unit = {},
     onDeleteTrack: (String) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
+    initialScrollState: ArtistDetailScrollState = ArtistDetailScrollState(),
+    onSaveScrollState: (ArtistDetailScrollState) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
 
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val pagerState = rememberPagerState(initialPage = initialScrollState.page.coerceIn(0, 1), pageCount = { 2 })
     val scope = rememberCoroutineScope()
-    val songsListState = rememberLazyListState()
-    val albumsGridState = rememberLazyGridState()
+    val songsListState = rememberLazyListState(
+        initialFirstVisibleItemIndex = initialScrollState.songsIndex,
+        initialFirstVisibleItemScrollOffset = initialScrollState.songsOffset,
+    )
+    val albumsGridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = initialScrollState.albumsIndex,
+        initialFirstVisibleItemScrollOffset = initialScrollState.albumsOffset,
+    )
+    DisposableEffect(Unit) {
+        onDispose {
+            onSaveScrollState(
+                ArtistDetailScrollState(
+                    page = pagerState.currentPage,
+                    songsIndex = songsListState.firstVisibleItemIndex,
+                    songsOffset = songsListState.firstVisibleItemScrollOffset,
+                    albumsIndex = albumsGridState.firstVisibleItemIndex,
+                    albumsOffset = albumsGridState.firstVisibleItemScrollOffset,
+                )
+            )
+        }
+    }
     var handledScrollToTopToken by remember { mutableIntStateOf(scrollToTopToken) }
     var detailTrackForDialog by remember { mutableStateOf<TrackItem?>(null) }
 
@@ -764,6 +899,194 @@ internal fun AlbumDetailScreen(
                     subtitleText = if (showArtist) normalizedTrackArtist else null,
                     onSubtitleClick = null,
                     onArtistLinkClick = if (showArtist) onOpenArtist else null,
+                    onClick = { onSelectTrack(track) },
+                    styleConfig = styleConfig,
+                    onViewDetails = { detailTrackForDialog = track },
+                    onPlayNext = { onPlayNext(track) },
+                    onDeleteTrack = { onDeleteTrack(track.id) },
+                    onShowMessage = onShowMessage,
+                )
+            }
+        }
+    }
+
+    detailTrackForDialog?.let { target ->
+        TrackDetailsDialog(
+            track = target,
+            onDismiss = { detailTrackForDialog = null },
+            onCopied = onShowMessage,
+        )
+    }
+}
+
+@Composable
+internal fun FolderDetailScreen(
+    folderPath: String,
+    folder: FolderGroup?,
+    currentTrackId: String?,
+    isPlaying: Boolean,
+    scrollToTopToken: Int,
+    onBack: () -> Unit,
+    onSelectTrack: (TrackItem) -> Unit,
+    onPlayFolder: (FolderGroup) -> Unit = {},
+    onOpenArtist: (String) -> Unit,
+    onOpenAlbum: (String, String?) -> Unit,
+    styleConfig: LyricStyleConfig = LyricStyleConfig(),
+    onPlayNext: (TrackItem) -> Unit = {},
+    onDeleteTrack: (String) -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    BackHandler(onBack = onBack)
+
+    val listState = rememberLazyListState()
+    var handledScrollToTopToken by remember { mutableIntStateOf(scrollToTopToken) }
+    var detailTrackForDialog by remember { mutableStateOf<TrackItem?>(null) }
+
+    LaunchedEffect(scrollToTopToken) {
+        if (scrollToTopToken > handledScrollToTopToken) {
+            handledScrollToTopToken = scrollToTopToken
+            listState.animateScrollToItem(0)
+        }
+    }
+
+    val rawFolderTitle = folder?.name ?: LibraryCatalog.folderDisplayName(folderPath)
+    val folderTitle = if (rawFolderTitle == LibraryCatalog.UNKNOWN_FOLDER) {
+        stringResource(R.string.library_unknown_folder)
+    } else {
+        rawFolderTitle
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("folder_detail_screen"),
+    ) {
+        DetailTopBar(
+            title = folderTitle,
+            onBack = onBack,
+            backTag = "folder_detail_back_button",
+        )
+
+        if (folder == null) {
+            CategoryEmptyState(
+                icon = Icons.Rounded.FolderOpen,
+                message = stringResource(R.string.library_not_found_folder),
+            )
+            return@Column
+        }
+
+        val accent = folder.coverTrack?.let { Color(it.accentHex) } ?: MaterialTheme.colorScheme.primary
+        val playAllContentColor = if (accent.luminance() > 0.45f) Color(0xFF0B1215) else Color.White
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .testTag("folder_detail_tracks_list"),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(76.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(accent.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderOpen,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(38.dp),
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = folderTitle,
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (folder.path != LibraryCatalog.UNKNOWN_FOLDER) {
+                                Text(
+                                    text = folder.displayPath,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = stringResource(
+                                    R.string.library_folder_summary,
+                                    folder.tracks.size,
+                                    formatDuration(folder.totalDurationMs),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = { onPlayFolder(folder) },
+                        enabled = folder.tracks.isNotEmpty(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accent,
+                            contentColor = playAllContentColor,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("folder_play_all_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.library_album_play_all),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            itemsIndexed(items = folder.tracks, key = { _, track -> track.id }) { _, track ->
+                val normalizedArtist = LibraryCatalog.normalizeArtistName(track.artist)
+                val normalizedAlbum = LibraryCatalog.normalizeAlbumName(track.album)
+                DetailTrackRow(
+                    track = track,
+                    indexNumber = null,
+                    isSelected = track.id == currentTrackId,
+                    isPlaying = isPlaying,
+                    subtitleText = "$normalizedArtist · $normalizedAlbum",
+                    onSubtitleClick = {
+                        onOpenAlbum(normalizedAlbum, LibraryCatalog.resolveTrackAlbumArtist(track))
+                    },
+                    onArtistLinkClick = null,
                     onClick = { onSelectTrack(track) },
                     styleConfig = styleConfig,
                     onViewDetails = { detailTrackForDialog = track },
