@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  MAX_PREVIEW_APKS: 5
+  MAX_PREVIEW_GROUPS: 5
 
 jobs:
   build:
@@ -94,34 +94,69 @@ jobs:
       - name: 賦予 gradlew 執行權限
         run: chmod +x gradlew
 
-      - name: 構建 Release APK
-        run: ./gradlew :app:assembleRelease --stacktrace
+      - name: 構建全架構與分架構 Release APK
+        run: ./gradlew :app:assembleRelease -PenableAbiSplits=true --stacktrace
 
-      - name: 上傳 Release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-release
-          path: app/build/outputs/apk/release/app-release.apk
-
-      - name: 準備預覽版資訊、命名 APK 並更新標籤
+      - name: 準備預覽版資訊、命名 5 個 APK 並更新標籤
         shell: bash
         run: |
+          set -euo pipefail
           BUILD_DATE="$(TZ=Asia/Taipei date +%Y%m%d)"
-          BUILD_STAMP="$(TZ=Asia/Taipei date +%Y%m%d-%H%M%S)"
+          BUILD_CLOCK="$(TZ=Asia/Taipei date +%H%M%S)"
           BUILD_TIME="$(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M:%S UTC+8')"
           SHORT_SHA="$(git rev-parse --short HEAD)"
-          APK_NAME="app-release-${BUILD_STAMP}-${GITHUB_RUN_NUMBER}.apk"
-          cp app/build/outputs/apk/release/app-release.apk "${APK_NAME}"
-          echo "BUILD_VERSION=v1.1.${BUILD_DATE}" >> "$GITHUB_ENV"
-          echo "BUILD_TIME=${BUILD_TIME}" >> "$GITHUB_ENV"
-          echo "SHORT_SHA=${SHORT_SHA}" >> "$GITHUB_ENV"
-          echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
+          GROUP_ID="${GITHUB_RUN_NUMBER}.${BUILD_DATE}.${BUILD_CLOCK}"
+          APK_DIR="app/build/outputs/apk/release"
+
+          rm -rf release_apks
+          mkdir -p release_apks
+
+          declare -A APK_MAP=(
+            ["universal"]="app-universal-release.apk"
+            ["arm64-v8a"]="app-arm64-v8a-release.apk"
+            ["armeabi-v7a"]="app-armeabi-v7a-release.apk"
+            ["x86"]="app-x86-release.apk"
+            ["x86_64"]="app-x86_64-release.apk"
+          )
+
+          for abi in universal arm64-v8a armeabi-v7a x86 x86_64; do
+            src="${APK_DIR}/${APK_MAP[$abi]}"
+            if [ ! -s "$src" ]; then
+              echo "::error::找不到預期的構建產物：$src"
+              ls -la "$APK_DIR" || true
+              exit 1
+            fi
+            if [ "$abi" = "universal" ]; then
+              dst="release_apks/${GROUP_ID}.apk"
+            else
+              dst="release_apks/${GROUP_ID}.${abi}.apk"
+            fi
+            cp "$src" "$dst"
+          done
+
+          ls -lh release_apks/
+
+          {
+            echo "BUILD_VERSION=v1.1.${BUILD_DATE}"
+            echo "BUILD_DATE=${BUILD_DATE}"
+            echo "BUILD_CLOCK=${BUILD_CLOCK}"
+            echo "BUILD_TIME=${BUILD_TIME}"
+            echo "SHORT_SHA=${SHORT_SHA}"
+            echo "GROUP_ID=${GROUP_ID}"
+          } >> "$GITHUB_ENV"
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -f preview HEAD
           git push -f origin preview
 
-      - name: 重新發布滾動預覽版 Release（置頂並保留最新 ${{ env.MAX_PREVIEW_APKS }} 個 APK）
+      - name: 上傳 Release APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apks
+          path: release_apks/*.apk
+
+      - name: 重新發布滾動預覽版 Release（置頂並保留最新 ${{ env.MAX_PREVIEW_GROUPS }} 組構建）
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -147,106 +182,189 @@ jobs:
           import os
           import re
 
-          max_keep = int(os.environ.get("MAX_PREVIEW_APKS", "5"))
-          apk_name = os.environ["APK_NAME"]
+          max_groups = int(os.environ.get("MAX_PREVIEW_GROUPS", "5"))
           repo = os.environ.get("GITHUB_REPOSITORY", "")
           build_version = os.environ["BUILD_VERSION"]
+          build_date = os.environ["BUILD_DATE"]
+          build_clock = os.environ["BUILD_CLOCK"]
+          build_time = os.environ["BUILD_TIME"]
           run_number = os.environ["GITHUB_RUN_NUMBER"]
           short_sha = os.environ["SHORT_SHA"]
-          build_time = os.environ["BUILD_TIME"]
+          current_group_id = os.environ["GROUP_ID"]
+
+          ARCH_ORDER = ["universal", "arm64-v8a", "armeabi-v7a", "x86", "x86_64"]
+          ARCH_LABELS = {
+              "universal": "全架構",
+              "arm64-v8a": "arm64-v8a",
+              "armeabi-v7a": "armeabi-v7a",
+              "x86": "x86",
+              "x86_64": "x86_64",
+          }
+
+          def arch_rank(arch):
+              return ARCH_ORDER.index(arch) if arch in ARCH_ORDER else len(ARCH_ORDER)
+
+          def download_url(name):
+              if repo:
+                  return f"https://github.com/{repo}/releases/download/preview/{name}"
+              return ""
+
+          def format_link(name, label):
+              url = download_url(name)
+              if url:
+                  return f"[{label}]({url})"
+              return f"`{label}`"
 
           with open("preview_release.json", "r", encoding="utf-8") as f:
               data = json.load(f)
 
           old_body = data.get("body") or ""
           assets = data.get("assets") or []
-          # Matches clean "app-release-YYYYMMDD-HHMMSS[-<run_number>].apk" and strips any legacy "01-" prefix
-          apk_pattern = re.compile(r"^(?:\d+-)?(app-release-(\d{8}-\d{6})(?:-(\d+))?\.apk)$")
-          # Matches both plain `filename` and markdown link [`filename`](url) table cells
-          row_pattern = re.compile(
-              r"^\|\s*\[?`?((?:\d+-)?(app-release-\d{8}-\d{6}(?:-\d+)?\.apk))`?(?:\]\([^)]*\))?\s*\|(.*)\|$"
+
+          # New format: <run>.<YYYYMMDD>.<HHMMSS>[.<abi>].apk
+          new_apk_re = re.compile(
+              r"^(\d+)\.(\d{8})\.(\d{6})(?:\.(arm64-v8a|armeabi-v7a|x86_64|x86))?\.apk$"
+          )
+          # Legacy format: [01-]app-release-YYYYMMDD-HHMMSS[-<run>].apk
+          legacy_apk_re = re.compile(
+              r"^(?:\d+-)?(app-release-(\d{8})-(\d{6})(?:-(\d+))?\.apk)$"
           )
 
-          def sort_key(stamp, run_str):
-              return (stamp, int(run_str) if run_str else 0)
+          # Parse existing table metadata keyed by group_id (or legacy clean filename)
+          meta_by_key = {}
+          new_row_re = re.compile(
+              r"^\|\s*`(\d+\.\d{8}\.\d{6})`\s*\|\s*([^|]+)\|\s*([^|]+)\|\s*([^|]+)\|\s*([^|]+)\|"
+          )
+          legacy_row_re = re.compile(
+              r"^\|\s*\[?`?((?:\d+-)?(app-release-\d{8}-\d{6}(?:-\d+)?\.apk))`?(?:\]\([^)]*\))?\s*\|\s*([^|]+)\|\s*([^|]+)\|\s*([^|]+)\|\s*([^|]+)\|"
+          )
+          for line in old_body.splitlines():
+              s = line.strip()
+              m = new_row_re.match(s)
+              if m:
+                  gid = m.group(1)
+                  meta_by_key[gid] = (
+                      m.group(2).strip(),
+                      m.group(3).strip(),
+                      m.group(4).strip(),
+                      m.group(5).strip(),
+                  )
+                  continue
+              lm = legacy_row_re.match(s)
+              if lm:
+                  clean_name = lm.group(2)
+                  meta_by_key[clean_name] = (
+                      lm.group(3).strip(),
+                      lm.group(4).strip(),
+                      lm.group(5).strip(),
+                      lm.group(6).strip(),
+                  )
 
-          def format_name_cell(name):
-              if repo:
-                  return f"[`{name}`](https://github.com/{repo}/releases/download/preview/{name})"
-              return f"`{name}`"
-
-          # Deduplicate existing APK assets by clean canonical filename (excluding current build)
-          existing_by_base = {}
+          # Collect prior build groups from existing release assets
+          prior_groups = {}
           for asset in assets:
               raw_name = asset.get("name", "")
-              m = apk_pattern.match(raw_name)
+              m = new_apk_re.match(raw_name)
               if m:
-                  clean_name, stamp, old_run = m.group(1), m.group(2), m.group(3)
-                  if clean_name != apk_name and clean_name not in existing_by_base:
-                      existing_by_base[clean_name] = {
-                          "old_name": raw_name,
-                          "clean_name": clean_name,
-                          "stamp": stamp,
-                          "run_str": old_run or "",
-                          "asset": asset,
-                      }
+                  old_run, old_date, old_clock, abi_opt = m.groups()
+                  gid = f"{old_run}.{old_date}.{old_clock}"
+                  if gid == current_group_id:
+                      continue
+                  arch = abi_opt or "universal"
+                  group = prior_groups.setdefault(gid, {
+                      "group_id": gid,
+                      "is_current": False,
+                      "is_legacy": False,
+                      "sort_key": (old_date, old_clock, int(old_run)),
+                      "run_str": old_run,
+                      "assets": {},
+                      "created_at": asset.get("createdAt", ""),
+                  })
+                  if arch not in group["assets"]:
+                      group["assets"][arch] = (raw_name, raw_name)
+                  continue
 
-          keep_old = sorted(
-              existing_by_base.values(),
-              key=lambda item: sort_key(item["stamp"], item["run_str"]),
+              lm = legacy_apk_re.match(raw_name)
+              if lm:
+                  clean_name, old_date, old_clock, old_run = lm.groups()
+                  if clean_name in prior_groups:
+                      continue
+                  prior_groups[clean_name] = {
+                      "group_id": clean_name,
+                      "is_current": False,
+                      "is_legacy": True,
+                      "sort_key": (old_date, old_clock, int(old_run) if old_run else 0),
+                      "run_str": old_run or "",
+                      "assets": {"universal": (raw_name, clean_name)},
+                      "created_at": asset.get("createdAt", ""),
+                  }
+
+          keep_old_groups = sorted(
+              prior_groups.values(),
+              key=lambda g: g["sort_key"],
               reverse=True,
-          )[:max(0, max_keep - 1)]
+          )[:max(0, max_groups - 1)]
 
-          # Parse existing table row columns keyed by clean filename so prior build metadata is preserved
-          row_cols_by_base = {}
-          for line in old_body.splitlines():
-              m = row_pattern.match(line.strip())
-              if m:
-                  clean_name = m.group(2)
-                  rest_cols = m.group(3).strip()
-                  row_cols_by_base[clean_name] = rest_cols
+          current_assets = {}
+          for arch in ARCH_ORDER:
+              fname = f"{current_group_id}.apk" if arch == "universal" else f"{current_group_id}.{arch}.apk"
+              current_assets[arch] = (fname, fname)
 
-          current_m = apk_pattern.match(apk_name)
-          combined = [{
+          current_group = {
+              "group_id": current_group_id,
               "is_current": True,
-              "old_name": apk_name,
-              "clean_name": apk_name,
-              "stamp": current_m.group(2),
+              "is_legacy": False,
+              "sort_key": (build_date, build_clock, int(run_number)),
               "run_str": run_number,
-              "asset": {"name": apk_name, "createdAt": ""},
-          }] + [dict(item, is_current=False) for item in keep_old]
-          combined.sort(key=lambda item: sort_key(item["stamp"], item["run_str"]), reverse=True)
+              "assets": current_assets,
+              "created_at": "",
+          }
+
+          combined = [current_group] + keep_old_groups
+          combined.sort(key=lambda g: g["sort_key"], reverse=True)
 
           tz_taipei = datetime.timezone(datetime.timedelta(hours=8))
           final_rows = []
           keep_mappings = []
           upload_order = []
 
-          for item in combined:
-              clean_name = item["clean_name"]
-              name_cell = format_name_cell(clean_name)
-              if item["is_current"]:
-                  upload_order.append(clean_name)
-                  final_rows.append(
-                      f"| {name_cell} | `{build_version}` | `#{run_number}` | `{short_sha}` | `{build_time}` |"
-                  )
-              else:
-                  keep_mappings.append((item["old_name"], clean_name))
-                  upload_order.append(f"prev_apks/{clean_name}")
-                  if clean_name in row_cols_by_base:
-                      final_rows.append(f"| {name_cell} | {row_cols_by_base[clean_name]} |")
+          for group in combined:
+              gid = group["group_id"]
+              sorted_arches = sorted(group["assets"].keys(), key=arch_rank)
+              links = []
+              for arch in sorted_arches:
+                  old_name, clean_name = group["assets"][arch]
+                  label = ARCH_LABELS.get(arch, arch)
+                  links.append(format_link(clean_name, label))
+                  if group["is_current"]:
+                      upload_order.append(f"release_apks/{clean_name}")
                   else:
-                      created_raw = item["asset"].get("createdAt", "")
-                      run_cell = f"`#{item['run_str']}`" if item["run_str"] else "-"
-                      try:
-                          dt = datetime.datetime.fromisoformat(created_raw.replace("Z", "+00:00")).astimezone(tz_taipei)
-                          fallback_time = dt.strftime("%Y-%m-%d %H:%M:%S UTC+8")
-                          fallback_date = dt.strftime("%Y%m%d")
-                          fallback_ver = f"`v1.1.{fallback_date}`"
-                      except ValueError:
-                          fallback_time = created_raw or "-"
-                          fallback_ver = "-"
-                      final_rows.append(f"| {name_cell} | {fallback_ver} | {run_cell} | - | `{fallback_time}` |")
+                      keep_mappings.append((old_name, clean_name))
+                      upload_order.append(f"prev_apks/{clean_name}")
+
+              if group["is_current"]:
+                  ver_cell = f"`{build_version}`"
+                  run_cell = f"`#{run_number}`"
+                  sha_cell = f"`{short_sha}`"
+                  time_cell = f"`{build_time}`"
+              elif gid in meta_by_key:
+                  ver_cell, run_cell, sha_cell, time_cell = meta_by_key[gid]
+              else:
+                  run_cell = f"`#{group['run_str']}`" if group["run_str"] else "-"
+                  sha_cell = "-"
+                  created_raw = group.get("created_at", "")
+                  try:
+                      dt = datetime.datetime.fromisoformat(created_raw.replace("Z", "+00:00")).astimezone(tz_taipei)
+                      time_cell = f"`{dt.strftime('%Y-%m-%d %H:%M:%S UTC+8')}`"
+                      ver_cell = f"`v1.1.{dt.strftime('%Y%m%d')}`"
+                  except ValueError:
+                      time_cell = f"`{created_raw}`" if created_raw else "-"
+                      ver_cell = "-"
+
+              links_cell = " · ".join(links)
+              final_rows.append(
+                  f"| `{gid}` | {ver_cell} | {run_cell} | {sha_cell} | {time_cell} | {links_cell} |"
+              )
 
           with open("keep_map.tsv", "w", encoding="utf-8") as f:
               for old_name, clean_name in keep_mappings:
@@ -257,12 +375,14 @@ jobs:
                   f.write(f"{path}\n")
 
           lines = [
-              f"此版本為每次推送至 `main`/`master` 後自動構建的**預覽版**，保留最新 `{max_keep}` 個帶構建時間戳記與構建次數的 APK（不影響 APK 內部版本號）。",
+              f"此版本為每次推送至 `main`/`master` 後自動構建的**預覽版**，保留最新 `{max_groups}` 組構建（每組含全架構、`arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64` 共 5 個 APK；檔名不影響 APK 內部版本名稱與版本號）。",
               "",
-              "### 已保留的構建版本（新 → 舊，點擊檔名直接下載）",
+              "命名格式：`構建次數.8位構建日期.6位構建時間.架構.apk`（全架構包隱去末尾「`.架構`」）。",
               "",
-              "| 檔名 | 版本號 | 構建編號 | 提交版本 | 構建時間 |",
-              "| --- | --- | --- | --- | --- |",
+              "### 已保留的構建版本（新 → 舊，點擊標籤直接下載）",
+              "",
+              "| 構建識別 | 版本號 | 構建編號 | 提交版本 | 構建時間 | 下載連結 |",
+              "| --- | --- | --- | --- | --- | --- |",
               *final_rows,
           ]
           with open("preview_notes.md", "w", encoding="utf-8") as f:
@@ -294,7 +414,7 @@ jobs:
             --title "預覽版 Preview (${BUILD_VERSION} #${GITHUB_RUN_NUMBER})" \
             --notes-file preview_notes.md
 
-          # Upload strictly sequentially (newest -> oldest) to avoid parallel upload ordering races
+          # Upload strictly sequentially (newest group -> oldest group; universal -> arm64-v8a -> armeabi-v7a -> x86 -> x86_64)
           FIRST_UPLOAD="true"
           while IFS= read -r asset_path; do
             [ -z "$asset_path" ] && continue
@@ -307,4 +427,4 @@ jobs:
             gh release upload preview "$asset_path" --clobber
           done < upload_order.txt
 
-          rm -rf prev_apks_raw prev_apks preview_release.json preview_err.txt preview_notes.md keep_map.tsv upload_order.txt
+          rm -rf release_apks prev_apks_raw prev_apks preview_release.json preview_err.txt preview_notes.md keep_map.tsv upload_order.txt

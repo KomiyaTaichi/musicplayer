@@ -91,6 +91,27 @@ android {
   androidResources {
     localeFilters += listOf("en", "zh-rCN", "zh-rTW", "b+zh+Hans", "b+zh+Hant", "zh")
   }
+  val hasReleaseApkTask = gradle.startParameter.taskNames.any {
+    it.contains("assembleRelease", ignoreCase = true) ||
+      it.contains("packageRelease", ignoreCase = true)
+  }
+  val hasBundleTask = gradle.startParameter.taskNames.any {
+    it.contains("bundle", ignoreCase = true)
+  }
+  val enableAbiSplits = providers.gradleProperty("enableAbiSplits")
+    .map { it.equals("true", ignoreCase = true) }
+    .orElse(hasReleaseApkTask && !hasBundleTask)
+    .get()
+
+  splits {
+    abi {
+      isEnable = enableAbiSplits
+      reset()
+      include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+      isUniversalApk = true
+    }
+  }
+
   packaging {
     resources {
       excludes += listOf(
