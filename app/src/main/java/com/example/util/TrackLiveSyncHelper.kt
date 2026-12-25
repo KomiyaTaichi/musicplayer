@@ -730,8 +730,10 @@ object TrackLiveSyncHelper {
             ?: TrackDeduplicator.canonicalPathOf(track)
     }
 
+    private val multiWhitespaceRegex = Regex("\\s+")
+
     private fun normalizeTag(raw: String?): String {
-        return raw?.trim()?.lowercase()?.replace(Regex("\\s+"), " ").orEmpty()
+        return raw?.trim()?.lowercase()?.replace(multiWhitespaceRegex, " ").orEmpty()
     }
 
     private fun pickPreferredTag(

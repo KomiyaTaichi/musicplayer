@@ -31,6 +31,8 @@ object LyricFormatParser {
     }
 
     private val ttmlRootTagRegex = Regex("""<(?:[a-zA-Z0-9_-]+:)?tt(?:\s|>|/)""", RegexOption.IGNORE_CASE)
+    internal val ENHANCED_LRC_WORD_REGEX = Regex("""<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>""")
+    internal val DUAL_TIMESTAMP_LRC_REGEX = Regex("""\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?][^\]\r\n]+\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?]""")
 
     fun isTtmlContent(rawContent: String?): Boolean {
         val trimmed = rawContent?.removePrefix("\uFEFF")?.trim().orEmpty()
@@ -52,8 +54,8 @@ object LyricFormatParser {
         val trimmed = rawContent.removePrefix("\uFEFF").trim()
         return when {
             isTtmlContent(trimmed) -> "TTML"
-            Regex("""<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>""").containsMatchIn(trimmed) -> "增強型逐字 LRC"
-            Regex("""\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?][^\]\r\n]+\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?]""").containsMatchIn(trimmed) -> "逐字 LRC"
+            ENHANCED_LRC_WORD_REGEX.containsMatchIn(trimmed) -> "增強型逐字 LRC"
+            DUAL_TIMESTAMP_LRC_REGEX.containsMatchIn(trimmed) -> "逐字 LRC"
             LrcParser.looksLikeLrc(trimmed) -> "逐行 LRC"
             trimmed.isNotEmpty() -> "純文字歌詞"
             else -> "無歌詞"
@@ -71,8 +73,8 @@ object LyricFormatParser {
         if (trimmed.isEmpty()) return "無歌詞"
         val base = when {
             isTtmlContent(trimmed) -> "TTML"
-            Regex("""<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>""").containsMatchIn(trimmed) -> "LRC逐字"
-            Regex("""\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?][^\]\r\n]+\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?]""").containsMatchIn(trimmed) -> "LRC逐字"
+            ENHANCED_LRC_WORD_REGEX.containsMatchIn(trimmed) -> "LRC逐字"
+            DUAL_TIMESTAMP_LRC_REGEX.containsMatchIn(trimmed) -> "LRC逐字"
             LrcParser.looksLikeLrc(trimmed) -> "LRC逐行"
             else -> "純文字"
         }

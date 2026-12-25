@@ -31,6 +31,19 @@ internal const val MV_PI = PI.toFloat()
 private const val MV_BG_CYCLE_NANOS = 24_000_000_000.0
 internal const val MV_COVER_MOTION_CYCLE_NANOS = 96_000_000_000.0
 
+private val mvScratchPathLocal = object : ThreadLocal<Path>() {
+    override fun initialValue(): Path = Path()
+}
+private val mvScratchCrestPathLocal = object : ThreadLocal<Path>() {
+    override fun initialValue(): Path = Path()
+}
+
+internal fun resetMvScratchPath(): Path =
+    (mvScratchPathLocal.get() ?: Path().also { mvScratchPathLocal.set(it) }).apply { reset() }
+
+internal fun resetMvScratchCrestPath(): Path =
+    (mvScratchCrestPathLocal.get() ?: Path().also { mvScratchCrestPathLocal.set(it) }).apply { reset() }
+
 internal data class CoverViewportTransform(
     val baseWidthPx: Float,
     val baseHeightPx: Float,
@@ -322,7 +335,7 @@ internal fun DrawScope.drawBeam(
     color: Color,
     blendMode: BlendMode = BlendMode.SrcOver,
 ) {
-    val path = Path().apply {
+    val path = resetMvScratchPath().apply {
         moveTo(origin.x - halfSpread * 0.08f, origin.y)
         lineTo(origin.x + halfSpread * 0.08f, origin.y)
         lineTo(tipCenter.x + halfSpread, tipCenter.y)
@@ -562,8 +575,8 @@ private fun DrawScope.drawAuroraRibbons(
     // 4 vivid layered flowing silk aurora waves (exact integer harmonics!)
     val colors = arrayOf(auroraA, auroraB, auroraC, lerp(auroraA, auroraB, 0.5f))
     repeat(4) { layer ->
-        val path = Path()
-        val crestPath = Path()
+        val path = resetMvScratchPath()
+        val crestPath = resetMvScratchCrestPath()
         val yBase = h * (0.34f + layer * 0.14f)
         val amp = h * (0.075f + layer * 0.018f)
         val freq = 2 + layer
@@ -926,7 +939,7 @@ private fun DrawScope.drawCyberWaves(
 
     // 5 luminous harmonic sine ribbons across mid-lower stage (exact integer harmonics!)
     repeat(5) { layer ->
-        val path = Path()
+        val path = resetMvScratchPath()
         val yMid = h * (0.48f + layer * 0.085f)
         val amp = h * (0.036f + layer * 0.011f)
         val steps = 60
@@ -1228,7 +1241,7 @@ private fun DrawScope.drawLiquidSilk(
 
     // Dual-stroke iridescent silk contour waves (exact integer harmonics!)
     repeat(4) { layer ->
-        val path = Path()
+        val path = resetMvScratchPath()
         val steps = 54
         val baseY = h * (0.22f + layer * 0.20f)
         val freq = 1f + layer * 0.5f
@@ -1297,7 +1310,7 @@ private fun DrawScope.drawKaleidoscope(
             val left = Offset(center.x + cos(angle - halfAngle) * midR, center.y + sin(angle - halfAngle) * midR)
             val right = Offset(center.x + cos(angle + halfAngle) * midR, center.y + sin(angle + halfAngle) * midR)
             val base = Offset(center.x + cos(angle) * rInner, center.y + sin(angle) * rInner)
-            val diamond = Path().apply {
+            val diamond = resetMvScratchPath().apply {
                 moveTo(base.x, base.y)
                 lineTo(left.x, left.y)
                 lineTo(tip.x, tip.y)

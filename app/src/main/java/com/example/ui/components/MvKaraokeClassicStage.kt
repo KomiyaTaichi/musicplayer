@@ -373,6 +373,7 @@ private val KTV_TIEIN_DISPLAY_REGEX = Regex(
 private val KTV_CREDIT_AT_AFFILIATION_REGEX = Regex(
     "(?<=[^\\s:/／、,，&＆+＋・(（])\\s*@(?!\\S*\\.[A-Za-z]{2,}\\b)[^\\s/／、,，&＆+＋・(（)）]+",
 )
+private val KTV_MULTI_WHITESPACE_REGEX = Regex("\\s{2,}")
 
 /**
  * Strips redundant `@studio` / `@company` affiliation tags from KTV credit values
@@ -386,7 +387,7 @@ internal fun sanitizeKaraokeCreditText(raw: String): String {
     val value = trimmed.substring(colonIdx + 1)
     val leadWs = if (trimmed[colonIdx] == ':' && value.firstOrNull()?.isWhitespace() == true) " " else ""
     val cleanedValue = KTV_CREDIT_AT_AFFILIATION_REGEX.replace(value, "")
-        .replace(Regex("\\s{2,}"), " ")
+        .replace(KTV_MULTI_WHITESPACE_REGEX, " ")
         .trim()
     if (cleanedValue.isEmpty()) return trimmed
     return "$prefix$leadWs$cleanedValue"

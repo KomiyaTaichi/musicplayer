@@ -311,8 +311,10 @@ object TrackActionHelper {
         else -> "jpg"
     }
 
+    private val invalidFileNameCharsRegex = Regex("""[\\/:*?"<>|]+""")
+
     private fun sanitizeFileName(name: String): String =
-        name.replace(Regex("""[\\/:*?"<>|]+"""), "_")
+        name.replace(invalidFileNameCharsRegex, "_")
             .trim()
             .take(64)
             .ifEmpty { "cover" }

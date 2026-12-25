@@ -30,7 +30,7 @@
     <string name="cd_edit_ttml">編輯或預覽歌詞原始碼</string>
     <string name="mode_single_loop">單曲循環</string>
     <string name="mode_sequential">順序播放</string>
-    <string name="mode_list_loop">列表循環</string>
+    <string name="mode_list_loop">清單循環</string>
     <string name="mode_smart_shuffle">隨機播放</string>
     <string name="mode_true_random">真·隨機播放</string>
     <string name="sort_label">排序</string>
@@ -128,7 +128,7 @@
     <string name="monet_source_cover">專輯封面</string>
     <string name="settings_orientation_title">螢幕方向</string>
     <string name="orientation_system">跟隨系統</string>
-    <string name="orientation_full_sensor">跟隨重力傳感器（四向）</string>
+    <string name="orientation_full_sensor">跟隨重力感測器（四向）</string>
     <string name="orientation_landscape">橫向螢幕（僅橫向重力翻轉）</string>
     <string name="orientation_portrait">縱向螢幕</string>
     <string name="settings_startup_screen_title">啟動預設介面</string>
@@ -296,8 +296,8 @@
     <string name="common_copy_label">複製%1$s</string>
     <string name="style_sheet_title">歌詞樣式設定</string>
     <string name="style_sheet_hint">點擊任何數值即可手動輸入，確認後立即生效</string>
-    <string name="style_reset">重置</string>
-    <string name="style_reset_mini">重置迷你</string>
+    <string name="style_reset">重設</string>
+    <string name="style_reset_mini">重設迷你</string>
     <string name="style_tab_full">歌詞頁</string>
     <string name="style_tab_mini">迷你歌詞</string>
     <string name="style_pos_hint_full">控制當前行在歌詞頁的高度位置</string>
@@ -358,9 +358,9 @@
     <string name="lyricon_folder_add">新增資料夾</string>
     <string name="lyricon_folder_rescan">重新掃描</string>
     <string name="lyricon_preview_header">狀態列輸出即時模擬預覽</string>
-    <string name="lyricon_push_paused">已暫停推送 · #%1$d</string>
+    <string name="lyricon_push_paused">已暫停推播 · #%1$d</string>
     <string name="lyricon_push_count">推播 #%1$d</string>
-    <string name="lyricon_preview_paused_text">播放已暫停，已停止推送詞幕歌詞</string>
+    <string name="lyricon_preview_paused_text">播放已暫停，已停止推播詞幕歌詞</string>
     <string name="lyricon_preview_waiting">等待播放歌詞中…</string>
     <string name="lyricon_preview_translation_prefix">翻譯軌：%1$s</string>
     <string name="lyricon_send_test">發送測試歌詞至詞幕</string>
@@ -368,7 +368,7 @@
     <string name="lyricon_enable_sync_desc">自動透過 LyriconProvider 註冊並同步播放狀態</string>
     <string name="lyricon_push_ruby">主歌詞附帶注音</string>
     <string name="lyricon_push_ruby_desc">直接將注音套用至詞幕主歌詞中（整行與逐字皆同步顯示）</string>
-    <string name="lyricon_push_translation">推送翻譯軌道</string>
+    <string name="lyricon_push_translation">推播翻譯軌道</string>
     <string name="lyricon_push_translation_desc">同步 TTML x-translation 至詞幕雙行顯示</string>
     <string name="lyricon_syllable">逐字時間軸 (Syllable)</string>
     <string name="lyricon_syllable_desc">將 TTML span 時間軸映射為 LyricWord 卡拉 OK 掃光</string>
@@ -428,10 +428,10 @@
     <string name="quality_cd_static">音質 %1$s</string>
     <string name="quality_detail_title">音質詳細資訊</string>
     <string name="quality_format_codec">格式 / 編碼</string>
-    <string name="quality_sample_rate">採樣率</string>
-    <string name="quality_bitrate">比特率</string>
+    <string name="quality_sample_rate">取樣率</string>
+    <string name="quality_bitrate">位元率</string>
     <string name="quality_bit_depth">位元深度</string>
-    <string name="quality_channels">通道數</string>
+    <string name="quality_channels">聲道數</string>
     <string name="quality_replay_gain">回放增益</string>
     <string name="quality_replay_gain_peak">回放增益峰值</string>
     <string name="quality_duration_size">時長 / 檔案大小</string>

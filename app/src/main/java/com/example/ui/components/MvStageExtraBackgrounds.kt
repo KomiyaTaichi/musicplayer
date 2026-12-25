@@ -4,7 +4,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -177,7 +176,7 @@ internal fun DrawScope.drawCyberTunnel(
             vy + (cy - vy) * depth,
         )
         val rotAngle = p + (1f - t) * 0.3f * sin(p)
-        val path = Path()
+        val path = resetMvScratchPath()
         for (v in 0 until sides) {
             val theta = rotAngle + v * (MV_TWO_PI / sides)
             val px = ringCenter.x + cos(theta) * radius
@@ -378,7 +377,7 @@ internal fun DrawScope.drawSakuraPetals(
 
         rotate(degrees = angleDeg, pivot = Offset(px, py)) {
             val wPetal = sz * flutterScale
-            val path = Path().apply {
+            val path = resetMvScratchPath().apply {
                 moveTo(px, py + sz * 0.55f)
                 cubicTo(px - wPetal * 1.05f, py + sz * 0.12f, px - wPetal * 0.82f, py - sz * 0.65f, px - wPetal * 0.14f, py - sz * 0.48f)
                 lineTo(px, py - sz * 0.28f)
@@ -449,7 +448,7 @@ internal fun DrawScope.drawAudioMandala(
         val tip = Offset(center.x + cos(a) * tipR, center.y + sin(a) * tipR)
         val ctrl1 = Offset(center.x + cos(a - sideSpan) * (lotusBase + minDim * 0.07f), center.y + sin(a - sideSpan) * (lotusBase + minDim * 0.07f))
         val ctrl2 = Offset(center.x + cos(a + sideSpan) * (lotusBase + minDim * 0.07f), center.y + sin(a + sideSpan) * (lotusBase + minDim * 0.07f))
-        val petal = Path().apply {
+        val petal = resetMvScratchPath().apply {
             moveTo(base.x, base.y)
             quadraticTo(ctrl1.x, ctrl1.y, tip.x, tip.y)
             quadraticTo(ctrl2.x, ctrl2.y, base.x, base.y)
@@ -546,7 +545,7 @@ internal fun DrawScope.drawPlasmaStorm(
     // 5 high-energy plasma ribbons weaving across the stage (exact integer harmonics!)
     val colors = arrayOf(electricCyan, electricViolet, electricPink, electricCyan, electricViolet)
     repeat(5) { arc ->
-        val path = Path()
+        val path = resetMvScratchPath()
         val steps = 40
         val yBase = h * (0.20f + arc * 0.15f)
         val arcAmp = h * (0.08f + (arc % 2) * 0.04f)

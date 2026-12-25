@@ -335,6 +335,8 @@ object TtmlParser {
 
     private val AGENT_TOKEN_SPLIT_REGEX = Regex("""[\s,;/+&]+""")
     private val GENERIC_AGENT_ID_REGEX = Regex("""(?i)^v\d+$""")
+    private val LINE_BREAK_REGEX = Regex("[\\r\\n\\t]+")
+    private val MULTI_SPACE_REGEX = Regex(" {2,}")
 
     private val CHORUS_AGENT_NAME_REGEX = Regex(
         """(?i)(\b(chorus|unison|ensemble|all|both|together|group)\b|合唱|全員|全員合唱|齐唱|合聲)""",
@@ -448,8 +450,8 @@ object TtmlParser {
                 }
             }
         }
-        return mainBuf.toString().replace(Regex("[\\r\\n\\t]+"), "").trim() to
-            bgBuf.toString().replace(Regex("[\\r\\n\\t]+"), "").trim()
+        return mainBuf.toString().replace(LINE_BREAK_REGEX, "").trim() to
+            bgBuf.toString().replace(LINE_BREAK_REGEX, "").trim()
     }
 
     private fun collectTransliterationTokens(
@@ -1941,7 +1943,7 @@ object TtmlParser {
 
     private fun normalizeInlineWhitespace(raw: String): String {
         if (raw.isEmpty()) return ""
-        return raw.replace(Regex("[\\r\\n\\t]+"), " ").replace(Regex(" {2,}"), " ")
+        return raw.replace(LINE_BREAK_REGEX, " ").replace(MULTI_SPACE_REGEX, " ")
     }
 
     private fun parseRubyPosition(raw: String?): RubyPosition {
@@ -2005,6 +2007,6 @@ object TtmlParser {
     }
 
     private fun extractPlainText(element: Element): String {
-        return element.textContent?.replace(Regex("[\\r\\n\\t]+"), "")?.trim().orEmpty()
+        return element.textContent?.replace(LINE_BREAK_REGEX, "")?.trim().orEmpty()
     }
 }

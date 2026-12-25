@@ -10,6 +10,9 @@ import java.net.URLDecoder
  */
 object TrackDeduplicator {
 
+    private val MULTI_SLASH_REGEX = Regex("/+")
+    private val MULTI_WHITESPACE_REGEX = Regex("\\s+")
+
     private val placeholderArtists = setOf(
         "",
         "unknown artist",
@@ -147,7 +150,7 @@ object TrackDeduplicator {
     fun normalizeFilePath(rawPath: String): String? {
         var path = rawPath.trim().replace('\\', '/')
         if (path.isEmpty()) return null
-        path = path.replace(Regex("/+"), "/")
+        path = path.replace(MULTI_SLASH_REGEX, "/")
         if (path.length > 1 && path.endsWith('/')) {
             path = path.trimEnd('/')
         }
@@ -237,7 +240,7 @@ object TrackDeduplicator {
     }
 
     private fun normalizeMeta(raw: String): String =
-        raw.trim().lowercase().replace(Regex("\\s+"), " ")
+        raw.trim().lowercase().replace(MULTI_WHITESPACE_REGEX, " ")
 
     private fun pickRichText(primary: String, secondary: String, placeholders: Set<String>): String {
         val pNorm = normalizeMeta(primary)

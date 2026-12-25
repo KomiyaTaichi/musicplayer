@@ -48,11 +48,11 @@
     <string name="library_folder_scan_title">文件夹扫描与自动配对</string>
     <string name="library_playlist_header">播放列表 · %1$d 首</string>
     <string name="library_empty_title">曲库目前是空的</string>
-    <string name="library_empty_desc">可点击「读取系统媒体库」快速导入，或手动导入单曲与文件夹。</string>
+    <string name="library_empty_desc">可点击“读取系统媒体库”快速导入，或手动导入单曲与文件夹。</string>
     <string name="settings_title">设置与词幕</string>
     <string name="about_title">关于应用</string>
     <string name="about_package_label">包名</string>
-    <string name="lyricon_tip">实机使用提示：请于词幕 App 中启用「Fox\'s Music Player」提供端，并确认 LSPosed 作用域已勾选 System UI。</string>
+    <string name="lyricon_tip">实机使用提示：请于词幕 App 中启用“Fox\'s Music Player”提供端，并确认 LSPosed 作用域已勾选 System UI。</string>
     <string name="library_remove_from_library">从曲库移除</string>
     <string name="library_trash_title">已移除的曲目</string>
     <string name="library_trash_subtitle">这里的曲目不会再自动扫描加入曲库，可逐首还原</string>
@@ -353,7 +353,7 @@
     <string name="lyricon_state_disabled">状态栏同步已暂停</string>
     <string name="lyricon_folder_scan_desc">直接添加音乐文件夹，自动扫描导入音频并配对同文件夹的 .ttml / .lrc 歌词</string>
     <string name="lyricon_folder_added_summary">已加入 %1$d 个文件夹：%2$s</string>
-    <string name="lyricon_folder_scanning">正在扫描「%1$s」… 已找到 %2$d 首，新增 %3$d 首</string>
+    <string name="lyricon_folder_scanning">正在扫描“%1$s”… 已找到 %2$d 首，新增 %3$d 首</string>
     <string name="lyricon_folder_add_and_scan">添加并扫描文件夹</string>
     <string name="lyricon_folder_add">新增文件夹</string>
     <string name="lyricon_folder_rescan">重新扫描</string>
@@ -401,7 +401,7 @@
     <string name="player_switch_to_cover_cd">切换至封面视图</string>
     <string name="player_inspect_lyrics_cd">查看或编辑 TTML 歌词</string>
     <string name="player_ruby_badge">%1$d 注音</string>
-    <string name="library_artist_not_in_search">「%1$s」不在当前的搜索结果中</string>
+    <string name="library_artist_not_in_search">“%1$s”不在当前的搜索结果中</string>
     <string name="library_search_artists_hint">搜索艺术家</string>
     <string name="library_search_albums_hint">搜索专辑或艺术家</string>
     <string name="library_search_folders_hint">搜索文件夹名称或路径</string>
@@ -410,7 +410,7 @@
     <string name="library_search_close_cd">关闭搜索</string>
     <string name="library_search_open_cd">搜索曲库</string>
     <string name="library_search_results_header">搜索结果 · %1$d / %2$d 首</string>
-    <string name="library_search_empty">找不到符合「%1$s」的歌曲</string>
+    <string name="library_search_empty">找不到符合“%1$s”的歌曲</string>
     <string name="library_current_track_not_in_search">当前播放歌曲不在搜索结果中</string>
     <string name="library_current_album_not_in_search">当前播放专辑不在搜索结果中</string>
     <string name="library_current_folder_not_in_search">当前播放文件夹不在搜索结果中</string>

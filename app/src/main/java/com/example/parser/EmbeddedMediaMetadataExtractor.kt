@@ -812,8 +812,8 @@ object EmbeddedMediaMetadataExtractor {
         return all.maxByOrNull { text ->
             when {
                 LyricFormatParser.isTtmlContent(text) -> 500
-                Regex("""<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>""").containsMatchIn(text) -> 400
-                Regex("""\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?][^\]\r\n]+\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?]""").containsMatchIn(text) -> 350
+                LyricFormatParser.ENHANCED_LRC_WORD_REGEX.containsMatchIn(text) -> 400
+                LyricFormatParser.DUAL_TIMESTAMP_LRC_REGEX.containsMatchIn(text) -> 350
                 LrcParser.looksLikeLrc(text) -> 250
                 else -> 100
             }
