@@ -363,6 +363,28 @@ private val KTV_TIEIN_DISPLAY_REGEX = Regex(
         "(?:[」』》\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}]\\s*|\\s)(?:OP|ED)\\d*(?:\\s*テーマ|\\s*主題歌|\\s*主题曲|\\s*曲)?(?:\\s|$|[/・、,]|版|Ver\\.?))",
 )
 
+private val KTV_CREDIT_AT_AFFILIATION_REGEX = Regex(
+    "(?<=[^\\s:/／、,，&＆+＋・(（])\\s*@(?!\\S*\\.[A-Za-z]{2,}\\b)[^\\s/／、,，&＆+＋・(（)）]+",
+)
+
+/**
+ * Strips redundant `@studio` / `@company` affiliation tags from KTV credit values
+ * (e.g. `词：应晓璃@SoundJoin词曲` -> `词：应晓璃`) while preserving emails and empty values.
+ */
+internal fun sanitizeKaraokeCreditText(raw: String): String {
+    val trimmed = raw.trim()
+    val colonIdx = trimmed.indexOfAny(charArrayOf('：', ':'))
+    if (colonIdx <= 0 || colonIdx >= trimmed.lastIndex) return trimmed
+    val prefix = trimmed.substring(0, colonIdx + 1)
+    val value = trimmed.substring(colonIdx + 1)
+    val leadWs = if (trimmed[colonIdx] == ':' && value.firstOrNull()?.isWhitespace() == true) " " else ""
+    val cleanedValue = KTV_CREDIT_AT_AFFILIATION_REGEX.replace(value, "")
+        .replace(Regex("\\s{2,}"), " ")
+        .trim()
+    if (cleanedValue.isEmpty()) return trimmed
+    return "$prefix$leadWs$cleanedValue"
+}
+
 private fun buildKaraokeInfoCard(
     creditPool: List<LyricLine>,
     fallbackCreditPool: List<LyricLine>,
@@ -425,8 +447,11 @@ private fun buildKaraokeInfoCard(
             for (line in pool) {
                 if (result.size >= KTV_MAX_CARD_CREDITS) return result
                 val txt = line.plainText.trim()
-                if (txt.length in 3..56 && pattern.containsMatchIn(txt) && txt !in result) {
-                    result.add(txt)
+                if (txt.length in 3..56 && pattern.containsMatchIn(txt)) {
+                    val cleaned = sanitizeKaraokeCreditText(txt)
+                    if (cleaned !in result) {
+                        result.add(cleaned)
+                    }
                 }
             }
         }

@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
@@ -230,7 +231,7 @@ internal fun computeTrackInfoAvoidance(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MvSubtitleScreen(
-    track: TrackItem,
+    track: TrackItem?,
     document: TtmlDocument?,
     positionMsFlow: StateFlow<Long>,
     durationMs: Long,
@@ -525,13 +526,13 @@ fun MvSubtitleScreen(
     val chromeInk = if (isDarkTheme) Color.White else Color(0xFF151C2E)
     val isCoverGlowStyle = backgroundStyle == MvBackgroundStyle.COVER_GLOW
     val isCoverClearGlowStyle = backgroundStyle == MvBackgroundStyle.COVER_CLEAR_GLOW
-    val hasCoverArt = !track.coverUri.isNullOrBlank()
+    val hasCoverArt = !track?.coverUri.isNullOrBlank()
     val showFullscreenCover = (isCoverGlowStyle || isCoverClearGlowStyle) && hasCoverArt
 
     val bgMotionActive = dynamicBackgroundEnabled && isPlaying
     val coverMotionActive = dynamicBackgroundEnabled && mvCoverMotionEnabled
     val coverMotionPhaseState = remember { mutableFloatStateOf(0f) }
-    var coverAspectRatio by remember(track.coverUri) { mutableStateOf<Float?>(null) }
+    var coverAspectRatio by remember(track?.coverUri) { mutableStateOf<Float?>(null) }
     LaunchedEffect(showFullscreenCover, coverMotionActive, isPlaying) {
         if (!coverMotionActive) {
             coverMotionPhaseState.floatValue = 0f
@@ -631,19 +632,21 @@ fun MvSubtitleScreen(
                             translationY = transform.translationY
                         },
                 ) {
-                    TrackCoverImage(
-                        track = track,
-                        contentDescription = "",
-                        contentScale = ContentScale.Crop,
-                        allowOriginalSize = true,
-                        thumbnailSizeDp = 512.dp,
-                        onIntrinsicAspectRatio = { ratio ->
-                            if (ratio.isFinite() && ratio > 0.05f && ratio < 20f) {
-                                coverAspectRatio = ratio
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    track?.let { activeTrack ->
+                        TrackCoverImage(
+                            track = activeTrack,
+                            contentDescription = "",
+                            contentScale = ContentScale.Crop,
+                            allowOriginalSize = true,
+                            thumbnailSizeDp = 512.dp,
+                            onIntrinsicAspectRatio = { ratio ->
+                                if (ratio.isFinite() && ratio > 0.05f && ratio < 20f) {
+                                    coverAspectRatio = ratio
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
             // Subtle translucent frost veil keeping cover clearly visible while aiding subtitle contrast
@@ -746,14 +749,52 @@ fun MvSubtitleScreen(
                     },
             )
         }
-        var karaokeOccupiedBounds by remember(track.id) { mutableStateOf<List<Rect>>(emptyList()) }
-        val isKaraokeActive = isKaraokeSelected && document != null && document.lines.isNotEmpty() && hasWordTimedLyrics
+        var karaokeOccupiedBounds by remember(track?.id) { mutableStateOf<List<Rect>>(emptyList()) }
+        val isKaraokeActive = track != null && isKaraokeSelected && document != null && document.lines.isNotEmpty() && hasWordTimedLyrics
         LaunchedEffect(isKaraokeActive) {
             if (!isKaraokeActive) {
                 karaokeOccupiedBounds = emptyList()
             }
         }
-        if (isKaraokeActive) {
+        if (track == null) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.displayCutout)
+                    .padding(horizontal = 32.dp)
+                    .graphicsLayer {
+                        translationY = -liveLyricLiftDp.toPx()
+                    }
+                    .testTag("mv_empty_state"),
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        tint = chromeInk.copy(alpha = 0.45f),
+                        modifier = Modifier.size(48.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.player_no_track_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = chromeInk.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(R.string.player_no_track_subtitle),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = chromeInk.copy(alpha = 0.60f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        } else if (isKaraokeActive) {
             key(track.id) {
                 MvKaraokeClassicStage(
                     document = document,
@@ -904,25 +945,36 @@ fun MvSubtitleScreen(
                     .testTag("mv_track_info_badge"),
             ) {
                 Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size((28f * infoScale).dp)
-                        .clip(CircleShape),
+                        .clip(CircleShape)
+                        .background(chromeInk.copy(alpha = 0.08f)),
                 ) {
-                    TrackCoverImage(
-                        track = track,
-                        contentDescription = stringResource(R.string.cd_album_cover),
-                        contentScale = ContentScale.Crop,
-                        thumbnailSizeDp = if (infoScale > 1.8f) 256.dp else 128.dp,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                rotationZ = coverRotationDeg
-                            },
-                    )
+                    if (track != null) {
+                        TrackCoverImage(
+                            track = track,
+                            contentDescription = stringResource(R.string.cd_album_cover),
+                            contentScale = ContentScale.Crop,
+                            thumbnailSizeDp = if (infoScale > 1.8f) 256.dp else 128.dp,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    rotationZ = coverRotationDeg
+                                },
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = stringResource(R.string.cd_album_cover),
+                            tint = chromeInk.copy(alpha = 0.55f),
+                            modifier = Modifier.size((16f * infoScale).dp),
+                        )
+                    }
                 }
                 Column {
                     Text(
-                        text = track.title,
+                        text = track?.title ?: stringResource(R.string.player_no_track_title),
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = (14f * infoScale).sp,
@@ -932,9 +984,14 @@ fun MvSubtitleScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (track.artist.isNotBlank()) {
+                    val subtitleText = if (track != null) {
+                        track.artist.takeIf { it.isNotBlank() }
+                    } else {
+                        stringResource(R.string.player_no_track_subtitle)
+                    }
+                    if (!subtitleText.isNullOrBlank()) {
                         Text(
-                            text = track.artist,
+                            text = subtitleText,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = (11f * infoScale).sp,
                                 lineHeight = (15f * infoScale).sp,

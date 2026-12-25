@@ -102,6 +102,10 @@
     <string name="playback_mode_switched_toast">已切換為：%1$s</string>
     <string name="queue_empty">播放佇列目前是空的</string>
     <string name="queue_restore_all">還原佇列</string>
+    <string name="queue_clear_all">清空佇列</string>
+    <string name="queue_clear_confirm_title">清空播放佇列？</string>
+    <string name="queue_clear_confirm_message">清空後播放器將回到空狀態，之後仍可點擊「還原佇列」恢復曲庫歌曲。</string>
+    <string name="queue_clear_confirm_action">清空</string>
     <string name="cd_open_queue">開啟播放佇列</string>
     <string name="cd_queue_drag_reorder">拖動排序</string>
     <string name="cd_queue_remove">從播放佇列移除</string>

@@ -592,6 +592,17 @@ private fun CompactTrackHeader(
                     maxLines = 1,
                 )
             }
+            IconButton(
+                onClick = onEnterMvMode,
+                modifier = Modifier.testTag("compact_enter_mv_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicVideo,
+                    contentDescription = stringResource(R.string.cd_enter_mv_mode),
+                    tint = accentColor,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
         return
     }
@@ -740,20 +751,41 @@ private fun TrackMetadataHeader(
     onOpenAlbum: (String, String?) -> Unit,
 ) {
     if (track == null) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = stringResource(R.string.player_no_track_title),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f),
-                maxLines = 1,
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = stringResource(R.string.player_no_track_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                maxLines = 1,
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.player_no_track_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f),
+                    maxLines = 1,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.player_no_track_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    maxLines = 1,
+                )
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onEnterMvMode)
+                    .testTag("cover_enter_mv_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicVideo,
+                    contentDescription = stringResource(R.string.cd_enter_mv_mode),
+                    tint = accentColor,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
         return
     }

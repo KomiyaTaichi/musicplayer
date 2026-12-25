@@ -647,11 +647,7 @@ fun YunmuApp(
                                     onOpenAlbum = openAlbumInLibrary,
                                     onOpenQueue = { showQueueSheet = true },
                                     onCoverPaneBoundsChanged = { coverPaneBounds = it },
-                                    onEnterMvMode = {
-                                        if (currentTrack != null) {
-                                            showMvMode = true
-                                        }
-                                    },
+                                    onEnterMvMode = { showMvMode = true },
                                     onShowMessage = showFeedback,
                                     replayGainEnabled = replayGainEnabled,
                                 )
@@ -884,15 +880,14 @@ fun YunmuApp(
         }
 
         AnimatedVisibility(
-            visible = showMvMode && currentTrack != null,
+            visible = showMvMode,
             enter = fadeIn(animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)),
             exit = fadeOut(animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)),
             modifier = Modifier.fillMaxSize(),
         ) {
-            currentTrack?.let { track ->
-                MvSubtitleScreen(
-                    track = track,
-                    document = document,
+            MvSubtitleScreen(
+                track = currentTrack,
+                document = if (currentTrack != null) document else null,
                     positionMsFlow = viewModel.positionMs,
                     durationMs = durationMs,
                     isPlaying = isPlaying,
@@ -990,14 +985,13 @@ fun YunmuApp(
                     onSelectPlaybackMode = selectPlaybackModeWithToast,
                     onExit = { showMvMode = false },
                     onShowMessage = showFeedback,
-                )
-            }
+            )
         }
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isExpandedLayout = maxWidth >= 700.dp
             val queuePresentation = when {
-                showMvMode && currentTrack != null -> QueueSheetPresentation.RIGHT_SIDE_DRAWER
+                showMvMode -> QueueSheetPresentation.RIGHT_SIDE_DRAWER
                 isExpandedLayout -> QueueSheetPresentation.COVER_PANE_BOTTOM
                 else -> QueueSheetPresentation.BOTTOM_SHEET
             }
@@ -1018,6 +1012,7 @@ fun YunmuApp(
                 onMoveItem = viewModel::moveQueueItem,
                 onRemoveItem = viewModel::removeFromQueue,
                 onRestoreFullQueue = viewModel::restoreFullQueue,
+                onClearQueue = viewModel::clearQueue,
                 onDismiss = { showQueueSheet = false },
             )
         }

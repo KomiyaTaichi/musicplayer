@@ -32,6 +32,7 @@ import com.example.ui.components.computeSweepBrushStops
 import com.example.ui.components.filterKaraokeSingableLines
 import androidx.compose.ui.geometry.Rect
 import com.example.ui.components.isPureClipSweep
+import com.example.ui.components.sanitizeKaraokeCreditText
 import com.example.ui.components.splitTitleAndVersionNote
 import com.example.ui.screens.computeTrackInfoAvoidance
 import kotlin.math.abs
@@ -1173,6 +1174,50 @@ class MvKaraokeClassicTest {
         )
         val singleShortDisplay = resolveKaraokeDisplayLines(singleShortCredit, filterKaraokeSingableLines(singleShortCredit), emptySet())
         assertEquals(listOf(1), singleShortDisplay.map { it.index })
+    }
+
+    @Test
+    fun sanitizeKaraokeCreditText_stripsAtAffiliationAndPreservesValidText() {
+        assertEquals("词：应晓璃", sanitizeKaraokeCreditText("词：应晓璃@SoundJoin词曲"))
+        assertEquals("曲：应晓璃", sanitizeKaraokeCreditText("曲：应晓璃@SoundJoin词曲"))
+        assertEquals("词：应晓璃", sanitizeKaraokeCreditText("词：应晓璃 @SoundJoin词曲"))
+        assertEquals("词：张三/李四", sanitizeKaraokeCreditText("词：张三@索尼音乐/李四@海盗电台"))
+        assertEquals("Lyrics: Alice", sanitizeKaraokeCreditText("Lyrics: Alice @Studio"))
+        assertEquals("词：foo@bar.com", sanitizeKaraokeCreditText("词：foo@bar.com"))
+        assertEquals("词：@SoundJoin", sanitizeKaraokeCreditText("词：@SoundJoin"))
+
+        val ttml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal">
+              <body>
+                <div>
+                  <p begin="0:00.069" end="0:02.061" itunes:key="L1"><span>甲乙丙丁 (你怎么两清) - 李佳薇</span></p>
+                  <p begin="0:02.204" end="0:03.197" itunes:key="L2"><span>词：应晓璃@SoundJoin词曲</span></p>
+                  <p begin="0:03.340" end="0:04.349" itunes:key="L3"><span>曲：应晓璃@SoundJoin词曲</span></p>
+                  <p begin="0:04.509" end="0:05.221" itunes:key="L4"><span>编曲：侯江浩</span></p>
+                  <p begin="0:05.350" end="0:06.100" itunes:key="L5"><span>制作人：侯江浩</span></p>
+                  <p begin="0:12.000" end="0:16.000" itunes:key="L6"><span begin="0:12.000" end="0:16.000">第一句歌词</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val doc = (com.example.parser.LyricFormatParser.parse(ttml) as com.example.model.TtmlParseResult.Success).document
+        val singable = filterKaraokeSingableLines(doc.lines)
+        val card = checkNotNull(
+            computeKaraokeIntroCardData(
+                allLines = doc.lines,
+                singableLines = singable,
+                trackTitle = "",
+                trackArtist = "",
+            ),
+        )
+        assertEquals("甲乙丙丁", card.title)
+        assertEquals("你怎么两清", card.versionNote)
+        assertEquals("李佳薇", card.artist)
+        assertEquals(
+            listOf("词：应晓璃", "曲：应晓璃", "编曲：侯江浩", "制作人：侯江浩"),
+            card.credits,
+        )
     }
 }
 

@@ -1239,6 +1239,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun clearQueue() {
+        val allIds = tracks.value.mapTo(linkedSetOf()) { it.id }
+        val currentIds = playbackQueue.value.map { it.id }
+        queueController.clearUpNext()
+        queueController.resetShuffleState()
+        _queueSnapshotIds.value = emptyList()
+        _removedFromQueueIds.value = allIds + currentIds
+        _restrictQueueToCustomOrder.value = false
+        _albumSequentialOverride.value = false
+        sameFolderLookupJob?.cancel()
+        _currentTrackId.value = null
+        loadedTrackKey = null
+        loadedTrackCanonicalPath = null
+        _currentDocument.value = null
+        playbackController.clear()
+        lyriconBridge.onStopped()
+        saveCheckpointSync(trackIdOverride = null, positionOverrideMs = 0L)
+    }
+
     fun restoreFullQueue() {
         queueController.clearUpNext()
         _removedFromQueueIds.value = emptySet()

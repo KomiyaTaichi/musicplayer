@@ -51,6 +51,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -60,6 +61,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -155,6 +157,7 @@ fun PlaybackQueueSheet(
     onMoveItem: (fromIndex: Int, toIndex: Int) -> Unit,
     onRemoveItem: (String) -> Unit,
     onRestoreFullQueue: () -> Unit,
+    onClearQueue: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     when (presentation) {
@@ -181,6 +184,7 @@ fun PlaybackQueueSheet(
                         onMoveItem = onMoveItem,
                         onRemoveItem = onRemoveItem,
                         onRestoreFullQueue = onRestoreFullQueue,
+                        onClearQueue = onClearQueue,
                         onDismiss = onDismiss,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -263,6 +267,7 @@ fun PlaybackQueueSheet(
                             onMoveItem = onMoveItem,
                             onRemoveItem = onRemoveItem,
                             onRestoreFullQueue = onRestoreFullQueue,
+                            onClearQueue = onClearQueue,
                             onDismiss = onDismiss,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -422,6 +427,7 @@ fun PlaybackQueueSheet(
                                 onMoveItem = onMoveItem,
                                 onRemoveItem = onRemoveItem,
                                 onRestoreFullQueue = onRestoreFullQueue,
+                                onClearQueue = onClearQueue,
                                 onDismiss = onDismiss,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -450,6 +456,7 @@ private fun PlaybackQueueContent(
     onMoveItem: (fromIndex: Int, toIndex: Int) -> Unit,
     onRemoveItem: (String) -> Unit,
     onRestoreFullQueue: () -> Unit,
+    onClearQueue: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -465,6 +472,7 @@ private fun PlaybackQueueContent(
     var dragCurrentIndex by remember { mutableIntStateOf(-1) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var showModeMenu by remember { mutableStateOf(false) }
+    var showClearConfirm by remember { mutableStateOf(false) }
     var isSearchVisible by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -508,6 +516,7 @@ private fun PlaybackQueueContent(
             isSearchVisible = false
             searchQuery = ""
             showModeMenu = false
+            showClearConfirm = false
             draggingTrackId = null
             focusManager.clearFocus()
         }
@@ -596,6 +605,29 @@ private fun PlaybackQueueContent(
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = stringResource(R.string.queue_restore_all),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        val clearButton: @Composable () -> Unit = {
+            TextButton(
+                onClick = { showClearConfirm = true },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("queue_clear_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteSweep,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(17.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = stringResource(R.string.queue_clear_all),
+                    color = MaterialTheme.colorScheme.error,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -757,6 +789,9 @@ private fun PlaybackQueueContent(
                     if (hasRemovedItems && isWideHeader) {
                         restoreButton()
                     }
+                    if (localItems.isNotEmpty() && isWideHeader) {
+                        clearButton()
+                    }
                     searchButton()
                     modeButton(useCompactMode)
                     if (showCloseButton) {
@@ -773,17 +808,59 @@ private fun PlaybackQueueContent(
                         }
                     }
                 }
-                if (hasRemovedItems && !isWideHeader) {
+                if ((hasRemovedItems || localItems.isNotEmpty()) && !isWideHeader) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 2.dp),
-                        horizontalArrangement = Arrangement.End,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        restoreButton()
+                        if (hasRemovedItems) {
+                            restoreButton()
+                        }
+                        if (localItems.isNotEmpty()) {
+                            clearButton()
+                        }
                     }
                 }
             }
+        }
+
+        if (showClearConfirm) {
+            AlertDialog(
+                onDismissRequest = { showClearConfirm = false },
+                title = { Text(stringResource(R.string.queue_clear_confirm_title)) },
+                text = { Text(stringResource(R.string.queue_clear_confirm_message)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showClearConfirm = false
+                            isSearchVisible = false
+                            searchQuery = ""
+                            draggingTrackId = null
+                            focusManager.clearFocus()
+                            onClearQueue()
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("queue_clear_confirm_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.queue_clear_confirm_action),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showClearConfirm = false },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                },
+            )
         }
 
         AnimatedVisibility(

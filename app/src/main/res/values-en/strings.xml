@@ -102,6 +102,10 @@
     <string name="playback_mode_switched_toast">Playback mode: %1$s</string>
     <string name="queue_empty">The playback queue is empty</string>
     <string name="queue_restore_all">Restore queue</string>
+    <string name="queue_clear_all">Clear queue</string>
+    <string name="queue_clear_confirm_title">Clear playback queue?</string>
+    <string name="queue_clear_confirm_message">The player will return to the empty state. You can restore your library queue anytime.</string>
+    <string name="queue_clear_confirm_action">Clear</string>
     <string name="cd_open_queue">Open playback queue</string>
     <string name="cd_queue_drag_reorder">Drag to reorder</string>
     <string name="cd_queue_remove">Remove from queue</string>
