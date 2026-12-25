@@ -1301,7 +1301,7 @@ class MvKaraokeClassicTest {
     }
 
     @Test
-    fun enhancedLrc_guYongZheParentheticalColonHeader_extractsTitleAnnotation() {
+    fun enhancedLrc_guYongZheParentheticalColonHeader_extractsTieInAndExcludesCopyrights() {
         val lrc = """
             [00:00.00]孤勇者 (《英雄联盟：双城之战》动画剧集中文主题曲) - 陈奕迅
             [00:02.43]词：唐恬
@@ -1309,6 +1309,11 @@ class MvKaraokeClassicTest {
             [00:04.34]编曲：钱雷
             [00:05.55]吉他：高飞
             [00:08.07]混音/母带：周天澈@Studio 21A
+            [00:08.63]词版权管理方：北京梦织音传媒有限公司
+            [00:09.11]曲版权管理方：索尼音乐版权代理（北京）有限公司
+            [00:09.87]录音作品及MV版权：EAS MUSIC LTD
+            [00:10.40]出品监制：霍锦/卢泓宇
+            [00:10.92]联合出品方：拳头游戏/腾讯游戏/腾讯视频
             [00:11.63]制作人：钱雷
             [00:12.52]
             [00:22.262]<00:22.262>都 <00:23.331><00:25.274>是<00:25.619>勇敢<00:26.056>的 <00:26.922>
@@ -1316,9 +1321,9 @@ class MvKaraokeClassicTest {
         """.trimIndent()
 
         val doc = (com.example.parser.LyricFormatParser.parse(lrc) as com.example.model.TtmlParseResult.Success).document
-        assertTrue(doc.lines.take(7).all { it.isCredit })
-        assertFalse(doc.lines[7].isCredit)
-        assertFalse(doc.lines[8].isCredit)
+        assertTrue(doc.lines.take(12).all { it.isCredit })
+        assertFalse(doc.lines[12].isCredit)
+        assertFalse(doc.lines[13].isCredit)
 
         val singable = filterKaraokeSingableLines(doc.lines)
         val fromLyricHeader = computeKaraokeInfoCardsWithCoverage(
@@ -1328,9 +1333,9 @@ class MvKaraokeClassicTest {
             trackArtist = "",
         ).cards.single()
         assertEquals("孤勇者", fromLyricHeader.title)
-        assertEquals("《英雄联盟：双城之战》动画剧集中文主题曲", fromLyricHeader.versionNote)
+        assertEquals("", fromLyricHeader.versionNote)
         assertEquals("陈奕迅", fromLyricHeader.artist)
-        assertEquals("", fromLyricHeader.tieInNote)
+        assertEquals("《英雄联盟：双城之战》动画剧集中文主题曲", fromLyricHeader.tieInNote)
         assertEquals(listOf("词：唐恬", "曲：钱雷", "编曲：钱雷", "制作人：钱雷"), fromLyricHeader.credits)
 
         val fromBareTrackTitle = computeKaraokeInfoCardsWithCoverage(
@@ -1340,9 +1345,10 @@ class MvKaraokeClassicTest {
             trackArtist = "陈奕迅",
         ).cards.single()
         assertEquals("孤勇者", fromBareTrackTitle.title)
-        assertEquals("《英雄联盟：双城之战》动画剧集中文主题曲", fromBareTrackTitle.versionNote)
+        assertEquals("", fromBareTrackTitle.versionNote)
         assertEquals("陈奕迅", fromBareTrackTitle.artist)
-        assertEquals("", fromBareTrackTitle.tieInNote)
+        assertEquals("《英雄联盟：双城之战》动画剧集中文主题曲", fromBareTrackTitle.tieInNote)
+        assertEquals(listOf("词：唐恬", "曲：钱雷", "编曲：钱雷", "制作人：钱雷"), fromBareTrackTitle.credits)
     }
 
     @Test

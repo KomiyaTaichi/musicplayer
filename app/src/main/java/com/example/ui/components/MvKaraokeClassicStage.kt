@@ -354,6 +354,13 @@ private val KTV_CORE_CREDIT_PATTERNS: List<Regex> = listOf(
 )
 private val KTV_BRACKETED_TITLE_REGEX = Regex("^[「『《【]([^」』》】]{1,40})[」』》】]$")
 private val KTV_VOCALIST_CREDIT_REGEX = Regex("^(?:歌|唄|主唱|演唱|vocals?)\\s*[:：]\\s*(.+)$", RegexOption.IGNORE_CASE)
+private val KTV_NON_CORE_CREDIT_REGEX = Regex(
+    "(?:版权|版權|权利|權利|授权|授權|代理|出版|" +
+        "出品|发行|發行|营销|行銷|推广方|推廣方|统筹|統籌|策划|策劃|" +
+        "管理方?|归属|歸屬|顾问|顧問|鸣谢|鳴謝|法律|声明|聲明|" +
+        "\\b(?:OP|SP|publisher|publishing|copyright|rights|license|licensing|label|distributor)\\b)",
+    RegexOption.IGNORE_CASE,
+)
 private val KTV_TIEIN_DISPLAY_REGEX = Regex(
     "(?:TVアニメ|アニメ[「『《]|劇場版|ドラマ[「『《]|映画[「『《]|ゲーム[「『《]|OVA[「『《]|" +
         "OPテーマ|EDテーマ|オープニング(?:テーマ)?|エンディング(?:テーマ)?|テーマソング|イメージソング|キャラクターソング|主題歌|主题曲|" +
@@ -420,25 +427,50 @@ private fun buildKaraokeInfoCard(
         ?: parsedHeaderParts?.getOrNull(0)?.trim()?.takeIf { it.isNotEmpty() }
         ?: findBracketedTitle(creditPool)
         ?: findBracketedTitle(fallbackCreditPool).orEmpty()
-    val (baseTitle, titleVersionNote) = splitTitleAndVersionNote(rawTitle)
-    val resolvedVersionNote = titleVersionNote.ifEmpty {
-        val headerTitle = parsedHeaderParts?.getOrNull(0)?.trim().orEmpty()
-        if (headerTitle.isNotEmpty()) {
-            val (headerBase, headerNote) = splitTitleAndVersionNote(headerTitle)
-            if (headerNote.isNotEmpty() && headerBase.equals(baseTitle, ignoreCase = true)) {
-                headerNote
+    fun partitionTitleNotes(rawNote: String): Pair<List<String>, List<String>> {
+        if (rawNote.isEmpty()) return emptyList<String>() to emptyList()
+        val versionParts = mutableListOf<String>()
+        val tieInParts = mutableListOf<String>()
+        for (part in rawNote.split(" · ").map { it.trim() }.filter { it.isNotEmpty() }) {
+            if (KTV_TIEIN_DISPLAY_REGEX.containsMatchIn(part)) {
+                tieInParts.add(part)
             } else {
-                ""
+                versionParts.add(part)
             }
-        } else {
-            ""
         }
+        return versionParts to tieInParts
     }
+
+    val (baseTitle, rawTitleNote) = splitTitleAndVersionNote(rawTitle)
+    val (titleVersionParts, titleTieInParts) = partitionTitleNotes(rawTitleNote)
+    val headerTitle = parsedHeaderParts?.getOrNull(0)?.trim().orEmpty()
+    val (headerVersionParts, headerTieInParts) = if (headerTitle.isNotEmpty()) {
+        val (headerBase, headerNote) = splitTitleAndVersionNote(headerTitle)
+        if (headerNote.isNotEmpty() && headerBase.equals(baseTitle, ignoreCase = true)) {
+            partitionTitleNotes(headerNote)
+        } else {
+            emptyList<String>() to emptyList()
+        }
+    } else {
+        emptyList<String>() to emptyList()
+    }
+    val resolvedVersionNote = titleVersionParts
+        .ifEmpty { headerVersionParts }
+        .joinToString(separator = " · ")
+    val titleDerivedTieInNotes = titleTieInParts.ifEmpty { headerTieInParts }
+
     val resolvedArtist = trackArtist.trim().takeIf { it.isNotEmpty() }
         ?: metadataArtist?.trim()?.takeIf { it.isNotEmpty() }
         ?: parsedHeaderParts?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
         ?: findVocalistArtist(creditPool)
         ?: findVocalistArtist(fallbackCreditPool).orEmpty()
+
+    fun isNonCoreCreditLabel(txt: String): Boolean {
+        val colonIdx = txt.indexOfAny(charArrayOf('：', ':'))
+        if (colonIdx <= 0) return false
+        val label = txt.substring(0, colonIdx).trim()
+        return KTV_NON_CORE_CREDIT_REGEX.containsMatchIn(label)
+    }
 
     fun extractCoreCredits(pool: List<LyricLine>): List<String> {
         val result = mutableListOf<String>()
@@ -446,7 +478,7 @@ private fun buildKaraokeInfoCard(
             for (line in pool) {
                 if (result.size >= KTV_MAX_CARD_CREDITS) return result
                 val txt = line.plainText.trim()
-                if (txt.length in 3..56 && pattern.containsMatchIn(txt)) {
+                if (txt.length in 3..56 && pattern.containsMatchIn(txt) && !isNonCoreCreditLabel(txt)) {
                     val cleaned = sanitizeKaraokeCreditText(txt)
                     if (cleaned !in result) {
                         result.add(cleaned)
@@ -473,6 +505,7 @@ private fun buildKaraokeInfoCard(
             if (txt.length !in 3..64) continue
             if (headerLineText != null && txt == headerLineText) continue
             if (KTV_CORE_CREDIT_PATTERNS.any { it.containsMatchIn(txt) }) continue
+            if (isNonCoreCreditLabel(txt)) continue
             if (KTV_VOCALIST_CREDIT_REGEX.matches(txt)) continue
             if (KTV_TIEIN_DISPLAY_REGEX.containsMatchIn(txt) && txt !in result) {
                 result.add(txt)
@@ -481,9 +514,14 @@ private fun buildKaraokeInfoCard(
         return result
     }
 
-    val tieInNote = extractTieInNotes(creditPool)
+    val extractedTieIns = extractTieInNotes(creditPool)
         .ifEmpty { extractTieInNotes(fallbackCreditPool) }
-        .joinToString(separator = "  ·  ")
+    val tieInNote = buildList {
+        for (note in titleDerivedTieInNotes + extractedTieIns) {
+            if (size >= 2) break
+            if (note.isNotEmpty() && note !in this) add(note)
+        }
+    }.joinToString(separator = "  ·  ")
 
     val coreCredits = extractCoreCredits(creditPool).ifEmpty { extractCoreCredits(fallbackCreditPool) }
     if (baseTitle.isEmpty() && coreCredits.isEmpty() && tieInNote.isEmpty()) return null
