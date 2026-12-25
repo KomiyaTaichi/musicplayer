@@ -1213,6 +1213,7 @@ fun MvKaraokeClassicStage(
     val latestOnOccupiedBoundsChanged by rememberUpdatedState(onOccupiedBoundsChanged)
     var outerOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var innerStageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var staticStageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val occupiedLocalBounds = remember { androidx.compose.runtime.mutableStateMapOf<Int, Rect>() }
 
     val emitOccupiedBounds: () -> Unit = {
@@ -1228,9 +1229,10 @@ fun MvKaraokeClassicStage(
                 }
             }
             val rects = activeKeys.mapNotNull { key ->
+                val liftOffsetPx = if (key == 2) 0f else targetLiftPx
                 occupiedLocalBounds[key]?.takeIf { !it.isEmpty }?.translate(
                     translateX = outerOriginInRoot.x + padStartPx,
-                    translateY = outerOriginInRoot.y + padTopPx - targetLiftPx,
+                    translateY = outerOriginInRoot.y + padTopPx - liftOffsetPx,
                 )
             }
             latestOnOccupiedBoundsChanged(rects)
@@ -1280,18 +1282,19 @@ fun MvKaraokeClassicStage(
             if (isLineTimed && lineTimedFallback != null) {
                 lineTimedFallback()
             } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 30.dp)
-                        .graphicsLayer {
-                            translationY = -subtitleLiftDp.toPx()
-                        }
-                        .onGloballyPositioned { coords ->
-                            innerStageCoords = coords
-                        },
-                    contentAlignment = Alignment.BottomCenter,
-                ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 30.dp)
+                            .graphicsLayer {
+                                translationY = -subtitleLiftDp.toPx()
+                            }
+                            .onGloballyPositioned { coords ->
+                                innerStageCoords = coords
+                            },
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
                     if (isLineTimed) {
                         // Fallback centered line-timed display if no default stage lambda is supplied
                         Column(
@@ -1528,42 +1531,54 @@ fun MvKaraokeClassicStage(
                                 }
                             }
                         }
+                    }
+                    }
 
-                        AnimatedVisibility(
-                            visible = showInfoCard,
-                            enter = fadeIn(tween(420, easing = LinearOutSlowInEasing)) +
-                                scaleIn(tween(420, easing = LinearOutSlowInEasing), initialScale = 0.96f),
-                            exit = fadeOut(tween(380, easing = FastOutLinearInEasing)) +
-                                scaleOut(tween(380, easing = FastOutLinearInEasing), targetScale = 1.02f),
+                    if (!isLineTimed) {
+                        Box(
                             modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(horizontal = 20.dp),
+                                .fillMaxSize()
+                                .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 30.dp)
+                                .onGloballyPositioned { coords ->
+                                    staticStageCoords = coords
+                                },
                         ) {
-                            val cardToShow = activeInfoCard ?: lastDisplayedInfoCard
-                            if (cardToShow != null) {
-                                androidx.compose.runtime.DisposableEffect(Unit) {
-                                    onDispose {
-                                        if (occupiedLocalBounds.remove(2) != null) {
-                                            emitOccupiedBounds()
+                            AnimatedVisibility(
+                                visible = showInfoCard,
+                                enter = fadeIn(tween(420, easing = LinearOutSlowInEasing)) +
+                                    scaleIn(tween(420, easing = LinearOutSlowInEasing), initialScale = 0.96f),
+                                exit = fadeOut(tween(380, easing = FastOutLinearInEasing)) +
+                                    scaleOut(tween(380, easing = FastOutLinearInEasing), targetScale = 1.02f),
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(horizontal = 20.dp),
+                            ) {
+                                val cardToShow = activeInfoCard ?: lastDisplayedInfoCard
+                                if (cardToShow != null) {
+                                    androidx.compose.runtime.DisposableEffect(Unit) {
+                                        onDispose {
+                                            if (occupiedLocalBounds.remove(2) != null) {
+                                                emitOccupiedBounds()
+                                            }
                                         }
                                     }
+                                    KaraokeIntroCard(
+                                        data = cardToShow,
+                                        accentColor = fillColor,
+                                        borderColor = unsungBorderColor,
+                                        borderWidthDp = clampedBorderDp,
+                                        heroFontSp = heroFontSp,
+                                        fontWeight = baseWeight,
+                                        isCompactStage = isCompactStage,
+                                        modifier = Modifier.onGloballyPositioned { childCoords ->
+                                            val stageCoords = staticStageCoords
+                                            if (stageCoords != null && stageCoords.isAttached && childCoords.isAttached) {
+                                                occupiedLocalBounds[2] = stageCoords.localBoundingBoxOf(childCoords, clipBounds = false)
+                                                emitOccupiedBounds()
+                                            }
+                                        },
+                                    )
                                 }
-                                KaraokeIntroCard(
-                                    data = cardToShow,
-                                    accentColor = fillColor,
-                                    borderColor = unsungBorderColor,
-                                    borderWidthDp = clampedBorderDp,
-                                    heroFontSp = heroFontSp,
-                                    fontWeight = baseWeight,
-                                    isCompactStage = isCompactStage,
-                                    modifier = Modifier.onGloballyPositioned { childCoords ->
-                                        val stageCoords = innerStageCoords
-                                        if (stageCoords != null && stageCoords.isAttached && childCoords.isAttached) {
-                                            occupiedLocalBounds[2] = stageCoords.localBoundingBoxOf(childCoords, clipBounds = false)
-                                            emitOccupiedBounds()
-                                        }
-                                    },
-                                )
                             }
                         }
                     }
