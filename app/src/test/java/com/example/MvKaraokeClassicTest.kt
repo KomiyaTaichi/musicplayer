@@ -1122,5 +1122,57 @@ class MvKaraokeClassicTest {
         val cleared = Rect(left = 56f, top = 170f, right = 1800f, bottom = 700f)
         assertFalse(computeTrackInfoAvoidance(badge, listOf(cleared), currentlyAvoiding = true, enterMargin, exitMargin))
     }
+
+    @Test
+    fun rapidBurstUnmatchedCredits_inTightIntro_areHiddenSoFirstLyricOwnsCountdown() {
+        val tightKurakiTtml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word">
+              <head><metadata>
+                <ttm:agent type="person" xml:id="v1"><ttm:name type="full">倉木麻衣</ttm:name></ttm:agent>
+                <ttm:agent type="person" xml:id="v99"/>
+              </metadata></head>
+              <body>
+                <div begin="0:00.171" end="1:20.560">
+                  <p begin="0:00.171" end="0:00.467" itunes:key="L1" ttm:agent="v99"><span begin="0:00.171" end="0:00.467">きみと恋のままで終われない いつも夢のままじゃいられない - 倉木麻衣</span></p>
+                  <p begin="0:00.467" end="0:00.876" itunes:key="L2" ttm:agent="v99"><span begin="0:00.467" end="0:00.876">詞：倉木麻衣</span></p>
+                  <p begin="0:00.876" end="0:01.193" itunes:key="L3" ttm:agent="v99"><span begin="0:00.876" end="0:01.193">曲：中村泰輔</span></p>
+                  <p begin="0:01.193" end="0:01.408" itunes:key="L4" ttm:agent="v99"><span begin="0:01.193" end="0:01.408">編曲：中村泰輔</span></p>
+                  <p begin="0:02.730" end="0:07.423" itunes:key="L5" ttm:agent="v1"><span begin="0:02.730" end="0:03.575">二人</span><span begin="0:03.575" end="0:03.890">き</span><span begin="0:03.890" end="0:04.552">り</span></p>
+                  <p begin="0:07.423" end="0:11.977" itunes:key="L6" ttm:agent="v1"><span begin="0:07.423" end="0:08.136">月</span><span begin="0:08.136" end="0:08.339">明</span><span begin="0:08.339" end="0:08.764">か</span><span begin="0:08.764" end="0:09.263">り</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val doc = (com.example.parser.LyricFormatParser.parse(tightKurakiTtml) as com.example.model.TtmlParseResult.Success).document
+        assertTrue(doc.lines.take(4).all { it.isCredit })
+        val singable = filterKaraokeSingableLines(doc.lines)
+        assertEquals(2, singable.size)
+        assertEquals(2_730L, singable[0].startMs)
+
+        // Not enough time before 2.730s for an intro card
+        val infoResult = computeKaraokeInfoCardsWithCoverage(doc.lines, singable, "", "")
+        assertTrue(infoResult.cards.isEmpty())
+
+        // Rapid-fire burst (215–409ms each, avg 309ms) MUST stay hidden so L5 owns Slot 0 countdown immediately
+        val displayLines = resolveKaraokeDisplayLines(doc.lines, singable, infoResult.coveredLineIndices)
+        assertEquals(2, displayLines.size)
+        assertEquals(listOf("二人きり", "月明かり"), displayLines.map { it.plainText })
+
+        val slotAtStart = computeKaraokeClassicSlots(displayLines, 0L)
+        assertFalse(slotAtStart.isLineTimedMode)
+        assertEquals(0, slotAtStart.topLineIndex)
+        assertEquals(1, slotAtStart.bottomLineIndex)
+        assertEquals(0, slotAtStart.countdownTargetIndex)
+        assertEquals(2_730L, slotAtStart.countdownRemainingMs)
+
+        // Single ultra-short unmatched credit (< 460ms fade-in) is also hidden
+        val singleShortCredit = listOf(
+            LyricLine(0, 100L, 400L, listOf(LyricSegment("詞：Test", 100L, 400L)), isWordTimed = false, isCredit = true),
+            wordTimedLine(1, 2_000L, 6_000L, text = "Real lyric"),
+        )
+        val singleShortDisplay = resolveKaraokeDisplayLines(singleShortCredit, filterKaraokeSingableLines(singleShortCredit), emptySet())
+        assertEquals(listOf(1), singleShortDisplay.map { it.index })
+    }
 }
 

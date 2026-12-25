@@ -589,9 +589,12 @@ internal fun computeKaraokeInfoCards(
 /**
  * Resolves the lines rendered by the Karaoke stage:
  * - Credit/metadata runs covered by a generated info card stay hidden so the card owns that window.
- * - Any credit/metadata lines NOT matched by an info card (intro too short, gap too tight,
- *   empty card data, or outro credits) stay in the timeline and sweep using the default Karaoke
- *   rendering rules (promoted to word-timed sweep when the song itself is word-timed).
+ * - Unmatched rapid-fire credit bursts (average line duration <= [KTV_RAPID_BURST_MAX_LINE_MS],
+ *   or a single credit line shorter than [KTV_FADE_IN_MS]) in word-timed songs stay hidden because
+ *   classic KTV fade transitions cannot render them legibly.
+ * - Other unmatched credit/metadata lines (long enough to read, when no info card fits) stay in
+ *   the timeline and sweep using the default Karaoke rendering rules (promoted to word-timed
+ *   sweep when the song itself is word-timed).
  */
 internal fun resolveKaraokeDisplayLines(
     allLines: List<LyricLine>,
@@ -601,14 +604,43 @@ internal fun resolveKaraokeDisplayLines(
     if (allLines.isEmpty()) return emptyList()
     val hasWordTimedSingable = singableLines.any { it.hasWordTiming }
     val singableIndices = singableLines.mapTo(hashSetOf()) { it.index }
-    val resolved = allLines.mapNotNull { line ->
-        if (line.index in coveredLineIndices) return@mapNotNull null
-        if (line.index in singableIndices && !line.isCredit) {
-            line
-        } else if (hasWordTimedSingable && !line.hasWordTiming) {
-            line.copy(isWordTimed = true)
-        } else {
-            line
+    val resolved = mutableListOf<LyricLine>()
+
+    var i = 0
+    while (i < allLines.size) {
+        val line = allLines[i]
+        if (line.index in coveredLineIndices) {
+            i++
+            continue
+        }
+        val isSingable = line.index in singableIndices && !line.isCredit
+        if (isSingable) {
+            resolved.add(line)
+            i++
+            continue
+        }
+        val runStart = i
+        while (i < allLines.size) {
+            val candidate = allLines[i]
+            if (candidate.index in coveredLineIndices) break
+            if (candidate.index in singableIndices && !candidate.isCredit) break
+            i++
+        }
+        val run = allLines.subList(runStart, i)
+        val isUnrenderableRapidBurst = hasWordTimedSingable && (
+            (run.size >= 2 && run.map { it.durationMs }.average() <= KTV_RAPID_BURST_MAX_LINE_MS.toDouble()) ||
+                (run.size == 1 && run[0].durationMs < KTV_FADE_IN_MS)
+            )
+        if (!isUnrenderableRapidBurst) {
+            for (creditLine in run) {
+                resolved.add(
+                    if (hasWordTimedSingable && !creditLine.hasWordTiming) {
+                        creditLine.copy(isWordTimed = true)
+                    } else {
+                        creditLine
+                    },
+                )
+            }
         }
     }
     return resolved.ifEmpty { singableLines }
