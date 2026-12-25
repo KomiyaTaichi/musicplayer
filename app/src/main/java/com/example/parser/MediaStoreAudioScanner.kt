@@ -19,6 +19,7 @@ object MediaStoreAudioScanner {
 
     fun scanAllAudio(
         context: Context,
+        includeSiblingLyrics: Boolean = false,
         onProgress: ((found: Int) -> Unit)? = null,
     ): List<TrackItem> {
         val collection: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -122,7 +123,7 @@ object MediaStoreAudioScanner {
                     val dateModSec = if (modifiedCol >= 0) cursor.getLong(modifiedCol).coerceAtLeast(0L) else 0L
                     val filePath = if (dataCol >= 0) cursor.getString(dataCol) else null
 
-                    val siblingLyric = if (!filePath.isNullOrBlank()) {
+                    val siblingLyric = if (includeSiblingLyrics && !filePath.isNullOrBlank()) {
                         readSiblingLyricIfExists(filePath)
                     } else {
                         null
@@ -172,7 +173,7 @@ object MediaStoreAudioScanner {
                         )
                     )
 
-                    if (onProgress != null && (results.size % 100 == 0)) {
+                    if (onProgress != null && (results.size % 250 == 0)) {
                         onProgress(results.size)
                     }
                 }
@@ -180,6 +181,64 @@ object MediaStoreAudioScanner {
         }
         onProgress?.invoke(results.size)
         return results
+    }
+
+    /**
+     * Fast directory-indexed lookup for sibling `.ttml`, `.elrc`, and `.lrc` lyric files.
+     * Lists each unique parent directory once instead of issuing 3+ stat calls per track.
+     * Only inspects [tracks] whose `ttmlXml` is blank and whose `filePath` is non-blank.
+     */
+    fun backfillSiblingLyricsByDirectory(tracks: List<TrackItem>): Map<String, String> {
+        if (tracks.isEmpty()) return emptyMap()
+        val matched = LinkedHashMap<String, String>()
+        val byDir = LinkedHashMap<String, MutableList<Pair<TrackItem, String>>>()
+
+        for (track in tracks) {
+            if (!track.ttmlXml.isNullOrBlank()) continue
+            val path = track.filePath.takeIf { it.isNotBlank() } ?: continue
+            val file = File(path)
+            val parentPath = file.parent ?: continue
+            val baseName = file.nameWithoutExtension
+            if (baseName.isBlank()) continue
+            byDir.getOrPut(parentPath) { mutableListOf() }.add(track to baseName.lowercase())
+        }
+
+        val extPriority = mapOf("ttml" to 3, "elrc" to 2, "lrc" to 1)
+        for ((dirPath, items) in byDir) {
+            val dir = File(dirPath)
+            val names = runCatching { dir.list() }.getOrNull() ?: continue
+            if (names.isEmpty()) continue
+
+            val bestLyricByBase = HashMap<String, Pair<Int, String>>()
+            for (name in names) {
+                val dot = name.lastIndexOf('.')
+                if (dot <= 0 || dot >= name.length - 1) continue
+                val ext = name.substring(dot + 1).lowercase()
+                val prio = extPriority[ext] ?: continue
+                val baseLower = name.substring(0, dot).lowercase()
+                val prev = bestLyricByBase[baseLower]
+                if (prev == null || prio > prev.first) {
+                    bestLyricByBase[baseLower] = prio to name
+                }
+            }
+            if (bestLyricByBase.isEmpty()) continue
+
+            for ((track, baseLower) in items) {
+                val lyricName = bestLyricByBase[baseLower]?.second ?: continue
+                val content = runCatching {
+                    val f = File(dir, lyricName)
+                    if (f.isFile && f.canRead() && f.length() in 1..4_194_304L) {
+                        f.readText(Charsets.UTF_8).removePrefix("\uFEFF").takeIf { it.isNotBlank() }
+                    } else {
+                        null
+                    }
+                }.getOrNull()
+                if (content != null) {
+                    matched[track.id] = content
+                }
+            }
+        }
+        return matched
     }
 
     /**

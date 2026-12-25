@@ -40,6 +40,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -48,10 +50,13 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -81,8 +86,12 @@ import com.example.model.AlbumGroup
 import com.example.model.ArtistGroup
 import com.example.model.FolderGroup
 import com.example.model.LibraryCatalog
+import com.example.model.LibrarySortField
+import com.example.model.LibrarySortOption
 import com.example.model.LyricStyleConfig
+import com.example.model.SortDirection
 import com.example.model.TrackItem
+import com.example.model.TrackSorter
 import com.example.parser.LyricFormatParser
 import com.example.parser.TtmlTimeParser
 import com.example.ui.components.AudioQualityBadge
@@ -1040,6 +1049,8 @@ internal fun FolderDetailScreen(
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String, String?) -> Unit,
     styleConfig: LyricStyleConfig = LyricStyleConfig(),
+    sortOption: LibrarySortOption = LibrarySortOption(),
+    onUpdateSortOption: (LibrarySortOption) -> Unit = {},
     onPlayNext: (TrackItem) -> Unit = {},
     onDeleteTrack: (String) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
@@ -1100,7 +1111,12 @@ internal fun FolderDetailScreen(
             return@Column
         }
 
-        val accent = folder.coverTrack?.let { Color(it.accentHex) } ?: MaterialTheme.colorScheme.primary
+        val sortedTracks = remember(folder.tracks, sortOption) {
+            TrackSorter.sortTracks(folder.tracks, sortOption)
+        }
+        val accent = remember(folder.coverTrack?.accentHex) {
+            folder.coverTrack?.let { Color(it.accentHex) }
+        } ?: MaterialTheme.colorScheme.primary
         val playAllContentColor = if (accent.luminance() > 0.45f) Color(0xFF0B1215) else Color.White
         Box(
             modifier = Modifier
@@ -1115,11 +1131,11 @@ internal fun FolderDetailScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item {
+            item(key = "folder_header", contentType = "folder_header") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 8.dp),
+                        .padding(bottom = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(
@@ -1165,7 +1181,7 @@ internal fun FolderDetailScreen(
                             Text(
                                 text = stringResource(
                                     R.string.library_folder_summary,
-                                    folder.tracks.size,
+                                    sortedTracks.size,
                                     formatDuration(folder.totalDurationMs),
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
@@ -1175,8 +1191,8 @@ internal fun FolderDetailScreen(
                     }
 
                     Button(
-                        onClick = { onPlayFolder(folder) },
-                        enabled = folder.tracks.isNotEmpty(),
+                        onClick = { onPlayFolder(folder.copy(tracks = sortedTracks)) },
+                        enabled = sortedTracks.isNotEmpty(),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = accent,
@@ -1199,12 +1215,24 @@ internal fun FolderDetailScreen(
                             maxLines = 1,
                         )
                     }
+
+                    if (sortedTracks.size > 1) {
+                        FolderSortBar(
+                            sortOption = sortOption,
+                            accent = accent,
+                            onUpdateSortOption = onUpdateSortOption,
+                        )
+                    }
                 }
             }
 
-            itemsIndexed(items = folder.tracks, key = { _, track -> track.id }) { _, track ->
-                val normalizedArtist = LibraryCatalog.normalizeArtistName(track.artist)
-                val normalizedAlbum = LibraryCatalog.normalizeAlbumName(track.album)
+            itemsIndexed(
+                items = sortedTracks,
+                key = { _, track -> track.id },
+                contentType = { _, _ -> "folder_track_row" },
+            ) { _, track ->
+                val normalizedArtist = remember(track.artist) { LibraryCatalog.normalizeArtistName(track.artist) }
+                val normalizedAlbum = remember(track.album) { LibraryCatalog.normalizeAlbumName(track.album) }
                 DetailTrackRow(
                     track = track,
                     indexNumber = null,
@@ -1232,7 +1260,7 @@ internal fun FolderDetailScreen(
             endPadding = 3.dp,
             testTag = "folder_detail_fast_scrollbar",
             labelProvider = { idx, _ ->
-                val total = folder.tracks.size
+                val total = sortedTracks.size
                 if (total <= 0) null else "${(idx - 1).coerceIn(0, total - 1) + 1} / $total"
             },
         )
@@ -1245,6 +1273,90 @@ internal fun FolderDetailScreen(
             onDismiss = { detailTrackForDialog = null },
             onCopied = onShowMessage,
         )
+    }
+}
+
+@Composable
+private fun FolderSortBar(
+    sortOption: LibrarySortOption,
+    accent: Color,
+    onUpdateSortOption: (LibrarySortOption) -> Unit,
+) {
+    var showSortMenu by remember { mutableStateOf(false) }
+    val fieldLabel = when (sortOption.field) {
+        LibrarySortField.NAME -> stringResource(R.string.sort_name)
+        LibrarySortField.CREATED_TIME -> stringResource(R.string.sort_created)
+        LibrarySortField.MODIFIED_TIME -> stringResource(R.string.sort_modified)
+        LibrarySortField.IMPORTED_TIME -> stringResource(R.string.sort_imported)
+        LibrarySortField.FILE_SIZE -> stringResource(R.string.sort_size)
+    }
+    val dirLabel = if (sortOption.direction == SortDirection.ASC) {
+        stringResource(R.string.sort_asc)
+    } else {
+        stringResource(R.string.sort_desc)
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box {
+            TextButton(
+                onClick = { showSortMenu = true },
+                modifier = Modifier.testTag("folder_sort_field_button"),
+            ) {
+                Text(
+                    text = "${stringResource(R.string.sort_label)}: $fieldLabel",
+                    color = accent,
+                )
+            }
+            DropdownMenu(
+                expanded = showSortMenu,
+                onDismissRequest = { showSortMenu = false },
+            ) {
+                val options = listOf(
+                    LibrarySortField.NAME to R.string.sort_name,
+                    LibrarySortField.CREATED_TIME to R.string.sort_created,
+                    LibrarySortField.MODIFIED_TIME to R.string.sort_modified,
+                    LibrarySortField.IMPORTED_TIME to R.string.sort_imported,
+                    LibrarySortField.FILE_SIZE to R.string.sort_size,
+                )
+                options.forEach { (field, resId) ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(resId)) },
+                        onClick = {
+                            showSortMenu = false
+                            onUpdateSortOption(sortOption.copy(field = field))
+                        },
+                        modifier = Modifier.testTag("folder_sort_field_${field.name.lowercase()}"),
+                    )
+                }
+            }
+        }
+
+        IconButton(
+            onClick = {
+                val nextDir = if (sortOption.direction == SortDirection.ASC) {
+                    SortDirection.DESC
+                } else {
+                    SortDirection.ASC
+                }
+                onUpdateSortOption(sortOption.copy(direction = nextDir))
+            },
+            modifier = Modifier.testTag("folder_sort_direction_button"),
+        ) {
+            Icon(
+                imageVector = if (sortOption.direction == SortDirection.ASC) {
+                    Icons.Rounded.ArrowUpward
+                } else {
+                    Icons.Rounded.ArrowDownward
+                },
+                contentDescription = dirLabel,
+                tint = accent,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 
@@ -1303,9 +1415,15 @@ private fun DetailTrackRow(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var showTrackMenu by remember(track.id) { mutableStateOf(false) }
-    val accent = Color(track.accentHex)
-    val lyricBadge = remember(track.ttmlXml, track.lyricsSource) {
-        LyricFormatParser.detectLibraryBadgeLabel(track.ttmlXml, track.lyricsSource)
+    val accent = remember(track.accentHex) { Color(track.accentHex) }
+    val lyricBadge = remember(track.id, track.lyricsSource, track.ttmlXml?.length, track.ttmlXml?.hashCode()) {
+        if (!LyricFormatParser.isTtmlContent(track.ttmlXml)) {
+            ""
+        } else if (track.lyricsSource.equals(TrackItem.LYRICS_SOURCE_EXTERNAL, ignoreCase = true)) {
+            "外部·TTML"
+        } else {
+            "TTML"
+        }
     }
 
     Box(modifier = Modifier.fillMaxWidth()) {
@@ -1442,7 +1560,7 @@ private fun DetailTrackRow(
                 if (audioQuality != null) {
                     AudioQualityBadge(quality = audioQuality, compact = true, track = track)
                 }
-                if (LyricFormatParser.isVisibleLibraryBadge(lyricBadge)) {
+                if (lyricBadge.isNotEmpty()) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(5.dp))
@@ -1460,17 +1578,19 @@ private fun DetailTrackRow(
         }
     }
 
-    TrackActionDropdownMenu(
-        expanded = showTrackMenu,
-        track = track,
-        styleConfig = styleConfig,
-        onDismiss = { showTrackMenu = false },
-        onViewDetails = onViewDetails,
-        onPlayNext = onPlayNext,
-        onShare = { TrackActionHelper.shareTrack(context, track)?.let(onShowMessage) },
-        onOpenExternal = { app -> TrackActionHelper.openInExternalApp(context, track, app)?.let(onShowMessage) },
-        onRemove = onDeleteTrack,
-    )
+    if (showTrackMenu) {
+        TrackActionDropdownMenu(
+            expanded = showTrackMenu,
+            track = track,
+            styleConfig = styleConfig,
+            onDismiss = { showTrackMenu = false },
+            onViewDetails = onViewDetails,
+            onPlayNext = onPlayNext,
+            onShare = { TrackActionHelper.shareTrack(context, track)?.let(onShowMessage) },
+            onOpenExternal = { app -> TrackActionHelper.openInExternalApp(context, track, app)?.let(onShowMessage) },
+            onRemove = onDeleteTrack,
+        )
+    }
     }
 }
 

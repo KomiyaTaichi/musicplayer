@@ -15,9 +15,7 @@ class TrackRepository(private val trackDao: TrackDao) {
     }
 
     suspend fun getRemovedTrackItems(): List<TrackItem> {
-        return trackDao.getAllIncludingRemoved()
-            .filter { it.isRemoved }
-            .map { it.toTrackItem() }
+        return trackDao.getRemoved().map { it.toTrackItem() }
     }
 
     suspend fun clearLegacyDemoTracks() {
@@ -30,7 +28,8 @@ class TrackRepository(private val trackDao: TrackDao) {
 
     suspend fun addTracks(items: List<TrackItem>) {
         if (items.isEmpty()) return
-        trackDao.upsertAll(items.map { TrackEntity.fromTrackItem(it.copy(isDemo = false)).copy(isRemoved = false) })
+        val entities = items.map { TrackEntity.fromTrackItem(it.copy(isDemo = false)).copy(isRemoved = false) }
+        trackDao.applyMerge(entities, emptyList())
     }
 
     suspend fun updateTtml(trackId: String, ttmlXml: String, lyricsSource: String = "") {

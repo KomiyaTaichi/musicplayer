@@ -45,7 +45,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -124,6 +123,7 @@ fun LazyListFastScrollbar(
     labelProvider: ((index: Int, totalItems: Int) -> String?)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    var lastScrubbedIndex by remember(listState) { mutableIntStateOf(-1) }
     val scrollSnapshot by remember(listState) {
         derivedStateOf {
             val info = listState.layoutInfo
@@ -163,11 +163,15 @@ fun LazyListFastScrollbar(
                 totalItems = info.totalItemsCount,
                 visibleItemCount = info.visibleItemsInfo.size,
             )
-            scope.launch {
-                listState.scrollToItem(targetIdx)
+            if (targetIdx != lastScrubbedIndex) {
+                lastScrubbedIndex = targetIdx
+                scope.launch {
+                    listState.scrollToItem(targetIdx)
+                }
             }
             targetIdx
         },
+        onDragEnd = { lastScrubbedIndex = -1 },
         modifier = modifier,
     )
 }
@@ -184,6 +188,7 @@ fun LazyGridFastScrollbar(
     labelProvider: ((index: Int, totalItems: Int) -> String?)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    var lastScrubbedIndex by remember(gridState) { mutableIntStateOf(-1) }
     val scrollSnapshot by remember(gridState) {
         derivedStateOf {
             val info = gridState.layoutInfo
@@ -240,11 +245,15 @@ fun LazyGridFastScrollbar(
                 visibleItemCount = visibleRowCount,
             )
             val targetItemIdx = (targetRow * itemsPerRow).coerceIn(0, (totalItems - 1).coerceAtLeast(0))
-            scope.launch {
-                gridState.scrollToItem(targetItemIdx)
+            if (targetItemIdx != lastScrubbedIndex) {
+                lastScrubbedIndex = targetItemIdx
+                scope.launch {
+                    gridState.scrollToItem(targetItemIdx)
+                }
             }
             targetItemIdx
         },
+        onDragEnd = { lastScrubbedIndex = -1 },
         modifier = modifier,
     )
 }
@@ -270,6 +279,7 @@ private fun FastScrollbarOverlay(
     testTag: String,
     labelProvider: ((index: Int, totalItems: Int) -> String?)?,
     onScrubToFraction: (Float) -> Int,
+    onDragEnd: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -281,6 +291,7 @@ private fun FastScrollbarOverlay(
 
     val latestSnapshot by rememberUpdatedState(snapshot)
     val latestOnScrub by rememberUpdatedState(onScrubToFraction)
+    val latestOnDragEnd by rememberUpdatedState(onDragEnd)
 
     LaunchedEffect(snapshot.isScrolling, isDragging, snapshot.canScroll) {
         if (!snapshot.canScroll) {
@@ -296,6 +307,7 @@ private fun FastScrollbarOverlay(
     }
 
     val isVisible = snapshot.canScroll && (recentlyActive || isDragging || snapshot.isScrolling)
+    val latestIsVisible by rememberUpdatedState(isVisible)
     val thumbAlpha by animateFloatAsState(
         targetValue = if (isVisible) 1f else 0f,
         animationSpec = tween(durationMillis = if (isVisible) 120 else 280),
@@ -344,6 +356,7 @@ private fun FastScrollbarOverlay(
         }
         val thumbHeightDp = with(density) { metrics.thumbHeightPx.toDp() }
         val latestMetrics by rememberUpdatedState(metrics)
+        val latestTouchSlopPadPx by rememberUpdatedState(touchSlopPadPx)
 
         // Bubble label floating cleanly to the left of the thumb while scrubbing
         val bubbleText = if (isDragging && labelProvider != null && activeLabelIndex >= 0) {
@@ -360,29 +373,26 @@ private fun FastScrollbarOverlay(
                 .fillMaxHeight()
                 .width(28.dp)
                 .graphicsLayer { alpha = thumbAlpha }
-                .pointerInput(trackHeightPx, latestSnapshot.canScroll) {
-                    if (!latestSnapshot.canScroll) return@pointerInput
+                .pointerInput(Unit) {
+                    val dragSlopPx = viewConfiguration.touchSlop.coerceAtLeast(4f)
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        if (!latestIsVisible || !latestSnapshot.canScroll) return@awaitEachGesture
                         val m = latestMetrics
+                        val pad = latestTouchSlopPadPx
                         val thumbTop = m.thumbOffsetPx
                         val thumbBottom = thumbTop + m.thumbHeightPx
-                        val hitThumb = down.position.y in (thumbTop - touchSlopPadPx)..(thumbBottom + touchSlopPadPx)
+                        val hitThumb = down.position.y in (thumbTop - pad)..(thumbBottom + pad)
                         if (!hitThumb) return@awaitEachGesture
 
-                        // Only grab the scrollbar once drag begins, so quick taps on underlying buttons still pass through
+                        // Only grab the scrollbar once drag crosses touch slop, so quick taps pass through
                         val firstPointerId = down.id
                         var startedDragging = false
-                        var grabOffsetInThumb = (down.position.y - thumbTop).coerceIn(0f, m.thumbHeightPx)
-                        if (!recentlyActive) {
-                            // When invisible, require starting inside the thumb band
-                            grabOffsetInThumb = m.thumbHeightPx / 2f
-                        }
+                        val grabOffsetInThumb = (down.position.y - thumbTop).coerceIn(0f, m.thumbHeightPx)
 
                         drag(firstPointerId) { change ->
-                            val delta = change.positionChange()
                             if (!startedDragging) {
-                                if (kotlin.math.abs(delta.y) < 1.5f) return@drag
+                                if (kotlin.math.abs(change.position.y - down.position.y) < dragSlopPx) return@drag
                                 startedDragging = true
                                 isDragging = true
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -400,6 +410,7 @@ private fun FastScrollbarOverlay(
                         if (startedDragging) {
                             isDragging = false
                             dragFraction = -1f
+                            latestOnDragEnd()
                         }
                     }
                 }

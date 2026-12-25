@@ -14,6 +14,9 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE isDemo = 0 AND isRemoved = 1 ORDER BY addedAtMs DESC")
     fun observeRemoved(): Flow<List<TrackEntity>>
 
+    @Query("SELECT * FROM tracks WHERE isDemo = 0 AND isRemoved = 1 ORDER BY addedAtMs DESC")
+    suspend fun getRemoved(): List<TrackEntity>
+
     @Query("SELECT * FROM tracks WHERE isDemo = 0")
     suspend fun getAllIncludingRemoved(): List<TrackEntity>
 

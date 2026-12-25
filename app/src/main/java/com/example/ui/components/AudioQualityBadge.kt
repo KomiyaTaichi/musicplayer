@@ -70,6 +70,11 @@ fun rememberAudioQuality(track: TrackItem?): AudioQualityInfo? {
             value = null
             return@produceState
         }
+        val cached = AudioQualityInspector.getCached(track)
+        if (cached != null) {
+            value = cached
+            return@produceState
+        }
         val inspected = withContext(Dispatchers.IO) {
             AudioQualityInspector.inspect(context, track)
         }
