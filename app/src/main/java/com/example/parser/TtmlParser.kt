@@ -1579,6 +1579,8 @@ object TtmlParser {
         if (lines.size < 2) return lines
         val creditFlags = BooleanArray(lines.size)
 
+        // Apply high-confidence credit rules to both word-timed and line-timed lyrics so
+        // Karaoke Classic can display intro and mid-song info cards for line-timed LRC/TTML files too.
         val hasWordTimedDoc = lines.any { it.isWordTimed }
 
         // Pass 1: Leading intro credit block
@@ -1614,8 +1616,7 @@ object TtmlParser {
                     return@all false
                 }
                 val maxDur = when {
-                    isDashedBanner && hasWordTimedDoc && ht.length <= 80 -> 15_000L
-                    isDashedBanner -> 4_500L
+                    isDashedBanner && ht.length <= 80 -> 15_000L
                     else -> 2_500L
                 }
                 h.durationMs <= maxDur && h.segments.all { !it.hasRuby }
@@ -1635,13 +1636,12 @@ object TtmlParser {
             val isDashedBanner = isDashedTitleBanner(trimmedText)
             val isFirstTitleBanner = i == 0 && isDashedBanner && (
                 line.durationMs <= 6_000L ||
-                    (hasWordTimedDoc && line.segments.all { !it.hasRuby } && trimmedText.length <= 80 && line.durationMs <= 15_000L)
+                    (line.segments.all { !it.hasRuby } && trimmedText.length <= 80 && line.durationMs <= 15_000L)
                 )
             val isExplicitCreditText = CREDIT_LABEL_REGEX.containsMatchIn(trimmedText) ||
                 CREDIT_TIEIN_REGEX.containsMatchIn(trimmedText) ||
                 CREDIT_SECTION_BANNER_REGEX.matches(trimmedText)
-            val isHighConfidenceCredit = hasWordTimedDoc &&
-                line.segments.all { !it.hasRuby } &&
+            val isHighConfidenceCredit = line.segments.all { !it.hasRuby } &&
                 isExplicitCreditText &&
                 trimmedText.length <= 80 &&
                 (!line.isWordTimed || line.durationMs <= 15_000L)
@@ -1669,8 +1669,7 @@ object TtmlParser {
                 !isOtherAgentRef(firstRealLine.agentId, otherAgentIds)
             val hasStrongCreditText = prefix.count { looksLikeCreditText(it.plainText) } >= maxOf(1, prefix.size / 3)
             val explicitLabelCount = prefix.count { CREDIT_LABEL_REGEX.containsMatchIn(it.plainText.trim()) }
-            val lastIsLineTimedExplicit = hasWordTimedDoc &&
-                !prefix.last().isWordTimed &&
+            val lastIsLineTimedExplicit = !prefix.last().isWordTimed &&
                 CREDIT_LABEL_REGEX.containsMatchIn(prefix.last().plainText.trim())
             val firstTrimmed = prefix[0].plainText.trim()
             val firstIsDashedBanner = isDashedTitleBanner(firstTrimmed)
@@ -1680,8 +1679,7 @@ object TtmlParser {
                 firstIsDashedBanner &&
                 (prefix.all { it.durationMs <= 4_500L } ||
                     (lastIsLineTimedExplicit && prefix.dropLast(1).all { it.durationMs <= 4_500L }) ||
-                    (hasWordTimedDoc &&
-                        CREDIT_LABEL_REGEX.containsMatchIn(prefix.last().plainText.trim()) &&
+                    (CREDIT_LABEL_REGEX.containsMatchIn(prefix.last().plainText.trim()) &&
                         prefix.all { it.durationMs <= 15_000L && it.plainText.trim().length <= 80 && it.segments.all { seg -> !seg.hasRuby } }))
 
             val confirmed = when {
@@ -1733,9 +1731,9 @@ object TtmlParser {
             }
         }
 
-        // Pass 3: Mid-song/outro credit runs inside word-timed docs without ttm:agent="other"
-        // (covers line-timed credits in enhanced/word LRC and rapid un-tagged TTML credit blocks like 「セツナユメミシ」 + 作詞/作曲/編曲/歌)
-        if (hasWordTimedDoc) {
+        // Pass 3: Mid-song/outro credit runs without ttm:agent="other"
+        // (covers line-timed credits in standard/enhanced/word LRC and un-tagged TTML credit blocks)
+        if (hasWordTimedDoc || lines.any { !it.isWordTimed }) {
             fun isStrictCreditBodyLine(line: LyricLine): Boolean {
                 if (line.segments.any { it.hasRuby }) return false
                 val trimmed = line.plainText.trim()
@@ -1832,7 +1830,7 @@ object TtmlParser {
                 }
 
                 val leavesSingableLine = lines.indices.any { idx ->
-                    !creditFlags[idx] && idx !in runStart..runEnd && lines[idx].isWordTimed
+                    !creditFlags[idx] && idx !in runStart..runEnd
                 }
                 if (leavesSingableLine) {
                     for (idx in runStart..runEnd) {

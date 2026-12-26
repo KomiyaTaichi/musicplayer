@@ -158,4 +158,54 @@ class CoverPaletteExtractorTest {
         assertTrue("Expected white cover avgLum > 0.85, got ${whiteColors.averageLuminance}", whiteColors.averageLuminance > 0.85f)
         assertTrue("Expected black cover avgLum < 0.05, got ${blackColors.averageLuminance}", blackColors.averageLuminance < 0.05f)
     }
+
+    @Test
+    fun ensureVibrantSweepColor_keepsDistinctHueAndContrastInBothThemes() {
+        val deepBluePixels = IntArray(400) { 0xFF0E29C8.toInt() }
+        val deepBlueColors = CoverPaletteExtractor.extractFromArgbPixels(deepBluePixels)
+
+        val darkPalette = com.example.model.LyricStylePresets.resolve(
+            id = com.example.model.LyricPresetId.COVER_DYNAMIC,
+            coverColors = deepBlueColors,
+            isDark = true,
+        )
+        val darkSweepContrast = CoverPaletteExtractor.contrastWithBackdrop(darkPalette.sweepAccentColor)
+        val darkSweepHsv = CoverPaletteExtractor.rgbToHsv(
+            darkPalette.sweepAccentColor.red,
+            darkPalette.sweepAccentColor.green,
+            darkPalette.sweepAccentColor.blue,
+        )
+        assertTrue("Expected dark sweep contrast >= 4.6, got $darkSweepContrast", darkSweepContrast >= 4.6)
+        assertTrue("Expected dark sweep saturation >= 0.40 (not washed out), got ${darkSweepHsv[1]}", darkSweepHsv[1] >= 0.40f)
+
+        val lightPalette = com.example.model.LyricStylePresets.resolve(
+            id = com.example.model.LyricPresetId.COVER_DYNAMIC,
+            coverColors = deepBlueColors,
+            isDark = false,
+        )
+        val lightSweepContrast = CoverPaletteExtractor.contrastWithLightBackdrop(lightPalette.sweepAccentColor)
+        val lightSweepHsv = CoverPaletteExtractor.rgbToHsv(
+            lightPalette.sweepAccentColor.red,
+            lightPalette.sweepAccentColor.green,
+            lightPalette.sweepAccentColor.blue,
+        )
+        assertTrue("Expected light sweep contrast >= 4.5, got $lightSweepContrast", lightSweepContrast >= 4.5)
+        assertTrue("Expected light sweep saturation >= 0.50 (not muddy gray), got ${lightSweepHsv[1]}", lightSweepHsv[1] >= 0.50f)
+
+        // PURE_FROST unplayed text must stay visibly softer than played sweep in both themes
+        val darkUnplayed = com.example.model.LyricStylePresets.resolveUnplayedBaseTextColor(isDark = true)
+        assertTrue("Expected dark unplayed alpha <= 0.55 for clear white sweep, got ${darkUnplayed.alpha}", darkUnplayed.alpha <= 0.55f)
+
+        val lightFrost = com.example.model.LyricStylePresets.resolve(
+            id = com.example.model.LyricPresetId.PURE_FROST,
+            coverColors = deepBlueColors,
+            isDark = false,
+        )
+        val lightUnplayed = com.example.model.LyricStylePresets.resolveUnplayedBaseTextColor(isDark = false)
+        val frostGap = CoverPaletteExtractor.contrastRatio(
+            CoverPaletteExtractor.relativeLuminance(lightUnplayed.red, lightUnplayed.green, lightUnplayed.blue),
+            CoverPaletteExtractor.relativeLuminance(lightFrost.sweepAccentColor.red, lightFrost.sweepAccentColor.green, lightFrost.sweepAccentColor.blue),
+        )
+        assertTrue("Expected PURE_FROST light played-vs-unplayed contrast >= 3.0, got $frostGap", frostGap >= 3.0)
+    }
 }

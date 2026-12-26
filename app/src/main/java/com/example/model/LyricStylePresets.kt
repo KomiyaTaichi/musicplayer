@@ -21,6 +21,7 @@ data class LyricThemePalette(
     val translationColor: Color,
     val inactiveColor: Color,
     val glowColor: Color,
+    val sweepAccentColor: Color = activeStart,
 )
 
 object LyricStylePresets {
@@ -101,9 +102,19 @@ object LyricStylePresets {
                 translationColor = Color(0xFFD0D7E6),
                 inactiveColor = Color(0x6ADFE6F4),
                 glowColor = coverColors.readableGlow,
+                sweepAccentColor = CoverPaletteExtractor.ensureVibrantSweepColor(
+                    baseColor = coverColors.vividPrimary,
+                    isDark = isDark,
+                ),
             )
         } else {
-            byId(id)
+            val preset = byId(id)
+            preset.copy(
+                sweepAccentColor = CoverPaletteExtractor.ensureVibrantSweepColor(
+                    baseColor = preset.activeStart,
+                    isDark = isDark,
+                ),
+            )
         }
         if (isDark) {
             return base
@@ -116,6 +127,7 @@ object LyricStylePresets {
                 translationColor = Color(0xFF1F2636),
                 inactiveColor = LightInactiveLyricColor,
                 glowColor = Color(0xFF51638A),
+                sweepAccentColor = Color(0xFF1A243C),
             )
         }
         val lightSeedStart = if (base.id == LyricPresetId.COVER_DYNAMIC && coverColors != null) {
@@ -150,6 +162,10 @@ object LyricStylePresets {
             minContrast = 4.6,
         )
         val lightGlow = CoverPaletteExtractor.ensureReadableOnLightColor(lightSeedStart, minContrast = 3.4)
+        val lightSweep = CoverPaletteExtractor.ensureVibrantSweepColor(
+            baseColor = lightSeedStart,
+            isDark = false,
+        )
         return base.copy(
             activeStart = lightStart,
             activeEnd = lightEnd,
@@ -157,10 +173,12 @@ object LyricStylePresets {
             translationColor = Color(0xFF1F2636),
             inactiveColor = LightInactiveLyricColor,
             glowColor = lightGlow,
+            sweepAccentColor = lightSweep,
         )
     }
 
     private val LightInactiveLyricColor = Color(0xFF5A6278)
+    private val LightUnplayedActiveColor = Color(0xFF757E94)
 
     /**
      * Keeps dark-mode translation colors untouched while ensuring crisp, high-contrast
@@ -179,17 +197,17 @@ object LyricStylePresets {
 
     /**
      * Resolves the unplayed portion color on the active line.
-     * In dark mode this stays crisp white; in light mode it matches non-current lines.
+     * Uses soft translucent white in dark mode (~4.7:1 vs #1B2030) and neutral cool gray in light mode
+     * (~3.4:1 vs #E6EAF2) so the vivid karaoke sweep pops clearly across every character.
      */
     fun resolveUnplayedBaseTextColor(isDark: Boolean): Color {
-        return if (isDark) Color.White else LightInactiveLyricColor
+        return if (isDark) Color.White.copy(alpha = 0.48f) else LightUnplayedActiveColor
     }
 
     /**
      * Resolves the unplayed ruby annotation color on the active line.
-     * In dark mode this stays unchanged; in light mode it matches non-current ruby lines.
      */
     fun resolveUnplayedRubyColor(isDark: Boolean): Color {
-        return if (isDark) Color.White.copy(alpha = 0.92f) else LightInactiveLyricColor.copy(alpha = 0.48f)
+        return if (isDark) Color.White.copy(alpha = 0.42f) else LightUnplayedActiveColor.copy(alpha = 0.65f)
     }
 }

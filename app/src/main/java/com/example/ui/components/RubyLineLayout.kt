@@ -897,7 +897,7 @@ private fun BaseTextToken(
 ) {
     val density = LocalDensity.current
     val isDark = LocalIsDarkTheme.current
-    val sweepAccent = palette.activeStart
+    val sweepAccent = palette.sweepAccentColor
     val undimmedActiveText = LyricStylePresets.resolveUnplayedBaseTextColor(isDark = isDark)
     val inactiveBaseColor = LyricStylePresets.resolveInactiveBaseTextColor(palette = palette, isDark = isDark)
     val clampedBlurDp = sweepBlurDp.coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
@@ -955,10 +955,11 @@ private fun BaseTextToken(
         val glowRadius = if (glowIntensity > 0.2f || heldGlowBoost > 0f) 16f * effGlow + 24f * heldGlowBoost else 0f
         val sweepBlurRadius = if (hasSweepBlur) blurPx * 2.4f else 0f
         val finalRadius = maxOf(glowRadius, sweepBlurRadius)
+        val shadowScale = if (isDark) 1f else 0.48f
         val finalColor = if (hasSweepBlur && sweepBlurRadius >= glowRadius) {
-            sweepAccent.copy(alpha = (0.58f + 0.34f * (clampedBlurDp / LyricVisualStyle.MAX_SWEEP_BLUR_DP)).coerceIn(0f, 0.95f))
+            sweepAccent.copy(alpha = ((0.58f + 0.34f * (clampedBlurDp / LyricVisualStyle.MAX_SWEEP_BLUR_DP)) * shadowScale).coerceIn(0f, 0.95f))
         } else {
-            palette.glowColor.copy(alpha = (0.45f * effGlow + 0.42f * heldGlowBoost).coerceIn(0f, 0.98f))
+            palette.glowColor.copy(alpha = ((0.45f * effGlow + 0.42f * heldGlowBoost) * shadowScale).coerceIn(0f, 0.98f))
         }
         Shadow(
             color = finalColor,
@@ -1033,7 +1034,7 @@ private fun RubyAnnotationText(
 ) {
     val density = LocalDensity.current
     val isDark = LocalIsDarkTheme.current
-    val sweepAccent = palette.activeStart
+    val sweepAccent = palette.sweepAccentColor
     val undimmedRuby = LyricStylePresets.resolveUnplayedRubyColor(isDark = isDark)
     val inactiveRubyBase = LyricStylePresets.resolveInactiveBaseTextColor(palette = palette, isDark = isDark)
     val clampedBlurDp = sweepBlurDp.coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
@@ -1106,10 +1107,11 @@ private fun RubyAnnotationText(
         val glowRadius = if (effRubyGlow > 0.25f) 10f * effRubyGlow else 0f
         val sweepBlurRadius = if (hasSweepBlur) blurPx * 1.6f else 0f
         val finalRadius = maxOf(glowRadius, sweepBlurRadius)
+        val shadowScale = if (isDark) 1f else 0.45f
         val finalColor = if (hasSweepBlur && sweepBlurRadius >= glowRadius) {
-            sweepAccent.copy(alpha = (0.50f + 0.35f * (clampedBlurDp / LyricVisualStyle.MAX_SWEEP_BLUR_DP)).coerceIn(0f, 0.92f))
+            sweepAccent.copy(alpha = ((0.50f + 0.35f * (clampedBlurDp / LyricVisualStyle.MAX_SWEEP_BLUR_DP)) * shadowScale).coerceIn(0f, 0.92f))
         } else {
-            palette.glowColor.copy(alpha = (0.35f * effRubyGlow).coerceIn(0f, 0.95f))
+            palette.glowColor.copy(alpha = ((0.35f * effRubyGlow) * shadowScale).coerceIn(0f, 0.95f))
         }
         Shadow(
             color = finalColor,

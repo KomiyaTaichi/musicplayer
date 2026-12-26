@@ -446,6 +446,57 @@ object CoverPaletteExtractor {
     }
 
     /**
+     * Produces a vivid, hue-preserving karaoke sweep color for the Lyrics page and Cover mini lyrics.
+     * Unlike [ensureReadableLyricAccent], which lifts hues toward frost white for extreme 7.2:1 contrast
+     * (and can look washed out against unplayed white text), this keeps saturation rich so the moving
+     * sweep edge is unmistakably clear in both dark and light themes while remaining WCAG AA legible.
+     */
+    fun ensureVibrantSweepColor(baseColor: Color, isDark: Boolean): Color {
+        val hsv = rgbToHsv(baseColor.red, baseColor.green, baseColor.blue)
+        val hue = hsv[0]
+        val isAchromatic = hsv[1] < 0.08f
+        if (isDark) {
+            if (isAchromatic) return Color.White
+            var sat = hsv[1].coerceIn(0.54f, 0.90f)
+            var value = hsv[2].coerceIn(0.84f, 0.98f)
+            val minContrast = 5.0
+            var candidate = hsvToColor(hue, sat, value)
+            if (contrastWithBackdrop(candidate) >= minContrast) return candidate
+
+            while (value < 0.99f && contrastWithBackdrop(candidate) < minContrast) {
+                value = (value + 0.03f).coerceAtMost(0.99f)
+                candidate = hsvToColor(hue, sat, value)
+            }
+            while (sat > 0.44f && contrastWithBackdrop(candidate) < minContrast) {
+                sat = (sat - 0.04f).coerceAtLeast(0.44f)
+                candidate = hsvToColor(hue, sat, value)
+            }
+            return if (contrastWithBackdrop(candidate) >= 4.5) {
+                candidate
+            } else {
+                ensureReadableForeground(candidate, Color(0xFF1B2030), minContrast = 4.6, preferLight = true)
+            }
+        } else {
+            if (isAchromatic) return Color(0xFF1A243C)
+            val sat = hsv[1].coerceIn(0.62f, 0.92f)
+            var value = hsv[2].coerceIn(0.42f, 0.66f)
+            val minContrast = 4.6
+            var candidate = hsvToColor(hue, sat, value)
+            if (contrastWithLightBackdrop(candidate) >= minContrast) return candidate
+
+            while (value > 0.24f && contrastWithLightBackdrop(candidate) < minContrast) {
+                value = (value - 0.04f).coerceAtLeast(0.24f)
+                candidate = hsvToColor(hue, sat, value)
+            }
+            return if (contrastWithLightBackdrop(candidate) >= 4.5) {
+                candidate
+            } else {
+                ensureReadableForeground(candidate, Color(0xFFE6EAF2), minContrast = 4.6, preferLight = false)
+            }
+        }
+    }
+
+    /**
      * Produces a vivid, unmistakable solid fill color for Karaoke Classic lyrics.
      * When a stroke border is active, contrasts against [borderColor] directly (so dark borders keep
      * bright vivid fills even in light mode, and light borders keep deep vivid fills even in dark mode).

@@ -370,4 +370,40 @@ class LrcParserTest {
         assertTrue(wordDoc.lines.subList(4, 7).all { it.isCredit })
         assertFalse(wordDoc.lines[7].isCredit)
     }
+
+    @Test
+    fun parseLineTimedLrc_marksCreditsAndProducesKaraokeInfoCards() {
+        val lineTimedLrc = """
+            [00:00.50]雨蝶 - 李翊君
+            [00:01.80]词：许常德/琼瑶
+            [00:03.10]曲：张宇
+            [00:20.00]爱到心破碎也别去怪谁
+            [00:26.00]就算流干泪心成灰
+            [00:32.00]
+            [00:35.00]雨蝶 - 李翊君
+            [00:36.20]词：许常德/琼瑶
+            [00:37.50]曲：张宇
+            [00:52.00]我向你飞雨温柔地坠
+        """.trimIndent()
+        val result = LyricFormatParser.parse(lineTimedLrc)
+        assertTrue(result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+        assertTrue("Expected intro credits marked", doc.lines.take(3).all { it.isCredit && !it.hasWordTiming })
+        assertFalse(doc.lines[3].isCredit)
+        assertFalse(doc.lines[4].isCredit)
+        assertTrue("Expected mid-song credits marked", doc.lines.subList(5, 8).all { it.isCredit && !it.hasWordTiming })
+        assertFalse(doc.lines[8].isCredit)
+
+        val singable = com.example.ui.components.filterKaraokeSingableLines(doc.lines)
+        val infoResult = com.example.ui.components.computeKaraokeInfoCardsWithCoverage(
+            allLines = doc.lines,
+            singableLines = singable,
+            trackTitle = "雨蝶",
+            trackArtist = "李翊君",
+        )
+        assertEquals("Expected intro + mid-song info cards", 2, infoResult.cards.size)
+        assertEquals(0L, infoResult.cards[0].displayStartMs)
+        assertTrue(infoResult.cards[0].displayEndMs >= 1_800L)
+        assertTrue(infoResult.coveredLineIndices.containsAll(listOf(0, 1, 2, 5, 6, 7)))
+    }
 }
