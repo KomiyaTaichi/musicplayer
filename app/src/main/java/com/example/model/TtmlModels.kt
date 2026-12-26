@@ -578,8 +578,11 @@ fun applyArtistAlternatingAlignment(
     var lastSoloAgentKey: String? = null
     var lastSoloRightAligned = false
     return lines.map { line ->
-        if (line.isCentered || line.isCredit) {
+        if (line.isCentered) {
             if (line.isRightAligned) line.copy(isRightAligned = false) else line
+        } else if (line.isCredit) {
+            // Preserve the parser's right-aligned flag (e.g. TTML ttm:agent="v2") while skipping credits from duet alternation.
+            line
         } else {
             val agentKey = line.agentId?.trim()?.takeIf { it.isNotEmpty() }
             if (agentKey == null) {

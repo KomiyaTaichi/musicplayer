@@ -150,7 +150,7 @@ class LyriconWordSpacingAndGapTest {
         assertTrue(doc.hasWordTiming)
         org.junit.Assert.assertFalse(doc.hasMultipleSoloArtists)
         val credits = doc.lines.take(5)
-        assertTrue(credits.all { it.isCredit && !it.hasWordTiming && it.segments.size == 1 && !it.isRightAligned && !it.isCentered && it.agentId == "v2" })
+        assertTrue(credits.all { it.isCredit && !it.hasWordTiming && it.segments.size == 1 && it.isRightAligned && !it.isCentered && it.agentId == "v2" })
         assertTrue(!doc.lines[5].isCredit && doc.lines[5].hasWordTiming && !doc.lines[5].isRightAligned)
         assertTrue(!doc.lines[6].isCredit)
 
@@ -182,7 +182,7 @@ class LyriconWordSpacingAndGapTest {
             config = com.example.model.LyricStyleConfig(lyriconWordByWord = true),
         )
         val l1Rich = richLines.first { it.text == "ネバギバ! - ソナーポケット" }
-        org.junit.Assert.assertFalse(l1Rich.isAlignedRight)
+        assertTrue(l1Rich.isAlignedRight)
         assertEquals(172L, l1Rich.begin)
         assertEquals(368L, l1Rich.end)
         assertTrue("Expected synthesized multi-word sweep for L1 credit", l1Rich.words.orEmpty().size > 1)
