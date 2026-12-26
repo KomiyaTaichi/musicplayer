@@ -105,6 +105,7 @@ import com.example.model.AlbumGroup
 import com.example.model.FolderGroup
 import com.example.model.LibraryCatalog
 import com.example.model.LibraryDetailTarget
+import com.example.model.LibraryGroups
 import com.example.model.LibraryNavRequest
 import com.example.model.LibrarySortField
 import com.example.model.LibrarySortOption
@@ -166,6 +167,7 @@ class LibraryDetailScrollSnapshots {
 @Composable
 fun LibraryScreen(
     tracks: List<TrackItem>,
+    precomputedGroups: LibraryGroups? = null,
     currentTrackId: String?,
     isPlaying: Boolean,
     authorizedFolderUris: Set<String>,
@@ -271,15 +273,16 @@ fun LibraryScreen(
     val foldersListState = persistedFoldersListState ?: rememberLazyListState()
     val detailScrollSnapshots = persistedDetailScrollSnapshots ?: remember { LibraryDetailScrollSnapshots() }
     val scope = rememberCoroutineScope()
-    val currentTrack = remember(tracks, currentTrackId) {
-        if (currentTrackId == null) null else tracks.firstOrNull { it.id == currentTrackId }
-    }
     val currentTrackIndex = remember(tracks, currentTrackId) {
         if (currentTrackId == null) -1 else tracks.indexOfFirst { it.id == currentTrackId }
     }
-    val artists = remember(tracks) { LibraryCatalog.groupByArtist(tracks) }
-    val albums = remember(tracks) { LibraryCatalog.groupByAlbum(tracks) }
-    val folders = remember(tracks) { LibraryCatalog.groupByFolder(tracks) }
+    val currentTrack = if (currentTrackIndex >= 0 && currentTrackIndex < tracks.size) tracks[currentTrackIndex] else null
+    val fallbackGroups = remember(tracks, precomputedGroups != null) {
+        if (precomputedGroups != null) null else LibraryCatalog.buildGroups(tracks)
+    }
+    val artists = precomputedGroups?.artists ?: fallbackGroups?.artists.orEmpty()
+    val albums = precomputedGroups?.albums ?: fallbackGroups?.albums.orEmpty()
+    val folders = precomputedGroups?.folders ?: fallbackGroups?.folders.orEmpty()
     val trimmedQuery = searchQuery.trim()
     val filteredTracks = remember(tracks, trimmedQuery) {
         if (trimmedQuery.isEmpty()) tracks
@@ -773,7 +776,7 @@ fun LibraryScreen(
             }
         }
 
-        items(items = filteredTracks, key = { it.id }) { track ->
+        items(items = filteredTracks, key = { it.id }, contentType = { "track_row" }) { track ->
             val isSelected = track.id == currentTrackId
             val accent = Color(track.accentHex)
             var showTrackMenu by remember(track.id) { mutableStateOf(false) }
@@ -882,9 +885,9 @@ fun LibraryScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             val lyricBadgeKey = remember(track.ttmlXml, track.lyricsSource) {
-                                LyricFormatParser.detectLibraryBadgeLabel(track.ttmlXml, track.lyricsSource)
+                                LyricFormatParser.detectLibraryTtmlBadgeFast(track.ttmlXml, track.lyricsSource)
                             }
-                            if (LyricFormatParser.isVisibleLibraryBadge(lyricBadgeKey)) {
+                            if (lyricBadgeKey != null) {
                                 val lyricBadgeDisplay = if (lyricBadgeKey == "外部·TTML") {
                                     stringResource(R.string.lyric_badge_external_ttml)
                                 } else {

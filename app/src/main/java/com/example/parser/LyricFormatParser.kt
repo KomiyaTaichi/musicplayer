@@ -37,10 +37,18 @@ object LyricFormatParser {
     internal val DUAL_TIMESTAMP_LRC_REGEX = Regex("""\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?][^\]\r\n]+\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?]""")
 
     fun isTtmlContent(rawContent: String?): Boolean {
-        val trimmed = rawContent?.removePrefix("\uFEFF")?.trim().orEmpty()
-        if (trimmed.isEmpty()) return false
-        return trimmed.startsWith("<?xml", ignoreCase = true) ||
-            ttmlRootTagRegex.containsMatchIn(trimmed)
+        if (rawContent.isNullOrEmpty()) return false
+        if (rawContent.indexOf('<') < 0) return false
+        var start = 0
+        val len = rawContent.length
+        while (start < len && (rawContent[start] == '\uFEFF' || rawContent[start].isWhitespace())) {
+            start++
+        }
+        if (start >= len) return false
+        if (rawContent.regionMatches(start, "<?xml", 0, 5, ignoreCase = true)) {
+            return true
+        }
+        return ttmlRootTagRegex.containsMatchIn(rawContent)
     }
 
     /**
@@ -122,6 +130,19 @@ object LyricFormatParser {
             context.getString(R.string.lyric_badge_external_prefix, base)
         } else {
             base
+        }
+    }
+
+    /**
+     * Fast TTML-only badge check for library track lists; avoids copying large LRC strings
+     * or running LRC regexes for rows whose lyric badges would be hidden anyway.
+     */
+    fun detectLibraryTtmlBadgeFast(rawContent: String?, lyricsSource: String): String? {
+        if (!isTtmlContent(rawContent)) return null
+        return if (lyricsSource.equals(com.example.model.TrackItem.LYRICS_SOURCE_EXTERNAL, ignoreCase = true)) {
+            "外部·TTML"
+        } else {
+            "TTML"
         }
     }
 

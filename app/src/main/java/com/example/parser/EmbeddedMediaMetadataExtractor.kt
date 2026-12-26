@@ -1,8 +1,11 @@
 package com.example.parser
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import coil.Coil
+import coil.memory.MemoryCache
 import com.example.model.LibraryCatalog
 import com.example.model.ReplayGainCalculator
 import com.example.model.ReplayGainInfo
@@ -11,10 +14,12 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
 import java.nio.charset.Charset
+import java.util.concurrent.ConcurrentHashMap
 
 data class ExtractedAudioMetadata(
     val title: String? = null,
@@ -55,6 +60,8 @@ object EmbeddedMediaMetadataExtractor {
     private const val MAX_SCAN_BYTES = 16 * 1024 * 1024 // 16 MB safety ceiling for header/tag parsing
     private const val FAST_PROBE_BYTES = 32 * 1024 // 32 KB initial probe (WAV/DSD/OGG/FLAC STREAMINFO)
     private const val MAX_OGG_SCAN_BYTES = 512 * 1024 // 512 KB ceiling for OGG Vorbis/Opus comment headers
+    private val coverWriteLocks = ConcurrentHashMap<String, Any>()
+    private val verifiedFooterKeys = ConcurrentHashMap.newKeySet<String>()
 
     fun extract(
         context: Context,
@@ -202,29 +209,124 @@ object EmbeddedMediaMetadataExtractor {
     fun extractOriginalCover(context: Context, uri: Uri, trackId: String): String? {
         val dir = File(context.filesDir, "covers").apply { mkdirs() }
         val safeKey = "orig_${trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_")}"
-        for (ext in listOf("png", "jpg")) {
-            val cached = File(dir, "$safeKey.$ext")
-            if (cached.exists() && cached.length() > 0L) {
-                return Uri.fromFile(cached).toString()
+        val lock = coverWriteLocks.getOrPut(safeKey) { Any() }
+        synchronized(lock) {
+            var suspectCached: File? = null
+            for (ext in listOf("png", "jpg")) {
+                val cached = File(dir, "$safeKey.$ext")
+                if (cached.exists() && cached.length() > 0L) {
+                    if (hasValidImageHeader(cached)) {
+                        if (verifiedFooterKeys.contains(safeKey) || hasValidImageFooter(cached, ext)) {
+                            return Uri.fromFile(cached).toString()
+                        }
+                        suspectCached = cached
+                        break
+                    } else {
+                        runCatching { cached.delete() }
+                        evictCoverFromCoil(context, cached)
+                    }
+                }
             }
-        }
 
-        val retriever = MediaMetadataRetriever()
-        var coverBytes: ByteArray? = null
-        try {
-            runCatching {
-                retriever.setDataSource(context, uri)
-                coverBytes = retriever.embeddedPicture
+            val retriever = MediaMetadataRetriever()
+            var coverBytes: ByteArray? = null
+            try {
+                runCatching {
+                    retriever.setDataSource(context, uri)
+                    coverBytes = retriever.embeddedPicture
+                }
+            } finally {
+                runCatching { retriever.release() }
             }
-        } finally {
-            runCatching { retriever.release() }
-        }
 
-        if (coverBytes == null) {
-            coverBytes = readContainerTagsFast(context, uri, includeCover = true).coverBytes
-        }
+            if (coverBytes == null) {
+                coverBytes = readContainerTagsFast(context, uri, includeCover = true).coverBytes
+            }
 
-        return coverBytes?.let { saveCoverToFiles(context, safeKey, it) }
+            val bytes = coverBytes
+            if (bytes == null) {
+                return suspectCached?.let { Uri.fromFile(it).toString() }
+            }
+
+            // Avoid rewriting if the source artwork genuinely matches the cached byte length
+            if (suspectCached != null && bytes.size.toLong() == suspectCached.length()) {
+                verifiedFooterKeys.add(safeKey)
+                return Uri.fromFile(suspectCached).toString()
+            }
+
+            val savedUri = saveCoverToFiles(context, safeKey, bytes)
+            if (suspectCached != null && savedUri != null) {
+                evictCoverFromCoil(context, suspectCached)
+            }
+            if (savedUri != null) {
+                verifiedFooterKeys.add(safeKey)
+            }
+            return savedUri
+        }
+    }
+
+    private fun hasValidImageHeader(file: File): Boolean {
+        if (!file.exists() || file.length() < 16L) return false
+        return runCatching {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+            opts.outWidth > 0 && opts.outHeight > 0
+        }.getOrDefault(false)
+    }
+
+    private fun hasValidImageFooter(file: File, ext: String): Boolean {
+        return runCatching {
+            val len = file.length()
+            if (len < 16L) return@runCatching false
+            val tailLen = minOf(len, 128L).toInt()
+            val tail = ByteArray(tailLen)
+            RandomAccessFile(file, "r").use { raf ->
+                raf.seek(len - tailLen)
+                raf.readFully(tail)
+            }
+            if (ext == "png") {
+                // PNG must end with IEND chunk marker before its 4-byte CRC
+                val iend = byteArrayOf('I'.code.toByte(), 'E'.code.toByte(), 'N'.code.toByte(), 'D'.code.toByte())
+                indexOfSequence(tail, iend) >= 0
+            } else {
+                // JPEG ends with EOI marker 0xFF 0xD9 (non-JPEG formats default to .jpg; accept them)
+                val isJpeg = ByteArray(3).let { hdr ->
+                    RandomAccessFile(file, "r").use { raf -> raf.readFully(hdr) }
+                    hdr[0] == 0xFF.toByte() && hdr[1] == 0xD8.toByte() && hdr[2] == 0xFF.toByte()
+                }
+                if (!isJpeg) {
+                    true
+                } else {
+                    val eoi = byteArrayOf(0xFF.toByte(), 0xD9.toByte())
+                    indexOfSequence(tail, eoi) >= 0
+                }
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun indexOfSequence(haystack: ByteArray, needle: ByteArray): Int {
+        if (needle.isEmpty() || haystack.size < needle.size) return -1
+        for (i in 0..(haystack.size - needle.size)) {
+            var match = true
+            for (j in needle.indices) {
+                if (haystack[i + j] != needle[j]) {
+                    match = false
+                    break
+                }
+            }
+            if (match) return i
+        }
+        return -1
+    }
+
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    private fun evictCoverFromCoil(context: Context, file: File) {
+        runCatching {
+            val uriStr = Uri.fromFile(file).toString()
+            val loader = Coil.imageLoader(context)
+            loader.memoryCache?.remove(MemoryCache.Key(uriStr))
+            loader.diskCache?.remove(uriStr)
+        }
     }
 
     private data class FastTagReadResult(
@@ -1218,18 +1320,40 @@ object EmbeddedMediaMetadataExtractor {
     }
 
     private fun saveCoverToFiles(context: Context, trackId: String, bytes: ByteArray): String? {
-        return runCatching {
-            val ext = if (bytes.size >= 4 &&
-                bytes[0] == 0x89.toByte() &&
-                bytes[1] == 'P'.code.toByte() &&
-                bytes[2] == 'N'.code.toByte() &&
-                bytes[3] == 'G'.code.toByte()
-            ) "png" else "jpg"
-            val dir = File(context.filesDir, "covers").apply { mkdirs() }
-            val outFile = File(dir, "$trackId.$ext")
-            FileOutputStream(outFile).use { it.write(bytes) }
+        if (bytes.isEmpty()) return null
+        val dir = File(context.filesDir, "covers").apply { mkdirs() }
+        val ext = if (bytes.size >= 4 &&
+            bytes[0] == 0x89.toByte() &&
+            bytes[1] == 'P'.code.toByte() &&
+            bytes[2] == 'N'.code.toByte() &&
+            bytes[3] == 'G'.code.toByte()
+        ) "png" else "jpg"
+        val outFile = File(dir, "$trackId.$ext")
+        var tempFile: File? = null
+        return try {
+            tempFile = File.createTempFile("tmp_${trackId}_", ".$ext", dir)
+            FileOutputStream(tempFile).use { out ->
+                out.write(bytes)
+                out.flush()
+                runCatching { out.fd.sync() }
+            }
+            if (!tempFile.renameTo(outFile)) {
+                if (outFile.exists()) {
+                    outFile.delete()
+                }
+                if (!tempFile.renameTo(outFile)) {
+                    tempFile.copyTo(outFile, overwrite = true)
+                    tempFile.delete()
+                }
+            }
             Uri.fromFile(outFile).toString()
-        }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        } finally {
+            if (tempFile != null && tempFile.exists()) {
+                runCatching { tempFile.delete() }
+            }
+        }
     }
 
     private fun id3Charset(encoding: Int): Charset = when (encoding) {

@@ -13,6 +13,8 @@ import com.example.data.StylePreferencesRepository
 import com.example.data.TrackRepository
 import com.example.lyricon.LyriconBridge
 import com.example.model.AudioDecoderMode
+import com.example.model.LibraryCatalog
+import com.example.model.LibraryGroups
 import com.example.model.LibrarySortOption
 import com.example.model.LyricGap
 import com.example.model.LyricLine
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -88,6 +91,15 @@ class PlaybackSessionHost private constructor(appContext: Context) {
         started = SharingStarted.Eagerly,
         initialValue = emptyList(),
     )
+
+    val libraryGroups: StateFlow<LibraryGroups> = tracks
+        .map { LibraryCatalog.buildGroups(it) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = scope,
+            started = SharingStarted.Eagerly,
+            initialValue = LibraryGroups(),
+        )
 
     val authorizedFolderUris: StateFlow<Set<String>> = styleRepository.authorizedFolderUrisFlow.stateIn(
         scope = scope,

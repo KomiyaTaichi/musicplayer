@@ -30,6 +30,7 @@ import com.example.lyricon.LyriconBridge
 import com.example.model.AlbumGroup
 import com.example.model.AudioDecoderMode
 import com.example.model.LibraryCatalog
+import com.example.model.LibraryGroups
 import com.example.model.LibrarySortOption
 import com.example.model.LyricStyleConfig
 import com.example.model.LyriconStatus
@@ -121,6 +122,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val sortOption: StateFlow<LibrarySortOption> = sessionHost.sortOption
 
     val tracks: StateFlow<List<TrackItem>> = sessionHost.tracks
+
+    val libraryGroups: StateFlow<LibraryGroups> = sessionHost.libraryGroups
 
     val removedTracks: StateFlow<List<TrackItem>> = trackRepository.removedTracks.stateIn(
         scope = viewModelScope,

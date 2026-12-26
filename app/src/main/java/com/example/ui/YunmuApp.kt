@@ -93,6 +93,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.AppBackupManager
 import com.example.model.LibraryDetailTarget
+import com.example.model.LibraryGroups
 import com.example.model.LibraryNavRequest
 import com.example.model.LyricStylePresets
 import com.example.ui.components.AmbientAuraBackground
@@ -706,6 +707,7 @@ fun YunmuApp(
                             AppDestination.LIBRARY -> {
                                 LibraryScreenHost(
                                     tracksFlow = viewModel.tracks,
+                                    libraryGroupsFlow = viewModel.libraryGroups,
                                     scanProgressFlow = viewModel.folderScanProgress,
                                     currentTrackId = currentTrack?.id,
                                     isPlaying = isPlaying,
@@ -1451,6 +1453,7 @@ private fun LyriconHubPreviewHost(
 @Composable
 private fun LibraryScreenHost(
     tracksFlow: kotlinx.coroutines.flow.StateFlow<List<com.example.model.TrackItem>>,
+    libraryGroupsFlow: kotlinx.coroutines.flow.StateFlow<LibraryGroups>,
     scanProgressFlow: kotlinx.coroutines.flow.StateFlow<FolderScanProgress>,
     currentTrackId: String?,
     isPlaying: Boolean,
@@ -1500,10 +1503,12 @@ private fun LibraryScreenHost(
     onShowMessage: (String) -> Unit,
 ) {
     val tracks by tracksFlow.collectAsStateWithLifecycle()
+    val libraryGroups by libraryGroupsFlow.collectAsStateWithLifecycle()
     val scanProgress by scanProgressFlow.collectAsStateWithLifecycle()
 
     LibraryScreen(
         tracks = tracks,
+        precomputedGroups = libraryGroups,
         currentTrackId = currentTrackId,
         isPlaying = isPlaying,
         authorizedFolderUris = authorizedFolderUris,

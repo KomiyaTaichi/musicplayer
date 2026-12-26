@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.net.Uri
+import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -11,6 +12,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -37,10 +40,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -52,14 +61,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import coil.size.Precision
-import coil.size.Size
 import com.example.R
 import com.example.model.TrackItem
 import com.example.parser.EmbeddedMediaMetadataExtractor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 val LocalLoadOriginalCover = compositionLocalOf { false }
 
@@ -94,6 +105,9 @@ fun TrackCoverImage(
     var resolvedCoverUri by remember(stableTrackKey, track.audioUri, loadOriginal) {
         mutableStateOf(track.coverUri)
     }
+    var failedOrigUri by remember(stableTrackKey, track.audioUri, loadOriginal) {
+        mutableStateOf<String?>(null)
+    }
 
     LaunchedEffect(stableTrackKey, track.audioUri, loadOriginal) {
         if (loadOriginal &&
@@ -107,7 +121,7 @@ fun TrackCoverImage(
                     trackId = track.id,
                 )
             }
-            if (!extracted.isNullOrBlank()) {
+            if (!extracted.isNullOrBlank() && extracted != failedOrigUri) {
                 resolvedCoverUri = extracted
             }
         } else {
@@ -115,10 +129,11 @@ fun TrackCoverImage(
         }
     }
 
-    val renderTrackKey = if (resolvedCoverUri.isNullOrBlank()) track.id else ""
+    val effectiveCoverUri = if (resolvedCoverUri == failedOrigUri) track.coverUri else resolvedCoverUri
+    val renderTrackKey = if (effectiveCoverUri.isNullOrBlank()) track.id else ""
     val coverKey = remember(
         renderTrackKey,
-        resolvedCoverUri,
+        effectiveCoverUri,
         loadOriginal,
         track.accentHex,
         track.secondaryAccentHex,
@@ -126,7 +141,7 @@ fun TrackCoverImage(
     ) {
         CoverRenderKey(
             trackId = renderTrackKey,
-            coverUri = resolvedCoverUri,
+            coverUri = effectiveCoverUri,
             loadOriginal = loadOriginal,
             accentHex = track.accentHex,
             secondaryAccentHex = track.secondaryAccentHex,
@@ -134,7 +149,16 @@ fun TrackCoverImage(
         )
     }
 
-    // Only run Crossfade on hero/detail views; list thumbnails render directly to eliminate scroll jank
+    val handleErrorFallback: (() -> Unit)? = if (effectiveCoverUri != null && effectiveCoverUri != track.coverUri) {
+        {
+            failedOrigUri = effectiveCoverUri
+            resolvedCoverUri = track.coverUri
+        }
+    } else {
+        null
+    }
+
+    // Only run Crossfade on hero/detail views; disable Coil crossfade inside Compose Crossfade to avoid double fading
     if (allowOriginalSize) {
         Crossfade(
             targetState = coverKey,
@@ -147,8 +171,9 @@ fun TrackCoverImage(
                 contentDescription = contentDescription,
                 contentScale = contentScale,
                 decodeSizePx = decodeSizePx,
-                crossfadeMs = 420,
+                crossfadeMs = 0,
                 onIntrinsicAspectRatio = onIntrinsicAspectRatio,
+                onErrorFallback = if (target.coverUri != track.coverUri) handleErrorFallback else null,
             )
         }
     } else {
@@ -160,7 +185,135 @@ fun TrackCoverImage(
                 decodeSizePx = decodeSizePx,
                 crossfadeMs = 150,
                 onIntrinsicAspectRatio = onIntrinsicAspectRatio,
+                onErrorFallback = handleErrorFallback,
             )
+        }
+    }
+}
+
+/**
+ * Fullscreen MV cover backdrop rendered inside a strictly viewport-bounded Canvas so
+ * RenderEffect blur (API 31+) never clips oversized transformed child layers.
+ */
+@Composable
+fun MvFullscreenCoverBackdrop(
+    track: TrackItem,
+    blurEnabled: Boolean,
+    coverMotionActive: Boolean,
+    coverMotionPhaseState: FloatState,
+    viewportWidthPx: Float,
+    viewportHeightPx: Float,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val loadOriginal = LocalLoadOriginalCover.current
+    val stableTrackKey = if (track.coverUri.isNullOrBlank()) track.id else track.coverUri
+    var resolvedCoverUri by remember(stableTrackKey, track.audioUri, loadOriginal) {
+        mutableStateOf(track.coverUri)
+    }
+    var failedOrigUri by remember(stableTrackKey, track.audioUri, loadOriginal) {
+        mutableStateOf<String?>(null)
+    }
+
+    LaunchedEffect(stableTrackKey, track.audioUri, loadOriginal) {
+        if (loadOriginal &&
+            !track.audioUri.isNullOrBlank() &&
+            track.coverUri?.startsWith("content://media/external/audio/albumart") == true
+        ) {
+            val extracted = withContext(Dispatchers.IO) {
+                EmbeddedMediaMetadataExtractor.extractOriginalCover(
+                    context = context,
+                    uri = Uri.parse(track.audioUri),
+                    trackId = track.id,
+                )
+            }
+            if (!extracted.isNullOrBlank() && extracted != failedOrigUri) {
+                resolvedCoverUri = extracted
+            }
+        } else {
+            resolvedCoverUri = track.coverUri
+        }
+    }
+
+    val activeCoverUri = if (resolvedCoverUri == failedOrigUri) track.coverUri else resolvedCoverUri
+    val maxDecodeCap = if (loadOriginal || !blurEnabled) 2048 else 1280
+    val decodeDimPx = remember(viewportWidthPx, viewportHeightPx, maxDecodeCap) {
+        maxOf(viewportWidthPx, viewportHeightPx).roundToInt().coerceIn(512, maxDecodeCap)
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .then(
+                if (blurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Modifier.blur(18.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                } else {
+                    Modifier
+                }
+            ),
+    ) {
+        Crossfade(
+            targetState = activeCoverUri,
+            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+            label = "mv_cover_backdrop_crossfade",
+            modifier = Modifier.fillMaxSize(),
+        ) { uri ->
+            if (!uri.isNullOrBlank()) {
+                val imageRequest = remember(context, uri, decodeDimPx) {
+                    ImageRequest.Builder(context)
+                        .data(uri)
+                        .crossfade(false)
+                        .allowRgb565(false)
+                        .size(decodeDimPx, decodeDimPx)
+                        .scale(coil.size.Scale.FIT)
+                        .precision(Precision.INEXACT)
+                        .build()
+                }
+                val painter = rememberAsyncImagePainter(
+                    model = imageRequest,
+                    contentScale = ContentScale.Fit,
+                    onError = {
+                        if (uri != track.coverUri) {
+                            failedOrigUri = uri
+                            resolvedCoverUri = track.coverUri
+                        }
+                    },
+                )
+                val painterState = painter.state
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clipToBounds(),
+                ) {
+                    if (painterState !is AsyncImagePainter.State.Success) return@Canvas
+                    val intrinsic = painter.intrinsicSize
+                    val drawable = painterState.result.drawable
+                    val imgW = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth.toFloat() else intrinsic.width
+                    val imgH = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight.toFloat() else intrinsic.height
+                    if (!imgW.isFinite() || !imgH.isFinite() || imgW <= 0f || imgH <= 0f) return@Canvas
+
+                    val transform = computeCoverDynamicViewportTransform(
+                        viewportWidthPx = size.width,
+                        viewportHeightPx = size.height,
+                        imageAspectRatio = imgW / imgH,
+                        motionEnabled = coverMotionActive,
+                        phase = coverMotionPhaseState.floatValue,
+                    )
+                    val drawW = transform.baseWidthPx * transform.scale
+                    val drawH = transform.baseHeightPx * transform.scale
+                    val left = (size.width - drawW) * 0.5f + transform.translationX
+                    val top = (size.height - drawH) * 0.5f + transform.translationY
+
+                    clipRect(left = 0f, top = 0f, right = size.width, bottom = size.height) {
+                        with(painter) {
+                            translate(left = left, top = top) {
+                                draw(size = Size(drawW, drawH))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -173,17 +326,24 @@ private fun CoverImageContent(
     decodeSizePx: Int,
     crossfadeMs: Int,
     onIntrinsicAspectRatio: ((Float) -> Unit)?,
+    onErrorFallback: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     if (!target.coverUri.isNullOrBlank()) {
         val imageRequest = remember(context, target.coverUri, target.loadOriginal, decodeSizePx, crossfadeMs) {
             ImageRequest.Builder(context)
                 .data(target.coverUri)
-                .crossfade(crossfadeMs)
                 .apply {
+                    if (crossfadeMs > 0) {
+                        crossfade(crossfadeMs)
+                    } else {
+                        crossfade(false)
+                    }
                     if (target.loadOriginal) {
-                        size(Size.ORIGINAL)
-                        precision(Precision.EXACT)
+                        allowRgb565(false)
+                        size(2048, 2048)
+                        scale(coil.size.Scale.FIT)
+                        precision(Precision.INEXACT)
                     } else {
                         size(decodeSizePx, decodeSizePx)
                         scale(coil.size.Scale.FIT)
@@ -199,18 +359,31 @@ private fun CoverImageContent(
             contentScale = contentScale,
             onSuccess = if (onIntrinsicAspectRatio != null) {
                 { state ->
-                    val size = state.painter.intrinsicSize
-                    if (size.width > 0f && size.height > 0f && size.width.isFinite() && size.height.isFinite()) {
-                        onIntrinsicAspectRatio((size.width / size.height).coerceIn(0.35f, 2.8f))
+                    val drawable = state.result.drawable
+                    val dw = drawable.intrinsicWidth.toFloat()
+                    val dh = drawable.intrinsicHeight.toFloat()
+                    if (dw > 0f && dh > 0f && dw.isFinite() && dh.isFinite()) {
+                        onIntrinsicAspectRatio((dw / dh).coerceIn(0.35f, 2.8f))
                     } else {
-                        onIntrinsicAspectRatio(1f)
+                        val size = state.painter.intrinsicSize
+                        if (size.width > 0f && size.height > 0f && size.width.isFinite() && size.height.isFinite()) {
+                            onIntrinsicAspectRatio((size.width / size.height).coerceIn(0.35f, 2.8f))
+                        } else {
+                            onIntrinsicAspectRatio(1f)
+                        }
                     }
                 }
             } else {
                 null
             },
-            onError = if (onIntrinsicAspectRatio != null) {
-                { onIntrinsicAspectRatio(1f) }
+            onError = if (onIntrinsicAspectRatio != null || onErrorFallback != null) {
+                {
+                    if (onErrorFallback != null) {
+                        onErrorFallback()
+                    } else {
+                        onIntrinsicAspectRatio?.invoke(1f)
+                    }
+                }
             } else {
                 null
             },

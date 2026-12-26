@@ -55,7 +55,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -102,8 +101,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -170,6 +167,7 @@ import com.example.ui.components.MV_TWO_PI
 import com.example.ui.components.MvBackgroundStyle
 import com.example.ui.components.MvDoubleTapZone
 import com.example.ui.components.MvDynamicStageOverlay
+import com.example.ui.components.MvFullscreenCoverBackdrop
 import com.example.ui.components.MvGestureActionFeedback
 import com.example.ui.components.MvGestureFeedbackKind
 import com.example.ui.components.MvGestureFeedbackOverlay
@@ -181,7 +179,6 @@ import com.example.ui.components.NumericInputDialog
 import com.example.ui.components.PlaybackModeDropdownMenu
 import com.example.ui.components.TrackCoverImage
 import com.example.ui.components.ValueEditBadge
-import com.example.ui.components.computeCoverDynamicViewportTransform
 import com.example.ui.components.computeMvHorizontalSeekTarget
 import com.example.ui.components.computeMvOverlapScale
 import com.example.ui.components.formatFontWeightLabel
@@ -561,7 +558,6 @@ fun MvSubtitleScreen(
     val bgMotionActive = dynamicBackgroundEnabled && isPlaying
     val coverMotionActive = dynamicBackgroundEnabled && mvCoverMotionEnabled
     val coverMotionPhaseState = remember { mutableFloatStateOf(0f) }
-    var coverAspectRatio by remember(track?.coverUri) { mutableStateOf<Float?>(null) }
     LaunchedEffect(showFullscreenCover, coverMotionActive, isPlaying) {
         if (!coverMotionActive) {
             coverMotionPhaseState.floatValue = 0f
@@ -734,69 +730,20 @@ fun MvSubtitleScreen(
             lyricEffectStyle
         }
 
-        // Fullscreen cover backdrop: when dynamic effects are on, drifts freely without forcing center
-        // while keeping every visible pixel strictly inside the cover artwork content.
+        // Fullscreen cover backdrop: draws inside a strictly viewport-bounded Canvas so
+        // RenderEffect blur never clips oversized transformed child layers.
         if (showFullscreenCover) {
             val viewportW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
             val viewportH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-            val baseCoverTransform = remember(viewportW, viewportH, coverAspectRatio) {
-                computeCoverDynamicViewportTransform(
-                    viewportWidthPx = viewportW,
-                    viewportHeightPx = viewportH,
-                    imageAspectRatio = coverAspectRatio,
-                    motionEnabled = false,
-                    phase = 0f,
-                )
-            }
-            val baseCoverWDp = with(coverDensity) { baseCoverTransform.baseWidthPx.toDp() }
-            val baseCoverHDp = with(coverDensity) { baseCoverTransform.baseHeightPx.toDp() }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clipToBounds()
-                    .then(
-                        if (isCoverGlowStyle && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            Modifier.blur(18.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-                        } else {
-                            Modifier
-                        }
-                    ),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .requiredSize(width = baseCoverWDp, height = baseCoverHDp)
-                        .graphicsLayer {
-                            val transform = computeCoverDynamicViewportTransform(
-                                viewportWidthPx = viewportW,
-                                viewportHeightPx = viewportH,
-                                imageAspectRatio = coverAspectRatio,
-                                motionEnabled = coverMotionActive,
-                                phase = coverMotionPhaseState.floatValue,
-                            )
-                            scaleX = transform.scale
-                            scaleY = transform.scale
-                            translationX = transform.translationX
-                            translationY = transform.translationY
-                        },
-                ) {
-                    track?.let { activeTrack ->
-                        TrackCoverImage(
-                            track = activeTrack,
-                            contentDescription = "",
-                            contentScale = ContentScale.Crop,
-                            allowOriginalSize = true,
-                            thumbnailSizeDp = 512.dp,
-                            onIntrinsicAspectRatio = { ratio ->
-                                if (ratio.isFinite() && ratio > 0.05f && ratio < 20f) {
-                                    coverAspectRatio = ratio
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-            }
+            MvFullscreenCoverBackdrop(
+                track = track,
+                blurEnabled = isCoverGlowStyle,
+                coverMotionActive = coverMotionActive,
+                coverMotionPhaseState = coverMotionPhaseState,
+                viewportWidthPx = viewportW,
+                viewportHeightPx = viewportH,
+                modifier = Modifier.fillMaxSize(),
+            )
             // Adaptive frost veil: subtle on balanced covers, stronger on very bright/dark covers so lyrics stay readable
             val coverLum = coverColors?.averageLuminance ?: if (isDarkTheme) 0.22f else 0.72f
             val veilAlpha = if (isDarkTheme) {

@@ -57,6 +57,13 @@ data class FolderGroup(
     val coverTrack: TrackItem?,
 )
 
+@Immutable
+data class LibraryGroups(
+    val artists: List<ArtistGroup> = emptyList(),
+    val albums: List<AlbumGroup> = emptyList(),
+    val folders: List<FolderGroup> = emptyList(),
+)
+
 object LibraryCatalog {
     const val UNKNOWN_ARTIST = "未知藝術家"
     const val UNKNOWN_ALBUM = "未知專輯"
@@ -276,9 +283,29 @@ object LibraryCatalog {
         )
     }
 
+    fun buildGroups(tracks: List<TrackItem>): LibraryGroups {
+        if (tracks.isEmpty()) return LibraryGroups()
+        val albums = groupByAlbum(tracks)
+        val artists = groupByArtistInternal(tracks, albums)
+        val folders = groupByFolder(tracks)
+        return LibraryGroups(
+            artists = artists,
+            albums = albums,
+            folders = folders,
+        )
+    }
+
     fun groupByArtist(tracks: List<TrackItem>): List<ArtistGroup> {
         if (tracks.isEmpty()) return emptyList()
-        val allAlbumsByKey = groupByAlbum(tracks).associateBy { it.key }
+        return groupByArtistInternal(tracks, groupByAlbum(tracks))
+    }
+
+    private fun groupByArtistInternal(
+        tracks: List<TrackItem>,
+        precomputedAlbums: List<AlbumGroup>,
+    ): List<ArtistGroup> {
+        if (tracks.isEmpty()) return emptyList()
+        val allAlbumsByKey = precomputedAlbums.associateBy { it.key }
         val buckets = linkedMapOf<String, MutableList<TrackItem>>()
         val displayNames = linkedMapOf<String, String>()
 
