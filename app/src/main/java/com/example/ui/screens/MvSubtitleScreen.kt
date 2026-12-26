@@ -689,7 +689,6 @@ fun MvSubtitleScreen(
                         horizontalSeekTargetMs = currentPos
                         horizontalSeekDeltaMs = 0L
                         isHorizontalSeeking = true
-                        isSeeking = true
                     },
                     onHorizontalDrag = { change, dragAmount ->
                         if (!dragActive) return@detectHorizontalDragGestures
@@ -710,18 +709,15 @@ fun MvSubtitleScreen(
                         val finalTarget = horizontalSeekTargetMs
                         val hadMovement = kotlin.math.abs(horizontalSeekDeltaMs) >= 250L
                         isHorizontalSeeking = false
-                        isSeeking = false
                         if (hadMovement) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             latestOnSeek(finalTarget)
-                            interactionToken++
                         }
                     },
                     onDragCancel = {
                         if (!dragActive) return@detectHorizontalDragGestures
                         dragActive = false
                         isHorizontalSeeking = false
-                        isSeeking = false
                     },
                 )
             }
