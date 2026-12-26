@@ -695,7 +695,7 @@ private fun CompactTrackHeader(
                 )
                 if (rubyCount > 0) {
                     Text(
-                        text = "RUBY $rubyCount",
+                        text = stringResource(R.string.player_ruby_badge, rubyCount),
                         style = MaterialTheme.typography.labelSmall,
                         color = accentColor,
                         modifier = Modifier

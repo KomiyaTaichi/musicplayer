@@ -586,6 +586,7 @@ class YunmuMediaSessionService : MediaSessionService() {
         rawPlayer?.removeListener(fallbackPlayerListener)
         rawPlayer?.release()
         rawPlayer = null
+        PlaybackSessionHost.releaseIfIdle()
         super.onDestroy()
     }
 }

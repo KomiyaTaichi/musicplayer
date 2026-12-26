@@ -1,0 +1,541 @@
+package com.example.playback
+
+import android.app.Application
+import android.content.Context
+import com.example.data.AppDatabase
+import com.example.data.LaunchRecoveryResult
+import com.example.data.PlayerStateCheckpoint
+import com.example.data.PlayerStateCheckpointStore
+import com.example.data.RecoveryMode
+import com.example.data.StylePreferencesRepository
+import com.example.data.TrackRepository
+import com.example.lyricon.LyriconBridge
+import com.example.model.AudioDecoderMode
+import com.example.model.LibrarySortOption
+import com.example.model.LyricGap
+import com.example.model.LyricLine
+import com.example.model.LyricStyleConfig
+import com.example.model.PlaybackMode
+import com.example.model.TrackDeduplicator
+import com.example.model.TrackItem
+import com.example.model.TrackSorter
+import com.example.model.TtmlDocument
+import com.example.model.TtmlParseResult
+import com.example.parser.LyricFormatParser
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/**
+ * Process-scoped playback, queue, and Lyricon coordinator.
+ * Keeps [AudioPlaybackController] and [LyriconBridge] alive across Activity/ViewModel
+ * teardown while [YunmuMediaSessionService] continues playing in the background so:
+ * - Status-bar lyrics never vanish when leaving the player UI.
+ * - Track auto-advance, notification Previous/Next, and loop/shuffle modes continue working
+ *   after the current song finishes in the background.
+ * - Startup recovery and cold-start auto-scan flags survive Activity recreation.
+ */
+class PlaybackSessionHost private constructor(appContext: Context) {
+
+    val applicationContext: Context = appContext.applicationContext
+    val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    val database: AppDatabase = AppDatabase.getInstance(applicationContext)
+    val trackRepository: TrackRepository = TrackRepository(database.trackDao())
+    val styleRepository: StylePreferencesRepository = StylePreferencesRepository(applicationContext)
+    val checkpointStore: PlayerStateCheckpointStore = PlayerStateCheckpointStore(applicationContext)
+
+    val launchRecovery: LaunchRecoveryResult = checkpointStore.beginLaunchAndEvaluateRecovery()
+    val initialCheckpoint: PlayerStateCheckpoint = launchRecovery.checkpoint
+
+    val lyriconBridge: LyriconBridge = LyriconBridge(applicationContext)
+    val queueController: PlaybackQueueController = PlaybackQueueController()
+
+    val toastMessage: MutableSharedFlow<String> = MutableSharedFlow(extraBufferCapacity = 4)
+
+    val rawTracks: StateFlow<List<TrackItem>> = trackRepository.tracks.stateIn(
+        scope = scope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyList(),
+    )
+
+    val sortOption: StateFlow<LibrarySortOption> = styleRepository.sortOptionFlow.stateIn(
+        scope = scope,
+        started = SharingStarted.Eagerly,
+        initialValue = LibrarySortOption(),
+    )
+
+    val tracks: StateFlow<List<TrackItem>> = combine(rawTracks, sortOption) { list, option ->
+        val merged = TrackDeduplicator.deduplicateAndMerge(list).mergedTracks
+        TrackSorter.sortTracks(merged, option)
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = scope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyList(),
+    )
+
+    val authorizedFolderUris: StateFlow<Set<String>> = styleRepository.authorizedFolderUrisFlow.stateIn(
+        scope = scope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptySet(),
+    )
+
+    val queueSnapshotIds: MutableStateFlow<List<String>?> = MutableStateFlow(null)
+    val removedFromQueueIds: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet())
+    val restrictQueueToCustomOrder: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    val albumSequentialOverride: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+    val playbackQueue: StateFlow<List<TrackItem>> = combine(
+        tracks,
+        queueSnapshotIds,
+        removedFromQueueIds,
+    ) { libraryTracks, snapshotIds, removedIds ->
+        val filtered = if (removedIds.isEmpty()) libraryTracks else libraryTracks.filter { it.id !in removedIds }
+        if (snapshotIds == null) {
+            filtered
+        } else {
+            val byId = filtered.associateBy { it.id }
+            snapshotIds.mapNotNull { byId[it] }
+        }
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = scope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyList(),
+    )
+
+    val playbackMode: StateFlow<PlaybackMode> = combine(
+        styleRepository.playbackModeFlow,
+        albumSequentialOverride,
+    ) { saved, overrideSequential ->
+        if (overrideSequential) PlaybackMode.SEQUENTIAL else saved
+    }.stateIn(
+        scope = scope,
+        started = SharingStarted.Eagerly,
+        initialValue = PlaybackMode.LIST_LOOP,
+    )
+
+    val currentTrackId: MutableStateFlow<String?> = MutableStateFlow(initialCheckpoint.trackId)
+
+    @Volatile
+    private var lastResolvedCurrentTrack: TrackItem? = null
+
+    val currentTrack: StateFlow<TrackItem?> = combine(tracks, currentTrackId) { list, id ->
+        val resolved = if (id == null) {
+            null
+        } else {
+            list.firstOrNull { it.id == id }
+                ?: lastResolvedCurrentTrack?.let { prev ->
+                    val prevPath = TrackDeduplicator.canonicalPathOf(prev)
+                    if (prevPath != null) {
+                        list.firstOrNull { TrackDeduplicator.canonicalPathOf(it) == prevPath }
+                    } else {
+                        null
+                    }
+                }
+                ?: lastResolvedCurrentTrack?.takeIf { it.id == id }
+        }
+        lastResolvedCurrentTrack = resolved
+        resolved
+    }.distinctUntilChanged().stateIn(
+        scope = scope,
+        started = SharingStarted.Eagerly,
+        initialValue = null,
+    )
+
+    val currentDocument: MutableStateFlow<TtmlDocument?> = MutableStateFlow(null)
+    val styleConfig: MutableStateFlow<LyricStyleConfig> = MutableStateFlow(LyricStyleConfig())
+
+    @Volatile
+    var loadedTrackKey: String? = null
+    @Volatile
+    var failedParseTrackKey: String? = null
+    @Volatile
+    var loadedTrackMetaKey: String? = null
+    @Volatile
+    var loadedTrackDurationMs: Long = 0L
+    @Volatile
+    var loadedTrackCanonicalPath: String? = null
+    @Volatile
+    var pendingRestoreTrackId: String? = initialCheckpoint.trackId
+    @Volatile
+    var pendingRestorePositionMs: Long = initialCheckpoint.positionMs
+    @Volatile
+    var lastDestinationName: String = initialCheckpoint.destination
+    @Volatile
+    var lastShowingLyrics: Boolean = initialCheckpoint.showingLyrics
+    @Volatile
+    var lastShowMvMode: Boolean = initialCheckpoint.showMvMode
+    @Volatile
+    var hasAttemptedAutoMediaStoreScan: Boolean = false
+    @Volatile
+    var didRunInitialDedup: Boolean = false
+    @Volatile
+    var recoveryNoticeConsumed: Boolean = false
+
+    private var lastPeriodicSaveMs: Long = 0L
+    private var uiAttachCount: Int = 0
+    private var onBackgroundTrackSelected: ((TrackItem) -> Unit)? = null
+
+    val playbackController: AudioPlaybackController = AudioPlaybackController(
+        context = applicationContext,
+        scope = scope,
+        onTrackEnded = { handleTrackEnded() },
+        onSkipPrevious = { skipPrevious() },
+        onSkipNext = { skipNext() },
+        onPlayerClosed = {
+            lyriconBridge.onStopped()
+            saveCheckpointSync(positionOverrideMs = 0L)
+        },
+        onDecoderFallbackToSoftware = {
+            toastMessage.tryEmit("硬體解碼無法播放此音檔，已自動切換為 FFmpeg 軟體解碼")
+        },
+        onDecoderFallbackSucceeded = { mediaId, decoderMode ->
+            handleDecoderFallbackSucceeded(mediaId, decoderMode)
+        },
+    )
+
+    private var styleLoadedJob: Job? = null
+
+    init {
+        scope.launch {
+            trackRepository.clearLegacyDemoTracks()
+        }
+        scope.launch {
+            tracks.collect { list ->
+                if (queueSnapshotIds.value == null && list.isNotEmpty()) {
+                    queueSnapshotIds.value = list.map { it.id }
+                }
+            }
+        }
+        styleLoadedJob = scope.launch {
+            if (launchRecovery.mode != RecoveryMode.NORMAL_RESUME) {
+                val restoredStyle = if (launchRecovery.mode == RecoveryMode.SAFE_RESET) {
+                    LyricStyleConfig()
+                } else {
+                    val persistedBase = styleRepository.styleConfigFlow.first()
+                    initialCheckpoint.applyStyleOverrides(persistedBase)
+                }
+                styleConfig.value = restoredStyle
+                styleRepository.save(restoredStyle)
+            } else {
+                val persisted = styleRepository.styleConfigFlow.first()
+                styleConfig.value = persisted
+            }
+        }
+
+        // Keep Lyricon initialized and re-synced whenever relevant settings change
+        scope.launch {
+            styleConfig
+                .distinctUntilChangedBy { cfg ->
+                    listOf(
+                        cfg.lyriconEnabled,
+                        cfg.lyriconPushRuby,
+                        cfg.lyriconPushTranslation,
+                        cfg.lyriconWordByWord,
+                        cfg.showRomanization,
+                    )
+                }
+                .collect { cfg ->
+                    lyriconBridge.initialize(cfg.lyriconEnabled)
+                    currentTrack.value?.let { track ->
+                        lyriconBridge.syncSong(track, currentDocument.value, cfg)
+                    }
+                }
+        }
+
+        // Push live playback & Lyricon updates independently of Activity/ViewModel lifetime
+        scope.launch {
+            combine(
+                playbackController.isPlaying,
+                playbackController.positionMs,
+                currentDocument,
+                styleConfig,
+            ) { playing, pos, doc, cfg ->
+                val adjusted = (pos + cfg.lyricOffsetMs).coerceAtLeast(0L)
+                val idx = doc?.findActiveLineIndex(adjusted) ?: -1
+                val activeGap = doc?.findActiveGap(adjusted)
+                val activeLine = if (activeGap == null && idx >= 0) doc?.lines?.getOrNull(idx) else null
+                PlaybackSyncSnapshot(playing, pos, activeLine, activeGap, cfg)
+            }.collect { snap ->
+                if (snap.isPlaying && snap.config.lyriconEnabled) {
+                    val hasDocLines = currentDocument.value?.lines?.isNotEmpty() == true
+                    if (!lyriconBridge.hasSyncedSong() || (!lyriconBridge.hasSyncedLyrics() && hasDocLines)) {
+                        currentTrack.value?.let { track ->
+                            lyriconBridge.syncSong(track, currentDocument.value, snap.config)
+                        }
+                    }
+                }
+                lyriconBridge.syncPlayback(
+                    isPlaying = snap.isPlaying,
+                    positionMs = snap.positionMs,
+                    activeLine = snap.activeLine,
+                    activeGap = snap.activeGap,
+                    config = snap.config,
+                )
+                if (snap.isPlaying) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastPeriodicSaveMs >= 2000L) {
+                        lastPeriodicSaveMs = now
+                        checkpointStore.saveCurrentCheckpointAsync(
+                            buildCurrentCheckpoint(positionOverrideMs = snap.positionMs)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun attachUi(onTrackSelected: (TrackItem) -> Unit) {
+        synchronized(lock) {
+            uiAttachCount += 1
+            onBackgroundTrackSelected = onTrackSelected
+        }
+    }
+
+    fun detachUi() {
+        synchronized(lock) {
+            uiAttachCount = (uiAttachCount - 1).coerceAtLeast(0)
+            if (uiAttachCount == 0) {
+                onBackgroundTrackSelected = null
+            }
+        }
+    }
+
+    fun currentEffectivePlaybackMode(): PlaybackMode =
+        if (albumSequentialOverride.value) PlaybackMode.SEQUENTIAL else playbackMode.value
+
+    fun handleTrackEnded() {
+        val list = playbackQueue.value
+        if (list.isEmpty()) return
+        val mode = currentEffectivePlaybackMode()
+        val next = queueController.nextTrack(
+            tracks = list,
+            currentTrackId = currentTrack.value?.id ?: currentTrackId.value,
+            mode = mode,
+            fromTrackEnded = true,
+        )
+        if (next != null) {
+            if (mode == PlaybackMode.SINGLE_LOOP && next.id == (currentTrack.value?.id ?: currentTrackId.value)) {
+                playbackController.seekTo(0L)
+                lyriconBridge.onSeek(0L)
+                playbackController.play()
+                saveCheckpointAsync(positionOverrideMs = 0L)
+            } else {
+                selectTrackInternal(next, autoPlay = true)
+            }
+        } else {
+            playbackController.pause()
+            saveCheckpointSync()
+        }
+    }
+
+    fun skipNext() {
+        val list = playbackQueue.value
+        if (list.isEmpty()) return
+        val next = queueController.nextTrack(
+            tracks = list,
+            currentTrackId = currentTrack.value?.id ?: currentTrackId.value,
+            mode = currentEffectivePlaybackMode(),
+            fromTrackEnded = false,
+        ) ?: return
+        selectTrackInternal(next, autoPlay = true)
+    }
+
+    fun skipPrevious() {
+        val list = playbackQueue.value
+        if (list.isEmpty()) return
+        if (playbackController.positionMs.value > 3500L) {
+            playbackController.seekTo(0L)
+            lyriconBridge.onSeek(0L)
+            saveCheckpointAsync(positionOverrideMs = 0L)
+            return
+        }
+        val prev = queueController.previousTrack(
+            tracks = list,
+            currentTrackId = currentTrack.value?.id ?: currentTrackId.value,
+            mode = currentEffectivePlaybackMode(),
+        ) ?: return
+        selectTrackInternal(prev, autoPlay = true)
+    }
+
+    fun selectTrackInternal(track: TrackItem, autoPlay: Boolean = true): TrackItem {
+        val latestTrack = rawTracks.value.firstOrNull { it.id == track.id } ?: track
+        if (latestTrack.id in removedFromQueueIds.value) {
+            removedFromQueueIds.value = removedFromQueueIds.value - latestTrack.id
+        }
+        pendingRestoreTrackId = null
+        pendingRestorePositionMs = 0L
+        val trackKey = "${latestTrack.id}|${latestTrack.ttmlXml.hashCode()}"
+        currentTrackId.value = latestTrack.id
+        loadedTrackKey = trackKey
+        loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(latestTrack)
+        val playbackTrack = effectiveTrackForPlayback(latestTrack)
+        loadedTrackDurationMs = playbackTrack.durationMs
+        parseAndPublishTtml(playbackTrack.ttmlXml, playbackTrack.durationMs, trackKey)
+        playbackController.loadTrack(playbackTrack, autoPlay = autoPlay)
+        lyriconBridge.syncSong(
+            track = playbackTrack,
+            document = currentDocument.value,
+            config = styleConfig.value,
+            forceImmediatePush = true,
+        )
+        saveCheckpointSync(trackIdOverride = playbackTrack.id, positionOverrideMs = 0L)
+        onBackgroundTrackSelected?.invoke(playbackTrack)
+        return playbackTrack
+    }
+
+    fun effectiveTrackForPlayback(track: TrackItem): TrackItem {
+        track.preferredDecoder ?: return track
+        val currentFingerprint = track.computeDecoderFingerprint()
+        return if (track.decoderFingerprint != currentFingerprint) {
+            scope.launch {
+                trackRepository.updatePreferredDecoder(track.id, null, null)
+            }
+            track.copy(preferredDecoder = null, decoderFingerprint = null)
+        } else {
+            track
+        }
+    }
+
+    fun parseAndPublishTtml(
+        rawXml: String?,
+        fallbackDurationMs: Long = currentTrack.value?.durationMs ?: 0L,
+        trackKey: String? = loadedTrackKey,
+    ) {
+        if (rawXml.isNullOrBlank()) {
+            failedParseTrackKey = null
+            if (currentDocument.value != null) {
+                currentDocument.value = null
+            }
+            return
+        }
+        when (val result = LyricFormatParser.parse(rawXml, fallbackDurationMs)) {
+            is TtmlParseResult.Success -> {
+                failedParseTrackKey = null
+                if (currentDocument.value != result.document) {
+                    currentDocument.value = result.document
+                }
+            }
+            is TtmlParseResult.Error -> {
+                failedParseTrackKey = trackKey
+                if (currentDocument.value != null) {
+                    currentDocument.value = null
+                }
+                toastMessage.tryEmit(result.message)
+            }
+        }
+    }
+
+    fun saveCheckpointAsync(
+        trackIdOverride: String? = currentTrack.value?.id ?: currentTrackId.value,
+        positionOverrideMs: Long = playbackController.positionMs.value,
+    ) {
+        checkpointStore.saveCurrentCheckpointAsync(
+            buildCurrentCheckpoint(
+                trackIdOverride = trackIdOverride,
+                positionOverrideMs = positionOverrideMs,
+            )
+        )
+    }
+
+    fun saveCheckpointSync(
+        trackIdOverride: String? = currentTrack.value?.id ?: currentTrackId.value,
+        positionOverrideMs: Long = playbackController.positionMs.value,
+    ) {
+        checkpointStore.saveCurrentCheckpoint(
+            buildCurrentCheckpoint(
+                trackIdOverride = trackIdOverride,
+                positionOverrideMs = positionOverrideMs,
+            )
+        )
+    }
+
+    fun buildCurrentCheckpoint(
+        trackIdOverride: String? = currentTrack.value?.id ?: currentTrackId.value,
+        positionOverrideMs: Long = playbackController.positionMs.value,
+    ): PlayerStateCheckpoint {
+        return PlayerStateCheckpoint.fromStyle(
+            trackId = trackIdOverride,
+            positionMs = positionOverrideMs,
+            destination = lastDestinationName,
+            showingLyrics = lastShowingLyrics,
+            showMvMode = lastShowMvMode,
+            style = styleConfig.value,
+        )
+    }
+
+    private fun handleDecoderFallbackSucceeded(mediaId: String, decoderMode: String) {
+        val target = rawTracks.value.firstOrNull { it.id == mediaId }
+            ?: currentTrack.value?.takeIf { it.id == mediaId }
+            ?: return
+        val fingerprint = target.computeDecoderFingerprint()
+        scope.launch {
+            trackRepository.updatePreferredDecoder(target.id, decoderMode, fingerprint)
+            val modeLabel = if (decoderMode == AudioDecoderMode.SOFTWARE.name) "軟體解碼" else "硬體解碼"
+            toastMessage.tryEmit("已記住「${target.title}」使用$modeLabel")
+        }
+    }
+
+    private fun shutdown() {
+        lyriconBridge.release()
+        playbackController.release()
+        scope.cancel()
+    }
+
+    private data class PlaybackSyncSnapshot(
+        val isPlaying: Boolean,
+        val positionMs: Long,
+        val activeLine: LyricLine?,
+        val activeGap: LyricGap?,
+        val config: LyricStyleConfig,
+    )
+
+    companion object {
+        private val lock = Any()
+
+        @Volatile
+        private var instance: PlaybackSessionHost? = null
+
+        fun getInstance(context: Context): PlaybackSessionHost {
+            instance?.let { return it }
+            return synchronized(lock) {
+                instance ?: PlaybackSessionHost(context.applicationContext).also {
+                    instance = it
+                }
+            }
+        }
+
+        fun getInstance(application: Application): PlaybackSessionHost =
+            getInstance(application as Context)
+
+        /**
+         * Releases background playback resources only when no UI is attached and
+         * playback is no longer active (e.g., user tapped Close Player or swiped
+         * away the paused app and the MediaSessionService was destroyed).
+         */
+        fun releaseIfIdle() {
+            val target = synchronized(lock) {
+                val current = instance ?: return
+                if (current.uiAttachCount > 0 || current.playbackController.isPlaying.value) {
+                    return
+                }
+                instance = null
+                current
+            }
+            target.shutdown()
+        }
+    }
+}

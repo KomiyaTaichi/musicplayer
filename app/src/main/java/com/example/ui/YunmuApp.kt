@@ -306,7 +306,9 @@ fun YunmuApp(
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
-        // Prefer reading system MediaStore library automatically when permission is already granted
+        // Defer the one-time cold-launch MediaStore scan until after the player UI has opened and rendered.
+        androidx.compose.runtime.withFrameNanos { }
+        delay(800L)
         val audioGranted = ContextCompat.checkSelfPermission(
             context,
             audioReadPermission,

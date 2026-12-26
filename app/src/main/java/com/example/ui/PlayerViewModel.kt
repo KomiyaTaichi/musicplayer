@@ -95,54 +95,23 @@ data class FolderScanProgress(
 
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val database = AppDatabase.getInstance(application)
-    private val trackRepository = TrackRepository(database.trackDao())
-    private val styleRepository = StylePreferencesRepository(application)
-    private val checkpointStore = PlayerStateCheckpointStore(application)
-    private val launchRecovery: LaunchRecoveryResult = checkpointStore.beginLaunchAndEvaluateRecovery()
-    val initialCheckpoint: PlayerStateCheckpoint = launchRecovery.checkpoint
+    private val sessionHost = com.example.playback.PlaybackSessionHost.getInstance(application)
+    private val database = sessionHost.database
+    private val trackRepository = sessionHost.trackRepository
+    private val styleRepository = sessionHost.styleRepository
+    private val checkpointStore = sessionHost.checkpointStore
+    private val launchRecovery: LaunchRecoveryResult = sessionHost.launchRecovery
+    val initialCheckpoint: PlayerStateCheckpoint = sessionHost.initialCheckpoint
 
-    private val lyriconBridge = LyriconBridge(application)
-    private val queueController = PlaybackQueueController()
+    private val lyriconBridge = sessionHost.lyriconBridge
+    private val queueController = sessionHost.queueController
+    private val playbackController = sessionHost.playbackController
 
-    private val playbackController = AudioPlaybackController(
-        context = application,
-        scope = viewModelScope,
-        onTrackEnded = { handleTrackEnded() },
-        onSkipPrevious = { skipPrevious() },
-        onSkipNext = { skipNext() },
-        onPlayerClosed = {
-            lyriconBridge.onStopped()
-            saveCheckpointSync(positionOverrideMs = 0L)
-        },
-        onDecoderFallbackToSoftware = {
-            _toastMessage.tryEmit("硬體解碼無法播放此音檔，已自動切換為 FFmpeg 軟體解碼")
-        },
-        onDecoderFallbackSucceeded = { mediaId, decoderMode ->
-            handleDecoderFallbackSucceeded(mediaId, decoderMode)
-        },
-    )
+    private val rawTracks: StateFlow<List<TrackItem>> = sessionHost.rawTracks
 
-    private val rawTracks: StateFlow<List<TrackItem>> = trackRepository.tracks.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val sortOption: StateFlow<LibrarySortOption> = sessionHost.sortOption
 
-    val sortOption: StateFlow<LibrarySortOption> = styleRepository.sortOptionFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = LibrarySortOption(),
-    )
-
-    val tracks: StateFlow<List<TrackItem>> = combine(rawTracks, sortOption) { list, option ->
-        val merged = TrackDeduplicator.deduplicateAndMerge(list).mergedTracks
-        TrackSorter.sortTracks(merged, option)
-    }.flowOn(Dispatchers.Default).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val tracks: StateFlow<List<TrackItem>> = sessionHost.tracks
 
     val removedTracks: StateFlow<List<TrackItem>> = trackRepository.removedTracks.stateIn(
         scope = viewModelScope,
@@ -156,28 +125,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = false,
     )
 
-    private val _queueSnapshotIds = MutableStateFlow<List<String>?>(null)
-    private val _removedFromQueueIds = MutableStateFlow<Set<String>>(emptySet())
-    private val _restrictQueueToCustomOrder = MutableStateFlow(false)
-    private val _albumSequentialOverride = MutableStateFlow(false)
+    private val _queueSnapshotIds = sessionHost.queueSnapshotIds
+    private val _removedFromQueueIds = sessionHost.removedFromQueueIds
+    private val _restrictQueueToCustomOrder = sessionHost.restrictQueueToCustomOrder
+    private val _albumSequentialOverride = sessionHost.albumSequentialOverride
 
-    val playbackQueue: StateFlow<List<TrackItem>> = combine(
-        tracks,
-        _queueSnapshotIds,
-        _removedFromQueueIds,
-    ) { libraryTracks, snapshotIds, removedIds ->
-        val filtered = if (removedIds.isEmpty()) libraryTracks else libraryTracks.filter { it.id !in removedIds }
-        if (snapshotIds == null) {
-            filtered
-        } else {
-            val byId = filtered.associateBy { it.id }
-            snapshotIds.mapNotNull { byId[it] }
-        }
-    }.flowOn(Dispatchers.Default).stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val playbackQueue: StateFlow<List<TrackItem>> = sessionHost.playbackQueue
 
     val hasRemovedQueueItems: StateFlow<Boolean> = combine(
         _removedFromQueueIds,
@@ -190,16 +143,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = false,
     )
 
-    val playbackMode: StateFlow<PlaybackMode> = combine(
-        styleRepository.playbackModeFlow,
-        _albumSequentialOverride,
-    ) { saved, overrideSequential ->
-        if (overrideSequential) PlaybackMode.SEQUENTIAL else saved
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = PlaybackMode.LIST_LOOP,
-    )
+    val playbackMode: StateFlow<PlaybackMode> = sessionHost.playbackMode
 
     val themeMode: StateFlow<ThemeMode> = styleRepository.themeModeFlow.stateIn(
         scope = viewModelScope,
@@ -522,58 +466,35 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _restoreSuccessSummary = MutableStateFlow<BackupSummary?>(null)
     val restoreSuccessSummary: StateFlow<BackupSummary?> = _restoreSuccessSummary.asStateFlow()
 
-    private val _styleConfig = MutableStateFlow(LyricStyleConfig())
+    private val _styleConfig = sessionHost.styleConfig
     val styleConfig: StateFlow<LyricStyleConfig> = _styleConfig.asStateFlow()
     private var styleSaveJob: Job? = null
 
-    val authorizedFolderUris: StateFlow<Set<String>> = styleRepository.authorizedFolderUrisFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptySet(),
-    )
+    val authorizedFolderUris: StateFlow<Set<String>> = sessionHost.authorizedFolderUris
 
     val isPlaying: StateFlow<Boolean> = playbackController.isPlaying
     val positionMs: StateFlow<Long> = playbackController.positionMs
     val durationMs: StateFlow<Long> = playbackController.durationMs
     val lyriconStatus: StateFlow<LyriconStatus> = lyriconBridge.status
 
-    private val _currentTrackId = MutableStateFlow<String?>(initialCheckpoint.trackId)
-    @Volatile
-    private var lastResolvedCurrentTrack: TrackItem? = null
-    val currentTrack: StateFlow<TrackItem?> = combine(tracks, _currentTrackId) { list, id ->
-        val resolved = if (id == null) {
-            null
-        } else {
-            list.firstOrNull { it.id == id }
-                ?: lastResolvedCurrentTrack?.let { prev ->
-                    val prevPath = TrackDeduplicator.canonicalPathOf(prev)
-                    if (prevPath != null) {
-                        list.firstOrNull { TrackDeduplicator.canonicalPathOf(it) == prevPath }
-                    } else {
-                        null
-                    }
-                }
-                ?: lastResolvedCurrentTrack?.takeIf { it.id == id }
-        }
-        lastResolvedCurrentTrack = resolved
-        resolved
-    }.distinctUntilChanged().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = null,
-    )
+    private val _currentTrackId = sessionHost.currentTrackId
+    val currentTrack: StateFlow<TrackItem?> = sessionHost.currentTrack
 
-    private val _currentDocument = MutableStateFlow<TtmlDocument?>(null)
+    private val _currentDocument = sessionHost.currentDocument
     val currentDocument: StateFlow<TtmlDocument?> = _currentDocument.asStateFlow()
 
-    private val _toastMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val _toastMessage = sessionHost.toastMessage
     val toastMessage: SharedFlow<String> = _toastMessage.asSharedFlow()
 
     private val _recoveryNotice = MutableStateFlow<String?>(
-        when (launchRecovery.mode) {
-            RecoveryMode.NORMAL_RESUME -> null
-            RecoveryMode.ROLLBACK_TO_LAST_GOOD -> "偵測到上次啟動失敗，已自動回溯至上次正常狀態"
-            RecoveryMode.SAFE_RESET -> "連續發生啟動失敗，已自動重設播放狀態並恢復安全預設值"
+        if (sessionHost.recoveryNoticeConsumed) {
+            null
+        } else {
+            when (launchRecovery.mode) {
+                RecoveryMode.NORMAL_RESUME -> null
+                RecoveryMode.ROLLBACK_TO_LAST_GOOD -> "偵測到上次啟動失敗，已自動回溯至上次正常狀態"
+                RecoveryMode.SAFE_RESET -> "連續發生啟動失敗，已自動重設播放狀態並恢復安全預設值"
+            }
         }
     )
     val recoveryNotice: StateFlow<String?> = _recoveryNotice.asStateFlow()
@@ -581,11 +502,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _folderScanProgress = MutableStateFlow(FolderScanProgress())
     val folderScanProgress: StateFlow<FolderScanProgress> = _folderScanProgress.asStateFlow()
 
-    private var loadedTrackKey: String? = null
-    private var failedParseTrackKey: String? = null
-    private var loadedTrackMetaKey: String? = null
-    private var loadedTrackDurationMs: Long = 0L
-    private var loadedTrackCanonicalPath: String? = null
+    private var loadedTrackKey: String?
+        get() = sessionHost.loadedTrackKey
+        set(value) { sessionHost.loadedTrackKey = value }
+    private var failedParseTrackKey: String?
+        get() = sessionHost.failedParseTrackKey
+        set(value) { sessionHost.failedParseTrackKey = value }
+    private var loadedTrackMetaKey: String?
+        get() = sessionHost.loadedTrackMetaKey
+        set(value) { sessionHost.loadedTrackMetaKey = value }
+    private var loadedTrackDurationMs: Long
+        get() = sessionHost.loadedTrackDurationMs
+        set(value) { sessionHost.loadedTrackDurationMs = value }
+    private var loadedTrackCanonicalPath: String?
+        get() = sessionHost.loadedTrackCanonicalPath
+        set(value) { sessionHost.loadedTrackCanonicalPath = value }
     private var lastObservedTrackId: String? = null
     private var lastObservedSignature: TrackSourceSignature? = null
     private var liveSyncJob: Job? = null
@@ -602,13 +533,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val attemptedBackfillIds = mutableSetOf<String>()
     private val attemptedReplayGainIds = mutableSetOf<String>()
     private val attemptedEmbeddedUpgradeIds = mutableSetOf<String>()
-    private var hasAttemptedAutoMediaStoreScan = false
-    private var pendingRestoreTrackId: String? = initialCheckpoint.trackId
-    private var pendingRestorePositionMs: Long = initialCheckpoint.positionMs
-    private var lastDestinationName: String = initialCheckpoint.destination
-    private var lastShowingLyrics: Boolean = initialCheckpoint.showingLyrics
-    private var lastShowMvMode: Boolean = initialCheckpoint.showMvMode
-    private var lastPeriodicSaveMs: Long = 0L
+    private var pendingRestoreTrackId: String?
+        get() = sessionHost.pendingRestoreTrackId
+        set(value) { sessionHost.pendingRestoreTrackId = value }
+    private var pendingRestorePositionMs: Long
+        get() = sessionHost.pendingRestorePositionMs
+        set(value) { sessionHost.pendingRestorePositionMs = value }
+    private var lastDestinationName: String
+        get() = sessionHost.lastDestinationName
+        set(value) { sessionHost.lastDestinationName = value }
+    private var lastShowingLyrics: Boolean
+        get() = sessionHost.lastShowingLyrics
+        set(value) { sessionHost.lastShowingLyrics = value }
+    private var lastShowMvMode: Boolean
+        get() = sessionHost.lastShowMvMode
+        set(value) { sessionHost.lastShowMvMode = value }
 
     private val mediaStoreObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean, uri: Uri?) {
@@ -617,6 +556,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     init {
+        sessionHost.attachUi { playbackTrack ->
+            tryLazyEnrichTrackMetadata(playbackTrack)
+            tryLazyExtractReplayGain(playbackTrack)
+            tryAutoLoadSameFolderTtml(playbackTrack, force = false)
+        }
         runCatching {
             getApplication<Application>().contentResolver.registerContentObserver(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -639,35 +583,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
         viewModelScope.launch {
-            trackRepository.clearLegacyDemoTracks()
-        }
-        viewModelScope.launch {
-            tracks.collect { list ->
-                if (_queueSnapshotIds.value == null && list.isNotEmpty()) {
-                    _queueSnapshotIds.value = list.map { it.id }
-                }
-            }
-        }
-        viewModelScope.launch {
-            if (launchRecovery.mode != RecoveryMode.NORMAL_RESUME) {
-                val restoredStyle = if (launchRecovery.mode == RecoveryMode.SAFE_RESET) {
-                    LyricStyleConfig()
-                } else {
-                    val persistedBase = styleRepository.styleConfigFlow.first()
-                    initialCheckpoint.applyStyleOverrides(persistedBase)
-                }
-                _styleConfig.value = restoredStyle
-                styleRepository.save(restoredStyle)
-            } else {
-                val persisted = styleRepository.styleConfigFlow.first()
-                _styleConfig.value = persisted
-            }
-        }
-        viewModelScope.launch {
-            var didRunInitialDedup = false
             trackRepository.tracks.collect { list ->
-                if (!didRunInitialDedup) {
-                    didRunInitialDedup = true
+                if (!sessionHost.didRunInitialDedup) {
+                    sessionHost.didRunInitialDedup = true
                     if (list.size > 1) {
                         val mergeResult = withContext(Dispatchers.Default) {
                             TrackDeduplicator.deduplicateAndMerge(list)
@@ -817,99 +735,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
-        // Observe only Lyricon-relevant config fields so dragging visual sliders never triggers IPC churn
-        viewModelScope.launch {
-            styleConfig
-                .distinctUntilChangedBy { cfg ->
-                    listOf(
-                        cfg.lyriconEnabled,
-                        cfg.lyriconPushRuby,
-                        cfg.lyriconPushTranslation,
-                        cfg.lyriconWordByWord,
-                        cfg.showRomanization,
-                    )
-                }
-                .collect { cfg ->
-                    lyriconBridge.initialize(cfg.lyriconEnabled)
-                    currentTrack.value?.let { track ->
-                        lyriconBridge.syncSong(track, _currentDocument.value, cfg)
-                    }
-                }
-        }
-
-        // Observe playback position & state to push live Lyricon updates (including 5s+ gap countdown)
-        viewModelScope.launch {
-            combine(isPlaying, positionMs, currentDocument, styleConfig) { playing, pos, doc, cfg ->
-                val adjusted = (pos + cfg.lyricOffsetMs).coerceAtLeast(0L)
-                val idx = doc?.findActiveLineIndex(adjusted) ?: -1
-                val activeGap = doc?.findActiveGap(adjusted)
-                val activeLine = if (activeGap == null && idx >= 0) doc?.lines?.getOrNull(idx) else null
-                PlaybackSyncSnapshot(playing, pos, activeLine, activeGap, cfg)
-            }.collect { snap ->
-                if (snap.isPlaying && snap.config.lyriconEnabled) {
-                    val hasDocLines = currentDocument.value?.lines?.isNotEmpty() == true
-                    if (!lyriconBridge.hasSyncedSong() || (!lyriconBridge.hasSyncedLyrics() && hasDocLines)) {
-                        currentTrack.value?.let { track ->
-                            lyriconBridge.syncSong(track, currentDocument.value, snap.config)
-                        }
-                    }
-                }
-                lyriconBridge.syncPlayback(
-                    isPlaying = snap.isPlaying,
-                    positionMs = snap.positionMs,
-                    activeLine = snap.activeLine,
-                    activeGap = snap.activeGap,
-                    config = snap.config,
-                )
-                if (snap.isPlaying) {
-                    val now = System.currentTimeMillis()
-                    if (now - lastPeriodicSaveMs >= 2000L) {
-                        lastPeriodicSaveMs = now
-                        checkpointStore.saveCurrentCheckpointAsync(
-                            buildCurrentCheckpoint(positionOverrideMs = snap.positionMs)
-                        )
-                    }
-                }
-            }
-        }
     }
-
-    private data class PlaybackSyncSnapshot(
-        val isPlaying: Boolean,
-        val positionMs: Long,
-        val activeLine: com.example.model.LyricLine?,
-        val activeGap: com.example.model.LyricGap?,
-        val config: LyricStyleConfig,
-    )
 
     private fun parseAndPublishTtml(
         rawXml: String?,
         fallbackDurationMs: Long = currentTrack.value?.durationMs ?: 0L,
         trackKey: String? = loadedTrackKey,
-    ) {
-        if (rawXml.isNullOrBlank()) {
-            failedParseTrackKey = null
-            if (_currentDocument.value != null) {
-                _currentDocument.value = null
-            }
-            return
-        }
-        when (val result = LyricFormatParser.parse(rawXml, fallbackDurationMs)) {
-            is TtmlParseResult.Success -> {
-                failedParseTrackKey = null
-                if (_currentDocument.value != result.document) {
-                    _currentDocument.value = result.document
-                }
-            }
-            is TtmlParseResult.Error -> {
-                failedParseTrackKey = trackKey
-                if (_currentDocument.value != null) {
-                    _currentDocument.value = null
-                }
-                _toastMessage.tryEmit(result.message)
-            }
-        }
-    }
+    ) = sessionHost.parseAndPublishTtml(rawXml, fallbackDurationMs, trackKey)
 
     /**
      * Plays a track clicked explicitly from the Library (Songs / Artists / Albums / Folders).
@@ -934,24 +766,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectTrack(track: TrackItem, autoPlay: Boolean = true) {
         viewModelScope.launch {
-            val latestTrack = rawTracks.value.firstOrNull { it.id == track.id } ?: track
-            if (latestTrack.id in _removedFromQueueIds.value) {
-                _removedFromQueueIds.value = _removedFromQueueIds.value - latestTrack.id
-            }
-            pendingRestoreTrackId = null
-            pendingRestorePositionMs = 0L
-            val trackKey = "${latestTrack.id}|${latestTrack.ttmlXml.hashCode()}"
-            _currentTrackId.value = latestTrack.id
-            loadedTrackKey = trackKey
-            loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(latestTrack)
-            val playbackTrack = effectiveTrackForPlayback(latestTrack)
-            parseAndPublishTtml(playbackTrack.ttmlXml, playbackTrack.durationMs, trackKey)
-            playbackController.loadTrack(playbackTrack, autoPlay = autoPlay)
-            lyriconBridge.syncSong(playbackTrack, _currentDocument.value, styleConfig.value)
-            saveCheckpointSync(trackIdOverride = playbackTrack.id, positionOverrideMs = 0L)
-            tryLazyEnrichTrackMetadata(playbackTrack)
-            tryLazyExtractReplayGain(playbackTrack)
-            tryAutoLoadSameFolderTtml(playbackTrack, force = false)
+            sessionHost.selectTrackInternal(track, autoPlay = autoPlay)
         }
     }
 
@@ -999,6 +814,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun consumeRecoveryNotice() {
+        sessionHost.recoveryNoticeConsumed = true
         _recoveryNotice.value = null
     }
 
@@ -1121,93 +937,29 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun effectiveTrackForPlayback(track: TrackItem): TrackItem {
-        val savedDecoder = track.preferredDecoder ?: return track
-        val currentFingerprint = track.computeDecoderFingerprint()
-        return if (track.decoderFingerprint != currentFingerprint) {
-            viewModelScope.launch {
-                trackRepository.updatePreferredDecoder(track.id, null, null)
-            }
-            track.copy(preferredDecoder = null, decoderFingerprint = null)
-        } else {
-            track
-        }
-    }
+    private fun effectiveTrackForPlayback(track: TrackItem): TrackItem =
+        sessionHost.effectiveTrackForPlayback(track)
 
     private fun saveCheckpointAsync(
         trackIdOverride: String? = currentTrack.value?.id ?: _currentTrackId.value,
         positionOverrideMs: Long = positionMs.value,
-    ) {
-        checkpointStore.saveCurrentCheckpointAsync(
-            buildCurrentCheckpoint(
-                trackIdOverride = trackIdOverride,
-                positionOverrideMs = positionOverrideMs,
-            )
-        )
-    }
+    ) = sessionHost.saveCheckpointAsync(trackIdOverride, positionOverrideMs)
 
     private fun saveCheckpointSync(
         trackIdOverride: String? = currentTrack.value?.id ?: _currentTrackId.value,
         positionOverrideMs: Long = positionMs.value,
-    ) {
-        checkpointStore.saveCurrentCheckpoint(
-            buildCurrentCheckpoint(
-                trackIdOverride = trackIdOverride,
-                positionOverrideMs = positionOverrideMs,
-            )
-        )
-    }
+    ) = sessionHost.saveCheckpointSync(trackIdOverride, positionOverrideMs)
 
     private fun buildCurrentCheckpoint(
         trackIdOverride: String? = currentTrack.value?.id ?: _currentTrackId.value,
         positionOverrideMs: Long = positionMs.value,
-    ): PlayerStateCheckpoint {
-        return PlayerStateCheckpoint.fromStyle(
-            trackId = trackIdOverride,
-            positionMs = positionOverrideMs,
-            destination = lastDestinationName,
-            showingLyrics = lastShowingLyrics,
-            showMvMode = lastShowMvMode,
-            style = styleConfig.value,
-        )
-    }
+    ): PlayerStateCheckpoint = sessionHost.buildCurrentCheckpoint(trackIdOverride, positionOverrideMs)
 
     private fun currentEffectivePlaybackMode(): PlaybackMode =
-        if (_albumSequentialOverride.value) PlaybackMode.SEQUENTIAL else playbackMode.value
-
-    private fun handleTrackEnded() {
-        val list = playbackQueue.value
-        if (list.isEmpty()) return
-        val mode = currentEffectivePlaybackMode()
-        val next = queueController.nextTrack(
-            tracks = list,
-            currentTrackId = currentTrack.value?.id,
-            mode = mode,
-            fromTrackEnded = true,
-        )
-        if (next != null) {
-            if (mode == PlaybackMode.SINGLE_LOOP && next.id == currentTrack.value?.id) {
-                seekTo(0L)
-                playbackController.togglePlayPause()
-            } else {
-                selectTrack(next, autoPlay = true)
-            }
-        } else {
-            playbackController.pause()
-            saveCheckpointSync()
-        }
-    }
+        sessionHost.currentEffectivePlaybackMode()
 
     fun skipNext() {
-        val list = playbackQueue.value
-        if (list.isEmpty()) return
-        val next = queueController.nextTrack(
-            tracks = list,
-            currentTrackId = currentTrack.value?.id,
-            mode = currentEffectivePlaybackMode(),
-            fromTrackEnded = false,
-        ) ?: return
-        selectTrack(next, autoPlay = true)
+        sessionHost.skipNext()
     }
 
     fun playAlbum(album: AlbumGroup) {
@@ -1237,18 +989,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun skipPrevious() {
-        val list = playbackQueue.value
-        if (list.isEmpty()) return
-        if (positionMs.value > 3500L) {
-            seekTo(0L)
-            return
-        }
-        val prev = queueController.previousTrack(
-            tracks = list,
-            currentTrackId = currentTrack.value?.id,
-            mode = currentEffectivePlaybackMode(),
-        ) ?: return
-        selectTrack(prev, autoPlay = true)
+        sessionHost.skipPrevious()
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
@@ -1833,8 +1574,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun maybeAutoScanMediaStore() {
-        if (hasAttemptedAutoMediaStoreScan) return
-        hasAttemptedAutoMediaStoreScan = true
+        if (sessionHost.hasAttemptedAutoMediaStoreScan) return
+        sessionHost.hasAttemptedAutoMediaStoreScan = true
         viewModelScope.launch {
             val enabled = styleRepository.autoRefreshLibraryOnStartFlow.first()
             if (enabled) {
@@ -2758,7 +2499,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 lyriconBridge.syncSong(track, _currentDocument.value, cfg)
             }
         }
-        refreshCurrentTrackLiveNow(checkSafLyrics = true, forceDeepCheck = false)
     }
 
     fun onAppStopped() {
@@ -3055,8 +2795,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         mediaStoreDebounceJob?.cancel()
         liveMediaStoreRefreshJob?.cancel()
         siblingLyricBackfillJob?.cancel()
-        lyriconBridge.release()
-        playbackController.release()
+        sessionHost.detachUi()
         super.onCleared()
     }
 

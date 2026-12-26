@@ -35,6 +35,8 @@ class LyriconBridge(private val context: Context) {
     @Volatile
     private var lastSyncedSongKey: String? = null
     @Volatile
+    private var lastSyncedTrackId: String? = null
+    @Volatile
     private var lastSong: Song? = null
     @Volatile
     private var hasLyricsInLastSong: Boolean = false
@@ -226,6 +228,7 @@ class LyriconBridge(private val context: Context) {
         track: TrackItem?,
         document: TtmlDocument?,
         config: LyricStyleConfig,
+        forceImmediatePush: Boolean = false,
     ) {
         lastConfig = config
         if (!config.lyriconEnabled || track == null) return
@@ -243,8 +246,10 @@ class LyriconBridge(private val context: Context) {
             append('|').append(document?.rawXml?.length ?: 0)
             append('|').append(document?.rawXml?.hashCode() ?: 0)
         }
-        if (lastSyncedSongKey == syncKey) return
+        val trackChanged = lastSyncedTrackId != null && lastSyncedTrackId != track.id
+        if (lastSyncedSongKey == syncKey && !forceImmediatePush) return
         lastSyncedSongKey = syncKey
+        lastSyncedTrackId = track.id
 
         val richLines = buildRichLyricLinesWithCountdowns(document, config)
 
@@ -260,9 +265,48 @@ class LyriconBridge(private val context: Context) {
         hasLyricsInLastSong = richLines.isNotEmpty()
         needsSongPush = true
 
-        // Only push immediately when actively playing; when paused/stopped, defer until playback resumes.
-        if (lastPlaying) {
-            provider?.let { pushSongToRemote(it, song, config) }
+        if (trackChanged || forceImmediatePush) {
+            wasInCountdownGap = false
+            lastCountdownSecond = -1
+            lastPositionSentMs = -1L
+            _status.update {
+                it.copy(
+                    lastPushedText = "",
+                    lastPushedTranslation = "",
+                )
+            }
+        }
+
+        // Push immediately when playing OR whenever switching songs so the previous song's
+        // lyrics never linger in the status bar while the new track prepares/buffers.
+        val shouldPushNow = lastPlaying || trackChanged || forceImmediatePush
+        if (shouldPushNow) {
+            val targetProvider = provider
+            if (targetProvider != null) {
+                val targetPos = if (trackChanged || forceImmediatePush) 0L else lastPositionSentMs.coerceAtLeast(0L)
+                val sent = pushSongToRemote(targetProvider, song, config)
+                if (sent) {
+                    runCatching {
+                        targetProvider.player.apply {
+                            if (song.lyrics.isNullOrEmpty()) {
+                                runCatching { sendText(null) }
+                            }
+                            if (trackChanged || forceImmediatePush) {
+                                seekTo(targetPos)
+                                setPosition(targetPos)
+                            } else if (lastPlaying && targetPos > 0L) {
+                                seekTo(targetPos)
+                                setPosition(targetPos)
+                            }
+                            if (!lastPlaying) {
+                                setPlaybackState(false)
+                                hasSentPausedState = true
+                            }
+                        }
+                    }
+                    lastPositionSentMs = if (trackChanged || forceImmediatePush) 0L else targetPos
+                }
+            }
         }
     }
 
@@ -400,6 +444,7 @@ class LyriconBridge(private val context: Context) {
         lastSong = null
         hasLyricsInLastSong = false
         lastSyncedSongKey = null
+        lastSyncedTrackId = null
         needsSongPush = false
         runCatching {
             provider?.player?.apply {
@@ -458,6 +503,7 @@ class LyriconBridge(private val context: Context) {
         lastSong = null
         hasLyricsInLastSong = false
         lastSyncedSongKey = null
+        lastSyncedTrackId = null
         needsSongPush = false
         hasSentPausedState = true
         wasInCountdownGap = false

@@ -223,7 +223,10 @@ class AudioPlaybackController(
         ctrl.setMediaItem(mediaItem, safeStartPos)
         ctrl.prepare()
         ctrl.playWhenReady = autoPlay
-        if (autoPlay) startTicker()
+        if (autoPlay) {
+            ctrl.play()
+            startTicker()
+        }
     }
 
     private fun buildMetadata(track: TrackItem): MediaMetadata {
@@ -255,6 +258,16 @@ class AudioPlaybackController(
         const val EXTRA_REPLAY_GAIN_DB = "com.komiya.music.extra.REPLAY_GAIN_DB"
         const val EXTRA_REPLAY_GAIN_PEAK = "com.komiya.music.extra.REPLAY_GAIN_PEAK"
         const val EXTRA_PREFERRED_DECODER = "com.komiya.music.extra.PREFERRED_DECODER"
+    }
+
+    fun play() {
+        val ctrl = controller ?: return
+        if (ctrl.playbackState == Player.STATE_ENDED) {
+            ctrl.seekTo(0L)
+        }
+        ctrl.playWhenReady = true
+        ctrl.play()
+        startTicker()
     }
 
     fun pause() {
