@@ -575,6 +575,7 @@ class LyriconBridge(private val context: Context) {
                 appendCountdownLines(0L, first.startMs, first.isRightAligned)
             }
 
+            val docHasWordTiming = lines.any { it.hasWordTiming }
             var prevMaxEnd = 0L
             for ((idx, line) in lines.withIndex()) {
                 if (idx > 0 && line.startMs - prevMaxEnd >= minGapMs) {
@@ -585,6 +586,7 @@ class LyriconBridge(private val context: Context) {
                     line = line,
                     wordByWordEnabled = config.lyriconWordByWord,
                     includeRuby = config.lyriconPushRuby,
+                    forceWordTiming = docHasWordTiming,
                 )
                 val mainText = if (config.lyriconPushRuby && line.rubyCount > 0) {
                     line.rubyAnnotatedText
@@ -641,20 +643,70 @@ class LyriconBridge(private val context: Context) {
         }
 
         /**
-         * Returns word-by-word [LyricWord] items only when enabled AND the line genuinely has
-         * per-word timing. Line-by-line lyrics always emit an empty list so Lyricon displays
-         * them as standard line lyrics rather than sweeping across the entire line.
+         * Returns word-by-word [LyricWord] items when enabled AND either the line genuinely has
+         * per-word timing OR [forceWordTiming] is true (used when the surrounding song document is
+         * word-timed so single-span credit/lyric lines also sweep smoothly). Purely line-by-line
+         * documents still emit an empty list so Lyricon displays them as standard line lyrics.
          */
         internal fun buildLyricWordsForLine(
             line: LyricLine,
             wordByWordEnabled: Boolean,
             includeRuby: Boolean = false,
+            forceWordTiming: Boolean = false,
         ): List<LyricWord> {
-            return if (wordByWordEnabled && line.hasWordTiming) {
-                buildMonotonicLyricWords(line, includeRuby)
+            val effectiveWordTiming = line.hasWordTiming || forceWordTiming
+            val isSingleSpan = line.segments.count { !it.isWhitespace } <= 1
+            return if (wordByWordEnabled && effectiveWordTiming) {
+                buildMonotonicLyricWords(
+                    segments = line.segments,
+                    lineStartMs = line.startMs,
+                    lineEndMs = line.endMs,
+                    includeRuby = includeRuby,
+                    synthesizeWordsForSingleSpan = (!line.hasWordTiming && forceWordTiming) || isSingleSpan,
+                )
             } else {
                 emptyList()
             }
+        }
+
+        private fun tokenizeLineForWordSweep(text: String): List<Pair<String, Boolean>> {
+            if (text.isEmpty()) return emptyList()
+            val tokens = mutableListOf<Pair<String, Boolean>>()
+            var i = 0
+            val len = text.length
+            fun isLatinWordChar(ch: Char): Boolean = ch.isLetterOrDigit() && ch.code < 0x0250
+            fun isWordConnector(ch: Char): Boolean = ch == '\'' || ch == '’' || ch == '-'
+            while (i < len) {
+                val ch = text[i]
+                when {
+                    ch.isWhitespace() -> {
+                        val start = i
+                        while (i < len && text[i].isWhitespace()) i++
+                        tokens.add(text.substring(start, i) to true)
+                    }
+                    isLatinWordChar(ch) -> {
+                        val start = i
+                        while (i < len) {
+                            val cur = text[i]
+                            if (isLatinWordChar(cur)) {
+                                i++
+                            } else if (isWordConnector(cur) && i + 1 < len && isLatinWordChar(text[i + 1])) {
+                                i++
+                            } else {
+                                break
+                            }
+                        }
+                        tokens.add(text.substring(start, i) to false)
+                    }
+                    else -> {
+                        val cp = text.codePointAt(i)
+                        val step = Character.charCount(cp)
+                        tokens.add(text.substring(i, i + step) to false)
+                        i += step
+                    }
+                }
+            }
+            return tokens
         }
 
         /**
@@ -674,6 +726,7 @@ class LyriconBridge(private val context: Context) {
             lineStartMs: Long,
             lineEndMs: Long,
             includeRuby: Boolean = false,
+            synthesizeWordsForSingleSpan: Boolean = false,
         ): List<LyricWord> {
             data class DraftWord(var text: String, val startMs: Long, val endMs: Long)
 
@@ -687,6 +740,36 @@ class LyriconBridge(private val context: Context) {
                         drafts.last().text += seg.text
                     } else {
                         pendingLeadingSpace.append(seg.text)
+                    }
+                } else if (synthesizeWordsForSingleSpan && !seg.hasRuby) {
+                    val tokens = tokenizeLineForWordSweep(seg.text)
+                    val totalWeight = tokens.filter { !it.second }
+                        .sumOf { it.first.codePointCount(0, it.first.length).coerceAtLeast(1) }
+                        .coerceAtLeast(1)
+                    val segStart = seg.startMs.coerceIn(lineStartMs, lineEndMs.coerceAtLeast(lineStartMs))
+                    val segDur = (seg.endMs - segStart).coerceAtLeast(1L)
+                    var cumWeight = 0
+                    for ((tokenText, isWs) in tokens) {
+                        if (isWs) {
+                            if (drafts.isNotEmpty()) {
+                                drafts.last().text += tokenText
+                            } else {
+                                pendingLeadingSpace.append(tokenText)
+                            }
+                        } else {
+                            val weight = tokenText.codePointCount(0, tokenText.length).coerceAtLeast(1)
+                            val relStart = (cumWeight.toLong() * segDur) / totalWeight
+                            val relEnd = ((cumWeight + weight).toLong() * segDur) / totalWeight
+                            cumWeight += weight
+                            val start = segStart + relStart
+                            val end = (segStart + relEnd).coerceAtLeast(start + 1L)
+                            val prefix = if (pendingLeadingSpace.isNotEmpty()) {
+                                pendingLeadingSpace.toString().also { pendingLeadingSpace.clear() }
+                            } else {
+                                ""
+                            }
+                            drafts.add(DraftWord(text = prefix + tokenText, startMs = start, endMs = end))
+                        }
                     }
                 } else {
                     val start = seg.startMs.coerceIn(lineStartMs, lineEndMs.coerceAtLeast(lineStartMs))

@@ -571,6 +571,7 @@ fun RubyLyricLineContent(
     styleConfig: LyricStyleConfig,
     palette: LyricThemePalette,
     forceArtistAlternating: Boolean = false,
+    forceWordSweep: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val lineHasRuby = remember(line, styleConfig.showRuby) {
@@ -647,7 +648,7 @@ fun RubyLyricLineContent(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = columnAlign,
     ) {
-        val useWordSweep = isActive && styleConfig.karaokeSweepEnabled && line.hasWordTiming
+        val useWordSweep = isActive && styleConfig.karaokeSweepEnabled && (line.hasWordTiming || forceWordSweep)
         SpacePreferredWrapLayout(
             horizontalAlignment = columnAlign,
             rowSpacing = 4.dp,

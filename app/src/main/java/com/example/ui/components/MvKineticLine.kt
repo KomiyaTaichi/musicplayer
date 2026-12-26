@@ -386,6 +386,7 @@ fun MvKineticLyricLine(
     sweepFeatherDp: Float = 0f,
     horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
     availableHeightDp: Float? = null,
+    forceWordTiming: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -540,17 +541,18 @@ fun MvKineticLyricLine(
         Color.White.copy(alpha = 0.75f)
     }
 
-    val useWordTiming = line.hasWordTiming && !isFadingBetweenLines
+    val effectiveHasWordTiming = line.hasWordTiming || forceWordTiming
+    val useWordTiming = effectiveHasWordTiming && !isFadingBetweenLines
     val lineProgress = remember(positionMs, line.startMs, line.endMs) {
         ((positionMs - line.startMs).toFloat() / line.durationMs.toFloat()).coerceIn(0f, 1f)
     }
 
-    val wholeLineReveal = if (!line.hasWordTiming && !isFadingBetweenLines) {
+    val wholeLineReveal = if (!effectiveHasWordTiming && !isFadingBetweenLines) {
         easeOutCubic((lineProgress / 0.24f).coerceIn(0f, 1f))
     } else {
         1f
     }
-    val wholeLineBreath = if (!line.hasWordTiming && !isFadingBetweenLines) {
+    val wholeLineBreath = if (!effectiveHasWordTiming && !isFadingBetweenLines) {
         sin(lineProgress * PI).toFloat().coerceIn(0f, 1f)
     } else {
         0f

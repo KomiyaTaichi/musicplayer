@@ -1643,6 +1643,9 @@ private fun MvLiveLyricStage(
     val hasMultipleSoloArtists = remember(alignedDocument) {
         alignedDocument.hasMultipleSoloArtists
     }
+    val docHasWordTiming = remember(alignedDocument) {
+        alignedDocument.hasWordTiming
+    }
 
     fun horizontalAlignmentFor(line: LyricLine): Alignment.Horizontal = when {
         forceCenterAlignment -> Alignment.CenterHorizontally
@@ -1974,6 +1977,7 @@ private fun MvLiveLyricStage(
                     sweepFeatherDp = mvSweepFeatherDp,
                     horizontalAlignment = slotHorizontalAlignment,
                     availableHeightDp = slotAvailableHeightDp,
+                    forceWordTiming = docHasWordTiming,
                     onExitFinished = { finishedKey ->
                         val current = stageSlots[finishedKey]
                         if (current != null && !current.isActive) {
@@ -2044,6 +2048,7 @@ private fun MvStageAnimatedLineSlot(
     sweepFeatherDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_FEATHER_DP,
     horizontalAlignment: Alignment.Horizontal,
     availableHeightDp: Float,
+    forceWordTiming: Boolean = false,
     onExitFinished: (String) -> Unit,
 ) {
     // Initialize position & scale directly at target so new duet lines float in at their own slot
@@ -2131,6 +2136,7 @@ private fun MvStageAnimatedLineSlot(
             sweepFeatherDp = sweepFeatherDp,
             horizontalAlignment = horizontalAlignment,
             availableHeightDp = availableHeightDp,
+            forceWordTiming = forceWordTiming,
             effectStyle = effectStyle,
             followCoverColor = followCoverColor,
         )

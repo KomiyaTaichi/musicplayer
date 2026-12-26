@@ -679,7 +679,13 @@ internal fun resolveKaraokeDisplayLines(
         }
         val isSingable = line.index in singableIndices && !line.isCredit
         if (isSingable) {
-            resolved.add(line)
+            resolved.add(
+                if (hasWordTimedSingable && !line.hasWordTiming) {
+                    line.copy(isWordTimed = true)
+                } else {
+                    line
+                },
+            )
             i++
             continue
         }

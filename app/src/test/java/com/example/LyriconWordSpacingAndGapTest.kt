@@ -117,4 +117,121 @@ class LyriconWordSpacingAndGapTest {
         org.junit.Assert.assertFalse("Standard LRC line must not have word timing", lrcLine.hasWordTiming)
         assertTrue(LyriconBridge.buildLyricWordsForLine(lrcLine, wordByWordEnabled = true).isEmpty())
     }
+
+    @Test
+    fun wordTimedDocument_singleSpanCreditsAndLyrics_promoteToWordSweepWithoutBreakingInfoCards() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name type="full">ソナーポケット</ttm:name></ttm:agent>
+                  <ttm:agent type="other" xml:id="v2"/>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:00.172" end="0:13.041">
+                  <p begin="0:00.172" end="0:00.368" itunes:key="L1" ttm:agent="v2"><span begin="0:00.172" end="0:00.368">ネバギバ! - ソナーポケット</span></p>
+                  <p begin="0:00.368" end="0:00.592" itunes:key="L2" ttm:agent="v2"><span begin="0:00.368" end="0:00.592">TVアニメ「デジモンクロスウォーズ」OPテーマ</span></p>
+                  <p begin="0:00.592" end="0:00.806" itunes:key="L3" ttm:agent="v2"><span begin="0:00.592" end="0:00.806">作詞：ソナーポケット</span></p>
+                  <p begin="0:00.806" end="0:01.029" itunes:key="L4" ttm:agent="v2"><span begin="0:00.806" end="0:01.029">作曲：ソナーポケット・木之下慶行</span></p>
+                  <p begin="0:01.029" end="0:01.130" itunes:key="L5" ttm:agent="v2"><span begin="0:01.029" end="0:01.130">編曲：木之下慶行</span></p>
+                  <p begin="0:06.564" end="0:07.785" itunes:key="L6" ttm:agent="v1"><span begin="0:06.564" end="0:06.665">タ</span><span begin="0:06.665" end="0:06.875">フ</span><span begin="0:06.875" end="0:07.078">な</span><span begin="0:07.078" end="0:07.481">ハー</span><span begin="0:07.481" end="0:07.785">ト!</span></p>
+                  <p begin="0:07.785" end="0:09.788" itunes:key="L7" ttm:agent="v1"><span begin="0:07.785" end="0:09.788">何度でも戦うと</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val doc = (TtmlParser.parse(xml) as TtmlParseResult.Success).document
+        assertTrue(doc.hasWordTiming)
+        val credits = doc.lines.take(5)
+        assertTrue(credits.all { it.isCredit && !it.hasWordTiming && it.segments.size == 1 })
+        assertTrue(!doc.lines[5].isCredit && doc.lines[5].hasWordTiming)
+        assertTrue(!doc.lines[6].isCredit)
+
+        // Karaoke info card still detects L1..L5 cleanly
+        val singable = com.example.ui.components.filterKaraokeSingableLines(doc.lines)
+        val infoResult = com.example.ui.components.computeKaraokeInfoCardsWithCoverage(
+            allLines = doc.lines,
+            singableLines = singable,
+            trackTitle = "ネバギバ!",
+            trackArtist = "ソナーポケット",
+            metadataTitle = doc.metadata.title,
+            metadataArtist = doc.metadata.artist,
+        )
+        assertTrue(infoResult.cards.isNotEmpty())
+        assertTrue((0..4).all { it in infoResult.coveredLineIndices })
+
+        // Karaoke display promotion applies to single-span non-credit lyrics too
+        val ktvDisplay = com.example.ui.components.resolveKaraokeDisplayLines(
+            allLines = doc.lines,
+            singableLines = singable,
+            coveredLineIndices = infoResult.coveredLineIndices,
+        )
+        assertEquals(2, ktvDisplay.size)
+        assertTrue(ktvDisplay.all { it.hasWordTiming })
+
+        // Lyricon emits monotonic synthesized words for L1 (credit)
+        val richLines = LyriconBridge.buildRichLyricLinesWithCountdowns(
+            document = doc,
+            config = com.example.model.LyricStyleConfig(lyriconWordByWord = true),
+        )
+        val l1Rich = richLines.first { it.text == "ネバギバ! - ソナーポケット" }
+        assertTrue("Expected synthesized multi-word sweep for L1 credit", l1Rich.words.orEmpty().size > 1)
+        assertEquals("ネバギバ! - ソナーポケット", l1Rich.words.orEmpty().joinToString("") { it.text.orEmpty() })
+        val l1Words = l1Rich.words.orEmpty()
+        for (i in 1 until l1Words.size) {
+            assertTrue(l1Words[i - 1].begin <= l1Words[i].begin)
+        }
+
+        val l7Rich = richLines.first { it.text == "何度でも戦うと" }
+        assertTrue("Expected synthesized multi-word sweep for single-span L7", l7Rich.words.orEmpty().size > 1)
+        assertEquals("何度でも戦うと", l7Rich.words.orEmpty().joinToString("") { it.text.orEmpty() })
+        val l7Words = l7Rich.words.orEmpty()
+        for (i in 1 until l7Words.size) {
+            assertTrue(l7Words[i - 1].begin <= l7Words[i].begin)
+        }
+
+        // Also verify a mixed document WITHOUT itunes:timing="Word" where L2 is a genuinely
+        // un-word-timed single-span non-credit lyric line alongside a word-timed L1.
+        val mixedXml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml">
+              <body>
+                <div>
+                  <p begin="0:01.000" end="0:03.000"><span begin="0:01.000" end="0:01.800">タフ</span><span begin="0:01.800" end="0:03.000">なハート</span></p>
+                  <p begin="0:03.500" end="0:05.500">何度でも戦うと</p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val mixedDoc = (TtmlParser.parse(mixedXml) as TtmlParseResult.Success).document
+        assertTrue(mixedDoc.hasWordTiming)
+        assertTrue(mixedDoc.lines[0].hasWordTiming)
+        assertTrue(!mixedDoc.lines[1].isCredit && !mixedDoc.lines[1].hasWordTiming)
+
+        val mixedKtv = com.example.ui.components.resolveKaraokeDisplayLines(
+            allLines = mixedDoc.lines,
+            singableLines = mixedDoc.lines,
+            coveredLineIndices = emptySet(),
+        )
+        assertTrue(mixedKtv.all { it.hasWordTiming })
+
+        val mixedRich = LyriconBridge.buildRichLyricLinesWithCountdowns(
+            document = mixedDoc,
+            config = com.example.model.LyricStyleConfig(lyriconWordByWord = true),
+        )
+        val l2Rich = mixedRich.first { it.text == "何度でも戦うと" }
+        assertTrue("Expected synthesized multi-word sweep for single-span lyric L2", l2Rich.words.orEmpty().size > 1)
+        assertEquals("何度でも戦うと", l2Rich.words.orEmpty().joinToString("") { it.text.orEmpty() })
+        val l2Words = l2Rich.words.orEmpty()
+        for (i in 1 until l2Words.size) {
+            assertTrue(l2Words[i - 1].begin <= l2Words[i].begin)
+        }
+    }
 }
+

@@ -148,6 +148,7 @@ fun DynamicLyricsView(
     }
 
     val adjustedPositionMs = (positionMs + effectiveConfig.lyricOffsetMs).coerceAtLeast(0L)
+    val docHasWordTiming = remember(document) { document.hasWordTiming }
     val activeGap = remember(document, adjustedPositionMs) {
         document.findActiveGap(adjustedPositionMs)
     }
@@ -469,7 +470,8 @@ fun DynamicLyricsView(
                         )
                     }
 
-                    val linePositionMs = if (isActive && effectiveConfig.karaokeSweepEnabled && line.hasWordTiming) {
+                    val lineUsesWordSweep = line.hasWordTiming || docHasWordTiming
+                    val linePositionMs = if (isActive && effectiveConfig.karaokeSweepEnabled && lineUsesWordSweep) {
                         adjustedPositionMs
                     } else {
                         0L
@@ -482,6 +484,7 @@ fun DynamicLyricsView(
                         styleConfig = effectiveConfig,
                         palette = palette,
                         forceArtistAlternating = hasMultipleSoloArtists,
+                        forceWordSweep = docHasWordTiming,
                     )
                 }
             }
