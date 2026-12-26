@@ -1067,10 +1067,11 @@ fun YunmuApp(
         }
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isLandscape = maxWidth > maxHeight
             val isExpandedLayout = maxWidth >= 700.dp
             val queuePresentation = when {
-                showMvMode -> QueueSheetPresentation.RIGHT_SIDE_DRAWER
-                isExpandedLayout -> QueueSheetPresentation.COVER_PANE_BOTTOM
+                showMvMode && isLandscape -> QueueSheetPresentation.RIGHT_SIDE_DRAWER
+                isExpandedLayout && isLandscape -> QueueSheetPresentation.COVER_PANE_BOTTOM
                 else -> QueueSheetPresentation.BOTTOM_SHEET
             }
             PlaybackQueueSheet(

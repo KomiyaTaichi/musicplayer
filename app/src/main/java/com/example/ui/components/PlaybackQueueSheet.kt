@@ -226,10 +226,13 @@ fun PlaybackQueueSheet(
                 BackHandler(onBack = onDismiss)
             }
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val isLandscape = maxWidth > maxHeight
                 val drawerWidth = if (maxWidth >= 600.dp) {
-                    (maxWidth * 0.42f).coerceIn(300.dp, 420.dp)
+                    val originalWidth = (maxWidth * 0.42f).coerceIn(300.dp, 420.dp)
+                    if (isLandscape) (originalWidth * 1.5f).coerceAtMost(maxWidth) else originalWidth
                 } else {
-                    (maxWidth * 0.86f).coerceIn(280.dp, 360.dp)
+                    val originalWidth = (maxWidth * 0.86f).coerceIn(280.dp, 360.dp)
+                    if (isLandscape) (originalWidth * 1.5f).coerceAtMost(maxWidth * 0.94f) else originalWidth
                 }
 
                 AnimatedVisibility(
@@ -321,12 +324,14 @@ fun PlaybackQueueSheet(
                 val measuredStartDp = coverPaneBounds?.let { with(density) { it.startPx.toDp() } }
                 val measuredWidthDp = coverPaneBounds?.let { with(density) { it.widthPx.toDp() } }
 
+                val isLandscape = maxWidth > maxHeight
                 val (sheetStartDp, sheetWidthDp) = if (
                     measuredStartDp != null &&
                     measuredWidthDp != null &&
                     measuredWidthDp >= 140.dp
                 ) {
-                    val clampedW = measuredWidthDp.coerceIn(180.dp, maxWidth)
+                    val originalW = measuredWidthDp.coerceIn(180.dp, maxWidth)
+                    val clampedW = if (isLandscape) (originalW * 1.5f).coerceAtMost(maxWidth) else originalW
                     val clampedS = measuredStartDp.coerceIn(0.dp, (maxWidth - clampedW).coerceAtLeast(0.dp))
                     clampedS to clampedW
                 } else {
@@ -341,7 +346,8 @@ fun PlaybackQueueSheet(
                         else -> 0.23f
                     }
                     val innerWidth = (contentWidth - horizontalPad * 2 - columnGap).coerceAtLeast(180.dp)
-                    val fallbackW = (innerWidth * leftWeight).coerceIn(180.dp, maxWidth)
+                    val originalFallbackW = (innerWidth * leftWeight).coerceIn(180.dp, maxWidth)
+                    val fallbackW = if (isLandscape) (originalFallbackW * 1.5f).coerceAtMost(maxWidth) else originalFallbackW
                     val fallbackS = (railWidth + horizontalPad).coerceIn(0.dp, (maxWidth - fallbackW).coerceAtLeast(0.dp))
                     fallbackS to fallbackW
                 }
