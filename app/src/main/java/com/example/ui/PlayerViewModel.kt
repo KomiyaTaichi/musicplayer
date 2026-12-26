@@ -280,6 +280,54 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = StylePreferencesRepository.DEFAULT_MV_RUBY_SPACING_DP,
     )
 
+    val mvHarmonyAsMainLine: StateFlow<Boolean> = styleRepository.mvHarmonyAsMainLineFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = false,
+    )
+
+    val mvHarmonyFollowMainStyle: StateFlow<Boolean> = styleRepository.mvHarmonyFollowMainStyleFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = true,
+    )
+
+    val mvHarmonyScale: StateFlow<Float> = styleRepository.mvHarmonyScaleFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = com.example.model.LyricVisualStyle.DEFAULT_MV_HARMONY_SCALE,
+    )
+
+    val mvHarmonyFontSizeSp: StateFlow<Float> = styleRepository.mvHarmonyFontSizeSpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_HARMONY_FONT_SIZE_SP,
+    )
+
+    val mvHarmonyTranslationFontSizeSp: StateFlow<Float> = styleRepository.mvHarmonyTranslationFontSizeSpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_HARMONY_TRANSLATION_FONT_SIZE_SP,
+    )
+
+    val mvHarmonyFontWeight: StateFlow<Int> = styleRepository.mvHarmonyFontWeightFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_HARMONY_FONT_WEIGHT,
+    )
+
+    val mvHarmonyRubySizeRatio: StateFlow<Float> = styleRepository.mvHarmonyRubySizeRatioFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_HARMONY_RUBY_SIZE_RATIO,
+    )
+
+    val mvHarmonyRubySpacingDp: StateFlow<Float> = styleRepository.mvHarmonyRubySpacingDpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_HARMONY_RUBY_SPACING_DP,
+    )
+
     val mvBackgroundStyle: StateFlow<String> = styleRepository.mvBackgroundStyleFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -1420,6 +1468,54 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateMvRubySpacingDp(spacingDp: Float) {
         viewModelScope.launch {
             styleRepository.saveMvRubySpacingDp(spacingDp)
+        }
+    }
+
+    fun updateMvHarmonyAsMainLine(enabled: Boolean) {
+        viewModelScope.launch {
+            styleRepository.saveMvHarmonyAsMainLine(enabled)
+        }
+    }
+
+    fun updateMvHarmonyFollowMainStyle(follow: Boolean) {
+        viewModelScope.launch {
+            styleRepository.saveMvHarmonyFollowMainStyle(follow)
+        }
+    }
+
+    fun updateMvHarmonyScale(scale: Float) {
+        viewModelScope.launch {
+            styleRepository.saveMvHarmonyScale(scale)
+        }
+    }
+
+    fun updateMvHarmonyFontSizeSp(sizeSp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveMvHarmonyFontSizeSp(sizeSp)
+        }
+    }
+
+    fun updateMvHarmonyTranslationFontSizeSp(sizeSp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveMvHarmonyTranslationFontSizeSp(sizeSp)
+        }
+    }
+
+    fun updateMvHarmonyFontWeight(weight: Int) {
+        viewModelScope.launch {
+            styleRepository.saveMvHarmonyFontWeight(weight)
+        }
+    }
+
+    fun updateMvHarmonyRubySizeRatio(ratio: Float) {
+        viewModelScope.launch {
+            styleRepository.saveMvHarmonyRubySizeRatio(ratio)
+        }
+    }
+
+    fun updateMvHarmonyRubySpacingDp(spacingDp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveMvHarmonyRubySpacingDp(spacingDp)
         }
     }
 

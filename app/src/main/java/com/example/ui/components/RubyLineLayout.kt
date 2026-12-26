@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -21,19 +22,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -794,17 +792,41 @@ fun RubyLyricLineContent(
         // until playback reaches its start time, sweeps word-by-word, then collapses smoothly
         // after the harmony finishes.
         if (hasSeparateBgSection) {
-            val bgFontSizeValue = (effectiveFontSizeSp * 0.62f).coerceIn(12f, 32f)
+            val resolvedHarmony = LyricVisualStyle.resolveHarmonyTypography(
+                followMainStyle = styleConfig.harmonyFollowMainStyle,
+                followMainScale = styleConfig.harmonyScale,
+                mainFontSizeSp = effectiveFontSizeSp,
+                mainRubySizeRatio = styleConfig.rubySizeRatio,
+                mainTranslationFontSizeSp = mainTransSp,
+                mainRubySpacingDp = styleConfig.rubySpacingDp,
+                mainFontWeight = activeWeightValue,
+                customFontSizeSp = styleConfig.harmonyFontSizeSp,
+                customRubySizeRatio = styleConfig.harmonyRubySizeRatio,
+                customTranslationFontSizeSp = styleConfig.harmonyTranslationFontSizeSp,
+                customRubySpacingDp = styleConfig.harmonyRubySpacingDp,
+                customFontWeight = styleConfig.harmonyFontWeight,
+                maxFontSizeSp = LyricVisualStyle.MAX_FONT_SIZE_SP,
+                minCustomFontSizeSp = LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP,
+                minTranslationFontSizeSp = LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP,
+            )
+            val bgFontSizeValue = resolvedHarmony.fontSizeSp
             val bgFontSp = bgFontSizeValue.sp
-            val bgRubyFontSp = (bgFontSizeValue * styleConfig.rubySizeRatio)
-                .coerceIn(9f, bgFontSizeValue.coerceAtLeast(9f))
-                .sp
-            val bgRubySpacing = (rubySpacing.value * 0.65f).coerceAtLeast(0.5f).dp
+            val bgRubyFontSp = resolvedHarmony.rubyFontSizeSp.sp
+            val bgRubySpacing = resolvedHarmony.rubySpacingDp.dp
+            val bgFontWeight = FontWeight(
+                if (isActive) {
+                    resolvedHarmony.fontWeight
+                } else {
+                    (resolvedHarmony.fontWeight - 100).coerceIn(100, 900)
+                },
+            )
             val bgHasRuby = remember(line.backgroundSegments, styleConfig.showRuby) {
                 styleConfig.showRuby && line.backgroundSegments.any { it.hasRuby }
             }
             val bgStartMs = remember(line.backgroundSegments) {
-                line.backgroundSegments.minOfOrNull { it.startMs } ?: line.startMs
+                line.backgroundSegments.filter { !it.isWhitespace }.minOfOrNull { it.startMs }
+                    ?: line.backgroundSegments.minOfOrNull { it.startMs }
+                    ?: line.startMs
             }
             val bgHasDistinctTiming = remember(line.backgroundSegments, line.startMs, line.endMs) {
                 line.backgroundSegments.isNotEmpty() &&
@@ -818,11 +840,9 @@ fun RubyLyricLineContent(
             val useBgWordSweep = isActive && isHarmonyStarted && styleConfig.karaokeSweepEnabled && (bgHasWordTiming || useWordSweep)
             val harmonyEnterEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
             val harmonyExitEasing = remember { CubicBezierEasing(0.4f, 0f, 0.2f, 1f) }
-            val bgVocalAlpha by animateFloatAsState(
-                targetValue = if (isHarmonyStarted) 0.82f else 0.48f,
-                animationSpec = tween(durationMillis = 380, easing = harmonyEnterEasing),
-                label = "harmony_vocal_alpha",
-            )
+            // Keep harmony row opacity constant so a slow alpha fade-in never overlaps and dims
+            // the first character while it sweeps; unplayed vs active color handles the visual wake.
+            val bgVocalAlpha = 0.82f
             val bgTransAlpha by animateFloatAsState(
                 targetValue = if (isDarkForTrans) {
                     if (isHarmonyStarted) 0.72f else 0.42f
@@ -891,7 +911,7 @@ fun RubyLyricLineContent(
                                         karaokeSweep = useBgWordSweep,
                                         baseFontSize = bgFontSp,
                                         rubyFontSize = bgRubyFontSp,
-                                        fontWeight = FontWeight.Medium,
+                                        fontWeight = bgFontWeight,
                                         glowIntensity = styleConfig.glowIntensity * 0.7f,
                                         sweepBlurDp = styleConfig.sweepBlurDp,
                                         sweepFeatherDp = styleConfig.sweepFeatherDp,
@@ -930,7 +950,7 @@ fun RubyLyricLineContent(
                                                 karaokeSweep = useBgWordSweep,
                                                 baseFontSize = bgFontSp,
                                                 rubyFontSize = bgRubyFontSp,
-                                                fontWeight = FontWeight.Medium,
+                                                fontWeight = bgFontWeight,
                                                 glowIntensity = styleConfig.glowIntensity * 0.7f,
                                                 sweepBlurDp = styleConfig.sweepBlurDp,
                                                 sweepFeatherDp = styleConfig.sweepFeatherDp,
@@ -947,7 +967,7 @@ fun RubyLyricLineContent(
 
                     // Harmony translation grouped directly under the harmony vocal line
                     if (styleConfig.showTranslation && displayBgTranslation != null) {
-                        val bgTransSp = (mainTransSp * 0.80f).coerceIn(10f, 22f)
+                        val bgTransSp = resolvedHarmony.translationFontSizeSp
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = displayBgTranslation,
@@ -1069,139 +1089,26 @@ internal fun computeSweepBrushStops(
 @Composable
 private fun BaseTextToken(
     text: String,
-    progress: Float,
-    unitDurationMs: Long,
-    isActiveLine: Boolean,
-    isPastLine: Boolean,
-    karaokeSweep: Boolean,
+    color: Color,
     baseFontSize: TextUnit,
     fontWeight: FontWeight,
-    glowIntensity: Float,
-    sweepBlurDp: Float,
-    sweepFeatherDp: Float,
-    palette: LyricThemePalette,
-    enhancedSweepContrast: Boolean = false,
+    shadow: Shadow?,
     modifier: Modifier = Modifier,
 ) {
-    val density = LocalDensity.current
-    val isDark = LocalIsDarkTheme.current
-    val sweepAccent = if (enhancedSweepContrast) palette.sweepAccentColor else palette.activeStart
-    val undimmedActiveText = LyricStylePresets.resolveUnplayedBaseTextColor(isDark = isDark)
-    val inactiveBaseColor = LyricStylePresets.resolveInactiveBaseTextColor(palette = palette, isDark = isDark)
-    val clampedBlurDp = sweepBlurDp.coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
-    val clampedFeatherDp = sweepFeatherDp.coerceIn(LyricVisualStyle.MIN_SWEEP_FEATHER_DP, LyricVisualStyle.MAX_SWEEP_FEATHER_DP)
-    val blurPx = with(density) { clampedBlurDp.dp.toPx() }
-    val featherPx = with(density) { clampedFeatherDp.dp.toPx() }
-    var measuredWidthPx by remember { mutableFloatStateOf(0f) }
-
-    val sweepBrush = when {
-        !isActiveLine -> null
-        !karaokeSweep -> null
-        progress >= 1f || progress <= 0f -> null
-        else -> {
-            val (startStop, endStop) = computeSweepBrushStops(
-                progress = progress,
-                widthPx = measuredWidthPx,
-                featherPx = featherPx,
-                blurPx = blurPx,
-            )
-            when {
-                startStop <= 0.001f && endStop >= 0.999f -> Brush.horizontalGradient(
-                    0f to sweepAccent,
-                    1f to undimmedActiveText,
-                )
-                startStop <= 0.001f -> Brush.horizontalGradient(
-                    0f to sweepAccent,
-                    endStop to undimmedActiveText,
-                    1f to undimmedActiveText,
-                )
-                endStop >= 0.999f -> Brush.horizontalGradient(
-                    0f to sweepAccent,
-                    startStop to sweepAccent,
-                    1f to undimmedActiveText,
-                )
-                else -> Brush.horizontalGradient(
-                    0f to sweepAccent,
-                    startStop to sweepAccent,
-                    endStop to undimmedActiveText,
-                    1f to undimmedActiveText,
-                )
-            }
-        }
-    }
-
-    val solidActiveColor = when {
-        !karaokeSweep -> sweepAccent
-        progress >= 1f -> sweepAccent
-        else -> undimmedActiveText
-    }
-
-    val heldGlowBoost = calculateHeldWordGlowBoost(isActiveLine, karaokeSweep, progress, unitDurationMs)
-    val hasSweepBlur = isActiveLine && karaokeSweep && clampedBlurDp > 0.05f && progress > 0f && progress < 1f
-    val baseShadow = if (isActiveLine && (progress > 0f || !karaokeSweep) && (glowIntensity > 0.2f || heldGlowBoost > 0f || hasSweepBlur)) {
-        val effGlow = glowIntensity.coerceIn(0f, 2.0f).coerceAtLeast(if (heldGlowBoost > 0f) 0.7f else 0f)
-        val glowRadius = if (glowIntensity > 0.2f || heldGlowBoost > 0f) 16f * effGlow + 24f * heldGlowBoost else 0f
-        val sweepBlurRadius = if (hasSweepBlur) blurPx * 2.4f else 0f
-        val finalRadius = maxOf(glowRadius, sweepBlurRadius)
-        val finalColor = if (hasSweepBlur && sweepBlurRadius >= glowRadius) {
-            sweepAccent.copy(alpha = (0.58f + 0.34f * (clampedBlurDp / LyricVisualStyle.MAX_SWEEP_BLUR_DP)).coerceIn(0f, 0.95f))
-        } else {
-            palette.glowColor.copy(alpha = (0.45f * effGlow + 0.42f * heldGlowBoost).coerceIn(0f, 0.98f))
-        }
-        Shadow(
-            color = finalColor,
-            offset = Offset.Zero,
-            blurRadius = finalRadius,
-        )
-    } else {
-        null
-    }
-
-    val staticInactiveColor = if (isPastLine) inactiveBaseColor.copy(alpha = 0.72f) else inactiveBaseColor
-    val style = if (isActiveLine && sweepBrush != null) {
-        TextStyle(
-            brush = sweepBrush,
-            fontSize = baseFontSize,
-            lineHeight = TextUnit.Unspecified,
-            fontWeight = fontWeight,
-            shadow = baseShadow,
-        )
-    } else if (isActiveLine && baseShadow != null) {
-        TextStyle(
-            color = solidActiveColor,
-            fontSize = baseFontSize,
-            lineHeight = TextUnit.Unspecified,
-            fontWeight = fontWeight,
-            shadow = baseShadow,
-        )
-    } else if (isActiveLine) {
-        remember(solidActiveColor, baseFontSize, fontWeight) {
-            TextStyle(
-                color = solidActiveColor,
-                fontSize = baseFontSize,
-                lineHeight = TextUnit.Unspecified,
-                fontWeight = fontWeight,
-            )
-        }
-    } else {
-        remember(staticInactiveColor, baseFontSize, fontWeight) {
-            TextStyle(
-                color = staticInactiveColor,
-                fontSize = baseFontSize,
-                lineHeight = TextUnit.Unspecified,
-                fontWeight = fontWeight,
-            )
-        }
-    }
-
     Text(
         text = text,
-        style = style,
+        style = TextStyle(
+            color = color,
+            fontSize = baseFontSize,
+            lineHeight = TextUnit.Unspecified,
+            fontWeight = fontWeight,
+            shadow = shadow,
+        ),
         textAlign = TextAlign.Center,
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Visible,
-        modifier = modifier.onSizeChanged { measuredWidthPx = it.width.toFloat() },
+        modifier = modifier,
     )
 }
 
@@ -1209,28 +1116,11 @@ private fun BaseTextToken(
 private fun RubyAnnotationText(
     text: String,
     visible: Boolean,
-    progress: Float,
-    isActiveLine: Boolean,
-    isPastLine: Boolean,
-    karaokeSweep: Boolean,
+    color: Color,
     rubyFontSize: TextUnit,
-    glowIntensity: Float,
-    sweepBlurDp: Float,
-    sweepFeatherDp: Float,
-    palette: LyricThemePalette,
-    enhancedSweepContrast: Boolean = false,
+    fontWeight: FontWeight,
+    shadow: Shadow?,
 ) {
-    val density = LocalDensity.current
-    val isDark = LocalIsDarkTheme.current
-    val sweepAccent = if (enhancedSweepContrast) palette.sweepAccentColor else palette.activeStart
-    val undimmedRuby = LyricStylePresets.resolveUnplayedRubyColor(isDark = isDark)
-    val inactiveRubyBase = LyricStylePresets.resolveInactiveBaseTextColor(palette = palette, isDark = isDark)
-    val clampedBlurDp = sweepBlurDp.coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
-    val clampedFeatherDp = sweepFeatherDp.coerceIn(LyricVisualStyle.MIN_SWEEP_FEATHER_DP, LyricVisualStyle.MAX_SWEEP_FEATHER_DP)
-    val blurPx = with(density) { clampedBlurDp.dp.toPx() }
-    val featherPx = with(density) { clampedFeatherDp.dp.toPx() }
-    var measuredWidthPx by remember { mutableFloatStateOf(0f) }
-
     if (!visible) {
         Text(
             text = " ",
@@ -1245,98 +1135,21 @@ private fun RubyAnnotationText(
         return
     }
 
-    val rubySweepBrush = when {
-        !isActiveLine -> null
-        !karaokeSweep -> null
-        progress >= 1f || progress <= 0f -> null
-        else -> {
-            val (startStop, endStop) = computeSweepBrushStops(
-                progress = progress,
-                widthPx = measuredWidthPx,
-                featherPx = featherPx,
-                blurPx = blurPx,
-            )
-            when {
-                startStop <= 0.001f && endStop >= 0.999f -> Brush.horizontalGradient(
-                    0f to sweepAccent,
-                    1f to undimmedRuby,
-                )
-                startStop <= 0.001f -> Brush.horizontalGradient(
-                    0f to sweepAccent,
-                    endStop to undimmedRuby,
-                    1f to undimmedRuby,
-                )
-                endStop >= 0.999f -> Brush.horizontalGradient(
-                    0f to sweepAccent,
-                    startStop to sweepAccent,
-                    1f to undimmedRuby,
-                )
-                else -> Brush.horizontalGradient(
-                    0f to sweepAccent,
-                    startStop to sweepAccent,
-                    endStop to undimmedRuby,
-                    1f to undimmedRuby,
-                )
-            }
-        }
-    }
-
-    val rubySolidColor = when {
-        !isActiveLine && isPastLine -> inactiveRubyBase.copy(alpha = 0.45f)
-        !isActiveLine -> inactiveRubyBase.copy(alpha = 0.48f)
-        !karaokeSweep -> sweepAccent
-        progress >= 1f -> sweepAccent
-        else -> undimmedRuby
-    }
-
-    val effRubyGlow = glowIntensity.coerceIn(0f, 2.0f)
-    val hasSweepBlur = isActiveLine && karaokeSweep && clampedBlurDp > 0.05f && progress > 0f && progress < 1f
-    val rubyShadow = if (isActiveLine && (progress > 0f || !karaokeSweep) && (effRubyGlow > 0.25f || hasSweepBlur)) {
-        val glowRadius = if (effRubyGlow > 0.25f) 10f * effRubyGlow else 0f
-        val sweepBlurRadius = if (hasSweepBlur) blurPx * 1.6f else 0f
-        val finalRadius = maxOf(glowRadius, sweepBlurRadius)
-        val finalColor = if (hasSweepBlur && sweepBlurRadius >= glowRadius) {
-            sweepAccent.copy(alpha = (0.50f + 0.35f * (clampedBlurDp / LyricVisualStyle.MAX_SWEEP_BLUR_DP)).coerceIn(0f, 0.92f))
-        } else {
-            palette.glowColor.copy(alpha = (0.35f * effRubyGlow).coerceIn(0f, 0.95f))
-        }
-        Shadow(
-            color = finalColor,
-            offset = Offset.Zero,
-            blurRadius = finalRadius,
-        )
-    } else {
-        null
-    }
-
-    val style = when {
-        isActiveLine && rubySweepBrush != null -> TextStyle(
-            brush = rubySweepBrush,
-            fontSize = rubyFontSize,
-            lineHeight = TextUnit.Unspecified,
-            fontWeight = FontWeight.SemiBold,
-            shadow = rubyShadow,
-        )
-        else -> TextStyle(
-            color = rubySolidColor,
-            fontSize = rubyFontSize,
-            lineHeight = TextUnit.Unspecified,
-            fontWeight = if (isActiveLine && (progress > 0f || !karaokeSweep)) FontWeight.SemiBold else FontWeight.Normal,
-            shadow = rubyShadow,
-        )
-    }
-
     val keepRubySingleLine = text.length <= 10
     Text(
         text = text,
-        style = style,
+        style = TextStyle(
+            color = color,
+            fontSize = rubyFontSize,
+            lineHeight = TextUnit.Unspecified,
+            fontWeight = fontWeight,
+            shadow = shadow,
+        ),
         textAlign = TextAlign.Center,
         maxLines = if (keepRubySingleLine) 1 else 2,
         softWrap = !keepRubySingleLine,
         overflow = TextOverflow.Visible,
-        modifier = Modifier
-            .padding(horizontal = 1.dp)
-            .onSizeChanged { measuredWidthPx = it.width.toFloat() },
+        modifier = Modifier.padding(horizontal = 1.dp),
     )
 }
 
@@ -1363,65 +1176,170 @@ private fun RubyAtom(
     palette: LyricThemePalette,
     enhancedSweepContrast: Boolean = false,
 ) {
+    val density = LocalDensity.current
+    val isDark = LocalIsDarkTheme.current
     val liftPx = calculateUnitLiftPx(isActiveLine, karaokeSweep, progress, maxLiftPx)
     val wordScale = calculateHeldWordScale(isActiveLine, karaokeSweep, progress, unitDurationMs)
     val hasRuby = showRubyText && !ruby.isNullOrBlank()
     val rubyText = ruby.orEmpty()
 
-    val rubyComposable: @Composable () -> Unit = {
-        if (showRubySlot) {
-            RubyAnnotationText(
-                text = rubyText,
-                visible = hasRuby,
-                progress = progress,
-                isActiveLine = isActiveLine,
-                isPastLine = isPastLine,
-                karaokeSweep = karaokeSweep,
-                rubyFontSize = rubyFontSize,
-                glowIntensity = glowIntensity,
-                sweepBlurDp = sweepBlurDp,
-                sweepFeatherDp = sweepFeatherDp,
-                palette = palette,
-                enhancedSweepContrast = enhancedSweepContrast,
+    val sweepAccent = if (enhancedSweepContrast) palette.sweepAccentColor else palette.activeStart
+    val undimmedActiveText = LyricStylePresets.resolveUnplayedBaseTextColor(isDark = isDark)
+    val inactiveBaseColor = LyricStylePresets.resolveInactiveBaseTextColor(palette = palette, isDark = isDark)
+    val staticInactiveColor = if (isPastLine) inactiveBaseColor.copy(alpha = 0.72f) else inactiveBaseColor
+    val undimmedRuby = LyricStylePresets.resolveUnplayedRubyColor(isDark = isDark)
+    val staticInactiveRubyColor = if (isPastLine) inactiveBaseColor.copy(alpha = 0.45f) else inactiveBaseColor.copy(alpha = 0.48f)
+
+    val clampedBlurDp = sweepBlurDp.coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
+    val clampedFeatherDp = sweepFeatherDp.coerceIn(LyricVisualStyle.MIN_SWEEP_FEATHER_DP, LyricVisualStyle.MAX_SWEEP_FEATHER_DP)
+    val useFastClip = isPureClipSweep(clampedBlurDp, clampedFeatherDp)
+    val blurPx = remember(density, clampedBlurDp) {
+        if (clampedBlurDp <= 0.05f) 0f else with(density) { clampedBlurDp.dp.toPx() }
+    }
+    val featherPx = remember(density, clampedFeatherDp) {
+        if (clampedFeatherDp <= 0.05f) 0f else with(density) { clampedFeatherDp.dp.toPx() }
+    }
+    val effectiveFeatherPx = remember(featherPx, blurPx) {
+        maxOf(featherPx, blurPx * 0.85f)
+    }
+    val featherCache = remember(useFastClip) {
+        if (useFastClip) null else FeatheredSweepCache()
+    }
+
+    val clampedProgress = progress.coerceIn(0f, 1f)
+    val heldGlowBoost = calculateHeldWordGlowBoost(isActiveLine, karaokeSweep, clampedProgress, unitDurationMs)
+    val hasSweepBlur = isActiveLine && karaokeSweep && clampedBlurDp > 0.05f && clampedProgress > 0f && clampedProgress < 1f
+    val baseShadow = if (isActiveLine && (clampedProgress > 0f || !karaokeSweep) && (glowIntensity > 0.2f || heldGlowBoost > 0f || hasSweepBlur)) {
+        val effGlow = glowIntensity.coerceIn(0f, 2.0f).coerceAtLeast(if (heldGlowBoost > 0f) 0.7f else 0f)
+        val glowRadius = if (glowIntensity > 0.2f || heldGlowBoost > 0f) 16f * effGlow + 24f * heldGlowBoost else 0f
+        val sweepBlurRadius = if (hasSweepBlur) blurPx * 2.4f else 0f
+        val finalRadius = maxOf(glowRadius, sweepBlurRadius)
+        val finalColor = if (hasSweepBlur && sweepBlurRadius >= glowRadius) {
+            sweepAccent.copy(alpha = (0.58f + 0.34f * (clampedBlurDp / LyricVisualStyle.MAX_SWEEP_BLUR_DP)).coerceIn(0f, 0.95f))
+        } else {
+            palette.glowColor.copy(alpha = (0.45f * effGlow + 0.42f * heldGlowBoost).coerceIn(0f, 0.98f))
+        }
+        Shadow(
+            color = finalColor,
+            offset = Offset.Zero,
+            blurRadius = finalRadius,
+        )
+    } else {
+        null
+    }
+    val effRubyGlow = glowIntensity.coerceIn(0f, 2.0f)
+    val rubyShadow = if (isActiveLine && (clampedProgress > 0f || !karaokeSweep) && (effRubyGlow > 0.25f || hasSweepBlur)) {
+        val glowRadius = if (effRubyGlow > 0.25f) 10f * effRubyGlow else 0f
+        val sweepBlurRadius = if (hasSweepBlur) blurPx * 1.6f else 0f
+        val finalRadius = maxOf(glowRadius, sweepBlurRadius)
+        val finalColor = if (hasSweepBlur && sweepBlurRadius >= glowRadius) {
+            sweepAccent.copy(alpha = (0.50f + 0.35f * (clampedBlurDp / LyricVisualStyle.MAX_SWEEP_BLUR_DP)).coerceIn(0f, 0.92f))
+        } else {
+            palette.glowColor.copy(alpha = (0.35f * effRubyGlow).coerceIn(0f, 0.95f))
+        }
+        Shadow(
+            color = finalColor,
+            offset = Offset.Zero,
+            blurRadius = finalRadius,
+        )
+    } else {
+        null
+    }
+
+    // Use identical FontWeight across unsung and sung layers so both align pixel-for-pixel.
+    val rubyWeight = if (isActiveLine) FontWeight.SemiBold else FontWeight.Normal
+
+    @Composable
+    fun AtomColumn(isSungLayer: Boolean) {
+        val baseColor = when {
+            isSungLayer -> sweepAccent
+            isActiveLine -> undimmedActiveText
+            else -> staticInactiveColor
+        }
+        val rubyColor = when {
+            isSungLayer -> sweepAccent
+            isActiveLine -> undimmedRuby
+            else -> staticInactiveRubyColor
+        }
+        val activeBaseShadow = if (isSungLayer) baseShadow else null
+        val activeRubyShadow = if (isSungLayer) rubyShadow else null
+
+        val rubyComposable: @Composable () -> Unit = {
+            if (showRubySlot) {
+                RubyAnnotationText(
+                    text = rubyText,
+                    visible = hasRuby,
+                    color = rubyColor,
+                    rubyFontSize = rubyFontSize,
+                    fontWeight = rubyWeight,
+                    shadow = activeRubyShadow,
+                )
+            }
+        }
+        val baseComposable: @Composable () -> Unit = {
+            BaseTextToken(
+                text = text,
+                color = baseColor,
+                baseFontSize = baseFontSize,
+                fontWeight = fontWeight,
+                shadow = activeBaseShadow,
+            )
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = if (showRubySlot) Arrangement.spacedBy(rubySpacing) else Arrangement.Top,
+            modifier = Modifier.padding(horizontal = if (hasRuby) 1.5.dp else 0.dp),
+        ) {
+            if (rubyPosition == RubyPosition.UNDER) {
+                baseComposable()
+                rubyComposable()
+            } else {
+                rubyComposable()
+                baseComposable()
+            }
+        }
+    }
+
+    val shadowPadPx = maxOf(baseShadow?.blurRadius ?: 0f, rubyShadow?.blurRadius ?: 0f) * 1.4f
+    val extraPadPx = maxOf(blurPx * 2.6f, shadowPadPx).coerceAtMost(64f)
+
+    // Treat ruby and base text as a single unified horizontal wipe unit (identical to Karaoke).
+    val sweepModifier = Modifier.drawWithContent {
+        if (useFastClip || featherCache == null) {
+            drawClippedSweep(
+                progress = clampedProgress,
+                strokeBleedPx = 0f,
+                extraPadPx = extraPadPx,
+            )
+        } else {
+            drawFeatheredSweep(
+                progress = clampedProgress,
+                strokeBleedPx = 0f,
+                featherPx = effectiveFeatherPx,
+                extraPadPx = extraPadPx,
+                cache = featherCache,
             )
         }
     }
 
-    val baseComposable: @Composable () -> Unit = {
-        BaseTextToken(
-            text = text,
-            progress = progress,
-            unitDurationMs = unitDurationMs,
-            isActiveLine = isActiveLine,
-            isPastLine = isPastLine,
-            karaokeSweep = karaokeSweep,
-            baseFontSize = baseFontSize,
-            fontWeight = fontWeight,
-            glowIntensity = glowIntensity,
-            sweepBlurDp = sweepBlurDp,
-            sweepFeatherDp = sweepFeatherDp,
-            palette = palette,
-            enhancedSweepContrast = enhancedSweepContrast,
-        )
-    }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = if (showRubySlot) Arrangement.spacedBy(rubySpacing) else Arrangement.Top,
-        modifier = Modifier
-            .padding(horizontal = if (hasRuby) 1.5.dp else 0.dp)
-            .graphicsLayer {
-                translationY = liftPx
-                scaleX = wordScale
-                scaleY = wordScale
-            },
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.graphicsLayer {
+            translationY = liftPx
+            scaleX = wordScale
+            scaleY = wordScale
+        },
     ) {
-        if (rubyPosition == RubyPosition.UNDER) {
-            baseComposable()
-            rubyComposable()
-        } else {
-            rubyComposable()
-            baseComposable()
+        when {
+            !isActiveLine -> AtomColumn(isSungLayer = false)
+            !karaokeSweep || clampedProgress >= 1f -> AtomColumn(isSungLayer = true)
+            clampedProgress <= 0f -> AtomColumn(isSungLayer = false)
+            else -> {
+                AtomColumn(isSungLayer = false)
+                Box(modifier = sweepModifier) {
+                    AtomColumn(isSungLayer = true)
+                }
+            }
         }
     }
 }

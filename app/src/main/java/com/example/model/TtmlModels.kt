@@ -315,6 +315,15 @@ enum class StartupScreenMode {
 }
 
 @Immutable
+data class ResolvedHarmonyTypography(
+    val fontSizeSp: Float,
+    val rubyFontSizeSp: Float,
+    val translationFontSizeSp: Float,
+    val rubySpacingDp: Float,
+    val fontWeight: Int,
+)
+
+@Immutable
 data class LyricVisualStyle(
     val fontSizeSp: Float = 26f,
     val translationFontSizeSp: Float = DEFAULT_TRANSLATION_FONT_SIZE_SP,
@@ -338,6 +347,13 @@ data class LyricVisualStyle(
     val preset: LyricPresetId = LyricPresetId.COVER_DYNAMIC,
     val lyricOffsetMs: Long = 0L,
     val activeLinePositionFraction: Float = DEFAULT_ACTIVE_LINE_POS,
+    val harmonyFollowMainStyle: Boolean = true,
+    val harmonyScale: Float = DEFAULT_HARMONY_SCALE,
+    val harmonyFontSizeSp: Float = DEFAULT_HARMONY_FONT_SIZE_SP,
+    val harmonyTranslationFontSizeSp: Float = DEFAULT_HARMONY_TRANSLATION_FONT_SIZE_SP,
+    val harmonyFontWeight: Int = DEFAULT_HARMONY_FONT_WEIGHT,
+    val harmonyRubySizeRatio: Float = DEFAULT_HARMONY_RUBY_RATIO,
+    val harmonyRubySpacingDp: Float = DEFAULT_HARMONY_RUBY_SPACING_DP,
 ) {
     companion object {
         const val MIN_FONT_SIZE_SP = 18f
@@ -354,6 +370,20 @@ data class LyricVisualStyle(
         const val RUBY_SPACING_REFERENCE_FONT_SIZE_SP = 26f
         const val MIN_LINE_SPACING_DP = 0f
 
+        const val MIN_HARMONY_SCALE = 0.35f
+        const val MAX_HARMONY_SCALE = 1.00f
+        const val DEFAULT_HARMONY_SCALE = 0.62f
+        const val DEFAULT_MV_HARMONY_SCALE = 0.52f
+        const val MIN_HARMONY_FONT_SIZE_SP = 10f
+        const val DEFAULT_HARMONY_FONT_SIZE_SP = 16f
+        const val DEFAULT_MINI_HARMONY_FONT_SIZE_SP = 12f
+        const val MIN_HARMONY_TRANSLATION_FONT_SIZE_SP = 10f
+        const val DEFAULT_HARMONY_TRANSLATION_FONT_SIZE_SP = 14f
+        const val DEFAULT_MINI_HARMONY_TRANSLATION_FONT_SIZE_SP = 10f
+        const val DEFAULT_HARMONY_FONT_WEIGHT = 500
+        const val DEFAULT_HARMONY_RUBY_RATIO = 0.44f
+        const val DEFAULT_HARMONY_RUBY_SPACING_DP = 0f
+
         /**
          * Scales the stored ruby-to-base spacing value proportionally with the rendered lyric font size
          * relative to [RUBY_SPACING_REFERENCE_FONT_SIZE_SP] (26 sp), while keeping the user-visible
@@ -368,6 +398,67 @@ data class LyricVisualStyle(
                 .coerceAtLeast(0.1f)
             return clamped * fontScale
         }
+
+        /**
+         * Computes rendered harmony (x-bg) typography for either proportional follow-main mode
+         * ([followMainScale] in 0.35..1.00) or independent manual mode.
+         */
+        fun resolveHarmonyTypography(
+            followMainStyle: Boolean,
+            followMainScale: Float,
+            mainFontSizeSp: Float,
+            mainRubySizeRatio: Float,
+            mainTranslationFontSizeSp: Float,
+            mainRubySpacingDp: Float,
+            mainFontWeight: Int,
+            customFontSizeSp: Float,
+            customRubySizeRatio: Float,
+            customTranslationFontSizeSp: Float,
+            customRubySpacingDp: Float,
+            customFontWeight: Int,
+            maxFontSizeSp: Float = MAX_FONT_SIZE_SP,
+            minCustomFontSizeSp: Float = MIN_HARMONY_FONT_SIZE_SP,
+            minTranslationFontSizeSp: Float = MIN_HARMONY_TRANSLATION_FONT_SIZE_SP,
+        ): ResolvedHarmonyTypography {
+            val safeMax = maxFontSizeSp.coerceAtLeast(10f)
+            return if (followMainStyle) {
+                val scale = followMainScale.coerceIn(MIN_HARMONY_SCALE, MAX_HARMONY_SCALE)
+                val safeMainFont = mainFontSizeSp.coerceAtLeast(1f)
+                val safeMainRubyRatio = mainRubySizeRatio.coerceIn(MIN_RUBY_RATIO, MAX_RUBY_RATIO)
+                val safeMainTrans = mainTranslationFontSizeSp.coerceAtLeast(1f)
+                val baseSp = (safeMainFont * scale).coerceIn(8f, safeMax)
+                val rubySp = (baseSp * safeMainRubyRatio).coerceIn(6f, baseSp.coerceAtLeast(6f))
+                val transSp = (safeMainTrans * scale).coerceIn(8f, safeMax)
+                val scaledRubySpacing = computeScaledRubySpacingDp(
+                    rubySpacingDp = mainRubySpacingDp,
+                    effectiveFontSizeSp = baseSp,
+                )
+                ResolvedHarmonyTypography(
+                    fontSizeSp = baseSp,
+                    rubyFontSizeSp = rubySp,
+                    translationFontSizeSp = transSp,
+                    rubySpacingDp = scaledRubySpacing,
+                    fontWeight = mainFontWeight.coerceIn(MIN_FONT_WEIGHT, MAX_FONT_WEIGHT),
+                )
+            } else {
+                val baseSp = customFontSizeSp.coerceIn(minCustomFontSizeSp, safeMax)
+                val rubyRatio = customRubySizeRatio.coerceIn(MIN_RUBY_RATIO, MAX_RUBY_RATIO)
+                val rubySp = (baseSp * rubyRatio).coerceIn(6f, baseSp.coerceAtLeast(6f))
+                val transSp = customTranslationFontSizeSp.coerceIn(minTranslationFontSizeSp, safeMax)
+                val scaledRubySpacing = computeScaledRubySpacingDp(
+                    rubySpacingDp = customRubySpacingDp,
+                    effectiveFontSizeSp = baseSp,
+                )
+                ResolvedHarmonyTypography(
+                    fontSizeSp = baseSp,
+                    rubyFontSizeSp = rubySp,
+                    translationFontSizeSp = transSp,
+                    rubySpacingDp = scaledRubySpacing,
+                    fontWeight = customFontWeight.coerceIn(MIN_FONT_WEIGHT, MAX_FONT_WEIGHT),
+                )
+            }
+        }
+
         const val MAX_LINE_SPACING_DP = 75f
         const val MIN_GLOW_INTENSITY = 0f
         const val MAX_GLOW_INTENSITY = 2.0f
@@ -391,6 +482,8 @@ data class LyricVisualStyle(
             showSongPart = false,
             blurInactiveLines = false,
             activeLinePositionFraction = DEFAULT_MINI_ACTIVE_LINE_POS,
+            harmonyFontSizeSp = DEFAULT_MINI_HARMONY_FONT_SIZE_SP,
+            harmonyTranslationFontSizeSp = DEFAULT_MINI_HARMONY_TRANSLATION_FONT_SIZE_SP,
         )
     }
 }
@@ -426,6 +519,13 @@ data class LyricStyleConfig(
     val lyriconWordByWord: Boolean = true,
     val lyricOffsetMs: Long = 0L,
     val activeLinePositionFraction: Float = LyricVisualStyle.DEFAULT_ACTIVE_LINE_POS,
+    val harmonyFollowMainStyle: Boolean = true,
+    val harmonyScale: Float = LyricVisualStyle.DEFAULT_HARMONY_SCALE,
+    val harmonyFontSizeSp: Float = LyricVisualStyle.DEFAULT_HARMONY_FONT_SIZE_SP,
+    val harmonyTranslationFontSizeSp: Float = LyricVisualStyle.DEFAULT_HARMONY_TRANSLATION_FONT_SIZE_SP,
+    val harmonyFontWeight: Int = LyricVisualStyle.DEFAULT_HARMONY_FONT_WEIGHT,
+    val harmonyRubySizeRatio: Float = LyricVisualStyle.DEFAULT_HARMONY_RUBY_RATIO,
+    val harmonyRubySpacingDp: Float = LyricVisualStyle.DEFAULT_HARMONY_RUBY_SPACING_DP,
     val miniFollowFullStyle: Boolean = true,
     val miniStyle: LyricVisualStyle = LyricVisualStyle.defaultMini(),
     val showExternalLyrico: Boolean = true,
@@ -456,6 +556,13 @@ data class LyricStyleConfig(
         preset = preset,
         lyricOffsetMs = lyricOffsetMs,
         activeLinePositionFraction = activeLinePositionFraction,
+        harmonyFollowMainStyle = harmonyFollowMainStyle,
+        harmonyScale = harmonyScale,
+        harmonyFontSizeSp = harmonyFontSizeSp,
+        harmonyTranslationFontSizeSp = harmonyTranslationFontSizeSp,
+        harmonyFontWeight = harmonyFontWeight,
+        harmonyRubySizeRatio = harmonyRubySizeRatio,
+        harmonyRubySpacingDp = harmonyRubySpacingDp,
     )
 
     fun withFullVisualStyle(style: LyricVisualStyle): LyricStyleConfig = copy(
@@ -481,6 +588,13 @@ data class LyricStyleConfig(
         preset = style.preset,
         lyricOffsetMs = style.lyricOffsetMs,
         activeLinePositionFraction = style.activeLinePositionFraction,
+        harmonyFollowMainStyle = style.harmonyFollowMainStyle,
+        harmonyScale = style.harmonyScale,
+        harmonyFontSizeSp = style.harmonyFontSizeSp,
+        harmonyTranslationFontSizeSp = style.harmonyTranslationFontSizeSp,
+        harmonyFontWeight = style.harmonyFontWeight,
+        harmonyRubySizeRatio = style.harmonyRubySizeRatio,
+        harmonyRubySpacingDp = style.harmonyRubySpacingDp,
     )
 
     fun effectiveMiniStyleConfig(): LyricStyleConfig = if (miniFollowFullStyle) {
@@ -635,3 +749,185 @@ fun shouldShowAgentLabelAt(lines: List<LyricLine>, index: Int): Boolean {
     return current != previous
 }
 
+/**
+ * Strips one pair of matching outer parentheses (`(...)` or `（...）`) wrapping [text].
+ */
+fun stripOuterParentheses(text: String): String {
+    val trimmed = text.trim()
+    if (trimmed.length < 2) return trimmed
+    val openChar = trimmed.first()
+    val closeChar = when (openChar) {
+        '(' -> ')'
+        '（' -> '）'
+        else -> return trimmed
+    }
+    if (trimmed.last() != closeChar) return trimmed
+    var depth = 0
+    for (i in trimmed.indices) {
+        val ch = trimmed[i]
+        if (ch == openChar) {
+            depth++
+        } else if (ch == closeChar) {
+            depth--
+            if (depth == 0 && i < trimmed.lastIndex) {
+                return trimmed
+            }
+        }
+    }
+    return if (depth == 0) trimmed.substring(1, trimmed.lastIndex).trim() else trimmed
+}
+
+/**
+ * Strips one pair of matching outer parentheses (`(...)` or `（...）`) wrapping a harmony segment list
+ * while preserving per-segment timing metadata.
+ */
+fun stripOuterParenthesesFromSegments(segments: List<LyricSegment>): List<LyricSegment> {
+    if (segments.isEmpty()) return segments
+    val firstIdx = segments.indexOfFirst { !it.isWhitespace && it.text.isNotBlank() }
+    val lastIdx = segments.indexOfLast { !it.isWhitespace && it.text.isNotBlank() }
+    if (firstIdx < 0 || lastIdx < firstIdx) return segments
+
+    val firstText = segments[firstIdx].text
+    val firstCharIdx = firstText.indexOfFirst { !it.isWhitespace() }
+    if (firstCharIdx < 0) return segments
+    val openChar = firstText[firstCharIdx]
+    val expectedClose = when (openChar) {
+        '(' -> ')'
+        '（' -> '）'
+        else -> return segments
+    }
+
+    val lastText = segments[lastIdx].text
+    val lastCharIdx = lastText.indexOfLast { !it.isWhitespace() }
+    if (lastCharIdx < 0) return segments
+    if (firstIdx == lastIdx && lastCharIdx <= firstCharIdx) return segments
+    if (lastText[lastCharIdx] != expectedClose) return segments
+
+    val combined = segments.subList(firstIdx, lastIdx + 1).joinToString("") { it.text }.trim()
+    var depth = 0
+    for (i in combined.indices) {
+        val ch = combined[i]
+        if (ch == openChar) {
+            depth++
+        } else if (ch == expectedClose) {
+            depth--
+            if (depth == 0 && i < combined.lastIndex) {
+                return segments
+            }
+        }
+    }
+    if (depth != 0) return segments
+
+    val updated = segments.toMutableList()
+    if (firstIdx == lastIdx) {
+        val stripped = firstText.removeRange(lastCharIdx, lastCharIdx + 1)
+            .removeRange(firstCharIdx, firstCharIdx + 1)
+        if (stripped.isEmpty()) {
+            updated.removeAt(firstIdx)
+        } else {
+            updated[firstIdx] = updated[firstIdx].copy(
+                text = stripped,
+                isWhitespace = stripped.isBlank(),
+            )
+        }
+    } else {
+        val newLast = lastText.removeRange(lastCharIdx, lastCharIdx + 1)
+        if (newLast.isEmpty()) {
+            updated.removeAt(lastIdx)
+        } else {
+            updated[lastIdx] = updated[lastIdx].copy(
+                text = newLast,
+                isWhitespace = newLast.isBlank(),
+            )
+        }
+        val newFirst = firstText.removeRange(firstCharIdx, firstCharIdx + 1)
+        if (newFirst.isEmpty()) {
+            updated.removeAt(firstIdx)
+        } else {
+            updated[firstIdx] = updated[firstIdx].copy(
+                text = newFirst,
+                isWhitespace = newFirst.isBlank(),
+            )
+        }
+    }
+    var start = 0
+    var end = updated.size
+    while (start < end && (updated[start].isWhitespace || updated[start].text.isBlank())) start++
+    while (end > start && (updated[end - 1].isWhitespace || updated[end - 1].text.isBlank())) end--
+    return if (start == 0 && end == updated.size) updated else updated.subList(start, end).toList()
+}
+
+/**
+ * Expands harmony (`x-bg`) background segments into standalone main lyric lines with outer
+ * parentheses stripped so non-Karaoke fullscreen MV can present them using the main lyric style.
+ */
+fun expandHarmonyLinesAsMain(lines: List<LyricLine>): List<LyricLine> {
+    if (lines.isEmpty()) return lines
+    val hasAnyWork = lines.any { it.backgroundSegments.isNotEmpty() || it.isBackground }
+    if (!hasAnyWork) return lines
+
+    val expanded = ArrayList<LyricLine>(lines.size + 8)
+    lines.forEach { line ->
+        val bgSegs = line.backgroundSegments
+        if (bgSegs.isNotEmpty()) {
+            if (line.segments.isNotEmpty()) {
+                val leadEndMs = if (line.hasWordTiming) {
+                    line.segments.maxOf { it.endMs }.coerceAtLeast(line.startMs + 100L)
+                } else {
+                    line.endMs
+                }
+                expanded.add(
+                    line.copy(
+                        endMs = leadEndMs,
+                        backgroundSegments = emptyList(),
+                        backgroundTranslation = null,
+                    ),
+                )
+            }
+            val cleanedBgSegs = stripOuterParenthesesFromSegments(bgSegs)
+            if (cleanedBgSegs.isNotEmpty()) {
+                val nonWs = cleanedBgSegs.filter { !it.isWhitespace && it.text.isNotBlank() }
+                val bgStartMs = (nonWs.minOfOrNull { it.startMs } ?: cleanedBgSegs.minOf { it.startMs })
+                val bgEndMs = cleanedBgSegs.maxOf { it.endMs }.coerceAtLeast(bgStartMs + 100L)
+                val bgHasWordTiming = cleanedBgSegs.size > 1 &&
+                    cleanedBgSegs.any { it.startMs != line.startMs || it.endMs != line.endMs }
+                expanded.add(
+                    line.copy(
+                        startMs = bgStartMs,
+                        endMs = bgEndMs,
+                        segments = cleanedBgSegs,
+                        translation = line.distinctBackgroundTranslation?.let(::stripOuterParentheses)?.takeIf { it.isNotBlank() },
+                        romanization = null,
+                        isBackground = true,
+                        backgroundSegments = emptyList(),
+                        backgroundTranslation = null,
+                        isWordTimed = line.isWordTimed || bgHasWordTiming,
+                        isCredit = false,
+                    ),
+                )
+            }
+        } else if (line.isBackground) {
+            val cleanedSegs = stripOuterParenthesesFromSegments(line.segments)
+            if (cleanedSegs.isNotEmpty()) {
+                expanded.add(
+                    line.copy(
+                        segments = cleanedSegs,
+                        translation = line.translation?.let(::stripOuterParentheses)?.takeIf { it.isNotBlank() },
+                    ),
+                )
+            }
+        } else {
+            expanded.add(line)
+        }
+    }
+
+    return expanded
+        .sortedWith(
+            compareBy<LyricLine> { it.startMs }
+                .thenBy { if (it.isBackground) 1 else 0 }
+                .thenBy { it.index },
+        )
+        .mapIndexed { idx, line ->
+            if (line.index == idx) line else line.copy(index = idx)
+        }
+}

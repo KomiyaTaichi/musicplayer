@@ -158,6 +158,14 @@ fun YunmuApp(
     val mvTranslationFontSizeSp by viewModel.mvTranslationFontSizeSp.collectAsStateWithLifecycle()
     val mvFontWeight by viewModel.mvFontWeight.collectAsStateWithLifecycle()
     val mvRubySpacingDp by viewModel.mvRubySpacingDp.collectAsStateWithLifecycle()
+    val mvHarmonyAsMainLine by viewModel.mvHarmonyAsMainLine.collectAsStateWithLifecycle()
+    val mvHarmonyFollowMainStyle by viewModel.mvHarmonyFollowMainStyle.collectAsStateWithLifecycle()
+    val mvHarmonyScale by viewModel.mvHarmonyScale.collectAsStateWithLifecycle()
+    val mvHarmonyFontSizeSp by viewModel.mvHarmonyFontSizeSp.collectAsStateWithLifecycle()
+    val mvHarmonyTranslationFontSizeSp by viewModel.mvHarmonyTranslationFontSizeSp.collectAsStateWithLifecycle()
+    val mvHarmonyFontWeight by viewModel.mvHarmonyFontWeight.collectAsStateWithLifecycle()
+    val mvHarmonyRubySizeRatio by viewModel.mvHarmonyRubySizeRatio.collectAsStateWithLifecycle()
+    val mvHarmonyRubySpacingDp by viewModel.mvHarmonyRubySpacingDp.collectAsStateWithLifecycle()
     val mvTrackInfoScale by viewModel.mvTrackInfoScale.collectAsStateWithLifecycle()
     val mvLyricEffectStyleId by viewModel.mvLyricEffectStyle.collectAsStateWithLifecycle()
     val mvFollowCoverColor by viewModel.mvFollowCoverColor.collectAsStateWithLifecycle()
@@ -954,6 +962,14 @@ fun YunmuApp(
                     mvTranslationFontSizeSp = mvTranslationFontSizeSp,
                     mvFontWeight = mvFontWeight,
                     mvRubySpacingDp = mvRubySpacingDp,
+                    mvHarmonyAsMainLine = mvHarmonyAsMainLine,
+                    mvHarmonyFollowMainStyle = mvHarmonyFollowMainStyle,
+                    mvHarmonyScale = mvHarmonyScale,
+                    mvHarmonyFontSizeSp = mvHarmonyFontSizeSp,
+                    mvHarmonyTranslationFontSizeSp = mvHarmonyTranslationFontSizeSp,
+                    mvHarmonyFontWeight = mvHarmonyFontWeight,
+                    mvHarmonyRubySizeRatio = mvHarmonyRubySizeRatio,
+                    mvHarmonyRubySpacingDp = mvHarmonyRubySpacingDp,
                     trackInfoScale = mvTrackInfoScale,
                     lyricEffectStyle = MvLyricEffectStyle.fromId(mvLyricEffectStyleId),
                     followCoverColor = mvFollowCoverColor,
@@ -998,6 +1014,14 @@ fun YunmuApp(
                     onUpdateMvTranslationFontSizeSp = viewModel::updateMvTranslationFontSizeSp,
                     onUpdateMvFontWeight = viewModel::updateMvFontWeight,
                     onUpdateMvRubySpacingDp = viewModel::updateMvRubySpacingDp,
+                    onToggleMvHarmonyAsMainLine = viewModel::updateMvHarmonyAsMainLine,
+                    onToggleMvHarmonyFollowMainStyle = viewModel::updateMvHarmonyFollowMainStyle,
+                    onUpdateMvHarmonyScale = viewModel::updateMvHarmonyScale,
+                    onUpdateMvHarmonyFontSizeSp = viewModel::updateMvHarmonyFontSizeSp,
+                    onUpdateMvHarmonyTranslationFontSizeSp = viewModel::updateMvHarmonyTranslationFontSizeSp,
+                    onUpdateMvHarmonyFontWeight = viewModel::updateMvHarmonyFontWeight,
+                    onUpdateMvHarmonyRubySizeRatio = viewModel::updateMvHarmonyRubySizeRatio,
+                    onUpdateMvHarmonyRubySpacingDp = viewModel::updateMvHarmonyRubySpacingDp,
                     onUpdateTrackInfoScale = viewModel::updateMvTrackInfoScale,
                     onSelectLyricEffectStyle = { viewModel.updateMvLyricEffectStyle(it.name) },
                     onToggleFollowCoverColor = viewModel::updateMvFollowCoverColor,

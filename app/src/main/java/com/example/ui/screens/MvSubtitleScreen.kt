@@ -151,6 +151,7 @@ import com.example.model.ScreenOrientationMode
 import com.example.model.TrackItem
 import com.example.model.TtmlDocument
 import com.example.model.applyArtistAlternatingAlignment
+import com.example.model.expandHarmonyLinesAsMain
 import com.example.model.shouldShowAgentLabelAt
 import com.example.parser.TtmlTimeParser
 import com.example.ui.components.AmbientAuraBackground
@@ -255,6 +256,14 @@ fun MvSubtitleScreen(
     mvTranslationFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_TRANSLATION_FONT_SIZE_SP,
     mvFontWeight: Int,
     mvRubySpacingDp: Float,
+    mvHarmonyAsMainLine: Boolean = false,
+    mvHarmonyFollowMainStyle: Boolean = true,
+    mvHarmonyScale: Float = LyricVisualStyle.DEFAULT_MV_HARMONY_SCALE,
+    mvHarmonyFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_HARMONY_FONT_SIZE_SP,
+    mvHarmonyTranslationFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_HARMONY_TRANSLATION_FONT_SIZE_SP,
+    mvHarmonyFontWeight: Int = StylePreferencesRepository.DEFAULT_MV_HARMONY_FONT_WEIGHT,
+    mvHarmonyRubySizeRatio: Float = StylePreferencesRepository.DEFAULT_MV_HARMONY_RUBY_SIZE_RATIO,
+    mvHarmonyRubySpacingDp: Float = StylePreferencesRepository.DEFAULT_MV_HARMONY_RUBY_SPACING_DP,
     trackInfoScale: Float,
     lyricEffectStyle: MvLyricEffectStyle,
     followCoverColor: Boolean,
@@ -299,6 +308,14 @@ fun MvSubtitleScreen(
     onUpdateMvTranslationFontSizeSp: (Float) -> Unit = {},
     onUpdateMvFontWeight: (Int) -> Unit,
     onUpdateMvRubySpacingDp: (Float) -> Unit,
+    onToggleMvHarmonyAsMainLine: (Boolean) -> Unit = {},
+    onToggleMvHarmonyFollowMainStyle: (Boolean) -> Unit = {},
+    onUpdateMvHarmonyScale: (Float) -> Unit = {},
+    onUpdateMvHarmonyFontSizeSp: (Float) -> Unit = {},
+    onUpdateMvHarmonyTranslationFontSizeSp: (Float) -> Unit = {},
+    onUpdateMvHarmonyFontWeight: (Int) -> Unit = {},
+    onUpdateMvHarmonyRubySizeRatio: (Float) -> Unit = {},
+    onUpdateMvHarmonyRubySpacingDp: (Float) -> Unit = {},
     onUpdateTrackInfoScale: (Float) -> Unit,
     onSelectLyricEffectStyle: (MvLyricEffectStyle) -> Unit,
     onToggleFollowCoverColor: (Boolean) -> Unit,
@@ -752,6 +769,14 @@ fun MvSubtitleScreen(
                 mvTranslationFontSizeSp = mvTranslationFontSizeSp,
                 mvFontWeight = mvFontWeight,
                 mvRubySpacingDp = mvRubySpacingDp,
+                mvHarmonyAsMainLine = mvHarmonyAsMainLine,
+                mvHarmonyFollowMainStyle = mvHarmonyFollowMainStyle,
+                mvHarmonyScale = mvHarmonyScale,
+                mvHarmonyFontSizeSp = mvHarmonyFontSizeSp,
+                mvHarmonyTranslationFontSizeSp = mvHarmonyTranslationFontSizeSp,
+                mvHarmonyFontWeight = mvHarmonyFontWeight,
+                mvHarmonyRubySizeRatio = mvHarmonyRubySizeRatio,
+                mvHarmonyRubySpacingDp = mvHarmonyRubySpacingDp,
                 mvSweepBlurDp = mvSweepBlurDp,
                 mvSweepFeatherDp = mvSweepFeatherDp,
                 effectStyle = if (isKaraokeSelected) MvLyricEffectStyle.LUMINOUS_UNFOLD else effectiveLyricEffectStyle,
@@ -1086,6 +1111,14 @@ fun MvSubtitleScreen(
                 mvTranslationFontSizeSp = mvTranslationFontSizeSp,
                 mvFontWeight = mvFontWeight,
                 mvRubySpacingDp = mvRubySpacingDp,
+                mvHarmonyAsMainLine = mvHarmonyAsMainLine,
+                mvHarmonyFollowMainStyle = mvHarmonyFollowMainStyle,
+                mvHarmonyScale = mvHarmonyScale,
+                mvHarmonyFontSizeSp = mvHarmonyFontSizeSp,
+                mvHarmonyTranslationFontSizeSp = mvHarmonyTranslationFontSizeSp,
+                mvHarmonyFontWeight = mvHarmonyFontWeight,
+                mvHarmonyRubySizeRatio = mvHarmonyRubySizeRatio,
+                mvHarmonyRubySpacingDp = mvHarmonyRubySpacingDp,
                 trackInfoScale = trackInfoScale,
                 lyricEffectStyle = lyricEffectStyle,
                 isLandscapeStage = isLandscapeStage,
@@ -1166,6 +1199,38 @@ fun MvSubtitleScreen(
                 },
                 onUpdateMvRubySpacingDp = {
                     onUpdateMvRubySpacingDp(it)
+                    interactionToken++
+                },
+                onToggleMvHarmonyAsMainLine = {
+                    onToggleMvHarmonyAsMainLine(it)
+                    interactionToken++
+                },
+                onToggleMvHarmonyFollowMainStyle = {
+                    onToggleMvHarmonyFollowMainStyle(it)
+                    interactionToken++
+                },
+                onUpdateMvHarmonyScale = {
+                    onUpdateMvHarmonyScale(it)
+                    interactionToken++
+                },
+                onUpdateMvHarmonyFontSizeSp = {
+                    onUpdateMvHarmonyFontSizeSp(it)
+                    interactionToken++
+                },
+                onUpdateMvHarmonyTranslationFontSizeSp = {
+                    onUpdateMvHarmonyTranslationFontSizeSp(it)
+                    interactionToken++
+                },
+                onUpdateMvHarmonyFontWeight = {
+                    onUpdateMvHarmonyFontWeight(it)
+                    interactionToken++
+                },
+                onUpdateMvHarmonyRubySizeRatio = {
+                    onUpdateMvHarmonyRubySizeRatio(it)
+                    interactionToken++
+                },
+                onUpdateMvHarmonyRubySpacingDp = {
+                    onUpdateMvHarmonyRubySpacingDp(it)
                     interactionToken++
                 },
                 onUpdateTrackInfoScale = {
@@ -1624,6 +1689,14 @@ private fun MvLiveLyricStage(
     mvTranslationFontSizeSp: Float,
     mvFontWeight: Int,
     mvRubySpacingDp: Float,
+    mvHarmonyAsMainLine: Boolean = false,
+    mvHarmonyFollowMainStyle: Boolean = true,
+    mvHarmonyScale: Float = LyricVisualStyle.DEFAULT_MV_HARMONY_SCALE,
+    mvHarmonyFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_HARMONY_FONT_SIZE_SP,
+    mvHarmonyTranslationFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_HARMONY_TRANSLATION_FONT_SIZE_SP,
+    mvHarmonyFontWeight: Int = StylePreferencesRepository.DEFAULT_MV_HARMONY_FONT_WEIGHT,
+    mvHarmonyRubySizeRatio: Float = StylePreferencesRepository.DEFAULT_MV_HARMONY_RUBY_SIZE_RATIO,
+    mvHarmonyRubySpacingDp: Float = StylePreferencesRepository.DEFAULT_MV_HARMONY_RUBY_SPACING_DP,
     mvSweepBlurDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_BLUR_DP,
     mvSweepFeatherDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_FEATHER_DP,
     effectStyle: MvLyricEffectStyle,
@@ -1656,8 +1729,13 @@ private fun MvLiveLyricStage(
         return
     }
 
-    val alignedDocument = remember(document) {
-        document.copy(lines = applyArtistAlternatingAlignment(document.lines, document.metadata.primaryAgentId))
+    val alignedDocument = remember(document, mvHarmonyAsMainLine) {
+        val sourceLines = if (mvHarmonyAsMainLine) {
+            expandHarmonyLinesAsMain(document.lines)
+        } else {
+            document.lines
+        }
+        document.copy(lines = applyArtistAlternatingAlignment(sourceLines, document.metadata.primaryAgentId))
     }
     val hasMultipleSoloArtists = remember(alignedDocument) {
         alignedDocument.hasMultipleSoloArtists
@@ -1720,7 +1798,7 @@ private fun MvLiveLyricStage(
                 val k = "${line.index}_${line.startMs}"
                 incomingKeys.add(k)
                 val existing = stageSlots[k]
-                val isSec = idx > 0 || line.isBackground
+                val isSec = idx > 0 || (!mvHarmonyAsMainLine && line.isBackground)
                 if (existing != null) {
                     // Keep the exact same Composable alive so continuing lines glide smoothly!
                     stageSlots[k] = existing.copy(
@@ -1994,6 +2072,13 @@ private fun MvLiveLyricStage(
                     rubySpacingDp = mvRubySpacingDp,
                     sweepBlurDp = mvSweepBlurDp,
                     sweepFeatherDp = mvSweepFeatherDp,
+                    harmonyFollowMainStyle = mvHarmonyFollowMainStyle,
+                    harmonyScale = mvHarmonyScale,
+                    harmonyFontSizeSp = mvHarmonyFontSizeSp,
+                    harmonyTranslationFontSizeSp = mvHarmonyTranslationFontSizeSp,
+                    harmonyFontWeight = mvHarmonyFontWeight,
+                    harmonyRubySizeRatio = mvHarmonyRubySizeRatio,
+                    harmonyRubySpacingDp = mvHarmonyRubySpacingDp,
                     horizontalAlignment = slotHorizontalAlignment,
                     availableHeightDp = slotAvailableHeightDp,
                     forceWordTiming = docHasWordTiming,
@@ -2065,6 +2150,13 @@ private fun MvStageAnimatedLineSlot(
     rubySpacingDp: Float,
     sweepBlurDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_BLUR_DP,
     sweepFeatherDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_FEATHER_DP,
+    harmonyFollowMainStyle: Boolean = true,
+    harmonyScale: Float = LyricVisualStyle.DEFAULT_MV_HARMONY_SCALE,
+    harmonyFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_HARMONY_FONT_SIZE_SP,
+    harmonyTranslationFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_HARMONY_TRANSLATION_FONT_SIZE_SP,
+    harmonyFontWeight: Int = StylePreferencesRepository.DEFAULT_MV_HARMONY_FONT_WEIGHT,
+    harmonyRubySizeRatio: Float = StylePreferencesRepository.DEFAULT_MV_HARMONY_RUBY_SIZE_RATIO,
+    harmonyRubySpacingDp: Float = StylePreferencesRepository.DEFAULT_MV_HARMONY_RUBY_SPACING_DP,
     horizontalAlignment: Alignment.Horizontal,
     availableHeightDp: Float,
     forceWordTiming: Boolean = false,
@@ -2153,6 +2245,13 @@ private fun MvStageAnimatedLineSlot(
             rubySpacingDp = rubySpacingDp,
             sweepBlurDp = sweepBlurDp,
             sweepFeatherDp = sweepFeatherDp,
+            harmonyFollowMainStyle = harmonyFollowMainStyle,
+            harmonyScale = harmonyScale,
+            harmonyFontSizeSp = harmonyFontSizeSp,
+            harmonyTranslationFontSizeSp = harmonyTranslationFontSizeSp,
+            harmonyFontWeight = harmonyFontWeight,
+            harmonyRubySizeRatio = harmonyRubySizeRatio,
+            harmonyRubySpacingDp = harmonyRubySpacingDp,
             horizontalAlignment = horizontalAlignment,
             availableHeightDp = availableHeightDp,
             forceWordTiming = forceWordTiming,
@@ -2247,6 +2346,14 @@ private fun MvSettingsCard(
     mvTranslationFontSizeSp: Float,
     mvFontWeight: Int,
     mvRubySpacingDp: Float,
+    mvHarmonyAsMainLine: Boolean = false,
+    mvHarmonyFollowMainStyle: Boolean = true,
+    mvHarmonyScale: Float = LyricVisualStyle.DEFAULT_MV_HARMONY_SCALE,
+    mvHarmonyFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_HARMONY_FONT_SIZE_SP,
+    mvHarmonyTranslationFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_HARMONY_TRANSLATION_FONT_SIZE_SP,
+    mvHarmonyFontWeight: Int = StylePreferencesRepository.DEFAULT_MV_HARMONY_FONT_WEIGHT,
+    mvHarmonyRubySizeRatio: Float = StylePreferencesRepository.DEFAULT_MV_HARMONY_RUBY_SIZE_RATIO,
+    mvHarmonyRubySpacingDp: Float = StylePreferencesRepository.DEFAULT_MV_HARMONY_RUBY_SPACING_DP,
     trackInfoScale: Float,
     lyricEffectStyle: MvLyricEffectStyle,
     isLandscapeStage: Boolean = true,
@@ -2290,6 +2397,14 @@ private fun MvSettingsCard(
     onUpdateMvTranslationFontSizeSp: (Float) -> Unit,
     onUpdateMvFontWeight: (Int) -> Unit,
     onUpdateMvRubySpacingDp: (Float) -> Unit,
+    onToggleMvHarmonyAsMainLine: (Boolean) -> Unit = {},
+    onToggleMvHarmonyFollowMainStyle: (Boolean) -> Unit = {},
+    onUpdateMvHarmonyScale: (Float) -> Unit = {},
+    onUpdateMvHarmonyFontSizeSp: (Float) -> Unit = {},
+    onUpdateMvHarmonyTranslationFontSizeSp: (Float) -> Unit = {},
+    onUpdateMvHarmonyFontWeight: (Int) -> Unit = {},
+    onUpdateMvHarmonyRubySizeRatio: (Float) -> Unit = {},
+    onUpdateMvHarmonyRubySpacingDp: (Float) -> Unit = {},
     onUpdateTrackInfoScale: (Float) -> Unit,
     onSelectLyricEffectStyle: (MvLyricEffectStyle) -> Unit,
     onToggleFollowCoverColor: (Boolean) -> Unit,
@@ -2319,6 +2434,7 @@ private fun MvSettingsCard(
 ) {
     val isKaraokeOverriding = lyricEffectStyle == MvLyricEffectStyle.KARAOKE_CLASSIC
     val weightLabel = remember(mvFontWeight) { formatFontWeightLabel(mvFontWeight) }
+    val harmonyWeightLabel = remember(mvHarmonyFontWeight) { formatFontWeightLabel(mvHarmonyFontWeight) }
     val karaokeWeightLabel = remember(karaokeFontWeight) { formatFontWeightLabel(karaokeFontWeight) }
     val cardBg = if (isDarkTheme) Color(0xE6111623) else Color(0xF0F7F9FE)
     val cardBorder = if (isDarkTheme) Color.White.copy(alpha = 0.14f) else Color(0xFF18223A).copy(alpha = 0.10f)
@@ -3996,6 +4112,348 @@ private fun MvSettingsCard(
                         .testTag("mv_setting_ruby_spacing_slider"),
                 )
             }
+
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+
+            // Non-Karaoke MV harmony lyric settings
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 4.dp)
+                    .graphicsLayer { alpha = stdAlpha },
+            ) {
+                Text(
+                    text = stringResource(R.string.style_harmony_section_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = accentColor,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                MvSettingToggleRow(
+                    title = stringResource(R.string.mv_setting_harmony_as_main),
+                    subtitle = stringResource(R.string.mv_setting_harmony_as_main_desc),
+                    checked = mvHarmonyAsMainLine,
+                    accentColor = accentColor,
+                    isDarkTheme = isDarkTheme,
+                    enabled = stdEnabled,
+                    onCheckedChange = onToggleMvHarmonyAsMainLine,
+                    testTag = "mv_setting_harmony_as_main_switch",
+                )
+
+                val harmonyStyleEnabled = stdEnabled && !mvHarmonyAsMainLine
+                val harmonyStyleAlpha = if (harmonyStyleEnabled) 1f else 0.42f
+                if (mvHarmonyAsMainLine && stdEnabled) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.mv_harmony_as_main_badge),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = accentColor,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(accentColor.copy(alpha = 0.16f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.mv_harmony_as_main_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ink.copy(alpha = 0.56f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = harmonyStyleAlpha },
+                ) {
+                    MvSettingToggleRow(
+                        title = stringResource(R.string.style_harmony_follow_main),
+                        subtitle = if (mvHarmonyFollowMainStyle) {
+                            stringResource(R.string.style_harmony_follow_main_on_desc)
+                        } else {
+                            stringResource(R.string.style_harmony_follow_main_off_desc)
+                        },
+                        checked = mvHarmonyFollowMainStyle,
+                        accentColor = accentColor,
+                        isDarkTheme = isDarkTheme,
+                        enabled = harmonyStyleEnabled,
+                        onCheckedChange = onToggleMvHarmonyFollowMainStyle,
+                        testTag = "mv_setting_harmony_follow_main_switch",
+                    )
+
+                    AnimatedVisibility(
+                        visible = mvHarmonyFollowMainStyle,
+                        enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                            expandVertically(tween(240, easing = MvStageEase)),
+                        exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                            shrinkVertically(tween(200, easing = MvStageEase)),
+                    ) {
+                        val clampedScale = mvHarmonyScale.coerceIn(
+                            LyricVisualStyle.MIN_HARMONY_SCALE,
+                            LyricVisualStyle.MAX_HARMONY_SCALE,
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp, bottom = 2.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.style_harmony_scale),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = ink.copy(alpha = 0.88f),
+                                )
+                                Text(
+                                    text = stringResource(R.string.mv_setting_harmony_scale_value, clampedScale),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = JetBrainsMono,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = accentColor,
+                                )
+                            }
+                            Slider(
+                                value = clampedScale,
+                                onValueChange = { raw ->
+                                    val snapped = ((raw * 100f).roundToInt() / 100f).coerceIn(
+                                        LyricVisualStyle.MIN_HARMONY_SCALE,
+                                        LyricVisualStyle.MAX_HARMONY_SCALE,
+                                    )
+                                    onUpdateMvHarmonyScale(snapped)
+                                },
+                                enabled = harmonyStyleEnabled,
+                                valueRange = LyricVisualStyle.MIN_HARMONY_SCALE..LyricVisualStyle.MAX_HARMONY_SCALE,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
+                                    activeTrackColor = accentColor,
+                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mv_setting_harmony_scale_slider"),
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = !mvHarmonyFollowMainStyle,
+                        enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                            expandVertically(tween(240, easing = MvStageEase)),
+                        exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                            shrinkVertically(tween(200, easing = MvStageEase)),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            // Harmony font size slider
+                            val clampedHFont = mvHarmonyFontSizeSp.coerceIn(
+                                StylePreferencesRepository.MIN_MV_HARMONY_FONT_SIZE_SP,
+                                StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.style_harmony_font_size),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = ink.copy(alpha = 0.88f),
+                                )
+                                Text(
+                                    text = stringResource(R.string.mv_setting_font_size_value, clampedHFont.roundToInt()),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = JetBrainsMono,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = accentColor,
+                                )
+                            }
+                            Slider(
+                                value = clampedHFont,
+                                onValueChange = { onUpdateMvHarmonyFontSizeSp(it.roundToInt().toFloat()) },
+                                enabled = harmonyStyleEnabled,
+                                valueRange = StylePreferencesRepository.MIN_MV_HARMONY_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
+                                    activeTrackColor = accentColor,
+                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mv_setting_harmony_font_size_slider"),
+                            )
+
+                            // Harmony translation font size slider
+                            val clampedHTrans = mvHarmonyTranslationFontSizeSp.coerceIn(
+                                StylePreferencesRepository.MIN_MV_HARMONY_TRANSLATION_FONT_SIZE_SP,
+                                StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.style_harmony_translation_font_size),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = ink.copy(alpha = 0.88f),
+                                )
+                                Text(
+                                    text = stringResource(R.string.mv_setting_font_size_value, clampedHTrans.roundToInt()),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = JetBrainsMono,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = accentColor,
+                                )
+                            }
+                            Slider(
+                                value = clampedHTrans,
+                                onValueChange = { onUpdateMvHarmonyTranslationFontSizeSp(it.roundToInt().toFloat()) },
+                                enabled = harmonyStyleEnabled,
+                                valueRange = StylePreferencesRepository.MIN_MV_HARMONY_TRANSLATION_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
+                                    activeTrackColor = accentColor,
+                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mv_setting_harmony_translation_font_size_slider"),
+                            )
+
+                            // Harmony font weight slider
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.style_harmony_font_weight),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = ink.copy(alpha = 0.88f),
+                                )
+                                Text(
+                                    text = harmonyWeightLabel,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = JetBrainsMono,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = accentColor,
+                                )
+                            }
+                            Slider(
+                                value = mvHarmonyFontWeight.coerceIn(100, 900).toFloat(),
+                                onValueChange = { raw ->
+                                    val snapped = ((raw / 100f).roundToInt() * 100).coerceIn(100, 900)
+                                    onUpdateMvHarmonyFontWeight(snapped)
+                                },
+                                enabled = harmonyStyleEnabled,
+                                valueRange = 100f..900f,
+                                steps = 7,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
+                                    activeTrackColor = accentColor,
+                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mv_setting_harmony_font_weight_slider"),
+                            )
+
+                            // Harmony ruby ratio slider
+                            val clampedHRubyRatio = mvHarmonyRubySizeRatio.coerceIn(
+                                LyricVisualStyle.MIN_RUBY_RATIO,
+                                LyricVisualStyle.MAX_RUBY_RATIO,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.style_harmony_ruby_ratio),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = ink.copy(alpha = 0.88f),
+                                )
+                                Text(
+                                    text = stringResource(R.string.mv_setting_harmony_ratio_value, (clampedHRubyRatio * 100f).roundToInt()),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = JetBrainsMono,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = accentColor,
+                                )
+                            }
+                            Slider(
+                                value = clampedHRubyRatio,
+                                onValueChange = onUpdateMvHarmonyRubySizeRatio,
+                                enabled = harmonyStyleEnabled,
+                                valueRange = LyricVisualStyle.MIN_RUBY_RATIO..LyricVisualStyle.MAX_RUBY_RATIO,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
+                                    activeTrackColor = accentColor,
+                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mv_setting_harmony_ruby_ratio_slider"),
+                            )
+
+                            // Harmony ruby spacing slider
+                            val clampedHRubySpacing = mvHarmonyRubySpacingDp.coerceIn(
+                                LyricVisualStyle.MIN_RUBY_SPACING_DP,
+                                LyricVisualStyle.MAX_RUBY_SPACING_DP,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.style_harmony_ruby_spacing),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = ink.copy(alpha = 0.88f),
+                                )
+                                Text(
+                                    text = stringResource(R.string.mv_setting_ruby_spacing_value, clampedHRubySpacing.roundToInt()),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = JetBrainsMono,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = accentColor,
+                                )
+                            }
+                            Slider(
+                                value = clampedHRubySpacing,
+                                onValueChange = { onUpdateMvHarmonyRubySpacingDp(it.roundToInt().toFloat()) },
+                                enabled = harmonyStyleEnabled,
+                                valueRange = LyricVisualStyle.MIN_RUBY_SPACING_DP..LyricVisualStyle.MAX_RUBY_SPACING_DP,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
+                                    activeTrackColor = accentColor,
+                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mv_setting_harmony_ruby_spacing_slider"),
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
 
             // Shared MV sweep blur & feather sliders (0.0 minimum, 0.0 default = zero-overhead fast path)
             Column(

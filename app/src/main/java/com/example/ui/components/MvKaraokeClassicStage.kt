@@ -2495,7 +2495,7 @@ internal fun computeEffectiveAtomFeatherPx(
  * Translates a single cached [android.graphics.LinearGradient] via [android.graphics.Matrix]
  * instead of allocating a new shader on every display frame.
  */
-private class FeatheredSweepCache {
+internal class FeatheredSweepCache {
     private val maskPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
     }
@@ -2534,7 +2534,7 @@ private class FeatheredSweepCache {
  * Pure GPU hardware scissor-clip horizontal sweep with zero offscreen saveLayer overhead.
  * Used as the fast path whenever both blur and feather are 0.
  */
-private fun ContentDrawScope.drawClippedSweep(
+internal fun ContentDrawScope.drawClippedSweep(
     progress: Float,
     strokeBleedPx: Float,
     extraPadPx: Float = 0f,
@@ -2567,7 +2567,7 @@ private fun ContentDrawScope.drawClippedSweep(
  * Feathered horizontal sweep using a matrix-translated cached LinearGradient DST_IN mask.
  * Expands the offscreen bounds by [extraPadPx] so optical blur halos never clip at glyph edges.
  */
-private fun ContentDrawScope.drawFeatheredSweep(
+internal fun ContentDrawScope.drawFeatheredSweep(
     progress: Float,
     strokeBleedPx: Float,
     featherPx: Float,

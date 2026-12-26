@@ -849,5 +849,250 @@ private fun LyricVisualStyleEditor(
             onUpdateStyle(style.copy(blurInactiveLines = it))
             onCommitStyle()
         }
+
+        HorizontalDivider(color = dividerColor)
+
+        val isDark = LocalIsDarkTheme.current
+        Text(
+            text = stringResource(R.string.style_harmony_section_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = accent,
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    if (isDark) Color.White.copy(alpha = 0.04f)
+                    else Color.Black.copy(alpha = 0.03f),
+                )
+                .border(
+                    1.dp,
+                    if (style.harmonyFollowMainStyle) accent.copy(alpha = 0.45f) else dividerColor,
+                    RoundedCornerShape(16.dp),
+                )
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+        ) {
+            StyleSwitchRow(
+                label = stringResource(R.string.style_harmony_follow_main),
+                checked = style.harmonyFollowMainStyle,
+                testTag = "${testTagPrefix}switch_harmony_follow_main",
+            ) { follow ->
+                onUpdateStyle(style.copy(harmonyFollowMainStyle = follow))
+                onCommitStyle()
+            }
+            Text(
+                text = if (style.harmonyFollowMainStyle) {
+                    stringResource(R.string.style_harmony_follow_main_on_desc)
+                } else {
+                    stringResource(R.string.style_harmony_follow_main_off_desc)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = style.harmonyFollowMainStyle,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+        ) {
+            val scaleClamped = style.harmonyScale.coerceIn(
+                LyricVisualStyle.MIN_HARMONY_SCALE,
+                LyricVisualStyle.MAX_HARMONY_SCALE,
+            )
+            val scaleLabel = String.format(java.util.Locale.US, "%.2f", scaleClamped)
+            StyleSliderRow(
+                label = stringResource(R.string.style_harmony_scale),
+                valueLabel = "${scaleLabel}x",
+                value = scaleClamped,
+                range = LyricVisualStyle.MIN_HARMONY_SCALE..LyricVisualStyle.MAX_HARMONY_SCALE,
+                accent = accent,
+                testTag = "${testTagPrefix}slider_harmony_scale",
+                inputSpec = NumericInputSpec(
+                    displayValue = scaleLabel,
+                    minDisplay = LyricVisualStyle.MIN_HARMONY_SCALE,
+                    maxDisplay = LyricVisualStyle.MAX_HARMONY_SCALE,
+                    unit = "x",
+                    isInteger = false,
+                    parseAndApply = { it },
+                ),
+                onValueChange = { raw ->
+                    val snapped = ((raw * 100f).roundToInt() / 100f).coerceIn(
+                        LyricVisualStyle.MIN_HARMONY_SCALE,
+                        LyricVisualStyle.MAX_HARMONY_SCALE,
+                    )
+                    onUpdateStyle(style.copy(harmonyScale = snapped))
+                },
+                onValueChangeFinished = onCommitStyle,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = !style.harmonyFollowMainStyle,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        val scale = style.harmonyScale.coerceIn(
+                            LyricVisualStyle.MIN_HARMONY_SCALE,
+                            LyricVisualStyle.MAX_HARMONY_SCALE,
+                        )
+                        onUpdateStyle(
+                            style.copy(
+                                harmonyFontSizeSp = (style.fontSizeSp * scale)
+                                    .coerceIn(LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+                                harmonyTranslationFontSizeSp = (style.translationFontSizeSp * scale)
+                                    .coerceIn(LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+                                harmonyFontWeight = style.fontWeight,
+                                harmonyRubySizeRatio = style.rubySizeRatio,
+                                harmonyRubySpacingDp = style.rubySpacingDp,
+                            ),
+                        )
+                        onCommitStyle()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("${testTagPrefix}copy_main_to_harmony_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(stringResource(R.string.style_harmony_copy_from_main))
+                }
+
+                val hFontSizeInt = style.harmonyFontSizeSp
+                    .coerceIn(LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP)
+                    .roundToInt()
+                StyleSliderRow(
+                    label = stringResource(R.string.style_harmony_font_size),
+                    valueLabel = "$hFontSizeInt sp",
+                    value = style.harmonyFontSizeSp.coerceIn(
+                        LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP,
+                        LyricVisualStyle.MAX_FONT_SIZE_SP,
+                    ),
+                    range = LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP..LyricVisualStyle.MAX_FONT_SIZE_SP,
+                    accent = accent,
+                    testTag = "${testTagPrefix}slider_harmony_font_size",
+                    inputSpec = NumericInputSpec(
+                        displayValue = hFontSizeInt.toString(),
+                        minDisplay = LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP,
+                        maxDisplay = LyricVisualStyle.MAX_FONT_SIZE_SP,
+                        unit = "sp",
+                        isInteger = true,
+                        parseAndApply = { it },
+                    ),
+                    onValueChange = { onUpdateStyle(style.copy(harmonyFontSizeSp = it)) },
+                    onValueChangeFinished = onCommitStyle,
+                )
+
+                val hTransFontSizeInt = style.harmonyTranslationFontSizeSp
+                    .coerceIn(LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP)
+                    .roundToInt()
+                StyleSliderRow(
+                    label = stringResource(R.string.style_harmony_translation_font_size),
+                    valueLabel = "$hTransFontSizeInt sp",
+                    value = style.harmonyTranslationFontSizeSp.coerceIn(
+                        LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP,
+                        LyricVisualStyle.MAX_FONT_SIZE_SP,
+                    ),
+                    range = LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP..LyricVisualStyle.MAX_FONT_SIZE_SP,
+                    accent = accent,
+                    testTag = "${testTagPrefix}slider_harmony_translation_font_size",
+                    inputSpec = NumericInputSpec(
+                        displayValue = hTransFontSizeInt.toString(),
+                        minDisplay = LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP,
+                        maxDisplay = LyricVisualStyle.MAX_FONT_SIZE_SP,
+                        unit = "sp",
+                        isInteger = true,
+                        parseAndApply = { it },
+                    ),
+                    onValueChange = { onUpdateStyle(style.copy(harmonyTranslationFontSizeSp = it)) },
+                    onValueChangeFinished = onCommitStyle,
+                )
+
+                StyleSliderRow(
+                    label = stringResource(R.string.style_harmony_font_weight),
+                    valueLabel = formatFontWeightLabel(style.harmonyFontWeight),
+                    value = style.harmonyFontWeight
+                        .coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT)
+                        .toFloat(),
+                    range = LyricVisualStyle.MIN_FONT_WEIGHT.toFloat()..LyricVisualStyle.MAX_FONT_WEIGHT.toFloat(),
+                    steps = 7,
+                    accent = accent,
+                    testTag = "${testTagPrefix}slider_harmony_font_weight",
+                    inputSpec = NumericInputSpec(
+                        displayValue = style.harmonyFontWeight.toString(),
+                        minDisplay = LyricVisualStyle.MIN_FONT_WEIGHT.toFloat(),
+                        maxDisplay = LyricVisualStyle.MAX_FONT_WEIGHT.toFloat(),
+                        unit = "",
+                        isInteger = true,
+                        stepSnap = 100,
+                        parseAndApply = { it },
+                    ),
+                    onValueChange = {
+                        val snapped = ((it / 100f).roundToInt() * 100).coerceIn(
+                            LyricVisualStyle.MIN_FONT_WEIGHT,
+                            LyricVisualStyle.MAX_FONT_WEIGHT,
+                        )
+                        onUpdateStyle(style.copy(harmonyFontWeight = snapped))
+                    },
+                    onValueChangeFinished = onCommitStyle,
+                )
+
+                val hRubyRatioPct = (style.harmonyRubySizeRatio * 100f).roundToInt()
+                StyleSliderRow(
+                    label = stringResource(R.string.style_harmony_ruby_ratio),
+                    valueLabel = "$hRubyRatioPct%",
+                    value = style.harmonyRubySizeRatio.coerceIn(
+                        LyricVisualStyle.MIN_RUBY_RATIO,
+                        LyricVisualStyle.MAX_RUBY_RATIO,
+                    ),
+                    range = LyricVisualStyle.MIN_RUBY_RATIO..LyricVisualStyle.MAX_RUBY_RATIO,
+                    accent = accent,
+                    testTag = "${testTagPrefix}slider_harmony_ruby_ratio",
+                    inputSpec = NumericInputSpec(
+                        displayValue = hRubyRatioPct.toString(),
+                        minDisplay = (LyricVisualStyle.MIN_RUBY_RATIO * 100f).roundToInt().toFloat(),
+                        maxDisplay = (LyricVisualStyle.MAX_RUBY_RATIO * 100f).roundToInt().toFloat(),
+                        unit = "%",
+                        isInteger = true,
+                        parseAndApply = { it / 100f },
+                    ),
+                    onValueChange = { onUpdateStyle(style.copy(harmonyRubySizeRatio = it)) },
+                    onValueChangeFinished = onCommitStyle,
+                )
+
+                val hRubySpacingInt = style.harmonyRubySpacingDp.roundToInt()
+                StyleSliderRow(
+                    label = stringResource(R.string.style_harmony_ruby_spacing),
+                    valueLabel = "$hRubySpacingInt dp",
+                    value = style.harmonyRubySpacingDp.coerceIn(
+                        LyricVisualStyle.MIN_RUBY_SPACING_DP,
+                        LyricVisualStyle.MAX_RUBY_SPACING_DP,
+                    ),
+                    range = LyricVisualStyle.MIN_RUBY_SPACING_DP..LyricVisualStyle.MAX_RUBY_SPACING_DP,
+                    accent = accent,
+                    testTag = "${testTagPrefix}slider_harmony_ruby_spacing",
+                    inputSpec = NumericInputSpec(
+                        displayValue = hRubySpacingInt.toString(),
+                        minDisplay = LyricVisualStyle.MIN_RUBY_SPACING_DP,
+                        maxDisplay = LyricVisualStyle.MAX_RUBY_SPACING_DP,
+                        unit = "dp",
+                        isInteger = true,
+                        parseAndApply = { it },
+                    ),
+                    onValueChange = { onUpdateStyle(style.copy(harmonyRubySpacingDp = it)) },
+                    onValueChangeFinished = onCommitStyle,
+                )
+            }
+        }
     }
 }

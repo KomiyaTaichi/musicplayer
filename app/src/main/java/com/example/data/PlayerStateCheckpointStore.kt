@@ -34,6 +34,13 @@ data class PlayerStateCheckpoint(
     val playButtonSolidColor: Boolean = false,
     val loadOriginalCover: Boolean = false,
     val activeLinePositionFraction: Float = LyricVisualStyle.DEFAULT_ACTIVE_LINE_POS,
+    val harmonyFollowMainStyle: Boolean = true,
+    val harmonyScale: Float = LyricVisualStyle.DEFAULT_HARMONY_SCALE,
+    val harmonyFontSizeSp: Float = LyricVisualStyle.DEFAULT_HARMONY_FONT_SIZE_SP,
+    val harmonyTranslationFontSizeSp: Float = LyricVisualStyle.DEFAULT_HARMONY_TRANSLATION_FONT_SIZE_SP,
+    val harmonyFontWeight: Int = LyricVisualStyle.DEFAULT_HARMONY_FONT_WEIGHT,
+    val harmonyRubySizeRatio: Float = LyricVisualStyle.DEFAULT_HARMONY_RUBY_RATIO,
+    val harmonyRubySpacingDp: Float = LyricVisualStyle.DEFAULT_HARMONY_RUBY_SPACING_DP,
     val miniFollowFullStyle: Boolean = true,
     val miniStyle: LyricVisualStyle = LyricVisualStyle.defaultMini(),
 ) {
@@ -58,6 +65,13 @@ data class PlayerStateCheckpoint(
         loadOriginalCover = loadOriginalCover,
         activeLinePositionFraction = activeLinePositionFraction
             .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
+        harmonyFollowMainStyle = harmonyFollowMainStyle,
+        harmonyScale = harmonyScale.coerceIn(LyricVisualStyle.MIN_HARMONY_SCALE, LyricVisualStyle.MAX_HARMONY_SCALE),
+        harmonyFontSizeSp = harmonyFontSizeSp.coerceIn(LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+        harmonyTranslationFontSizeSp = harmonyTranslationFontSizeSp.coerceIn(LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+        harmonyFontWeight = harmonyFontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
+        harmonyRubySizeRatio = harmonyRubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
+        harmonyRubySpacingDp = harmonyRubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
         miniFollowFullStyle = miniFollowFullStyle,
         miniStyle = miniStyle.copy(
             fontSizeSp = miniStyle.fontSizeSp.coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
@@ -70,6 +84,12 @@ data class PlayerStateCheckpoint(
             lyricOffsetMs = miniStyle.lyricOffsetMs.coerceIn(LyricVisualStyle.MIN_OFFSET_MS, LyricVisualStyle.MAX_OFFSET_MS),
             activeLinePositionFraction = miniStyle.activeLinePositionFraction
                 .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
+            harmonyScale = miniStyle.harmonyScale.coerceIn(LyricVisualStyle.MIN_HARMONY_SCALE, LyricVisualStyle.MAX_HARMONY_SCALE),
+            harmonyFontSizeSp = miniStyle.harmonyFontSizeSp.coerceIn(LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            harmonyTranslationFontSizeSp = miniStyle.harmonyTranslationFontSizeSp.coerceIn(LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            harmonyFontWeight = miniStyle.harmonyFontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
+            harmonyRubySizeRatio = miniStyle.harmonyRubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
+            harmonyRubySpacingDp = miniStyle.harmonyRubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
         ),
     )
 
@@ -107,6 +127,13 @@ data class PlayerStateCheckpoint(
             loadOriginalCover = style.loadOriginalCover,
             activeLinePositionFraction = style.activeLinePositionFraction
                 .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
+            harmonyFollowMainStyle = style.harmonyFollowMainStyle,
+            harmonyScale = style.harmonyScale.coerceIn(LyricVisualStyle.MIN_HARMONY_SCALE, LyricVisualStyle.MAX_HARMONY_SCALE),
+            harmonyFontSizeSp = style.harmonyFontSizeSp.coerceIn(LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            harmonyTranslationFontSizeSp = style.harmonyTranslationFontSizeSp.coerceIn(LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            harmonyFontWeight = style.harmonyFontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
+            harmonyRubySizeRatio = style.harmonyRubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
+            harmonyRubySpacingDp = style.harmonyRubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
             miniFollowFullStyle = style.miniFollowFullStyle,
             miniStyle = style.miniStyle,
         )
@@ -333,6 +360,13 @@ class PlayerStateCheckpointStore(context: Context) {
             put("preset", mini.preset.name)
             put("lyricOffsetMs", mini.lyricOffsetMs)
             put("activeLinePositionFraction", mini.activeLinePositionFraction.toDouble())
+            put("harmonyFollowMainStyle", mini.harmonyFollowMainStyle)
+            put("harmonyScale", mini.harmonyScale.toDouble())
+            put("harmonyFontSizeSp", mini.harmonyFontSizeSp.toDouble())
+            put("harmonyTranslationFontSizeSp", mini.harmonyTranslationFontSizeSp.toDouble())
+            put("harmonyFontWeight", mini.harmonyFontWeight)
+            put("harmonyRubySizeRatio", mini.harmonyRubySizeRatio.toDouble())
+            put("harmonyRubySpacingDp", mini.harmonyRubySpacingDp.toDouble())
         }
         return JSONObject().apply {
             if (!cp.trackId.isNullOrBlank()) put("trackId", cp.trackId)
@@ -359,6 +393,13 @@ class PlayerStateCheckpointStore(context: Context) {
             put("playButtonSolidColor", cp.playButtonSolidColor)
             put("loadOriginalCover", cp.loadOriginalCover)
             put("activeLinePositionFraction", cp.activeLinePositionFraction.toDouble())
+            put("harmonyFollowMainStyle", cp.harmonyFollowMainStyle)
+            put("harmonyScale", cp.harmonyScale.toDouble())
+            put("harmonyFontSizeSp", cp.harmonyFontSizeSp.toDouble())
+            put("harmonyTranslationFontSizeSp", cp.harmonyTranslationFontSizeSp.toDouble())
+            put("harmonyFontWeight", cp.harmonyFontWeight)
+            put("harmonyRubySizeRatio", cp.harmonyRubySizeRatio.toDouble())
+            put("harmonyRubySpacingDp", cp.harmonyRubySpacingDp.toDouble())
             put("miniFollowFullStyle", cp.miniFollowFullStyle)
             put("miniStyle", miniJson)
         }
@@ -397,6 +438,13 @@ class PlayerStateCheckpointStore(context: Context) {
                     "activeLinePositionFraction",
                     defaultMini.activeLinePositionFraction.toDouble(),
                 ).toFloat(),
+                harmonyFollowMainStyle = miniObj.optBoolean("harmonyFollowMainStyle", defaultMini.harmonyFollowMainStyle),
+                harmonyScale = miniObj.optDouble("harmonyScale", defaultMini.harmonyScale.toDouble()).toFloat(),
+                harmonyFontSizeSp = miniObj.optDouble("harmonyFontSizeSp", defaultMini.harmonyFontSizeSp.toDouble()).toFloat(),
+                harmonyTranslationFontSizeSp = miniObj.optDouble("harmonyTranslationFontSizeSp", defaultMini.harmonyTranslationFontSizeSp.toDouble()).toFloat(),
+                harmonyFontWeight = miniObj.optInt("harmonyFontWeight", defaultMini.harmonyFontWeight),
+                harmonyRubySizeRatio = miniObj.optDouble("harmonyRubySizeRatio", defaultMini.harmonyRubySizeRatio.toDouble()).toFloat(),
+                harmonyRubySpacingDp = miniObj.optDouble("harmonyRubySpacingDp", defaultMini.harmonyRubySpacingDp.toDouble()).toFloat(),
             )
         } else {
             defaultMini
@@ -429,6 +477,13 @@ class PlayerStateCheckpointStore(context: Context) {
                 "activeLinePositionFraction",
                 LyricVisualStyle.DEFAULT_ACTIVE_LINE_POS.toDouble(),
             ).toFloat(),
+            harmonyFollowMainStyle = obj.optBoolean("harmonyFollowMainStyle", true),
+            harmonyScale = obj.optDouble("harmonyScale", LyricVisualStyle.DEFAULT_HARMONY_SCALE.toDouble()).toFloat(),
+            harmonyFontSizeSp = obj.optDouble("harmonyFontSizeSp", LyricVisualStyle.DEFAULT_HARMONY_FONT_SIZE_SP.toDouble()).toFloat(),
+            harmonyTranslationFontSizeSp = obj.optDouble("harmonyTranslationFontSizeSp", LyricVisualStyle.DEFAULT_HARMONY_TRANSLATION_FONT_SIZE_SP.toDouble()).toFloat(),
+            harmonyFontWeight = obj.optInt("harmonyFontWeight", LyricVisualStyle.DEFAULT_HARMONY_FONT_WEIGHT),
+            harmonyRubySizeRatio = obj.optDouble("harmonyRubySizeRatio", LyricVisualStyle.DEFAULT_HARMONY_RUBY_RATIO.toDouble()).toFloat(),
+            harmonyRubySpacingDp = obj.optDouble("harmonyRubySpacingDp", LyricVisualStyle.DEFAULT_HARMONY_RUBY_SPACING_DP.toDouble()).toFloat(),
             miniFollowFullStyle = obj.optBoolean("miniFollowFullStyle", true),
             miniStyle = mini,
         )
@@ -464,6 +519,13 @@ class PlayerStateCheckpointStore(context: Context) {
             prefix + KEY_ACTIVE_LINE_POS,
             cp.activeLinePositionFraction.coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
         )
+        editor.putBoolean(prefix + KEY_HARMONY_FOLLOW_MAIN, cp.harmonyFollowMainStyle)
+        editor.putFloat(prefix + KEY_HARMONY_SCALE, cp.harmonyScale.coerceIn(LyricVisualStyle.MIN_HARMONY_SCALE, LyricVisualStyle.MAX_HARMONY_SCALE))
+        editor.putFloat(prefix + KEY_HARMONY_FONT_SIZE_SP, cp.harmonyFontSizeSp.coerceIn(LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP))
+        editor.putFloat(prefix + KEY_HARMONY_TRANSLATION_FONT_SIZE_SP, cp.harmonyTranslationFontSizeSp.coerceIn(LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP))
+        editor.putInt(prefix + KEY_HARMONY_FONT_WEIGHT, cp.harmonyFontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT))
+        editor.putFloat(prefix + KEY_HARMONY_RUBY_RATIO, cp.harmonyRubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO))
+        editor.putFloat(prefix + KEY_HARMONY_RUBY_SPACING_DP, cp.harmonyRubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP))
         editor.putBoolean(prefix + KEY_MINI_FOLLOW_FULL, cp.miniFollowFullStyle)
         editor.putFloat(prefix + KEY_MINI_FONT_SIZE_SP, mini.fontSizeSp.coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP))
         editor.putFloat(prefix + KEY_MINI_TRANSLATION_FONT_SIZE_SP, mini.translationFontSizeSp.coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP))
@@ -487,6 +549,13 @@ class PlayerStateCheckpointStore(context: Context) {
             prefix + KEY_MINI_ACTIVE_LINE_POS,
             mini.activeLinePositionFraction.coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
         )
+        editor.putBoolean(prefix + KEY_MINI_HARMONY_FOLLOW_MAIN, mini.harmonyFollowMainStyle)
+        editor.putFloat(prefix + KEY_MINI_HARMONY_SCALE, mini.harmonyScale.coerceIn(LyricVisualStyle.MIN_HARMONY_SCALE, LyricVisualStyle.MAX_HARMONY_SCALE))
+        editor.putFloat(prefix + KEY_MINI_HARMONY_FONT_SIZE_SP, mini.harmonyFontSizeSp.coerceIn(LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP))
+        editor.putFloat(prefix + KEY_MINI_HARMONY_TRANSLATION_FONT_SIZE_SP, mini.harmonyTranslationFontSizeSp.coerceIn(LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP))
+        editor.putInt(prefix + KEY_MINI_HARMONY_FONT_WEIGHT, mini.harmonyFontWeight.coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT))
+        editor.putFloat(prefix + KEY_MINI_HARMONY_RUBY_RATIO, mini.harmonyRubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO))
+        editor.putFloat(prefix + KEY_MINI_HARMONY_RUBY_SPACING_DP, mini.harmonyRubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP))
     }
 
     private fun readCheckpoint(prefix: String): PlayerStateCheckpoint {
@@ -521,6 +590,19 @@ class PlayerStateCheckpointStore(context: Context) {
             loadOriginalCover = prefs.getBoolean(prefix + KEY_LOAD_ORIGINAL_COVER, false),
             activeLinePositionFraction = prefs.getFloat(prefix + KEY_ACTIVE_LINE_POS, LyricVisualStyle.DEFAULT_ACTIVE_LINE_POS)
                 .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
+            harmonyFollowMainStyle = prefs.getBoolean(prefix + KEY_HARMONY_FOLLOW_MAIN, true),
+            harmonyScale = prefs.getFloat(prefix + KEY_HARMONY_SCALE, LyricVisualStyle.DEFAULT_HARMONY_SCALE)
+                .coerceIn(LyricVisualStyle.MIN_HARMONY_SCALE, LyricVisualStyle.MAX_HARMONY_SCALE),
+            harmonyFontSizeSp = prefs.getFloat(prefix + KEY_HARMONY_FONT_SIZE_SP, LyricVisualStyle.DEFAULT_HARMONY_FONT_SIZE_SP)
+                .coerceIn(LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            harmonyTranslationFontSizeSp = prefs.getFloat(prefix + KEY_HARMONY_TRANSLATION_FONT_SIZE_SP, LyricVisualStyle.DEFAULT_HARMONY_TRANSLATION_FONT_SIZE_SP)
+                .coerceIn(LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            harmonyFontWeight = prefs.getInt(prefix + KEY_HARMONY_FONT_WEIGHT, LyricVisualStyle.DEFAULT_HARMONY_FONT_WEIGHT)
+                .coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
+            harmonyRubySizeRatio = prefs.getFloat(prefix + KEY_HARMONY_RUBY_RATIO, LyricVisualStyle.DEFAULT_HARMONY_RUBY_RATIO)
+                .coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
+            harmonyRubySpacingDp = prefs.getFloat(prefix + KEY_HARMONY_RUBY_SPACING_DP, LyricVisualStyle.DEFAULT_HARMONY_RUBY_SPACING_DP)
+                .coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
             miniFollowFullStyle = prefs.getBoolean(prefix + KEY_MINI_FOLLOW_FULL, true),
             miniStyle = LyricVisualStyle(
                 fontSizeSp = prefs.getFloat(prefix + KEY_MINI_FONT_SIZE_SP, defaultMini.fontSizeSp)
@@ -557,6 +639,19 @@ class PlayerStateCheckpointStore(context: Context) {
                     .coerceIn(LyricVisualStyle.MIN_OFFSET_MS, LyricVisualStyle.MAX_OFFSET_MS),
                 activeLinePositionFraction = prefs.getFloat(prefix + KEY_MINI_ACTIVE_LINE_POS, defaultMini.activeLinePositionFraction)
                     .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
+                harmonyFollowMainStyle = prefs.getBoolean(prefix + KEY_MINI_HARMONY_FOLLOW_MAIN, defaultMini.harmonyFollowMainStyle),
+                harmonyScale = prefs.getFloat(prefix + KEY_MINI_HARMONY_SCALE, defaultMini.harmonyScale)
+                    .coerceIn(LyricVisualStyle.MIN_HARMONY_SCALE, LyricVisualStyle.MAX_HARMONY_SCALE),
+                harmonyFontSizeSp = prefs.getFloat(prefix + KEY_MINI_HARMONY_FONT_SIZE_SP, defaultMini.harmonyFontSizeSp)
+                    .coerceIn(LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+                harmonyTranslationFontSizeSp = prefs.getFloat(prefix + KEY_MINI_HARMONY_TRANSLATION_FONT_SIZE_SP, defaultMini.harmonyTranslationFontSizeSp)
+                    .coerceIn(LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+                harmonyFontWeight = prefs.getInt(prefix + KEY_MINI_HARMONY_FONT_WEIGHT, defaultMini.harmonyFontWeight)
+                    .coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
+                harmonyRubySizeRatio = prefs.getFloat(prefix + KEY_MINI_HARMONY_RUBY_RATIO, defaultMini.harmonyRubySizeRatio)
+                    .coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
+                harmonyRubySpacingDp = prefs.getFloat(prefix + KEY_MINI_HARMONY_RUBY_SPACING_DP, defaultMini.harmonyRubySpacingDp)
+                    .coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
             ),
         )
     }
@@ -591,6 +686,13 @@ class PlayerStateCheckpointStore(context: Context) {
         private const val KEY_PLAY_BUTTON_SOLID_COLOR = "play_button_solid_color"
         private const val KEY_LOAD_ORIGINAL_COVER = "load_original_cover"
         private const val KEY_ACTIVE_LINE_POS = "active_line_pos"
+        private const val KEY_HARMONY_FOLLOW_MAIN = "harmony_follow_main"
+        private const val KEY_HARMONY_SCALE = "harmony_scale"
+        private const val KEY_HARMONY_FONT_SIZE_SP = "harmony_font_size_sp"
+        private const val KEY_HARMONY_TRANSLATION_FONT_SIZE_SP = "harmony_translation_font_size_sp"
+        private const val KEY_HARMONY_FONT_WEIGHT = "harmony_font_weight"
+        private const val KEY_HARMONY_RUBY_RATIO = "harmony_ruby_ratio"
+        private const val KEY_HARMONY_RUBY_SPACING_DP = "harmony_ruby_spacing_dp"
 
         private const val KEY_MINI_FOLLOW_FULL = "mini_follow_full"
         private const val KEY_MINI_FONT_SIZE_SP = "mini_font_size_sp"
@@ -612,6 +714,13 @@ class PlayerStateCheckpointStore(context: Context) {
         private const val KEY_MINI_PRESET = "mini_preset"
         private const val KEY_MINI_LYRIC_OFFSET_MS = "mini_lyric_offset_ms"
         private const val KEY_MINI_ACTIVE_LINE_POS = "mini_active_line_pos"
+        private const val KEY_MINI_HARMONY_FOLLOW_MAIN = "mini_harmony_follow_main"
+        private const val KEY_MINI_HARMONY_SCALE = "mini_harmony_scale"
+        private const val KEY_MINI_HARMONY_FONT_SIZE_SP = "mini_harmony_font_size_sp"
+        private const val KEY_MINI_HARMONY_TRANSLATION_FONT_SIZE_SP = "mini_harmony_translation_font_size_sp"
+        private const val KEY_MINI_HARMONY_FONT_WEIGHT = "mini_harmony_font_weight"
+        private const val KEY_MINI_HARMONY_RUBY_RATIO = "mini_harmony_ruby_ratio"
+        private const val KEY_MINI_HARMONY_RUBY_SPACING_DP = "mini_harmony_ruby_spacing_dp"
 
         private const val KEY_CRASHED = "crashed"
         private const val KEY_STARTUP_IN_PROGRESS = "startup_in_progress"

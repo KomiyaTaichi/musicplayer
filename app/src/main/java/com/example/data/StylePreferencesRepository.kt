@@ -151,6 +151,31 @@ class StylePreferencesRepository(private val context: Context) {
         val KARAOKE_COUNTDOWN_CUSTOM_COLOR_ARGB = intPreferencesKey("karaoke_countdown_custom_color_argb")
         val MV_SWEEP_BLUR_DP = floatPreferencesKey("mv_sweep_blur_dp")
         val MV_SWEEP_FEATHER_DP = floatPreferencesKey("mv_sweep_feather_dp")
+
+        val HARMONY_FOLLOW_MAIN = booleanPreferencesKey("harmony_follow_main")
+        val HARMONY_SCALE = floatPreferencesKey("harmony_scale")
+        val HARMONY_FONT_SIZE_SP = floatPreferencesKey("harmony_font_size_sp")
+        val HARMONY_TRANSLATION_FONT_SIZE_SP = floatPreferencesKey("harmony_translation_font_size_sp")
+        val HARMONY_FONT_WEIGHT = intPreferencesKey("harmony_font_weight")
+        val HARMONY_RUBY_SIZE_RATIO = floatPreferencesKey("harmony_ruby_size_ratio")
+        val HARMONY_RUBY_SPACING_DP = floatPreferencesKey("harmony_ruby_spacing_dp")
+
+        val MINI_HARMONY_FOLLOW_MAIN = booleanPreferencesKey("mini_harmony_follow_main")
+        val MINI_HARMONY_SCALE = floatPreferencesKey("mini_harmony_scale")
+        val MINI_HARMONY_FONT_SIZE_SP = floatPreferencesKey("mini_harmony_font_size_sp")
+        val MINI_HARMONY_TRANSLATION_FONT_SIZE_SP = floatPreferencesKey("mini_harmony_translation_font_size_sp")
+        val MINI_HARMONY_FONT_WEIGHT = intPreferencesKey("mini_harmony_font_weight")
+        val MINI_HARMONY_RUBY_SIZE_RATIO = floatPreferencesKey("mini_harmony_ruby_size_ratio")
+        val MINI_HARMONY_RUBY_SPACING_DP = floatPreferencesKey("mini_harmony_ruby_spacing_dp")
+
+        val MV_HARMONY_AS_MAIN_LINE = booleanPreferencesKey("mv_harmony_as_main_line")
+        val MV_HARMONY_FOLLOW_MAIN = booleanPreferencesKey("mv_harmony_follow_main")
+        val MV_HARMONY_SCALE = floatPreferencesKey("mv_harmony_scale")
+        val MV_HARMONY_FONT_SIZE_SP = floatPreferencesKey("mv_harmony_font_size_sp")
+        val MV_HARMONY_TRANSLATION_FONT_SIZE_SP = floatPreferencesKey("mv_harmony_translation_font_size_sp")
+        val MV_HARMONY_FONT_WEIGHT = intPreferencesKey("mv_harmony_font_weight")
+        val MV_HARMONY_RUBY_SIZE_RATIO = floatPreferencesKey("mv_harmony_ruby_size_ratio")
+        val MV_HARMONY_RUBY_SPACING_DP = floatPreferencesKey("mv_harmony_ruby_spacing_dp")
     }
 
     val styleConfigFlow: Flow<LyricStyleConfig> = context.styleDataStore.data.map { prefs ->
@@ -195,6 +220,19 @@ class StylePreferencesRepository(private val context: Context) {
             lyricOffsetMs = (prefs[Keys.LYRIC_OFFSET_MS] ?: 0L).coerceIn(LyricVisualStyle.MIN_OFFSET_MS, LyricVisualStyle.MAX_OFFSET_MS),
             activeLinePositionFraction = (prefs[Keys.ACTIVE_LINE_POS] ?: LyricVisualStyle.DEFAULT_ACTIVE_LINE_POS)
                 .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
+            harmonyFollowMainStyle = prefs[Keys.HARMONY_FOLLOW_MAIN] ?: true,
+            harmonyScale = (prefs[Keys.HARMONY_SCALE] ?: LyricVisualStyle.DEFAULT_HARMONY_SCALE)
+                .coerceIn(LyricVisualStyle.MIN_HARMONY_SCALE, LyricVisualStyle.MAX_HARMONY_SCALE),
+            harmonyFontSizeSp = (prefs[Keys.HARMONY_FONT_SIZE_SP] ?: LyricVisualStyle.DEFAULT_HARMONY_FONT_SIZE_SP)
+                .coerceIn(LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            harmonyTranslationFontSizeSp = (prefs[Keys.HARMONY_TRANSLATION_FONT_SIZE_SP] ?: LyricVisualStyle.DEFAULT_HARMONY_TRANSLATION_FONT_SIZE_SP)
+                .coerceIn(LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+            harmonyFontWeight = (prefs[Keys.HARMONY_FONT_WEIGHT] ?: LyricVisualStyle.DEFAULT_HARMONY_FONT_WEIGHT)
+                .coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
+            harmonyRubySizeRatio = (prefs[Keys.HARMONY_RUBY_SIZE_RATIO] ?: LyricVisualStyle.DEFAULT_HARMONY_RUBY_RATIO)
+                .coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
+            harmonyRubySpacingDp = (prefs[Keys.HARMONY_RUBY_SPACING_DP] ?: LyricVisualStyle.DEFAULT_HARMONY_RUBY_SPACING_DP)
+                .coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
             miniFollowFullStyle = prefs[Keys.MINI_FOLLOW_FULL] ?: true,
             miniStyle = LyricVisualStyle(
                 fontSizeSp = (prefs[Keys.MINI_FONT_SIZE_SP] ?: defaultMini.fontSizeSp)
@@ -236,6 +274,19 @@ class StylePreferencesRepository(private val context: Context) {
                     .coerceIn(LyricVisualStyle.MIN_OFFSET_MS, LyricVisualStyle.MAX_OFFSET_MS),
                 activeLinePositionFraction = (prefs[Keys.MINI_ACTIVE_LINE_POS] ?: defaultMini.activeLinePositionFraction)
                     .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
+                harmonyFollowMainStyle = prefs[Keys.MINI_HARMONY_FOLLOW_MAIN] ?: defaultMini.harmonyFollowMainStyle,
+                harmonyScale = (prefs[Keys.MINI_HARMONY_SCALE] ?: defaultMini.harmonyScale)
+                    .coerceIn(LyricVisualStyle.MIN_HARMONY_SCALE, LyricVisualStyle.MAX_HARMONY_SCALE),
+                harmonyFontSizeSp = (prefs[Keys.MINI_HARMONY_FONT_SIZE_SP] ?: defaultMini.harmonyFontSizeSp)
+                    .coerceIn(LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+                harmonyTranslationFontSizeSp = (prefs[Keys.MINI_HARMONY_TRANSLATION_FONT_SIZE_SP] ?: defaultMini.harmonyTranslationFontSizeSp)
+                    .coerceIn(LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP),
+                harmonyFontWeight = (prefs[Keys.MINI_HARMONY_FONT_WEIGHT] ?: defaultMini.harmonyFontWeight)
+                    .coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT),
+                harmonyRubySizeRatio = (prefs[Keys.MINI_HARMONY_RUBY_SIZE_RATIO] ?: defaultMini.harmonyRubySizeRatio)
+                    .coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
+                harmonyRubySpacingDp = (prefs[Keys.MINI_HARMONY_RUBY_SPACING_DP] ?: defaultMini.harmonyRubySpacingDp)
+                    .coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
             ),
             showExternalLyrico = prefs[Keys.SHOW_EXTERNAL_LYRICO] ?: true,
             showExternalMusicTag = prefs[Keys.SHOW_EXTERNAL_MUSIC_TAG] ?: true,
@@ -279,6 +330,19 @@ class StylePreferencesRepository(private val context: Context) {
             prefs[Keys.LYRIC_OFFSET_MS] = config.lyricOffsetMs.coerceIn(LyricVisualStyle.MIN_OFFSET_MS, LyricVisualStyle.MAX_OFFSET_MS)
             prefs[Keys.ACTIVE_LINE_POS] = config.activeLinePositionFraction
                 .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS)
+            prefs[Keys.HARMONY_FOLLOW_MAIN] = config.harmonyFollowMainStyle
+            prefs[Keys.HARMONY_SCALE] = config.harmonyScale
+                .coerceIn(LyricVisualStyle.MIN_HARMONY_SCALE, LyricVisualStyle.MAX_HARMONY_SCALE)
+            prefs[Keys.HARMONY_FONT_SIZE_SP] = config.harmonyFontSizeSp
+                .coerceIn(LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP)
+            prefs[Keys.HARMONY_TRANSLATION_FONT_SIZE_SP] = config.harmonyTranslationFontSizeSp
+                .coerceIn(LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP)
+            prefs[Keys.HARMONY_FONT_WEIGHT] = ((config.harmonyFontWeight / 100) * 100)
+                .coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT)
+            prefs[Keys.HARMONY_RUBY_SIZE_RATIO] = config.harmonyRubySizeRatio
+                .coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO)
+            prefs[Keys.HARMONY_RUBY_SPACING_DP] = config.harmonyRubySpacingDp
+                .coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP)
 
             prefs[Keys.MINI_FOLLOW_FULL] = config.miniFollowFullStyle
             prefs[Keys.MINI_FONT_SIZE_SP] = mini.fontSizeSp.coerceIn(LyricVisualStyle.MIN_MINI_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP)
@@ -306,6 +370,19 @@ class StylePreferencesRepository(private val context: Context) {
             prefs[Keys.MINI_LYRIC_OFFSET_MS] = mini.lyricOffsetMs.coerceIn(LyricVisualStyle.MIN_OFFSET_MS, LyricVisualStyle.MAX_OFFSET_MS)
             prefs[Keys.MINI_ACTIVE_LINE_POS] = mini.activeLinePositionFraction
                 .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS)
+            prefs[Keys.MINI_HARMONY_FOLLOW_MAIN] = mini.harmonyFollowMainStyle
+            prefs[Keys.MINI_HARMONY_SCALE] = mini.harmonyScale
+                .coerceIn(LyricVisualStyle.MIN_HARMONY_SCALE, LyricVisualStyle.MAX_HARMONY_SCALE)
+            prefs[Keys.MINI_HARMONY_FONT_SIZE_SP] = mini.harmonyFontSizeSp
+                .coerceIn(LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP)
+            prefs[Keys.MINI_HARMONY_TRANSLATION_FONT_SIZE_SP] = mini.harmonyTranslationFontSizeSp
+                .coerceIn(LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP, LyricVisualStyle.MAX_FONT_SIZE_SP)
+            prefs[Keys.MINI_HARMONY_FONT_WEIGHT] = ((mini.harmonyFontWeight / 100) * 100)
+                .coerceIn(LyricVisualStyle.MIN_FONT_WEIGHT, LyricVisualStyle.MAX_FONT_WEIGHT)
+            prefs[Keys.MINI_HARMONY_RUBY_SIZE_RATIO] = mini.harmonyRubySizeRatio
+                .coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO)
+            prefs[Keys.MINI_HARMONY_RUBY_SPACING_DP] = mini.harmonyRubySpacingDp
+                .coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP)
             prefs[Keys.SHOW_EXTERNAL_LYRICO] = config.showExternalLyrico
             prefs[Keys.SHOW_EXTERNAL_MUSIC_TAG] = config.showExternalMusicTag
             prefs[Keys.SHOW_EXTERNAL_SALT_ANALYZER] = config.showExternalSaltAnalyzer
@@ -943,6 +1020,98 @@ class StylePreferencesRepository(private val context: Context) {
         }
     }
 
+    val mvHarmonyAsMainLineFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.MV_HARMONY_AS_MAIN_LINE] ?: false
+    }
+
+    suspend fun saveMvHarmonyAsMainLine(enabled: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_HARMONY_AS_MAIN_LINE] = enabled
+        }
+    }
+
+    val mvHarmonyFollowMainStyleFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.MV_HARMONY_FOLLOW_MAIN] ?: true
+    }
+
+    suspend fun saveMvHarmonyFollowMainStyle(follow: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_HARMONY_FOLLOW_MAIN] = follow
+        }
+    }
+
+    val mvHarmonyScaleFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_HARMONY_SCALE] ?: LyricVisualStyle.DEFAULT_MV_HARMONY_SCALE)
+            .coerceIn(LyricVisualStyle.MIN_HARMONY_SCALE, LyricVisualStyle.MAX_HARMONY_SCALE)
+    }
+
+    suspend fun saveMvHarmonyScale(scale: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_HARMONY_SCALE] = scale
+                .coerceIn(LyricVisualStyle.MIN_HARMONY_SCALE, LyricVisualStyle.MAX_HARMONY_SCALE)
+        }
+    }
+
+    val mvHarmonyFontSizeSpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_HARMONY_FONT_SIZE_SP] ?: DEFAULT_MV_HARMONY_FONT_SIZE_SP)
+            .coerceIn(MIN_MV_HARMONY_FONT_SIZE_SP, MAX_MV_FONT_SIZE_SP)
+    }
+
+    suspend fun saveMvHarmonyFontSizeSp(sizeSp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_HARMONY_FONT_SIZE_SP] = sizeSp
+                .coerceIn(MIN_MV_HARMONY_FONT_SIZE_SP, MAX_MV_FONT_SIZE_SP)
+        }
+    }
+
+    val mvHarmonyTranslationFontSizeSpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_HARMONY_TRANSLATION_FONT_SIZE_SP] ?: DEFAULT_MV_HARMONY_TRANSLATION_FONT_SIZE_SP)
+            .coerceIn(MIN_MV_HARMONY_TRANSLATION_FONT_SIZE_SP, MAX_MV_FONT_SIZE_SP)
+    }
+
+    suspend fun saveMvHarmonyTranslationFontSizeSp(sizeSp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_HARMONY_TRANSLATION_FONT_SIZE_SP] = sizeSp
+                .coerceIn(MIN_MV_HARMONY_TRANSLATION_FONT_SIZE_SP, MAX_MV_FONT_SIZE_SP)
+        }
+    }
+
+    val mvHarmonyFontWeightFlow: Flow<Int> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_HARMONY_FONT_WEIGHT] ?: DEFAULT_MV_HARMONY_FONT_WEIGHT)
+            .coerceIn(MIN_MV_FONT_WEIGHT, MAX_MV_FONT_WEIGHT)
+    }
+
+    suspend fun saveMvHarmonyFontWeight(weight: Int) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_HARMONY_FONT_WEIGHT] = ((weight / 100) * 100)
+                .coerceIn(MIN_MV_FONT_WEIGHT, MAX_MV_FONT_WEIGHT)
+        }
+    }
+
+    val mvHarmonyRubySizeRatioFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_HARMONY_RUBY_SIZE_RATIO] ?: DEFAULT_MV_HARMONY_RUBY_SIZE_RATIO)
+            .coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO)
+    }
+
+    suspend fun saveMvHarmonyRubySizeRatio(ratio: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_HARMONY_RUBY_SIZE_RATIO] = ratio
+                .coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO)
+        }
+    }
+
+    val mvHarmonyRubySpacingDpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_HARMONY_RUBY_SPACING_DP] ?: DEFAULT_MV_HARMONY_RUBY_SPACING_DP)
+            .coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP)
+    }
+
+    suspend fun saveMvHarmonyRubySpacingDp(spacingDp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_HARMONY_RUBY_SPACING_DP] = spacingDp
+                .coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP)
+        }
+    }
+
     suspend fun exportAllToJson(): JSONObject {
         val prefs = context.styleDataStore.data.first()
         val entries = JSONObject()
@@ -1071,5 +1240,12 @@ class StylePreferencesRepository(private val context: Context) {
         const val MIN_MV_SWEEP_FEATHER_DP = 0f
         const val MAX_MV_SWEEP_FEATHER_DP = 24f
         const val DEFAULT_MV_SWEEP_FEATHER_DP = 0f
+        const val MIN_MV_HARMONY_FONT_SIZE_SP = 12f
+        const val DEFAULT_MV_HARMONY_FONT_SIZE_SP = 22f
+        const val MIN_MV_HARMONY_TRANSLATION_FONT_SIZE_SP = 10f
+        const val DEFAULT_MV_HARMONY_TRANSLATION_FONT_SIZE_SP = 19f
+        const val DEFAULT_MV_HARMONY_FONT_WEIGHT = 500
+        const val DEFAULT_MV_HARMONY_RUBY_SIZE_RATIO = 0.44f
+        const val DEFAULT_MV_HARMONY_RUBY_SPACING_DP = 0f
     }
 }
