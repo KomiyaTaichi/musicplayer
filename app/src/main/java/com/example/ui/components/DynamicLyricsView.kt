@@ -21,7 +21,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +54,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -205,6 +207,14 @@ fun DynamicLyricsView(
             (if (effectiveConfig.showTranslation) effectiveConfig.translationFontSizeSp * 1.38f else 0f) +
             effectiveConfig.lineSpacingDp
 
+        val activeContentHeightDp = (estimatedLineHeightDp - effectiveConfig.lineSpacingDp)
+            .coerceAtLeast(24f) +
+            (if (alignedLines.getOrNull(readyAnchorIndex)?.backgroundSegments?.isNotEmpty() == true) {
+                effectiveConfig.fontSizeSp * effectiveConfig.harmonyScale.coerceIn(0.35f, 1f) * 1.3f + 6f
+            } else {
+                0f
+            })
+
         BoxWithConstraints(modifier = modifier.fillMaxSize()) {
             // Always pin the active line (or topmost simultaneous line) at the exact same vertical position
             // from the very first line (index 0) through the very last line of the song.
@@ -212,7 +222,17 @@ fun DynamicLyricsView(
                 com.example.model.LyricVisualStyle.MIN_ACTIVE_LINE_POS,
                 com.example.model.LyricVisualStyle.MAX_ACTIVE_LINE_POS,
             )
-            val targetOffsetDp = (maxHeight * positionFraction).coerceAtLeast(12.dp)
+            val targetOffsetDp = computeAnchorOffsetDp(
+                viewportHeightDp = maxHeight.value,
+                positionFraction = positionFraction,
+                compactMode = compactMode,
+                estimatedActiveLineHeightDp = activeContentHeightDp,
+            ).dp
+            val compactMaxLineHeightDp = if (compactMode) {
+                ((maxHeight.value - targetOffsetDp.value) * 0.88f).coerceAtLeast(72f)
+            } else {
+                null
+            }
 
             LaunchedEffect(document, readyAnchorIndex, targetOffsetDp, compactMode, isUserScrolling) {
                 if (lastPositionedDocument != document) {
@@ -224,21 +244,52 @@ fun DynamicLyricsView(
                     )
                     return@LaunchedEffect
                 }
-                if (!isUserScrolling) {
-                    val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == readyAnchorIndex }
-                    if (visibleItem != null) {
-                        val delta = visibleItem.offset.toFloat()
-                        if (abs(delta) > 2f) {
-                            listState.animateScrollBy(
-                                value = delta,
-                                animationSpec = tween(durationMillis = 520, easing = LyricTransitionEasing),
-                            )
+                if (isUserScrolling) return@LaunchedEffect
+
+                val initialItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == readyAnchorIndex }
+                if (initialItem != null) {
+                    val startOffset = initialItem.offset.toFloat()
+                    if (abs(startOffset) > 2f) {
+                        // Track live item offset each frame while converging so collapsing/expanding
+                        // harmony sections above the anchor line never cause upward overshoot or clipping.
+                        val startTimeNanos = withFrameNanos { it }
+                        val durationNanos = 480_000_000L
+                        while (true) {
+                            val nowNanos = withFrameNanos { it }
+                            val rawT = ((nowNanos - startTimeNanos).toFloat() / durationNanos.toFloat())
+                                .coerceIn(0f, 1f)
+                            val eased = LyricTransitionEasing.transform(rawT)
+                            val liveItem = listState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.index == readyAnchorIndex } ?: break
+                            val liveOffset = liveItem.offset.toFloat()
+                            val targetRemaining = startOffset * (1f - eased)
+                            val step = liveOffset - targetRemaining
+                            if (abs(step) > 0.5f) {
+                                listState.scrollBy(step)
+                            }
+                            if (rawT >= 1f) break
                         }
-                    } else {
-                        listState.animateScrollToItem(
-                            index = readyAnchorIndex,
-                            scrollOffset = 0,
-                        )
+                    }
+                } else {
+                    listState.animateScrollToItem(
+                        index = readyAnchorIndex,
+                        scrollOffset = 0,
+                    )
+                }
+
+                // Keep the active line pinned if any item above finishes resizing (e.g., harmony
+                // exit collapse or live font-size changes) after the transition completes.
+                snapshotFlow {
+                    listState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.index == readyAnchorIndex }
+                        ?.offset
+                }.collect { liveOffset ->
+                    if (liveOffset != null && abs(liveOffset) > 2 && !listState.isScrollInProgress) {
+                        val canScrollInDir = (liveOffset > 0 && listState.canScrollForward) ||
+                            (liveOffset < 0 && listState.canScrollBackward)
+                        if (canScrollInDir) {
+                            listState.scrollBy(liveOffset.toFloat())
+                        }
                     }
                 }
             }
@@ -275,8 +326,8 @@ fun DynamicLyricsView(
                 .drawWithCache {
                     val fadeBrush = Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        (if (compactMode) 0.08f else 0.06f) to Color.Black,
-                        (if (compactMode) 0.78f else 0.86f) to Color.Black,
+                        (if (compactMode) 0.04f else 0.06f) to Color.Black,
+                        (if (compactMode) 0.88f else 0.86f) to Color.Black,
                         1.0f to Color.Transparent,
                     )
                     onDrawWithContent {
@@ -481,12 +532,33 @@ fun DynamicLyricsView(
                         palette = palette,
                         forceArtistAlternating = lineForceArtistAlign,
                         forceWordSweep = docHasWordTiming,
+                        maxLineHeightDp = compactMaxLineHeightDp,
                     )
                 }
             }
         }
     }
     }
+}
+
+/**
+ * Computes the anchor top offset (in dp) for the active lyric line.
+ * In compact Mini Lyrics mode, gently shifts the anchor upward when the viewport is short
+ * relative to the active line height so big fonts, translations, and harmonies stay visible.
+ */
+internal fun computeAnchorOffsetDp(
+    viewportHeightDp: Float,
+    positionFraction: Float,
+    compactMode: Boolean,
+    estimatedActiveLineHeightDp: Float,
+    minTopDp: Float = 12f,
+): Float {
+    val safeViewport = viewportHeightDp.coerceAtLeast(minTopDp)
+    val requestedOffset = (safeViewport * positionFraction).coerceAtLeast(minTopDp)
+    if (!compactMode) return requestedOffset
+    val minCompactTop = (safeViewport * 0.05f).coerceAtLeast(6f)
+    val maxFitTop = (safeViewport * 0.90f - estimatedActiveLineHeightDp).coerceAtLeast(minCompactTop)
+    return minOf(requestedOffset, maxFitTop).coerceAtLeast(minCompactTop)
 }
 
 @Composable

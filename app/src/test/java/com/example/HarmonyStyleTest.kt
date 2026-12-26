@@ -264,4 +264,136 @@ class HarmonyStyleTest {
         assertEquals("Ooh yeah", soloBg.plainText)
         assertEquals("哦耶", soloBg.translation)
     }
+
+    @Test
+    fun computeHarmonyWakeProgress_smoothlyRampsBeforeStartAndHandlesEdgeCases() {
+        // Delayed harmony: stays calm at 0 before the 450ms window, eases smoothly to 1 at bgStartMs.
+        assertEquals(
+            0f,
+            com.example.ui.components.computeHarmonyWakeProgress(
+                positionMs = 18_000L,
+                lineStartMs = 18_000L,
+                bgStartMs = 21_000L,
+                hasDistinctTiming = true,
+                isActive = true,
+                isPast = false,
+            ),
+            0.001f,
+        )
+        assertEquals(
+            0f,
+            com.example.ui.components.computeHarmonyWakeProgress(
+                positionMs = 20_550L,
+                lineStartMs = 18_000L,
+                bgStartMs = 21_000L,
+                hasDistinctTiming = true,
+                isActive = true,
+                isPast = false,
+            ),
+            0.001f,
+        )
+        val midpoint = com.example.ui.components.computeHarmonyWakeProgress(
+            positionMs = 20_775L,
+            lineStartMs = 18_000L,
+            bgStartMs = 21_000L,
+            hasDistinctTiming = true,
+            isActive = true,
+            isPast = false,
+        )
+        assertEquals(0.5f, midpoint, 0.01f)
+        val earlyRamp = com.example.ui.components.computeHarmonyWakeProgress(
+            positionMs = 20_650L,
+            lineStartMs = 18_000L,
+            bgStartMs = 21_000L,
+            hasDistinctTiming = true,
+            isActive = true,
+            isPast = false,
+        )
+        assertTrue(earlyRamp in 0.05f..0.4f)
+        assertEquals(
+            1f,
+            com.example.ui.components.computeHarmonyWakeProgress(
+                positionMs = 21_000L,
+                lineStartMs = 18_000L,
+                bgStartMs = 21_000L,
+                hasDistinctTiming = true,
+                isActive = true,
+                isPast = false,
+            ),
+            0.001f,
+        )
+
+        // Short delay (200ms) clamps wake window to (bgStartMs - lineStartMs).
+        assertEquals(
+            0.5f,
+            com.example.ui.components.computeHarmonyWakeProgress(
+                positionMs = 1_100L,
+                lineStartMs = 1_000L,
+                bgStartMs = 1_200L,
+                hasDistinctTiming = true,
+                isActive = true,
+                isPast = false,
+            ),
+            0.01f,
+        )
+
+        // Immediate harmony starts fully awake immediately so no fade dims the first character.
+        assertEquals(
+            1f,
+            com.example.ui.components.computeHarmonyWakeProgress(
+                positionMs = 1_000L,
+                lineStartMs = 1_000L,
+                bgStartMs = 1_000L,
+                hasDistinctTiming = false,
+                isActive = true,
+                isPast = false,
+            ),
+            0.001f,
+        )
+    }
+
+    @Test
+    fun computeAnchorOffsetDp_shiftsUpForLargeCompactFontsAndPreservesFullMode() {
+        // Normal font in compact mode honors requested fraction.
+        assertEquals(
+            57.2f,
+            com.example.ui.components.computeAnchorOffsetDp(
+                viewportHeightDp = 220f,
+                positionFraction = 0.26f,
+                compactMode = true,
+                estimatedActiveLineHeightDp = 52f,
+            ),
+            0.01f,
+        )
+
+        // Large font + translation + harmony in compact mode shifts anchor upward so content fits.
+        val shifted = com.example.ui.components.computeAnchorOffsetDp(
+            viewportHeightDp = 220f,
+            positionFraction = 0.26f,
+            compactMode = true,
+            estimatedActiveLineHeightDp = 165f,
+        )
+        assertEquals(33f, shifted, 0.01f)
+
+        // Huge font clamps cleanly above top fade (5% floor).
+        val floored = com.example.ui.components.computeAnchorOffsetDp(
+            viewportHeightDp = 220f,
+            positionFraction = 0.26f,
+            compactMode = true,
+            estimatedActiveLineHeightDp = 240f,
+        )
+        assertEquals(11f, floored, 0.01f)
+
+        // Full lyrics mode always honors requested fraction.
+        assertEquals(
+            156f,
+            com.example.ui.components.computeAnchorOffsetDp(
+                viewportHeightDp = 600f,
+                positionFraction = 0.26f,
+                compactMode = false,
+                estimatedActiveLineHeightDp = 240f,
+            ),
+            0.01f,
+        )
+    }
 }

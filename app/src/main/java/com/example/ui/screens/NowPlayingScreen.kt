@@ -170,8 +170,10 @@ fun NowPlayingScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(
-                        horizontal = if (isCompactHeight) 12.dp else 24.dp,
-                        vertical = if (isCompactHeight) 6.dp else 14.dp,
+                        start = if (isCompactHeight) 12.dp else 24.dp,
+                        end = if (isCompactHeight) 12.dp else 24.dp,
+                        top = if (isCompactHeight) 2.dp else 6.dp,
+                        bottom = if (isCompactHeight) 6.dp else 12.dp,
                     ),
                 horizontalArrangement = Arrangement.spacedBy(if (isCompactHeight) 14.dp else 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -190,8 +192,6 @@ fun NowPlayingScreen(
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 4.dp))
-
                     if (track != null) {
                         HeroCoverStage(
                             track = track,
@@ -213,41 +213,61 @@ fun NowPlayingScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 8.dp))
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 6.dp))
 
-                    TrackMetadataHeader(
-                        track = track,
-                        rubyCount = activeDocument?.totalRubyAnnotations ?: 0,
-                        accentColor = accentColor,
-                        onEnterMvMode = onEnterMvMode,
-                        onOpenArtist = onOpenArtist,
-                        onOpenAlbum = onOpenAlbum,
-                    )
-
-                    LivePlaybackControlsBar(
-                        positionMsFlow = positionMsFlow,
-                        fallbackPositionMs = if (track != null) positionMs else 0L,
-                        isPlaying = effectiveIsPlaying,
-                        durationMs = effectiveDurationMs,
-                        accentColor = accentColor,
-                        secondaryAccent = secondaryColor,
-                        showingLyrics = true,
-                        showViewToggle = false,
-                        useSolidPlayButton = styleConfig.playButtonSolidColor,
-                        onOpenQueue = onOpenQueue,
-                        playbackMode = playbackMode,
-                        onSelectPlaybackMode = onSelectPlaybackMode,
-                        onSeek = onSeek,
-                        onPlayPause = onPlayPause,
-                        onPrevious = onPrevious,
-                        onNext = onNext,
-                        onToggleView = onToggleView,
-                        onOpenStyleSheet = onOpenStyleSheet,
-                        replayGainEnabled = replayGainEnabled,
-                        replayGainDb = track?.replayGainDb,
-                        replayGainPeak = track?.replayGainPeak,
-                        horizontalPaddingOverride = 0.dp,
-                    )
+                    // Reclaim the empty top margin above the flattened 4dp slider track so
+                    // metadata sits snug against the progress bar and the cover gains height.
+                    Layout(
+                        modifier = Modifier.fillMaxWidth(),
+                        content = {
+                            LivePlaybackControlsBar(
+                                positionMsFlow = positionMsFlow,
+                                fallbackPositionMs = if (track != null) positionMs else 0L,
+                                isPlaying = effectiveIsPlaying,
+                                durationMs = effectiveDurationMs,
+                                accentColor = accentColor,
+                                secondaryAccent = secondaryColor,
+                                showingLyrics = true,
+                                showViewToggle = false,
+                                useSolidPlayButton = styleConfig.playButtonSolidColor,
+                                onOpenQueue = onOpenQueue,
+                                playbackMode = playbackMode,
+                                onSelectPlaybackMode = onSelectPlaybackMode,
+                                onSeek = onSeek,
+                                onPlayPause = onPlayPause,
+                                onPrevious = onPrevious,
+                                onNext = onNext,
+                                onToggleView = onToggleView,
+                                onOpenStyleSheet = onOpenStyleSheet,
+                                replayGainEnabled = replayGainEnabled,
+                                replayGainDb = track?.replayGainDb,
+                                replayGainPeak = track?.replayGainPeak,
+                                horizontalPaddingOverride = 0.dp,
+                            )
+                            TrackMetadataHeader(
+                                track = track,
+                                rubyCount = activeDocument?.totalRubyAnnotations ?: 0,
+                                accentColor = accentColor,
+                                onEnterMvMode = onEnterMvMode,
+                                onOpenArtist = onOpenArtist,
+                                onOpenAlbum = onOpenAlbum,
+                            )
+                        },
+                    ) { measurables, constraints ->
+                        val loose = constraints.copy(minHeight = 0)
+                        val controlsPlaceable = measurables[0].measure(loose)
+                        val metadataPlaceable = measurables[1].measure(loose)
+                        val tuckPx = 12.dp.roundToPx().coerceAtMost(controlsPlaceable.height / 4)
+                        val totalHeight = (metadataPlaceable.height + controlsPlaceable.height - tuckPx)
+                            .coerceAtLeast(controlsPlaceable.height)
+                        layout(constraints.maxWidth, totalHeight) {
+                            controlsPlaceable.placeRelative(
+                                x = 0,
+                                y = (metadataPlaceable.height - tuckPx).coerceAtLeast(0),
+                            )
+                            metadataPlaceable.placeRelative(x = 0, y = 0)
+                        }
+                    }
                 }
 
                 LiveDynamicLyricsView(
@@ -293,7 +313,7 @@ fun NowPlayingScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = 12.dp, bottom = 12.dp),
+                    .padding(top = 8.dp, bottom = 8.dp),
             ) {
                 AnimatedVisibility(
                     visible = showingLyrics,
@@ -343,12 +363,12 @@ fun NowPlayingScreen(
                             label = "cover_center_top_fraction",
                         )
                         val coverTopPadding by animateDpAsState(
-                            targetValue = if (hasLyrics) 20.dp else 8.dp,
+                            targetValue = if (hasLyrics) 4.dp else 2.dp,
                             animationSpec = tween(durationMillis = animDuration, easing = FastOutSlowInEasing),
                             label = "cover_top_padding",
                         )
                         val lyricsGapHeight by animateDpAsState(
-                            targetValue = if (hasLyrics) 14.dp else 0.dp,
+                            targetValue = if (hasLyrics) 8.dp else 0.dp,
                             animationSpec = tween(durationMillis = animDuration, easing = FastOutSlowInEasing),
                             label = "cover_lyrics_gap",
                         )
@@ -358,7 +378,7 @@ fun NowPlayingScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = 24.dp)
-                                .padding(top = coverTopPadding, bottom = 8.dp),
+                                .padding(top = coverTopPadding, bottom = 2.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Top,
                         ) {
@@ -379,7 +399,7 @@ fun NowPlayingScreen(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(24.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
 
                             TrackMetadataHeader(
                                 track = track,

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Pause
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,7 +68,7 @@ import com.example.model.PlaybackMode
 import com.example.model.ReplayGainCalculator
 import com.example.parser.TtmlTimeParser
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun PlaybackControlsBar(
     isPlaying: Boolean,
@@ -116,7 +118,7 @@ fun PlaybackControlsBar(
     }
 
     val controlsTopGap by animateDpAsState(
-        targetValue = if (showReplayGain) 16.dp else 6.dp,
+        targetValue = if (showReplayGain) 14.dp else 4.dp,
         animationSpec = spring(dampingRatio = 0.86f, stiffness = 360f),
         label = "progress_bar_rg_lift",
     )
@@ -280,65 +282,107 @@ fun PlaybackControlsBar(
                 .fillMaxWidth()
                 .padding(horizontal = horizontalPadding),
         ) {
-            Slider(
-                value = sliderValue,
-                onValueChange = { fraction ->
-                    isDragging = true
-                    dragFraction = fraction
-                },
-                onValueChangeFinished = {
-                    isDragging = false
-                    onSeek((dragFraction * safeDuration).toLong())
-                },
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.onSurface,
-                    activeTrackColor = accentColor,
-                    inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("playback_seek_slider"),
+            val activeTrackColor = accentColor
+            val inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+            val thumbSize by animateDpAsState(
+                targetValue = if (isDragging) 14.dp else 10.dp,
+                animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f),
+                label = "seek_thumb_size",
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val currentMs = if (isDragging) (dragFraction * safeDuration).toLong() else positionMs
-                Text(
-                    text = TtmlTimeParser.formatTimestamp(currentMs),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = showReplayGain,
-                        enter = fadeIn(animationSpec = tween(220)) +
-                            slideInVertically(animationSpec = tween(220)) { it / 2 },
-                        exit = fadeOut(animationSpec = tween(180)) +
-                            slideOutVertically(animationSpec = tween(180)) { it / 2 },
-                    ) {
-                        Text(
-                            text = lastReplayGainText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accentColor.copy(alpha = 0.9f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("playback_replay_gain_info"),
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Slider(
+                    value = sliderValue,
+                    onValueChange = { fraction ->
+                        isDragging = true
+                        dragFraction = fraction
+                    },
+                    onValueChangeFinished = {
+                        isDragging = false
+                        onSeek((dragFraction * safeDuration).toLong())
+                    },
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.onSurface,
+                        activeTrackColor = activeTrackColor,
+                        inactiveTrackColor = inactiveTrackColor,
+                    ),
+                    thumb = {
+                        Box(
+                            modifier = Modifier
+                                .size(thumbSize)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurface),
                         )
-                    }
-                }
-
-                Text(
-                    text = TtmlTimeParser.formatTimestamp(safeDuration),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    },
+                    track = { sliderState ->
+                        val range = (sliderState.valueRange.endInclusive - sliderState.valueRange.start)
+                            .coerceAtLeast(0.0001f)
+                        val fraction = ((sliderState.value - sliderState.valueRange.start) / range)
+                            .coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(inactiveTrackColor),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(fraction)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(activeTrackColor),
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("playback_seek_slider"),
                 )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 34.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val currentMs = if (isDragging) (dragFraction * safeDuration).toLong() else positionMs
+                    Text(
+                        text = TtmlTimeParser.formatTimestamp(currentMs),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showReplayGain,
+                            enter = fadeIn(animationSpec = tween(220)) +
+                                slideInVertically(animationSpec = tween(220)) { it / 2 },
+                            exit = fadeOut(animationSpec = tween(180)) +
+                                slideOutVertically(animationSpec = tween(180)) { it / 2 },
+                        ) {
+                            Text(
+                                text = lastReplayGainText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accentColor.copy(alpha = 0.9f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("playback_replay_gain_info"),
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = TtmlTimeParser.formatTimestamp(safeDuration),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(if (isUltraTightWidth) 2.dp else controlsTopGap))

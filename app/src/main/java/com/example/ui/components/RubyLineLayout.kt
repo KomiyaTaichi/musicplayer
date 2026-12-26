@@ -22,7 +22,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -30,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.platform.LocalDensity
@@ -578,6 +582,7 @@ fun RubyLyricLineContent(
     palette: LyricThemePalette,
     forceArtistAlternating: Boolean = false,
     forceWordSweep: Boolean = false,
+    maxLineHeightDp: Float? = null,
     modifier: Modifier = Modifier,
 ) {
     val lineHasRuby = remember(line, styleConfig.showRuby) {
@@ -607,7 +612,36 @@ fun RubyLyricLineContent(
 
     val activeWeightValue = styleConfig.fontWeight.coerceIn(100, 900)
     val inactiveWeightValue = (activeWeightValue - 100).coerceIn(100, 900)
-    val fontWeight = FontWeight(if (isActive) activeWeightValue else inactiveWeightValue)
+    val isStandaloneBg = line.isBackground && line.backgroundSegments.isEmpty()
+    val mainTransSpBase = styleConfig.translationFontSizeSp.coerceIn(
+        LyricVisualStyle.MIN_MINI_FONT_SIZE_SP,
+        LyricVisualStyle.MAX_FONT_SIZE_SP,
+    )
+    val standaloneHarmony = if (isStandaloneBg) {
+        LyricVisualStyle.resolveHarmonyTypography(
+            followMainStyle = styleConfig.harmonyFollowMainStyle,
+            followMainScale = styleConfig.harmonyScale,
+            mainFontSizeSp = styleConfig.fontSizeSp,
+            mainRubySizeRatio = styleConfig.rubySizeRatio,
+            mainTranslationFontSizeSp = mainTransSpBase,
+            mainRubySpacingDp = styleConfig.rubySpacingDp,
+            mainFontWeight = activeWeightValue,
+            customFontSizeSp = styleConfig.harmonyFontSizeSp,
+            customRubySizeRatio = styleConfig.harmonyRubySizeRatio,
+            customTranslationFontSizeSp = styleConfig.harmonyTranslationFontSizeSp,
+            customRubySpacingDp = styleConfig.harmonyRubySpacingDp,
+            customFontWeight = styleConfig.harmonyFontWeight,
+            maxFontSizeSp = LyricVisualStyle.MAX_FONT_SIZE_SP,
+            minCustomFontSizeSp = LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP,
+            minTranslationFontSizeSp = LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP,
+        )
+    } else {
+        null
+    }
+    val effectiveLineBaseWeight = standaloneHarmony?.fontWeight ?: activeWeightValue
+    val fontWeight = FontWeight(
+        if (isActive) effectiveLineBaseWeight else (effectiveLineBaseWeight - 100).coerceIn(100, 900),
+    )
     val density = LocalDensity.current
     val maxLiftPx = remember(density) { with(density) { 3.0.dp.toPx() } }
     val effectiveRubyPosition = styleConfig.rubyPosition
@@ -617,38 +651,58 @@ fun RubyLyricLineContent(
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val availableWidthDp = if (constraints.hasBoundedWidth) maxWidth.value else 0f
+        val requestedLineSp = standaloneHarmony?.fontSizeSp ?: styleConfig.fontSizeSp
+        val requestedLineRubyRatio = if (standaloneHarmony != null) {
+            if (styleConfig.harmonyFollowMainStyle) styleConfig.rubySizeRatio else styleConfig.harmonyRubySizeRatio
+        } else {
+            styleConfig.rubySizeRatio
+        }
         val effectiveFontSizeSp = remember(
             line,
-            styleConfig.fontSizeSp,
+            requestedLineSp,
             styleConfig.showRuby,
-            styleConfig.rubySizeRatio,
+            requestedLineRubyRatio,
             availableWidthDp,
+            maxLineHeightDp,
             hasSecondaryLine,
+            isStandaloneBg,
         ) {
             if (availableWidthDp > 0f) {
                 computeAdaptiveLyricFontSizeSp(
                     line = line,
-                    requestedSp = styleConfig.fontSizeSp,
-                    minSp = 12f,
+                    requestedSp = requestedLineSp,
+                    minSp = if (isStandaloneBg) LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP else 12f,
                     availableWidthDp = availableWidthDp,
-                    availableHeightDp = null,
+                    availableHeightDp = maxLineHeightDp,
                     showRuby = styleConfig.showRuby,
-                    rubySizeRatio = styleConfig.rubySizeRatio,
+                    rubySizeRatio = requestedLineRubyRatio,
                     hasExtraSecondaryLine = hasSecondaryLine,
-                    maxPreferredRows = 4,
+                    maxPreferredRows = if (maxLineHeightDp != null) 3 else 4,
                 )
             } else {
-                styleConfig.fontSizeSp
+                requestedLineSp
             }
         }
         val baseFontSp = effectiveFontSizeSp.sp
-        val rubyFontSp = (effectiveFontSizeSp * styleConfig.rubySizeRatio)
-            .coerceIn(10f, effectiveFontSizeSp.coerceAtLeast(10f))
+        val rubyFloorSp = if (isStandaloneBg) 6f else 10f
+        val rubyFontSp = (effectiveFontSizeSp * requestedLineRubyRatio)
+            .coerceIn(rubyFloorSp, effectiveFontSizeSp.coerceAtLeast(rubyFloorSp))
             .sp
-        val rubySpacing = LyricVisualStyle.computeScaledRubySpacingDp(
-            rubySpacingDp = styleConfig.rubySpacingDp,
-            effectiveFontSizeSp = effectiveFontSizeSp,
-        ).dp
+        val rubySpacing = if (standaloneHarmony != null) {
+            LyricVisualStyle.computeScaledRubySpacingDp(
+                rubySpacingDp = if (styleConfig.harmonyFollowMainStyle) {
+                    styleConfig.rubySpacingDp
+                } else {
+                    styleConfig.harmonyRubySpacingDp
+                },
+                effectiveFontSizeSp = effectiveFontSizeSp,
+            ).dp
+        } else {
+            LyricVisualStyle.computeScaledRubySpacingDp(
+                rubySpacingDp = styleConfig.rubySpacingDp,
+                effectiveFontSizeSp = effectiveFontSizeSp,
+            ).dp
+        }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -768,10 +822,7 @@ fun RubyLyricLineContent(
         } else {
             if (isActive) 0.92f else 0.72f
         }
-        val mainTransSp = styleConfig.translationFontSizeSp.coerceIn(
-            com.example.model.LyricVisualStyle.MIN_MINI_FONT_SIZE_SP,
-            com.example.model.LyricVisualStyle.MAX_FONT_SIZE_SP,
-        )
+        val mainTransSp = standaloneHarmony?.translationFontSizeSp ?: mainTransSpBase
 
         // When harmony vocals exist, keep the lead translation grouped directly beneath the lead vocal.
         if (hasSeparateBgSection && styleConfig.showTranslation && displayTranslation != null) {
@@ -809,12 +860,52 @@ fun RubyLyricLineContent(
                 minCustomFontSizeSp = LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP,
                 minTranslationFontSizeSp = LyricVisualStyle.MIN_HARMONY_TRANSLATION_FONT_SIZE_SP,
             )
-            val bgFontSizeValue = resolvedHarmony.fontSizeSp
+            val rawBgFontSp = resolvedHarmony.fontSizeSp
+            val bgRubyRatioForFit = if (styleConfig.harmonyFollowMainStyle) {
+                styleConfig.rubySizeRatio
+            } else {
+                styleConfig.harmonyRubySizeRatio
+            }
+            val bgFontSizeValue = remember(
+                line.backgroundSegments,
+                rawBgFontSp,
+                availableWidthDp,
+                maxLineHeightDp,
+                styleConfig.showRuby,
+                bgRubyRatioForFit,
+                styleConfig.harmonyFollowMainStyle,
+            ) {
+                if (availableWidthDp > 0f && !styleConfig.harmonyFollowMainStyle) {
+                    val syntheticBgLine = line.copy(
+                        segments = line.backgroundSegments,
+                        backgroundSegments = emptyList(),
+                    )
+                    computeAdaptiveLyricFontSizeSp(
+                        line = syntheticBgLine,
+                        requestedSp = rawBgFontSp,
+                        minSp = LyricVisualStyle.MIN_HARMONY_FONT_SIZE_SP,
+                        availableWidthDp = availableWidthDp,
+                        availableHeightDp = maxLineHeightDp?.let { (it * 0.45f).coerceAtLeast(36f) },
+                        showRuby = styleConfig.showRuby,
+                        rubySizeRatio = bgRubyRatioForFit,
+                        hasExtraSecondaryLine = false,
+                        maxPreferredRows = if (maxLineHeightDp != null) 2 else 4,
+                    )
+                } else {
+                    rawBgFontSp
+                }
+            }
             val bgFontSp = bgFontSizeValue.sp
-            val bgRubyFontSp = resolvedHarmony.rubyFontSizeSp.sp
+            val bgRubyFontSp = if (bgFontSizeValue != rawBgFontSp) {
+                (bgFontSizeValue * bgRubyRatioForFit.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO))
+                    .coerceIn(6f, bgFontSizeValue.coerceAtLeast(6f))
+                    .sp
+            } else {
+                resolvedHarmony.rubyFontSizeSp.sp
+            }
             val bgRubySpacing = resolvedHarmony.rubySpacingDp.dp
             val bgFontWeight = FontWeight(
-                if (isActive) {
+                if (isActive || isPast) {
                     resolvedHarmony.fontWeight
                 } else {
                     (resolvedHarmony.fontWeight - 100).coerceIn(100, 900)
@@ -836,32 +927,67 @@ fun RubyLyricLineContent(
             val bgHasWordTiming = remember(line.backgroundSegments, line.startMs, line.endMs) {
                 line.backgroundSegments.size > 1 && line.backgroundSegments.any { it.startMs != line.startMs || it.endMs != line.endMs }
             }
+            val isDelayedHarmony = bgHasDistinctTiming && bgStartMs > line.startMs
+            // Preserve the last active playback position & wake progress while AnimatedVisibility
+            // collapses on exit so the harmony never snaps back to dim gray before fading out.
+            var lastActivePosMs by remember(line.index, line.startMs) { mutableLongStateOf(positionMs) }
+            if (isActive) {
+                lastActivePosMs = positionMs
+            }
+            val effectiveBgPosMs = if (isActive) positionMs else lastActivePosMs
             val isHarmonyStarted = !bgHasDistinctTiming || isPast || (isActive && positionMs >= bgStartMs)
-            val useBgWordSweep = isActive && isHarmonyStarted && styleConfig.karaokeSweepEnabled && (bgHasWordTiming || useWordSweep)
+            val rawWakeProgress = computeHarmonyWakeProgress(
+                positionMs = effectiveBgPosMs,
+                lineStartMs = line.startMs,
+                bgStartMs = bgStartMs,
+                hasDistinctTiming = bgHasDistinctTiming,
+                isActive = isActive,
+                isPast = isPast,
+            )
+            var lastActiveWake by remember(line.index, line.startMs) { mutableFloatStateOf(rawWakeProgress) }
+            if (isActive) {
+                lastActiveWake = rawWakeProgress
+            }
+            val displayWakeProgress = if (isActive) rawWakeProgress else lastActiveWake
             val harmonyEnterEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
             val harmonyExitEasing = remember { CubicBezierEasing(0.4f, 0f, 0.2f, 1f) }
-            // Keep harmony row opacity constant so a slow alpha fade-in never overlaps and dims
-            // the first character while it sweeps; unplayed vs active color handles the visual wake.
-            val bgVocalAlpha = 0.82f
-            val bgTransAlpha by animateFloatAsState(
-                targetValue = if (isDarkForTrans) {
-                    if (isHarmonyStarted) 0.72f else 0.42f
-                } else {
-                    if (isHarmonyStarted) 0.76f else 0.48f
-                },
-                animationSpec = tween(durationMillis = 380, easing = harmonyEnterEasing),
-                label = "harmony_trans_alpha",
+            val isBgSweepActive = isActive && isHarmonyStarted && styleConfig.karaokeSweepEnabled && (bgHasWordTiming || useWordSweep)
+            val isBgExitingSweep = !isActive && isPast && styleConfig.karaokeSweepEnabled && (bgHasWordTiming || (line.hasWordTiming || forceWordSweep))
+            val useBgWordSweep = isBgSweepActive || isBgExitingSweep
+            val targetBgSungMix = if (isHarmonyStarted) 1f else 0f
+            val animatedBgSungMix by animateFloatAsState(
+                targetValue = targetBgSungMix,
+                animationSpec = tween(durationMillis = 360, easing = harmonyEnterEasing),
+                label = "harmony_sung_mix",
             )
+            // Keep row opacity steady at 0.86f once singing starts (already reached before bgStartMs
+            // for delayed harmonies) so the first character never blends with a loading fade.
+            val bgVocalAlpha = 0.62f + 0.24f * displayWakeProgress
+            val bgTransAlpha = if (isDarkForTrans) {
+                0.42f + 0.30f * displayWakeProgress
+            } else {
+                0.48f + 0.28f * displayWakeProgress
+            }
+            val harmonyEnterTransition = if (isDelayedHarmony) {
+                fadeIn(animationSpec = tween(durationMillis = 320, easing = harmonyEnterEasing)) +
+                    expandVertically(
+                        animationSpec = tween(durationMillis = 380, easing = harmonyEnterEasing),
+                        expandFrom = Alignment.Top,
+                    )
+            } else {
+                // Immediate harmony lets DynamicLyricsView's line alpha fade handle the gentle entrance
+                // so a second row-level fadeIn never dims the first sweeping character.
+                expandVertically(
+                    animationSpec = tween(durationMillis = 320, easing = harmonyEnterEasing),
+                    expandFrom = Alignment.Top,
+                )
+            }
             AnimatedVisibility(
                 visible = isActive,
-                enter = fadeIn(animationSpec = tween(durationMillis = 420, easing = harmonyEnterEasing)) +
-                    expandVertically(
-                        animationSpec = tween(durationMillis = 460, easing = harmonyEnterEasing),
-                        expandFrom = Alignment.Top,
-                    ),
-                exit = fadeOut(animationSpec = tween(durationMillis = 340, easing = harmonyExitEasing)) +
+                enter = harmonyEnterTransition,
+                exit = fadeOut(animationSpec = tween(durationMillis = 320, easing = harmonyExitEasing)) +
                     shrinkVertically(
-                        animationSpec = tween(durationMillis = 400, easing = harmonyExitEasing),
+                        animationSpec = tween(durationMillis = 360, easing = harmonyExitEasing),
                         shrinkTowards = Alignment.Top,
                     ),
             ) {
@@ -878,10 +1004,11 @@ fun RubyLyricLineContent(
                             .fillMaxWidth()
                             .graphicsLayer { alpha = bgVocalAlpha },
                     ) {
+                        val effectiveBgAtomActive = (isActive && isHarmonyStarted) || (!isActive && isPast && lastActiveWake > 0.5f)
                         line.backgroundSegments.forEach { bgSeg ->
                             val segProgress = if (useBgWordSweep) {
                                 val segDur = bgSeg.durationMs.toFloat()
-                                ((positionMs - bgSeg.startMs).toFloat() / segDur).coerceIn(0f, 1f)
+                                ((effectiveBgPosMs - bgSeg.startMs).toFloat() / segDur).coerceIn(0f, 1f)
                             } else if (isPast || (isActive && isHarmonyStarted)) {
                                 1f
                             } else {
@@ -904,7 +1031,7 @@ fun RubyLyricLineContent(
                                         rubySpacing = bgRubySpacing,
                                         progress = segProgress,
                                         unitDurationMs = bgSeg.durationMs,
-                                        isActiveLine = isActive && isHarmonyStarted,
+                                        isActiveLine = effectiveBgAtomActive,
                                         isPastLine = isPast,
                                         showRubySlot = bgHasRuby,
                                         showRubyText = true,
@@ -918,6 +1045,9 @@ fun RubyLyricLineContent(
                                         maxLiftPx = maxLiftPx * 0.65f,
                                         palette = palette,
                                         enhancedSweepContrast = styleConfig.enhancedSweepContrast,
+                                        unplayedWakeProgress = displayWakeProgress,
+                                        sungColorMix = animatedBgSungMix,
+                                        keepRubyWeightSteady = isActive || isPast,
                                     )
                                 } else {
                                     val bgUnits = remember(bgSeg.text) { splitIntoFloatUnits(bgSeg.text) }
@@ -943,7 +1073,7 @@ fun RubyLyricLineContent(
                                                 rubySpacing = bgRubySpacing,
                                                 progress = uProgress,
                                                 unitDurationMs = uDurationMs,
-                                                isActiveLine = isActive && isHarmonyStarted,
+                                                isActiveLine = effectiveBgAtomActive,
                                                 isPastLine = isPast,
                                                 showRubySlot = bgHasRuby,
                                                 showRubyText = false,
@@ -957,6 +1087,9 @@ fun RubyLyricLineContent(
                                                 maxLiftPx = maxLiftPx * 0.65f,
                                                 palette = palette,
                                                 enhancedSweepContrast = styleConfig.enhancedSweepContrast,
+                                                unplayedWakeProgress = displayWakeProgress,
+                                                sungColorMix = animatedBgSungMix,
+                                                keepRubyWeightSteady = isActive || isPast,
                                             )
                                         }
                                     }
@@ -1011,6 +1144,33 @@ fun RubyLyricLineContent(
         }
     }
     }
+}
+
+internal const val HARMONY_WAKE_WINDOW_MS = 450L
+
+/**
+ * Computes a smooth eased wake progress (0f = calm/dim waiting, 1f = fully awake/bright)
+ * over the window leading into [bgStartMs], so harmony vocals brighten smoothly before
+ * the singer enters with zero snap at [bgStartMs] and zero fade-in tinting the first word.
+ */
+internal fun computeHarmonyWakeProgress(
+    positionMs: Long,
+    lineStartMs: Long,
+    bgStartMs: Long,
+    hasDistinctTiming: Boolean,
+    isActive: Boolean,
+    isPast: Boolean,
+    wakeWindowMs: Long = HARMONY_WAKE_WINDOW_MS,
+): Float {
+    if (isPast) return 1f
+    if (!isActive) return 0f
+    if (!hasDistinctTiming || bgStartMs <= lineStartMs) return 1f
+    if (positionMs >= bgStartMs) return 1f
+    val effectiveWindow = minOf(wakeWindowMs.coerceAtLeast(1L), (bgStartMs - lineStartMs).coerceAtLeast(1L))
+    val wakeStartMs = bgStartMs - effectiveWindow
+    if (positionMs <= wakeStartMs) return 0f
+    val linear = ((positionMs - wakeStartMs).toFloat() / effectiveWindow.toFloat()).coerceIn(0f, 1f)
+    return linear * linear * (3f - 2f * linear)
 }
 
 internal fun calculateUnitLiftPx(
@@ -1175,6 +1335,9 @@ private fun RubyAtom(
     maxLiftPx: Float,
     palette: LyricThemePalette,
     enhancedSweepContrast: Boolean = false,
+    unplayedWakeProgress: Float = if (isActiveLine) 1f else 0f,
+    sungColorMix: Float = 1f,
+    keepRubyWeightSteady: Boolean = false,
 ) {
     val density = LocalDensity.current
     val isDark = LocalIsDarkTheme.current
@@ -1247,19 +1410,25 @@ private fun RubyAtom(
     }
 
     // Use identical FontWeight across unsung and sung layers so both align pixel-for-pixel.
-    val rubyWeight = if (isActiveLine) FontWeight.SemiBold else FontWeight.Normal
+    val rubyWeight = if (isActiveLine || keepRubyWeightSteady) FontWeight.SemiBold else FontWeight.Normal
+    val clampedWake = unplayedWakeProgress.coerceIn(0f, 1f)
+    val clampedSungMix = sungColorMix.coerceIn(0f, 1f)
+    val awakeBaseColor = lerp(staticInactiveColor, undimmedActiveText, clampedWake)
+    val awakeRubyColor = lerp(staticInactiveRubyColor, undimmedRuby, clampedWake)
 
     @Composable
     fun AtomColumn(isSungLayer: Boolean) {
         val baseColor = when {
+            isSungLayer && !karaokeSweep -> lerp(awakeBaseColor, sweepAccent, clampedSungMix)
             isSungLayer -> sweepAccent
-            isActiveLine -> undimmedActiveText
-            else -> staticInactiveColor
+            isActiveLine -> awakeBaseColor
+            else -> awakeBaseColor
         }
         val rubyColor = when {
+            isSungLayer && !karaokeSweep -> lerp(awakeRubyColor, sweepAccent, clampedSungMix)
             isSungLayer -> sweepAccent
-            isActiveLine -> undimmedRuby
-            else -> staticInactiveRubyColor
+            isActiveLine -> awakeRubyColor
+            else -> awakeRubyColor
         }
         val activeBaseShadow = if (isSungLayer) baseShadow else null
         val activeRubyShadow = if (isSungLayer) rubyShadow else null
