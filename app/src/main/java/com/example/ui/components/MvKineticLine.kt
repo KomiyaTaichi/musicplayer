@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -915,10 +916,29 @@ fun MvKineticLyricLine(
                 val bgHasRuby = remember(line.backgroundSegments, showRuby) {
                     showRuby && line.backgroundSegments.any { it.hasRuby }
                 }
+                val bgStartMs = remember(line.backgroundSegments) {
+                    line.backgroundSegments.minOfOrNull { it.startMs } ?: line.startMs
+                }
                 val bgHasWordTiming = remember(line.backgroundSegments, line.startMs, line.endMs) {
                     line.backgroundSegments.size > 1 && line.backgroundSegments.any { it.startMs != line.startMs || it.endMs != line.endMs }
                 }
+                val bgHasDistinctTiming = remember(line.backgroundSegments, line.startMs, line.endMs) {
+                    line.backgroundSegments.isNotEmpty() &&
+                        (bgHasWordTiming || bgStartMs > line.startMs) &&
+                        line.backgroundSegments.any { it.startMs != line.startMs || it.endMs != line.endMs }
+                }
+                val isHarmonyStarted = !bgHasDistinctTiming || isFadingBetweenLines || positionMs >= bgStartMs
                 val bgUseWordTiming = (bgHasWordTiming || effectiveHasWordTiming) && !isFadingBetweenLines
+                val harmonyWakeEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
+                val bgRowAlpha by animateFloatAsState(
+                    targetValue = when {
+                        isFadingBetweenLines -> 0.40f
+                        isHarmonyStarted -> 0.80f
+                        else -> 0.50f
+                    },
+                    animationSpec = tween(durationMillis = 380, easing = harmonyWakeEasing),
+                    label = "mv_harmony_alpha",
+                )
                 Spacer(modifier = Modifier.height((8.dp * animatedScale).coerceAtLeast(4.dp)))
                 SpacePreferredWrapLayout(
                     horizontalAlignment = horizontalAlignment,
@@ -926,7 +946,7 @@ fun MvKineticLyricLine(
                     alignTop = bgHasRuby && rubyPosition == RubyPosition.UNDER,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer { alpha = if (isFadingBetweenLines) 0.40f else 0.78f },
+                        .graphicsLayer { alpha = bgRowAlpha },
                 ) {
                     var bgOrdinal = 0
                     val firstBgSeg = line.backgroundSegments.first()
@@ -1102,6 +1122,19 @@ fun MvKineticLyricLine(
             }
 
             if (hasSeparateBgSection && showTranslation && bgTranslation != null) {
+                val bgStartMsForTrans = remember(line.backgroundSegments) {
+                    line.backgroundSegments.minOfOrNull { it.startMs } ?: line.startMs
+                }
+                val bgTransStarted = isFadingBetweenLines || positionMs >= bgStartMsForTrans
+                val bgTransAlpha by animateFloatAsState(
+                    targetValue = when {
+                        isFadingBetweenLines -> 0.34f
+                        bgTransStarted -> 0.66f
+                        else -> 0.42f
+                    },
+                    animationSpec = tween(durationMillis = 380, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+                    label = "mv_harmony_trans_alpha",
+                )
                 Spacer(modifier = Modifier.height((4.dp * animatedScale).coerceAtLeast(2.dp)))
                 val bgTransSp = (transSp * 0.80f).coerceIn(10f, 160f)
                 Text(
@@ -1110,7 +1143,7 @@ fun MvKineticLyricLine(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
-                        color = transInk.copy(alpha = if (isFadingBetweenLines) 0.34f else 0.62f),
+                        color = transInk.copy(alpha = bgTransAlpha),
                         fontSize = bgTransSp.sp,
                         lineHeight = (bgTransSp * 1.32f).sp,
                         fontWeight = FontWeight.Normal,

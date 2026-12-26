@@ -1,7 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -788,8 +789,10 @@ fun RubyLyricLineContent(
             )
         }
 
-        // Background echo vocal line (Apple Music ttm:role="x-bg") with word-by-word sweep,
-        // shown smoothly only while this line is actively playing.
+        // Background echo vocal line (Apple Music ttm:role="x-bg"):
+        // Appears smoothly together with the active lead line, stays calm/unplayed
+        // until playback reaches its start time, sweeps word-by-word, then collapses smoothly
+        // after the harmony finishes.
         if (hasSeparateBgSection) {
             val bgFontSizeValue = (effectiveFontSizeSp * 0.62f).coerceIn(12f, 32f)
             val bgFontSp = bgFontSizeValue.sp
@@ -811,14 +814,36 @@ fun RubyLyricLineContent(
             val bgHasWordTiming = remember(line.backgroundSegments, line.startMs, line.endMs) {
                 line.backgroundSegments.size > 1 && line.backgroundSegments.any { it.startMs != line.startMs || it.endMs != line.endMs }
             }
-            val useBgWordSweep = isActive && styleConfig.karaokeSweepEnabled && (bgHasWordTiming || useWordSweep)
-            val showHarmony = isActive && (!bgHasDistinctTiming || positionMs >= bgStartMs)
+            val isHarmonyStarted = !bgHasDistinctTiming || isPast || (isActive && positionMs >= bgStartMs)
+            val useBgWordSweep = isActive && isHarmonyStarted && styleConfig.karaokeSweepEnabled && (bgHasWordTiming || useWordSweep)
+            val harmonyEnterEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
+            val harmonyExitEasing = remember { CubicBezierEasing(0.4f, 0f, 0.2f, 1f) }
+            val bgVocalAlpha by animateFloatAsState(
+                targetValue = if (isHarmonyStarted) 0.82f else 0.48f,
+                animationSpec = tween(durationMillis = 380, easing = harmonyEnterEasing),
+                label = "harmony_vocal_alpha",
+            )
+            val bgTransAlpha by animateFloatAsState(
+                targetValue = if (isDarkForTrans) {
+                    if (isHarmonyStarted) 0.72f else 0.42f
+                } else {
+                    if (isHarmonyStarted) 0.76f else 0.48f
+                },
+                animationSpec = tween(durationMillis = 380, easing = harmonyEnterEasing),
+                label = "harmony_trans_alpha",
+            )
             AnimatedVisibility(
-                visible = showHarmony,
-                enter = fadeIn(animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)) +
-                    expandVertically(animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)),
-                exit = fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
-                    shrinkVertically(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)),
+                visible = isActive,
+                enter = fadeIn(animationSpec = tween(durationMillis = 420, easing = harmonyEnterEasing)) +
+                    expandVertically(
+                        animationSpec = tween(durationMillis = 460, easing = harmonyEnterEasing),
+                        expandFrom = Alignment.Top,
+                    ),
+                exit = fadeOut(animationSpec = tween(durationMillis = 340, easing = harmonyExitEasing)) +
+                    shrinkVertically(
+                        animationSpec = tween(durationMillis = 400, easing = harmonyExitEasing),
+                        shrinkTowards = Alignment.Top,
+                    ),
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -831,13 +856,13 @@ fun RubyLyricLineContent(
                         alignTop = bgHasRuby && effectiveRubyPosition == RubyPosition.UNDER,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .graphicsLayer { alpha = 0.78f },
+                            .graphicsLayer { alpha = bgVocalAlpha },
                     ) {
                         line.backgroundSegments.forEach { bgSeg ->
                             val segProgress = if (useBgWordSweep) {
                                 val segDur = bgSeg.durationMs.toFloat()
                                 ((positionMs - bgSeg.startMs).toFloat() / segDur).coerceIn(0f, 1f)
-                            } else if (isActive || isPast) {
+                            } else if (isPast || (isActive && isHarmonyStarted)) {
                                 1f
                             } else {
                                 0f
@@ -859,7 +884,7 @@ fun RubyLyricLineContent(
                                         rubySpacing = bgRubySpacing,
                                         progress = segProgress,
                                         unitDurationMs = bgSeg.durationMs,
-                                        isActiveLine = isActive,
+                                        isActiveLine = isActive && isHarmonyStarted,
                                         isPastLine = isPast,
                                         showRubySlot = bgHasRuby,
                                         showRubyText = true,
@@ -898,7 +923,7 @@ fun RubyLyricLineContent(
                                                 rubySpacing = bgRubySpacing,
                                                 progress = uProgress,
                                                 unitDurationMs = uDurationMs,
-                                                isActiveLine = isActive,
+                                                isActiveLine = isActive && isHarmonyStarted,
                                                 isPastLine = isPast,
                                                 showRubySlot = bgHasRuby,
                                                 showRubyText = false,
@@ -923,7 +948,6 @@ fun RubyLyricLineContent(
                     // Harmony translation grouped directly under the harmony vocal line
                     if (styleConfig.showTranslation && displayBgTranslation != null) {
                         val bgTransSp = (mainTransSp * 0.80f).coerceIn(10f, 22f)
-                        val bgTransAlpha = if (isDarkForTrans) 0.68f else 0.72f
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = displayBgTranslation,
