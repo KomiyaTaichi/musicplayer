@@ -178,7 +178,6 @@ object LyricStylePresets {
     }
 
     private val LightInactiveLyricColor = Color(0xFF5A6278)
-    private val LightUnplayedActiveColor = Color(0xFF757E94)
 
     /**
      * Keeps dark-mode translation colors untouched while ensuring crisp, high-contrast
@@ -197,17 +196,17 @@ object LyricStylePresets {
 
     /**
      * Resolves the unplayed portion color on the active line.
-     * Uses soft translucent white in dark mode (~4.7:1 vs #1B2030) and neutral cool gray in light mode
-     * (~3.4:1 vs #E6EAF2) so the vivid karaoke sweep pops clearly across every character.
+     * In dark mode this stays crisp white; in light mode it matches non-current lines.
      */
     fun resolveUnplayedBaseTextColor(isDark: Boolean): Color {
-        return if (isDark) Color.White.copy(alpha = 0.48f) else LightUnplayedActiveColor
+        return if (isDark) Color.White else LightInactiveLyricColor
     }
 
     /**
      * Resolves the unplayed ruby annotation color on the active line.
+     * In dark mode this stays unchanged; in light mode it matches non-current ruby lines.
      */
     fun resolveUnplayedRubyColor(isDark: Boolean): Color {
-        return if (isDark) Color.White.copy(alpha = 0.42f) else LightUnplayedActiveColor.copy(alpha = 0.65f)
+        return if (isDark) Color.White.copy(alpha = 0.92f) else LightInactiveLyricColor.copy(alpha = 0.48f)
     }
 }

@@ -1581,7 +1581,7 @@ object TtmlParser {
 
         // Apply high-confidence credit rules to both word-timed and line-timed lyrics so
         // Karaoke Classic can display intro and mid-song info cards for line-timed LRC/TTML files too.
-        val hasWordTimedDoc = lines.any { it.isWordTimed }
+        val hasWordTimedDoc = lines.any { it.hasWordTiming }
 
         // Pass 1: Leading intro credit block
         // Allow up to 2 short leading untagged title/tie-in header lines if an explicit credit run
@@ -1644,7 +1644,7 @@ object TtmlParser {
             val isHighConfidenceCredit = line.segments.all { !it.hasRuby } &&
                 isExplicitCreditText &&
                 trimmedText.length <= 80 &&
-                (!line.isWordTimed || line.durationMs <= 15_000L)
+                (!line.hasWordTiming || line.durationMs <= 15_000L)
             val isCandidate = when {
                 isOther && (line.durationMs <= 6_000L || textLooksCredit || isFirstTitleBanner) -> true
                 isHighConfidenceCredit -> true
@@ -1669,7 +1669,7 @@ object TtmlParser {
                 !isOtherAgentRef(firstRealLine.agentId, otherAgentIds)
             val hasStrongCreditText = prefix.count { looksLikeCreditText(it.plainText) } >= maxOf(1, prefix.size / 3)
             val explicitLabelCount = prefix.count { CREDIT_LABEL_REGEX.containsMatchIn(it.plainText.trim()) }
-            val lastIsLineTimedExplicit = !prefix.last().isWordTimed &&
+            val lastIsLineTimedExplicit = !prefix.last().hasWordTiming &&
                 CREDIT_LABEL_REGEX.containsMatchIn(prefix.last().plainText.trim())
             val firstTrimmed = prefix[0].plainText.trim()
             val firstIsDashedBanner = isDashedTitleBanner(firstTrimmed)
@@ -1733,16 +1733,16 @@ object TtmlParser {
 
         // Pass 3: Mid-song/outro credit runs without ttm:agent="other"
         // (covers line-timed credits in standard/enhanced/word LRC and un-tagged TTML credit blocks)
-        if (hasWordTimedDoc || lines.any { !it.isWordTimed }) {
+        if (hasWordTimedDoc || lines.any { !it.hasWordTiming }) {
             fun isStrictCreditBodyLine(line: LyricLine): Boolean {
                 if (line.segments.any { it.hasRuby }) return false
                 val trimmed = line.plainText.trim()
                 if (trimmed.isEmpty() || trimmed.length > 80) return false
                 val matchesExplicit = CREDIT_LABEL_REGEX.containsMatchIn(trimmed) ||
-                    CREDIT_TIEIN_REGEX.containsMatchIn(trimmed) ||
                     CREDIT_SECTION_BANNER_REGEX.matches(trimmed) ||
-                    CREDIT_PLATFORM_REGEX.containsMatchIn(trimmed)
-                return matchesExplicit && (!line.isWordTimed || line.durationMs <= 15_000L)
+                    CREDIT_PLATFORM_REGEX.containsMatchIn(trimmed) ||
+                    (!line.hasWordTiming && CREDIT_TIEIN_REGEX.containsMatchIn(trimmed))
+                return matchesExplicit && (!line.hasWordTiming || line.durationMs <= 15_000L)
             }
 
             fun isGenericCreditKeyValueLine(line: LyricLine): Boolean {
@@ -1750,8 +1750,8 @@ object TtmlParser {
                 if (!line.translation.isNullOrBlank()) return false
                 val trimmed = line.plainText.trim()
                 if (trimmed.isEmpty() || trimmed.length > 80) return false
-                if (line.isWordTimed && (line.durationMs > 800L || line.segments.size > 1)) return false
-                if (!line.isWordTimed && line.durationMs > 4_000L) return false
+                if (line.hasWordTiming && (line.durationMs > 800L || line.segments.size > 1)) return false
+                if (!line.hasWordTiming && line.durationMs > 4_000L) return false
                 val colonIdx = trimmed.indexOfAny(charArrayOf('：', ':'))
                 if (colonIdx !in 2..14) return false
                 val prefix = trimmed.substring(0, colonIdx).trim()
@@ -1830,7 +1830,7 @@ object TtmlParser {
                 }
 
                 val leavesSingableLine = lines.indices.any { idx ->
-                    !creditFlags[idx] && idx !in runStart..runEnd
+                    !creditFlags[idx] && idx !in runStart..runEnd && (!hasWordTimedDoc || lines[idx].hasWordTiming)
                 }
                 if (leavesSingableLine) {
                     for (idx in runStart..runEnd) {
