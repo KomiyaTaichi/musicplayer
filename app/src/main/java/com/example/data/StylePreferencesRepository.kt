@@ -118,6 +118,9 @@ class StylePreferencesRepository(private val context: Context) {
         val MV_CONTROLS_ALWAYS_VISIBLE = booleanPreferencesKey("mv_controls_always_visible")
         val MV_TRACK_INFO_ALWAYS_VISIBLE = booleanPreferencesKey("mv_track_info_always_visible")
         val MV_CONTROLS_TIMEOUT_SEC = intPreferencesKey("mv_controls_timeout_sec")
+        val MV_SHOW_GESTURE_HINT = booleanPreferencesKey("mv_show_gesture_hint")
+        val MV_GESTURE_HINT_OPACITY_PERCENT = intPreferencesKey("mv_gesture_hint_opacity_percent")
+        val MV_GESTURE_HINT_SCALE = floatPreferencesKey("mv_gesture_hint_scale")
         val MV_DYNAMIC_BG = booleanPreferencesKey("mv_dynamic_bg")
         val MV_FONT_SIZE_SP = floatPreferencesKey("mv_font_size_sp")
         val MV_TRANSLATION_FONT_SIZE_SP = floatPreferencesKey("mv_translation_font_size_sp")
@@ -665,6 +668,40 @@ class StylePreferencesRepository(private val context: Context) {
         }
     }
 
+    val mvShowGestureHintFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.MV_SHOW_GESTURE_HINT] ?: true
+    }
+
+    suspend fun saveMvShowGestureHint(enabled: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_SHOW_GESTURE_HINT] = enabled
+        }
+    }
+
+    val mvGestureHintOpacityPercentFlow: Flow<Int> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_GESTURE_HINT_OPACITY_PERCENT] ?: DEFAULT_MV_GESTURE_HINT_OPACITY_PERCENT)
+            .coerceIn(MIN_MV_GESTURE_HINT_OPACITY_PERCENT, MAX_MV_GESTURE_HINT_OPACITY_PERCENT)
+    }
+
+    suspend fun saveMvGestureHintOpacityPercent(percent: Int) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_GESTURE_HINT_OPACITY_PERCENT] = percent
+                .coerceIn(MIN_MV_GESTURE_HINT_OPACITY_PERCENT, MAX_MV_GESTURE_HINT_OPACITY_PERCENT)
+        }
+    }
+
+    val mvGestureHintScaleFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_GESTURE_HINT_SCALE] ?: DEFAULT_MV_GESTURE_HINT_SCALE)
+            .coerceIn(MIN_MV_GESTURE_HINT_SCALE, MAX_MV_GESTURE_HINT_SCALE)
+    }
+
+    suspend fun saveMvGestureHintScale(scale: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_GESTURE_HINT_SCALE] = scale
+                .coerceIn(MIN_MV_GESTURE_HINT_SCALE, MAX_MV_GESTURE_HINT_SCALE)
+        }
+    }
+
     val mvDynamicBackgroundFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
         prefs[Keys.MV_DYNAMIC_BG] ?: true
     }
@@ -1193,6 +1230,12 @@ class StylePreferencesRepository(private val context: Context) {
         const val MIN_MV_CONTROLS_TIMEOUT_SEC = 3
         const val MAX_MV_CONTROLS_TIMEOUT_SEC = 10
         const val DEFAULT_MV_CONTROLS_TIMEOUT_SEC = 4
+        const val MIN_MV_GESTURE_HINT_OPACITY_PERCENT = 10
+        const val MAX_MV_GESTURE_HINT_OPACITY_PERCENT = 100
+        const val DEFAULT_MV_GESTURE_HINT_OPACITY_PERCENT = 75
+        const val MIN_MV_GESTURE_HINT_SCALE = 0.7f
+        const val MAX_MV_GESTURE_HINT_SCALE = 1.4f
+        const val DEFAULT_MV_GESTURE_HINT_SCALE = 1.0f
         const val MIN_MV_FONT_SIZE_SP = 24f
         const val MAX_MV_FONT_SIZE_SP = 200f
         const val DEFAULT_MV_FONT_SIZE_SP = 42f

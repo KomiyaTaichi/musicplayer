@@ -180,6 +180,12 @@
     <string name="mv_setting_track_info_always_desc">Managed separately from controls; fades out when off</string>
     <string name="mv_setting_controls_timeout">Display duration</string>
     <string name="mv_setting_controls_timeout_value">%1$d s</string>
+    <string name="mv_setting_gesture_hint">Show gesture hints</string>
+    <string name="mv_setting_gesture_hint_desc">Show compact feedback pill at top on double-tap or swipe seek</string>
+    <string name="mv_setting_gesture_hint_opacity">Hint opacity</string>
+    <string name="mv_setting_gesture_hint_opacity_value">%1$d%%</string>
+    <string name="mv_setting_gesture_hint_scale">Hint size</string>
+    <string name="mv_setting_gesture_hint_scale_value">%.1fx</string>
     <string name="mv_setting_dynamic_bg">Dynamic background</string>
     <string name="mv_setting_dynamic_bg_desc">Enable sweeping stage beams, soft waves, and depth particles</string>
     <string name="mv_setting_cover_motion">Cover background drift</string>

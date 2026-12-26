@@ -255,6 +255,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = StylePreferencesRepository.DEFAULT_MV_CONTROLS_TIMEOUT_SEC,
     )
 
+    val mvShowGestureHint: StateFlow<Boolean> = styleRepository.mvShowGestureHintFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = true,
+    )
+
+    val mvGestureHintOpacityPercent: StateFlow<Int> = styleRepository.mvGestureHintOpacityPercentFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_GESTURE_HINT_OPACITY_PERCENT,
+    )
+
+    val mvGestureHintScale: StateFlow<Float> = styleRepository.mvGestureHintScaleFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_GESTURE_HINT_SCALE,
+    )
+
     val mvDynamicBackground: StateFlow<Boolean> = styleRepository.mvDynamicBackgroundFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -1476,6 +1494,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateMvControlsTimeoutSec(seconds: Int) {
         viewModelScope.launch {
             styleRepository.saveMvControlsTimeoutSec(seconds)
+        }
+    }
+
+    fun updateMvShowGestureHint(enabled: Boolean) {
+        viewModelScope.launch {
+            styleRepository.saveMvShowGestureHint(enabled)
+        }
+    }
+
+    fun updateMvGestureHintOpacityPercent(percent: Int) {
+        viewModelScope.launch {
+            styleRepository.saveMvGestureHintOpacityPercent(percent)
+        }
+    }
+
+    fun updateMvGestureHintScale(scale: Float) {
+        viewModelScope.launch {
+            styleRepository.saveMvGestureHintScale(scale)
         }
     }
 

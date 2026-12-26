@@ -180,6 +180,12 @@
     <string name="mv_setting_track_info_always_desc">與播放控制分開管理，關閉後無操作自動淡出</string>
     <string name="mv_setting_controls_timeout">顯示時間</string>
     <string name="mv_setting_controls_timeout_value">%1$d 秒</string>
+    <string name="mv_setting_gesture_hint">顯示手勢提示</string>
+    <string name="mv_setting_gesture_hint_desc">雙擊或左右滑動時在畫面上方顯示精簡提示</string>
+    <string name="mv_setting_gesture_hint_opacity">提示透明度</string>
+    <string name="mv_setting_gesture_hint_opacity_value">%1$d%%</string>
+    <string name="mv_setting_gesture_hint_scale">提示大小</string>
+    <string name="mv_setting_gesture_hint_scale_value">%.1fx</string>
     <string name="mv_setting_dynamic_bg">動態背景</string>
     <string name="mv_setting_dynamic_bg_desc">開啟流光舞台光束、柔波與景深微粒動畫</string>
     <string name="mv_setting_cover_motion">封面背景緩動</string>

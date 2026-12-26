@@ -304,6 +304,9 @@ fun MvSubtitleScreen(
     controlsAlwaysVisible: Boolean,
     trackInfoAlwaysVisible: Boolean = true,
     controlsTimeoutSec: Int,
+    showGestureHint: Boolean = true,
+    gestureHintOpacityPercent: Int = StylePreferencesRepository.DEFAULT_MV_GESTURE_HINT_OPACITY_PERCENT,
+    gestureHintScale: Float = StylePreferencesRepository.DEFAULT_MV_GESTURE_HINT_SCALE,
     isQueueOpen: Boolean = false,
     onToggleShowRuby: (Boolean) -> Unit,
     onToggleShowTranslation: (Boolean) -> Unit,
@@ -352,6 +355,9 @@ fun MvSubtitleScreen(
     onToggleControlsAlwaysVisible: (Boolean) -> Unit,
     onToggleTrackInfoAlwaysVisible: (Boolean) -> Unit = {},
     onUpdateControlsTimeoutSec: (Int) -> Unit,
+    onToggleShowGestureHint: (Boolean) -> Unit = {},
+    onUpdateGestureHintOpacityPercent: (Int) -> Unit = {},
+    onUpdateGestureHintScale: (Float) -> Unit = {},
     onSeek: (Long) -> Unit,
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
@@ -1199,6 +1205,10 @@ fun MvSubtitleScreen(
             durationMs = durationMs,
             accentColor = mvAccent,
             isDarkTheme = isDarkTheme,
+            showHint = showGestureHint,
+            hintOpacityPercent = gestureHintOpacityPercent,
+            hintScale = gestureHintScale,
+            isLandscape = isLandscapeStage,
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.displayCutout),
@@ -1269,6 +1279,9 @@ fun MvSubtitleScreen(
                 controlsAlwaysVisible = controlsAlwaysVisible,
                 trackInfoAlwaysVisible = trackInfoAlwaysVisible,
                 controlsTimeoutSec = controlsTimeoutSec,
+                showGestureHint = showGestureHint,
+                gestureHintOpacityPercent = gestureHintOpacityPercent,
+                gestureHintScale = gestureHintScale,
                 maxHeight = maxSettingsHeight,
                 accentColor = mvAccent,
                 isDarkTheme = isDarkTheme,
@@ -1458,6 +1471,18 @@ fun MvSubtitleScreen(
                 },
                 onUpdateControlsTimeoutSec = {
                     onUpdateControlsTimeoutSec(it)
+                    interactionToken++
+                },
+                onToggleShowGestureHint = {
+                    onToggleShowGestureHint(it)
+                    interactionToken++
+                },
+                onUpdateGestureHintOpacityPercent = {
+                    onUpdateGestureHintOpacityPercent(it)
+                    interactionToken++
+                },
+                onUpdateGestureHintScale = {
+                    onUpdateGestureHintScale(it)
                     interactionToken++
                 },
             )
@@ -2504,6 +2529,9 @@ private fun MvSettingsCard(
     controlsAlwaysVisible: Boolean,
     trackInfoAlwaysVisible: Boolean = true,
     controlsTimeoutSec: Int,
+    showGestureHint: Boolean = true,
+    gestureHintOpacityPercent: Int = StylePreferencesRepository.DEFAULT_MV_GESTURE_HINT_OPACITY_PERCENT,
+    gestureHintScale: Float = StylePreferencesRepository.DEFAULT_MV_GESTURE_HINT_SCALE,
     maxHeight: Dp,
     accentColor: Color,
     isDarkTheme: Boolean,
@@ -2554,6 +2582,9 @@ private fun MvSettingsCard(
     onToggleControlsAlwaysVisible: (Boolean) -> Unit,
     onToggleTrackInfoAlwaysVisible: (Boolean) -> Unit = {},
     onUpdateControlsTimeoutSec: (Int) -> Unit,
+    onToggleShowGestureHint: (Boolean) -> Unit = {},
+    onUpdateGestureHintOpacityPercent: (Int) -> Unit = {},
+    onUpdateGestureHintScale: (Float) -> Unit = {},
 ) {
     val isKaraokeOverriding = lyricEffectStyle == MvLyricEffectStyle.KARAOKE_CLASSIC
     val weightLabel = remember(mvFontWeight) { formatFontWeightLabel(mvFontWeight) }
@@ -4735,6 +4766,117 @@ private fun MvSettingsCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("mv_setting_controls_timeout_slider"),
+                    )
+                }
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+            MvSettingToggleRow(
+                title = stringResource(R.string.mv_setting_gesture_hint),
+                subtitle = stringResource(R.string.mv_setting_gesture_hint_desc),
+                checked = showGestureHint,
+                accentColor = accentColor,
+                isDarkTheme = isDarkTheme,
+                onCheckedChange = onToggleShowGestureHint,
+                testTag = "mv_setting_gesture_hint_switch",
+            )
+            AnimatedVisibility(
+                visible = showGestureHint,
+                enter = fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                    expandVertically(tween(260, easing = MvStageEase)),
+                exit = fadeOut(tween(200, easing = FastOutSlowInEasing)) +
+                    shrinkVertically(tween(220, easing = MvStageEase)),
+            ) {
+                val safeOpacity = gestureHintOpacityPercent.coerceIn(
+                    StylePreferencesRepository.MIN_MV_GESTURE_HINT_OPACITY_PERCENT,
+                    StylePreferencesRepository.MAX_MV_GESTURE_HINT_OPACITY_PERCENT,
+                )
+                val safeScale = gestureHintScale.coerceIn(
+                    StylePreferencesRepository.MIN_MV_GESTURE_HINT_SCALE,
+                    StylePreferencesRepository.MAX_MV_GESTURE_HINT_SCALE,
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 2.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.mv_setting_gesture_hint_opacity),
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = ink.copy(alpha = 0.88f),
+                        )
+                        Text(
+                            text = stringResource(R.string.mv_setting_gesture_hint_opacity_value, safeOpacity),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = JetBrainsMono,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = accentColor,
+                        )
+                    }
+                    Slider(
+                        value = safeOpacity.toFloat(),
+                        onValueChange = {
+                            val snapped = ((it / 5f).roundToInt() * 5).coerceIn(
+                                StylePreferencesRepository.MIN_MV_GESTURE_HINT_OPACITY_PERCENT,
+                                StylePreferencesRepository.MAX_MV_GESTURE_HINT_OPACITY_PERCENT,
+                            )
+                            onUpdateGestureHintOpacityPercent(snapped)
+                        },
+                        valueRange = StylePreferencesRepository.MIN_MV_GESTURE_HINT_OPACITY_PERCENT.toFloat()..
+                            StylePreferencesRepository.MAX_MV_GESTURE_HINT_OPACITY_PERCENT.toFloat(),
+                        colors = SliderDefaults.colors(
+                            thumbColor = if (isDarkTheme) Color.White else accentColor,
+                            activeTrackColor = accentColor,
+                            inactiveTrackColor = ink.copy(alpha = 0.20f),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mv_setting_gesture_hint_opacity_slider"),
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.mv_setting_gesture_hint_scale),
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = ink.copy(alpha = 0.88f),
+                        )
+                        Text(
+                            text = stringResource(R.string.mv_setting_gesture_hint_scale_value, safeScale),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = JetBrainsMono,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = accentColor,
+                        )
+                    }
+                    Slider(
+                        value = safeScale,
+                        onValueChange = {
+                            val snapped = ((it * 10f).roundToInt() / 10f).coerceIn(
+                                StylePreferencesRepository.MIN_MV_GESTURE_HINT_SCALE,
+                                StylePreferencesRepository.MAX_MV_GESTURE_HINT_SCALE,
+                            )
+                            onUpdateGestureHintScale(snapped)
+                        },
+                        valueRange = StylePreferencesRepository.MIN_MV_GESTURE_HINT_SCALE..
+                            StylePreferencesRepository.MAX_MV_GESTURE_HINT_SCALE,
+                        colors = SliderDefaults.colors(
+                            thumbColor = if (isDarkTheme) Color.White else accentColor,
+                            activeTrackColor = accentColor,
+                            inactiveTrackColor = ink.copy(alpha = 0.20f),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mv_setting_gesture_hint_scale_slider"),
                     )
                 }
             }

@@ -172,6 +172,9 @@ fun YunmuApp(
     val mvControlsAlwaysVisible by viewModel.mvControlsAlwaysVisible.collectAsStateWithLifecycle()
     val mvTrackInfoAlwaysVisible by viewModel.mvTrackInfoAlwaysVisible.collectAsStateWithLifecycle()
     val mvControlsTimeoutSec by viewModel.mvControlsTimeoutSec.collectAsStateWithLifecycle()
+    val mvShowGestureHint by viewModel.mvShowGestureHint.collectAsStateWithLifecycle()
+    val mvGestureHintOpacityPercent by viewModel.mvGestureHintOpacityPercent.collectAsStateWithLifecycle()
+    val mvGestureHintScale by viewModel.mvGestureHintScale.collectAsStateWithLifecycle()
     val karaokeFontSizeSp by viewModel.karaokeFontSizeSp.collectAsStateWithLifecycle()
     val karaokeTranslationFontSizeSp by viewModel.karaokeTranslationFontSizeSp.collectAsStateWithLifecycle()
     val karaokeRubyFontSizeSp by viewModel.karaokeRubyFontSizeSp.collectAsStateWithLifecycle()
@@ -1003,6 +1006,9 @@ fun YunmuApp(
                     controlsAlwaysVisible = mvControlsAlwaysVisible,
                     trackInfoAlwaysVisible = mvTrackInfoAlwaysVisible,
                     controlsTimeoutSec = mvControlsTimeoutSec,
+                    showGestureHint = mvShowGestureHint,
+                    gestureHintOpacityPercent = mvGestureHintOpacityPercent,
+                    gestureHintScale = mvGestureHintScale,
                     isQueueOpen = showQueueSheet,
                     onToggleShowRuby = viewModel::updateMvShowRuby,
                     onToggleShowTranslation = viewModel::updateMvShowTranslation,
@@ -1051,6 +1057,9 @@ fun YunmuApp(
                     onToggleControlsAlwaysVisible = viewModel::updateMvControlsAlwaysVisible,
                     onToggleTrackInfoAlwaysVisible = viewModel::updateMvTrackInfoAlwaysVisible,
                     onUpdateControlsTimeoutSec = viewModel::updateMvControlsTimeoutSec,
+                    onToggleShowGestureHint = viewModel::updateMvShowGestureHint,
+                    onUpdateGestureHintOpacityPercent = viewModel::updateMvGestureHintOpacityPercent,
+                    onUpdateGestureHintScale = viewModel::updateMvGestureHintScale,
                     onSeek = viewModel::seekTo,
                     onPlayPause = viewModel::togglePlayPause,
                     onPrevious = viewModel::skipPrevious,
