@@ -118,28 +118,38 @@ object LyricStylePresets {
                 glowColor = Color(0xFF51638A),
             )
         }
-        val startHsv = CoverPaletteExtractor.rgbToHsv(base.activeStart.red, base.activeStart.green, base.activeStart.blue)
-        val endHsv = CoverPaletteExtractor.rgbToHsv(base.activeEnd.red, base.activeEnd.green, base.activeEnd.blue)
+        val lightSeedStart = if (base.id == LyricPresetId.COVER_DYNAMIC && coverColors != null) {
+            coverColors.vividPrimary
+        } else {
+            base.activeStart
+        }
+        val lightSeedEnd = if (base.id == LyricPresetId.COVER_DYNAMIC && coverColors != null) {
+            coverColors.vividSecondary
+        } else {
+            base.activeEnd
+        }
+        val startHsv = CoverPaletteExtractor.rgbToHsv(lightSeedStart.red, lightSeedStart.green, lightSeedStart.blue)
+        val endHsv = CoverPaletteExtractor.rgbToHsv(lightSeedEnd.red, lightSeedEnd.green, lightSeedEnd.blue)
         val rubyHsv = CoverPaletteExtractor.rgbToHsv(base.rubyColor.red, base.rubyColor.green, base.rubyColor.blue)
         val lightStart = CoverPaletteExtractor.ensureReadableOnLightBackdrop(
             hue = startHsv[0],
-            saturation = startHsv[1].coerceIn(0.42f, 0.80f),
+            saturation = startHsv[1].coerceIn(0.48f, 0.84f),
             value = 0.56f,
             minContrast = 5.4,
         )
         val lightEnd = CoverPaletteExtractor.ensureReadableOnLightBackdrop(
             hue = endHsv[0],
-            saturation = endHsv[1].coerceIn(0.36f, 0.76f),
+            saturation = endHsv[1].coerceIn(0.42f, 0.80f),
             value = 0.58f,
             minContrast = 5.0,
         )
         val lightRuby = CoverPaletteExtractor.ensureReadableOnLightBackdrop(
             hue = rubyHsv[0],
-            saturation = rubyHsv[1].coerceIn(0.34f, 0.72f),
+            saturation = rubyHsv[1].coerceIn(0.36f, 0.74f),
             value = 0.58f,
             minContrast = 4.6,
         )
-        val lightGlow = CoverPaletteExtractor.ensureReadableOnLightColor(base.glowColor, minContrast = 3.4)
+        val lightGlow = CoverPaletteExtractor.ensureReadableOnLightColor(lightSeedStart, minContrast = 3.4)
         return base.copy(
             activeStart = lightStart,
             activeEnd = lightEnd,

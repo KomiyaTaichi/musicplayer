@@ -218,12 +218,20 @@ fun PlaybackControlsBar(
                         CircleShape,
                     )
                 }
-                val averageLuminance = if (useSolidPlayButton) {
-                    accentColor.luminance()
+                val effectiveButtonBg = if (useSolidPlayButton) {
+                    accentColor
                 } else {
-                    (accentColor.luminance() + secondaryAccent.luminance()) * 0.5f
+                    Color(
+                        red = (accentColor.red + secondaryAccent.red) * 0.5f,
+                        green = (accentColor.green + secondaryAccent.green) * 0.5f,
+                        blue = (accentColor.blue + secondaryAccent.blue) * 0.5f,
+                    )
                 }
-                val playIconTint = if (averageLuminance < 0.35f) Color.White else Color(0xFF07090F)
+                val playIconTint = com.example.ui.theme.CoverPaletteExtractor.ensureBestOnColor(
+                    preferred = Color.White,
+                    surface = effectiveButtonBg,
+                    minContrast = 4.8,
+                )
                 Box(
                     modifier = buttonModifier
                         .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),

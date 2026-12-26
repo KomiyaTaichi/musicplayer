@@ -959,6 +959,7 @@ fun YunmuApp(
                     pureBlackBg = pureBlackBg,
                     globalMonetEnabled = monetColorEnabled,
                     globalMonetSource = monetColorSource,
+                    coverColors = coverColors,
                     karaokeFontSizeSp = karaokeFontSizeSp,
                     karaokeTranslationFontSizeSp = karaokeTranslationFontSizeSp,
                     karaokeRubyFontSizeSp = karaokeRubyFontSizeSp,

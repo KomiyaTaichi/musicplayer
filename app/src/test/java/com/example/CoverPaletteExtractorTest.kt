@@ -117,4 +117,45 @@ class CoverPaletteExtractorTest {
         )
         assertTrue("Expected lifted primary contrast >= 4.6, got $fixedContrast", fixedContrast >= 4.6)
     }
+
+    @Test
+    fun ensureKaraokeFillColor_respectsBorderColorInBothLightAndDarkThemes() {
+        val darkBorder = androidx.compose.ui.graphics.Color(0xFF0A0F1B)
+        val whiteBorder = androidx.compose.ui.graphics.Color(0xFFFFFFFF)
+        val deepBlue = androidx.compose.ui.graphics.Color(0xFF1A2EB8)
+        val deepCrimson = androidx.compose.ui.graphics.Color(0xFFB81A38)
+
+        // Even in light mode, dark border must get a bright, saturated fill (>= 4.5 contrast vs border, not black, not white)
+        val blueOnDarkBorder = CoverPaletteExtractor.ensureKaraokeFillColor(
+            baseColor = deepBlue,
+            borderColor = darkBorder,
+            hasBorder = true,
+            isDarkTheme = false,
+        )
+        val blueContrast = CoverPaletteExtractor.contrastRatio(
+            CoverPaletteExtractor.relativeLuminance(blueOnDarkBorder.red, blueOnDarkBorder.green, blueOnDarkBorder.blue),
+            CoverPaletteExtractor.relativeLuminance(darkBorder.red, darkBorder.green, darkBorder.blue),
+        )
+        val blueHsv = CoverPaletteExtractor.rgbToHsv(blueOnDarkBorder.red, blueOnDarkBorder.green, blueOnDarkBorder.blue)
+        assertTrue("Expected blue fill contrast >= 4.5 vs dark border, got $blueContrast", blueContrast >= 4.5)
+        assertTrue("Expected blue fill to stay vivid (sat >= 0.30), got ${blueHsv[1]}", blueHsv[1] >= 0.30f)
+
+        // Even in dark mode, white border must get a deep, saturated fill (>= 4.5 contrast vs white border)
+        val redOnWhiteBorder = CoverPaletteExtractor.ensureKaraokeFillColor(
+            baseColor = deepCrimson,
+            borderColor = whiteBorder,
+            hasBorder = true,
+            isDarkTheme = true,
+        )
+        val redContrast = CoverPaletteExtractor.contrastRatio(
+            CoverPaletteExtractor.relativeLuminance(redOnWhiteBorder.red, redOnWhiteBorder.green, redOnWhiteBorder.blue),
+            CoverPaletteExtractor.relativeLuminance(whiteBorder.red, whiteBorder.green, whiteBorder.blue),
+        )
+        assertTrue("Expected red fill contrast >= 4.5 vs white border, got $redContrast", redContrast >= 4.5)
+
+        val whiteColors = CoverPaletteExtractor.extractFromArgbPixels(IntArray(400) { 0xFFFFFFFF.toInt() })
+        val blackColors = CoverPaletteExtractor.extractFromArgbPixels(IntArray(400) { 0xFF060606.toInt() })
+        assertTrue("Expected white cover avgLum > 0.85, got ${whiteColors.averageLuminance}", whiteColors.averageLuminance > 0.85f)
+        assertTrue("Expected black cover avgLum < 0.05, got ${blackColors.averageLuminance}", blackColors.averageLuminance < 0.05f)
+    }
 }

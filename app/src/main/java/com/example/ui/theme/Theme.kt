@@ -81,13 +81,15 @@ internal fun buildCoverColorScheme(
     fallbackPrimary: Color? = null,
     fallbackSecondary: Color? = null,
 ): ColorScheme {
-    val seedPrimary = coverColors?.readableLyricAccent
+    val seedPrimary = coverColors?.vividPrimary
+        ?: coverColors?.readableLyricAccent
         ?: fallbackPrimary
         ?: return if (darkTheme) YunmuDarkColorScheme else YunmuLightColorScheme
-    val seedSecondary = coverColors?.readableLyricEnd
+    val seedSecondary = coverColors?.vividSecondary
+        ?: coverColors?.readableLyricEnd
         ?: fallbackSecondary
         ?: if (darkTheme) AuroraViolet else LightSecondaryViolet
-    val seedTertiary = coverColors?.readableGlow ?: fallbackSecondary ?: WarmAmber
+    val seedTertiary = coverColors?.vividSecondary ?: coverColors?.readableGlow ?: fallbackSecondary ?: WarmAmber
 
     val pHsv = CoverPaletteExtractor.rgbToHsv(seedPrimary.red, seedPrimary.green, seedPrimary.blue)
     val sHsv = CoverPaletteExtractor.rgbToHsv(seedSecondary.red, seedSecondary.green, seedSecondary.blue)

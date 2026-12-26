@@ -261,6 +261,7 @@ fun MvSubtitleScreen(
     pureBlackBg: Boolean = false,
     globalMonetEnabled: Boolean = false,
     globalMonetSource: MonetColorSource = MonetColorSource.WALLPAPER,
+    coverColors: com.example.ui.theme.ExtractedCoverColors? = null,
     karaokeFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_FONT_SIZE_SP,
     karaokeTranslationFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_TRANSLATION_FONT_SIZE_SP,
     karaokeRubyFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_RUBY_FONT_SIZE_SP,
@@ -501,25 +502,28 @@ fun MvSubtitleScreen(
             CoverPaletteExtractor.softenForLightAura(effectivePalette.glowColor, maxSaturation = 0.32f, minValue = 0.87f)
         }
     }
-    val mvAccent = remember(effectivePalette.activeStart, isDarkTheme) {
+    val mvAccent = remember(effectivePalette.activeStart, coverColors, isDarkTheme) {
+        val base = if (followCoverColor && coverColors != null) coverColors.vividPrimary else effectivePalette.activeStart
         if (isDarkTheme) {
-            softenMvTint(effectivePalette.activeStart, whiteMix = 0.56f)
+            CoverPaletteExtractor.ensureReadableOnDarkColor(base, minContrast = 5.4)
         } else {
-            lerp(effectivePalette.activeStart, Color(0xFF1D2842), 0.28f)
+            CoverPaletteExtractor.ensureReadableOnLightColor(base, minContrast = 4.8)
         }
     }
-    val overlaySecondary = remember(effectivePalette.activeEnd, isDarkTheme) {
+    val overlaySecondary = remember(effectivePalette.activeEnd, coverColors, isDarkTheme) {
+        val base = if (followCoverColor && coverColors != null) coverColors.vividSecondary else effectivePalette.activeEnd
         if (isDarkTheme) {
-            softenMvTint(effectivePalette.activeEnd, whiteMix = 0.54f)
+            CoverPaletteExtractor.ensureReadableOnDarkColor(base, minContrast = 4.8)
         } else {
-            lerp(effectivePalette.activeEnd, Color(0xFF1D2842), 0.22f)
+            CoverPaletteExtractor.ensureReadableOnLightColor(base, minContrast = 4.4)
         }
     }
-    val overlayGlow = remember(effectivePalette.glowColor, isDarkTheme) {
+    val overlayGlow = remember(effectivePalette.glowColor, coverColors, isDarkTheme) {
+        val base = if (followCoverColor && coverColors != null) coverColors.vividPrimary else effectivePalette.glowColor
         if (isDarkTheme) {
-            softenMvTint(effectivePalette.glowColor, whiteMix = 0.44f)
+            CoverPaletteExtractor.ensureReadableOnDarkColor(base, minContrast = 4.4)
         } else {
-            lerp(effectivePalette.glowColor, Color(0xFF1F2D4A), 0.16f)
+            CoverPaletteExtractor.ensureReadableOnLightColor(base, minContrast = 3.8)
         }
     }
     val chromeBg = if (isDarkTheme) Color(0xA60E121D) else Color(0xD8F8FAFF)
@@ -650,15 +654,21 @@ fun MvSubtitleScreen(
                     }
                 }
             }
-            // Subtle translucent frost veil keeping cover clearly visible while aiding subtitle contrast
+            // Adaptive frost veil: subtle on balanced covers, stronger on very bright/dark covers so lyrics stay readable
+            val coverLum = coverColors?.averageLuminance ?: if (isDarkTheme) 0.22f else 0.72f
+            val veilAlpha = if (isDarkTheme) {
+                (0.16f + ((coverLum - 0.30f).coerceAtLeast(0f) / 0.55f) * 0.38f).coerceIn(0.16f, 0.54f)
+            } else {
+                (0.14f + ((0.55f - coverLum).coerceAtLeast(0f) / 0.50f) * 0.38f).coerceIn(0.14f, 0.52f)
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         if (isDarkTheme) {
-                            Color(0x2806080F)
+                            Color(0xFF06080F).copy(alpha = veilAlpha)
                         } else {
-                            Color(0x22F5F7FC)
+                            Color(0xFFF5F7FC).copy(alpha = veilAlpha)
                         }
                     ),
             )
@@ -715,13 +725,10 @@ fun MvSubtitleScreen(
             animationSpec = spring(dampingRatio = 0.88f, stiffness = 260f),
             label = "mv_live_lyric_lift",
         )
-        val hasWordTimedLyrics = remember(document) {
-            document?.lines?.any { it.hasWordTiming } == true
-        }
         val isKaraokeSelected = effectiveLyricEffectStyle == MvLyricEffectStyle.KARAOKE_CLASSIC
-        val defaultStageContent: @Composable (Boolean) -> Unit = { forceCenter ->
+        val defaultStageContent: @Composable (Boolean, TtmlDocument?) -> Unit = { forceCenter, overrideDoc ->
             MvLiveLyricStage(
-                document = document,
+                document = overrideDoc ?: document,
                 positionMsFlow = positionMsFlow,
                 lyricOffsetMs = lyricOffsetMs,
                 rubyPosition = rubyPosition,
@@ -751,7 +758,7 @@ fun MvSubtitleScreen(
             )
         }
         var karaokeOccupiedBounds by remember(track?.id) { mutableStateOf<List<Rect>>(emptyList()) }
-        val isKaraokeActive = track != null && isKaraokeSelected && document != null && document.lines.isNotEmpty() && hasWordTimedLyrics
+        val isKaraokeActive = track != null && isKaraokeSelected && document != null && document.lines.isNotEmpty()
         LaunchedEffect(isKaraokeActive) {
             if (!isKaraokeActive) {
                 karaokeOccupiedBounds = emptyList()
@@ -825,13 +832,14 @@ fun MvSubtitleScreen(
                     sweepFeatherDp = mvSweepFeatherDp,
                     globalMonetEnabled = globalMonetEnabled,
                     globalMonetSource = globalMonetSource,
+                    coverColors = coverColors,
                     palette = palette,
                     controlsVisible = controlsVisible,
                     controlsStacked = stackProgressAboveControls,
                     isPlaying = isPlaying,
                     trackTitle = track.title,
                     trackArtist = track.artist,
-                    lineTimedFallback = { defaultStageContent(true) },
+                    lineTimedFallbackWithDocument = { filteredDoc -> defaultStageContent(true, filteredDoc) },
                     onOccupiedBoundsChanged = { rects -> karaokeOccupiedBounds = rects },
                     modifier = Modifier
                         .fillMaxSize()
@@ -840,7 +848,7 @@ fun MvSubtitleScreen(
                 )
             }
         } else {
-            defaultStageContent(isKaraokeSelected)
+            defaultStageContent(isKaraokeSelected, null)
         }
 
         val infoScale = trackInfoScale.coerceIn(

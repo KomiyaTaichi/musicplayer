@@ -1064,6 +1064,7 @@ fun MvKaraokeClassicStage(
     sweepFeatherDp: Float = StylePreferencesRepository.DEFAULT_MV_SWEEP_FEATHER_DP,
     globalMonetEnabled: Boolean,
     globalMonetSource: MonetColorSource,
+    coverColors: com.example.ui.theme.ExtractedCoverColors? = null,
     palette: LyricThemePalette,
     controlsVisible: Boolean,
     controlsStacked: Boolean = false,
@@ -1072,6 +1073,7 @@ fun MvKaraokeClassicStage(
     trackArtist: String = "",
     modifier: Modifier = Modifier,
     lineTimedFallback: (@Composable () -> Unit)? = null,
+    lineTimedFallbackWithDocument: (@Composable (TtmlDocument) -> Unit)? = null,
     onOccupiedBoundsChanged: (List<Rect>) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -1115,8 +1117,20 @@ fun MvKaraokeClassicStage(
     if (activeInfoCard != null) {
         lastDisplayedInfoCard = activeInfoCard
     }
-    val showInfoCard = !slotState.isLineTimedMode && activeInfoCard != null
+    val showInfoCard = activeInfoCard != null
     val forceHideSlotsInstant = showInfoCard && activeInfoCard.displayStartMs == 0L
+    val lineTimedDocument = remember(document, lines, infoCardsResult.coveredLineIndices) {
+        if (infoCardsResult.coveredLineIndices.isEmpty()) document else document.copy(lines = lines)
+    }
+    val lineTimedAlphaTarget = if (showInfoCard) 0f else 1f
+    val lineTimedFallbackAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = lineTimedAlphaTarget,
+        animationSpec = tween(
+            durationMillis = if (forceHideSlotsInstant) 0 else 280,
+            easing = LinearOutSlowInEasing,
+        ),
+        label = "ktv_line_timed_card_fade",
+    )
 
     val heroFontSp = karaokeFontSizeSp.coerceIn(
         StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
@@ -1145,19 +1159,34 @@ fun MvKaraokeClassicStage(
         FontWeight((karaokeFontWeight.coerceIn(100, 900) - 100).coerceIn(100, 800))
     }
 
-    // Pure solid fill color (NO gradient) resolved from Karaoke color source selector
-    val coverSolidColor = palette.activeStart
-    val systemSolidColor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    // Pure solid fill color (NO gradient) resolved from Karaoke color source selector.
+    // Contrast is checked against the actual glyph border (when enabled) so dark borders keep vivid
+    // bright fills even in light mode, and light borders keep deep vivid fills even in dark mode.
+    val hasGlyphBorder = clampedBorderDp >= 0.5f
+    val rawCoverColor = coverColors?.vividPrimary ?: palette.activeStart
+    val coverSolidColor = remember(rawCoverColor, sungBorderColor, hasGlyphBorder, isDarkTheme) {
+        CoverPaletteExtractor.ensureKaraokeFillColor(
+            baseColor = rawCoverColor,
+            borderColor = sungBorderColor,
+            hasBorder = hasGlyphBorder,
+            isDarkTheme = isDarkTheme,
+        )
+    }
+    val rawSystemColor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         remember(context, isDarkTheme) {
             val scheme = if (isDarkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            if (isDarkTheme) {
-                CoverPaletteExtractor.ensureReadableOnDarkColor(scheme.primary, minContrast = 5.4)
-            } else {
-                CoverPaletteExtractor.ensureReadableOnLightColor(scheme.primary, minContrast = 4.6)
-            }
+            scheme.primary
         }
     } else {
         MaterialTheme.colorScheme.primary
+    }
+    val systemSolidColor = remember(rawSystemColor, sungBorderColor, hasGlyphBorder, isDarkTheme) {
+        CoverPaletteExtractor.ensureKaraokeFillColor(
+            baseColor = rawSystemColor,
+            borderColor = sungBorderColor,
+            hasBorder = hasGlyphBorder,
+            isDarkTheme = isDarkTheme,
+        )
     }
     val fillColor = remember(
         karaokeColorSource,
@@ -1223,26 +1252,24 @@ fun MvKaraokeClassicStage(
     val occupiedLocalBounds = remember { androidx.compose.runtime.mutableStateMapOf<Int, Rect>() }
 
     val emitOccupiedBounds: () -> Unit = {
-        if (slotState.isLineTimedMode) {
-            latestOnOccupiedBoundsChanged(emptyList())
+        val activeKeys = if (showInfoCard) {
+            listOf(2)
+        } else if (slotState.isLineTimedMode) {
+            emptyList()
         } else {
-            val activeKeys = if (showInfoCard) {
-                listOf(2)
-            } else {
-                buildList {
-                    if (slotState.topLineIndex >= 0) add(0)
-                    if (slotState.bottomLineIndex >= 0) add(1)
-                }
+            buildList {
+                if (slotState.topLineIndex >= 0) add(0)
+                if (slotState.bottomLineIndex >= 0) add(1)
             }
-            val rects = activeKeys.mapNotNull { key ->
-                val liftOffsetPx = if (key == 2) 0f else targetLiftPx
-                occupiedLocalBounds[key]?.takeIf { !it.isEmpty }?.translate(
-                    translateX = outerOriginInRoot.x + padStartPx,
-                    translateY = outerOriginInRoot.y + padTopPx - liftOffsetPx,
-                )
-            }
-            latestOnOccupiedBoundsChanged(rects)
         }
+        val rects = activeKeys.mapNotNull { key ->
+            val liftOffsetPx = if (key == 2) 0f else targetLiftPx
+            occupiedLocalBounds[key]?.takeIf { !it.isEmpty }?.translate(
+                translateX = outerOriginInRoot.x + padStartPx,
+                translateY = outerOriginInRoot.y + padTopPx - liftOffsetPx,
+            )
+        }
+        latestOnOccupiedBoundsChanged(rects)
     }
 
     LaunchedEffect(
@@ -1285,14 +1312,25 @@ fun MvKaraokeClassicStage(
             modifier = Modifier.fillMaxSize(),
             label = "ktv_layout_mode_fade",
         ) { isLineTimed ->
-            if (isLineTimed && lineTimedFallback != null) {
-                lineTimedFallback()
+            if (isLineTimed && (lineTimedFallbackWithDocument != null || lineTimedFallback != null)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = if (forceHideSlotsInstant) 0f else lineTimedFallbackAlpha
+                        },
+                ) {
+                    if (lineTimedFallbackWithDocument != null) {
+                        lineTimedFallbackWithDocument(lineTimedDocument)
+                    } else {
+                        lineTimedFallback?.invoke()
+                    }
+                }
             } else {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 20.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 20.dp)
                             .graphicsLayer {
                                 translationY = -subtitleLiftDp.toPx()
                             }
@@ -1538,56 +1576,54 @@ fun MvKaraokeClassicStage(
                             }
                         }
                     }
-                    }
+                }
+            }
+        }
 
-                    if (!isLineTimed) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 20.dp)
-                                .onGloballyPositioned { coords ->
-                                    staticStageCoords = coords
-                                },
-                        ) {
-                            AnimatedVisibility(
-                                visible = showInfoCard,
-                                enter = fadeIn(tween(420, easing = LinearOutSlowInEasing)) +
-                                    scaleIn(tween(420, easing = LinearOutSlowInEasing), initialScale = 0.96f),
-                                exit = fadeOut(tween(380, easing = FastOutLinearInEasing)) +
-                                    scaleOut(tween(380, easing = FastOutLinearInEasing), targetScale = 1.02f),
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .padding(horizontal = 20.dp),
-                            ) {
-                                val cardToShow = activeInfoCard ?: lastDisplayedInfoCard
-                                if (cardToShow != null) {
-                                    androidx.compose.runtime.DisposableEffect(Unit) {
-                                        onDispose {
-                                            if (occupiedLocalBounds.remove(2) != null) {
-                                                emitOccupiedBounds()
-                                            }
-                                        }
-                                    }
-                                    KaraokeIntroCard(
-                                        data = cardToShow,
-                                        accentColor = fillColor,
-                                        borderColor = unsungBorderColor,
-                                        borderWidthDp = clampedBorderDp,
-                                        heroFontSp = heroFontSp,
-                                        fontWeight = baseWeight,
-                                        isCompactStage = isCompactStage,
-                                        modifier = Modifier.onGloballyPositioned { childCoords ->
-                                            val stageCoords = staticStageCoords
-                                            if (stageCoords != null && stageCoords.isAttached && childCoords.isAttached) {
-                                                occupiedLocalBounds[2] = stageCoords.localBoundingBoxOf(childCoords, clipBounds = false)
-                                                emitOccupiedBounds()
-                                            }
-                                        },
-                                    )
-                                }
+        // Static, un-lifted info card overlay shared by both word-timed and line-timed Karaoke lyrics
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 20.dp)
+                .onGloballyPositioned { coords ->
+                    staticStageCoords = coords
+                },
+        ) {
+            AnimatedVisibility(
+                visible = showInfoCard,
+                enter = fadeIn(tween(420, easing = LinearOutSlowInEasing)) +
+                    scaleIn(tween(420, easing = LinearOutSlowInEasing), initialScale = 0.96f),
+                exit = fadeOut(tween(380, easing = FastOutLinearInEasing)) +
+                    scaleOut(tween(380, easing = FastOutLinearInEasing), targetScale = 1.02f),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 20.dp),
+            ) {
+                val cardToShow = activeInfoCard ?: lastDisplayedInfoCard
+                if (cardToShow != null) {
+                    androidx.compose.runtime.DisposableEffect(Unit) {
+                        onDispose {
+                            if (occupiedLocalBounds.remove(2) != null) {
+                                emitOccupiedBounds()
                             }
                         }
                     }
+                    KaraokeIntroCard(
+                        data = cardToShow,
+                        accentColor = fillColor,
+                        borderColor = unsungBorderColor,
+                        borderWidthDp = clampedBorderDp,
+                        heroFontSp = heroFontSp,
+                        fontWeight = baseWeight,
+                        isCompactStage = isCompactStage,
+                        modifier = Modifier.onGloballyPositioned { childCoords ->
+                            val stageCoords = staticStageCoords
+                            if (stageCoords != null && stageCoords.isAttached && childCoords.isAttached) {
+                                occupiedLocalBounds[2] = stageCoords.localBoundingBoxOf(childCoords, clipBounds = false)
+                                emitOccupiedBounds()
+                            }
+                        },
+                    )
                 }
             }
         }

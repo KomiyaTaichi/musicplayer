@@ -34,6 +34,9 @@ data class ExtractedCoverColors(
     val readableLyricEnd: Color,
     val readableRubyTint: Color,
     val readableGlow: Color,
+    val vividPrimary: Color = readableLyricAccent,
+    val vividSecondary: Color = readableLyricEnd,
+    val averageLuminance: Float = 0.25f,
 )
 
 /**
@@ -187,6 +190,15 @@ object CoverPaletteExtractor {
             val aura3 = hsvToColor(198f, 0.16f, (baseTone * 0.78f).coerceIn(0.14f, 0.24f))
             val lyricPrimary = ensureReadableLyricAccent(212f, 0.10f, 0.95f)
             val lyricEnd = ensureReadableLyricAccent(200f, 0.06f, 0.98f)
+            val avgLum = if (totalSamples > 0) {
+                relativeLuminance(
+                    (avgR / totalSamples).toFloat(),
+                    (avgG / totalSamples).toFloat(),
+                    (avgB / totalSamples).toFloat(),
+                ).toFloat().coerceIn(0f, 1f)
+            } else {
+                0.25f
+            }
             return ExtractedCoverColors(
                 auraPrimary = aura1,
                 auraSecondary = aura2,
@@ -195,6 +207,9 @@ object CoverPaletteExtractor {
                 readableLyricEnd = lyricEnd,
                 readableRubyTint = blendTowardWhite(lyricPrimary, 0.30f),
                 readableGlow = hsvToColor(212f, 0.28f, 0.78f),
+                vividPrimary = hsvToColor(212f, 0.32f, 0.74f),
+                vividSecondary = hsvToColor(200f, 0.24f, 0.78f),
+                averageLuminance = avgLum,
             )
         }
 
@@ -276,6 +291,22 @@ object CoverPaletteExtractor {
             value = 0.88f,
         )
 
+        val vividPrimary = hsvToColor(
+            h = primaryHsv[0],
+            s = primaryHsv[1].coerceIn(0.32f, 0.88f),
+            v = primaryHsv[2].coerceIn(0.58f, 0.94f),
+        )
+        val vividSecondary = hsvToColor(
+            h = secondaryHsv[0],
+            s = secondaryHsv[1].coerceIn(0.28f, 0.82f),
+            v = secondaryHsv[2].coerceIn(0.60f, 0.94f),
+        )
+        val avgLum = relativeLuminance(
+            (avgR / totalSamples).toFloat(),
+            (avgG / totalSamples).toFloat(),
+            (avgB / totalSamples).toFloat(),
+        ).toFloat().coerceIn(0f, 1f)
+
         return ExtractedCoverColors(
             auraPrimary = auraPrimary,
             auraSecondary = auraSecondary,
@@ -284,6 +315,9 @@ object CoverPaletteExtractor {
             readableLyricEnd = lyricEnd,
             readableRubyTint = rubyTint,
             readableGlow = glow,
+            vividPrimary = vividPrimary,
+            vividSecondary = vividSecondary,
+            averageLuminance = avgLum,
         )
     }
 
@@ -409,6 +443,74 @@ object CoverPaletteExtractor {
             minContrast = minContrast,
             preferLight = false,
         )
+    }
+
+    /**
+     * Produces a vivid, unmistakable solid fill color for Karaoke Classic lyrics.
+     * When a stroke border is active, contrasts against [borderColor] directly (so dark borders keep
+     * bright vivid fills even in light mode, and light borders keep deep vivid fills even in dark mode).
+     * Avoids bleaching saturated hues into flat white so sung letters remain distinct from unsung white text.
+     */
+    fun ensureKaraokeFillColor(
+        baseColor: Color,
+        borderColor: Color,
+        hasBorder: Boolean,
+        isDarkTheme: Boolean,
+    ): Color {
+        val referenceBg = if (hasBorder) {
+            borderColor
+        } else if (isDarkTheme) {
+            Color(0xFF141826)
+        } else {
+            Color(0xFFE8ECF4)
+        }
+        val refLum = relativeLuminance(referenceBg.red, referenceBg.green, referenceBg.blue)
+        val wantBrightFill = refLum < 0.35
+
+        val hsv = rgbToHsv(baseColor.red, baseColor.green, baseColor.blue)
+        val hue = hsv[0]
+        var sat = if (hsv[1] < 0.08f) hsv[1] else hsv[1].coerceIn(0.46f, 0.88f)
+        var value = hsv[2]
+
+        if (wantBrightFill) {
+            // Keep saturated hues vivid & distinct from unsung Color.White
+            value = value.coerceIn(0.76f, 0.96f)
+            var candidate = hsvToColor(hue, sat, value)
+            if (contrastRatio(relativeLuminance(candidate.red, candidate.green, candidate.blue), refLum) >= 4.5) {
+                return candidate
+            }
+            // Lift value first while preserving rich saturation
+            while (value < 0.99f) {
+                value = (value + 0.03f).coerceAtMost(0.99f)
+                candidate = hsvToColor(hue, sat, value)
+                if (contrastRatio(relativeLuminance(candidate.red, candidate.green, candidate.blue), refLum) >= 4.5) {
+                    return candidate
+                }
+            }
+            // Gently lower saturation (never bleaching to flat white) for deep indigo/blue/red
+            while (sat > 0.34f) {
+                sat = (sat - 0.04f).coerceAtLeast(0.34f)
+                candidate = hsvToColor(hue, sat, value)
+                if (contrastRatio(relativeLuminance(candidate.red, candidate.green, candidate.blue), refLum) >= 4.5) {
+                    return candidate
+                }
+            }
+            return ensureReadableForeground(candidate, referenceBg, minContrast = 4.5, preferLight = true)
+        } else {
+            value = value.coerceIn(0.28f, 0.62f)
+            var candidate = hsvToColor(hue, sat, value)
+            if (contrastRatio(relativeLuminance(candidate.red, candidate.green, candidate.blue), refLum) >= 4.5) {
+                return candidate
+            }
+            while (value > 0.20f) {
+                value = (value - 0.04f).coerceAtLeast(0.20f)
+                candidate = hsvToColor(hue, sat, value)
+                if (contrastRatio(relativeLuminance(candidate.red, candidate.green, candidate.blue), refLum) >= 4.5) {
+                    return candidate
+                }
+            }
+            return ensureReadableForeground(candidate, referenceBg, minContrast = 4.5, preferLight = false)
+        }
     }
 
     /**
