@@ -841,6 +841,10 @@ private fun LyricVisualStyleEditor(
             onUpdateStyle(style.copy(karaokeSweepEnabled = it))
             onCommitStyle()
         }
+        StyleSwitchRow(stringResource(R.string.style_enhanced_sweep_contrast), style.enhancedSweepContrast, testTag = "${testTagPrefix}switch_enhanced_sweep_contrast") {
+            onUpdateStyle(style.copy(enhancedSweepContrast = it))
+            onCommitStyle()
+        }
         StyleSwitchRow(stringResource(R.string.style_blur_inactive), style.blurInactiveLines, testTag = "${testTagPrefix}switch_blur_inactive") {
             onUpdateStyle(style.copy(blurInactiveLines = it))
             onCommitStyle()

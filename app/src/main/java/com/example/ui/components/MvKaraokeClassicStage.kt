@@ -781,7 +781,7 @@ private fun computeKaraokePhraseBounds(
     for (i in 1 until lines.size) {
         val prev = lines[i - 1]
         val cur = lines[i]
-        val isBreak = !prev.hasWordTiming || !cur.hasWordTiming || (cur.startMs - maxEnd >= KTV_COUNTDOWN_WINDOW_MS)
+        val isBreak = !prev.hasWordTiming || !cur.hasWordTiming || prev.isCredit != cur.isCredit || (cur.startMs - maxEnd >= KTV_COUNTDOWN_WINDOW_MS)
         if (isBreak) {
             if (i > safeIdx) return phraseStart to (i - 1)
             phraseStart = i
@@ -1059,6 +1059,7 @@ fun MvKaraokeClassicStage(
     karaokeRubySpacingDp: Float,
     karaokeRubyPosition: RubyPosition,
     karaokeColorSource: KaraokeColorSource,
+    karaokeEnhancedColorContrast: Boolean = false,
     karaokeCustomColorArgb: Int = StylePreferencesRepository.DEFAULT_KARAOKE_CUSTOM_COLOR_ARGB,
     karaokeOverflowMode: KaraokeOverflowMode = KaraokeOverflowMode.WRAP,
     karaokeCountdownStyle: KaraokeCountdownStyle = KaraokeCountdownStyle.STAR,
@@ -1170,13 +1171,17 @@ fun MvKaraokeClassicStage(
     // bright fills even in light mode, and light borders keep deep vivid fills even in dark mode.
     val hasGlyphBorder = clampedBorderDp >= 0.5f
     val rawCoverColor = coverColors?.vividPrimary ?: palette.activeStart
-    val coverSolidColor = remember(rawCoverColor, sungBorderColor, hasGlyphBorder, isDarkTheme) {
-        CoverPaletteExtractor.ensureKaraokeFillColor(
-            baseColor = rawCoverColor,
-            borderColor = sungBorderColor,
-            hasBorder = hasGlyphBorder,
-            isDarkTheme = isDarkTheme,
-        )
+    val coverSolidColor = remember(rawCoverColor, sungBorderColor, hasGlyphBorder, isDarkTheme, karaokeEnhancedColorContrast) {
+        if (karaokeEnhancedColorContrast) {
+            CoverPaletteExtractor.ensureKaraokeFillColor(
+                baseColor = rawCoverColor,
+                borderColor = sungBorderColor,
+                hasBorder = hasGlyphBorder,
+                isDarkTheme = isDarkTheme,
+            )
+        } else {
+            rawCoverColor
+        }
     }
     val rawSystemColor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         remember(context, isDarkTheme) {
@@ -1186,13 +1191,17 @@ fun MvKaraokeClassicStage(
     } else {
         MaterialTheme.colorScheme.primary
     }
-    val systemSolidColor = remember(rawSystemColor, sungBorderColor, hasGlyphBorder, isDarkTheme) {
-        CoverPaletteExtractor.ensureKaraokeFillColor(
-            baseColor = rawSystemColor,
-            borderColor = sungBorderColor,
-            hasBorder = hasGlyphBorder,
-            isDarkTheme = isDarkTheme,
-        )
+    val systemSolidColor = remember(rawSystemColor, sungBorderColor, hasGlyphBorder, isDarkTheme, karaokeEnhancedColorContrast) {
+        if (karaokeEnhancedColorContrast) {
+            CoverPaletteExtractor.ensureKaraokeFillColor(
+                baseColor = rawSystemColor,
+                borderColor = sungBorderColor,
+                hasBorder = hasGlyphBorder,
+                isDarkTheme = isDarkTheme,
+            )
+        } else {
+            rawSystemColor
+        }
     }
     val fillColor = remember(
         karaokeColorSource,

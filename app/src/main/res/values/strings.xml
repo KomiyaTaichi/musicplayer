@@ -222,6 +222,7 @@
     <string name="mv_karaoke_override_badge">卡拉OK已接管</string>
     <string name="mv_karaoke_override_hint">切換至其他走字樣式後可調整</string>
     <string name="mv_karaoke_color_source">走字取色</string>
+    <string name="mv_karaoke_enhanced_color_contrast_desc">依邊框與主題自動提亮或加深動態取色</string>
     <string name="mv_karaoke_color_follow_global">跟隨全局設定</string>
     <string name="mv_karaoke_color_cover">封面</string>
     <string name="mv_karaoke_color_system">系統</string>
@@ -333,6 +334,7 @@
     <string name="style_show_translation">顯示翻譯</string>
     <string name="style_show_romanization">顯示羅馬字 / 拼音副行</string>
     <string name="style_karaoke_sweep">逐字卡拉 OK 掃光動畫</string>
+    <string name="style_enhanced_sweep_contrast">增強走字取色對比度</string>
     <string name="style_sweep_blur">走字模糊</string>
     <string name="style_sweep_feather">走字羽化</string>
     <string name="style_blur_inactive">非當前行景深模糊</string>

@@ -382,6 +382,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_COLOR_SOURCE,
     )
 
+    val karaokeEnhancedColorContrast: StateFlow<Boolean> = styleRepository.karaokeEnhancedColorContrastFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_ENHANCED_COLOR_CONTRAST,
+    )
+
     val karaokeCustomColorArgb: StateFlow<Int> = styleRepository.karaokeCustomColorArgbFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -1516,6 +1522,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateKaraokeColorSource(sourceId: String) {
         viewModelScope.launch {
             styleRepository.saveKaraokeColorSource(sourceId)
+        }
+    }
+
+    fun updateKaraokeEnhancedColorContrast(enabled: Boolean) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeEnhancedColorContrast(enabled)
         }
     }
 

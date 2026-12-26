@@ -174,6 +174,7 @@ fun YunmuApp(
     val karaokeRubySpacingDp by viewModel.karaokeRubySpacingDp.collectAsStateWithLifecycle()
     val karaokeRubyPosition by viewModel.karaokeRubyPosition.collectAsStateWithLifecycle()
     val karaokeColorSourceId by viewModel.karaokeColorSource.collectAsStateWithLifecycle()
+    val karaokeEnhancedColorContrast by viewModel.karaokeEnhancedColorContrast.collectAsStateWithLifecycle()
     val karaokeCustomColorArgb by viewModel.karaokeCustomColorArgb.collectAsStateWithLifecycle()
     val karaokeOverflowModeId by viewModel.karaokeOverflowMode.collectAsStateWithLifecycle()
     val karaokeCountdownStyleId by viewModel.karaokeCountdownStyle.collectAsStateWithLifecycle()
@@ -970,6 +971,7 @@ fun YunmuApp(
                     karaokeRubySpacingDp = karaokeRubySpacingDp,
                     karaokeRubyPosition = karaokeRubyPosition,
                     karaokeColorSource = com.example.ui.components.KaraokeColorSource.fromId(karaokeColorSourceId),
+                    karaokeEnhancedColorContrast = karaokeEnhancedColorContrast,
                     karaokeCustomColorArgb = karaokeCustomColorArgb,
                     karaokeOverflowMode = com.example.ui.components.KaraokeOverflowMode.fromId(karaokeOverflowModeId),
                     karaokeCountdownStyle = com.example.ui.components.KaraokeCountdownStyle.fromId(karaokeCountdownStyleId),
@@ -1009,6 +1011,7 @@ fun YunmuApp(
                     onUpdateKaraokeRubySpacingDp = viewModel::updateKaraokeRubySpacingDp,
                     onSelectKaraokeRubyPosition = viewModel::updateKaraokeRubyPosition,
                     onSelectKaraokeColorSource = { viewModel.updateKaraokeColorSource(it.name) },
+                    onToggleKaraokeEnhancedColorContrast = viewModel::updateKaraokeEnhancedColorContrast,
                     onUpdateKaraokeCustomColorArgb = viewModel::updateKaraokeCustomColorArgb,
                     onSelectKaraokeOverflowMode = { viewModel.updateKaraokeOverflowMode(it.name) },
                     onSelectKaraokeCountdownStyle = { viewModel.updateKaraokeCountdownStyle(it.name) },

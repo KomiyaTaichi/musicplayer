@@ -32,6 +32,7 @@ import com.example.ui.components.computeSweepBrushStops
 import com.example.ui.components.filterKaraokeSingableLines
 import androidx.compose.ui.geometry.Rect
 import com.example.ui.components.WrapItemSpec
+import com.example.ui.components.isKaraokeLeftSlot
 import com.example.ui.components.isPureClipSweep
 import com.example.ui.components.packIntoSpacePreferredRows
 import com.example.ui.components.sanitizeKaraokeCreditText
@@ -823,6 +824,7 @@ class MvKaraokeClassicTest {
         assertFalse(slotDuringIntroCredit.isLineTimedMode)
         assertEquals(0, slotDuringIntroCredit.topLineIndex)
         assertEquals(1, slotDuringIntroCredit.bottomLineIndex)
+        assertTrue("First sung lyric after credits must start in the left slot", isKaraokeLeftSlot(tightDisplay, 3))
 
         // 2. Roomy intro with matched card: credit lines MUST stay hidden behind the info card
         val cardedAll = listOf(

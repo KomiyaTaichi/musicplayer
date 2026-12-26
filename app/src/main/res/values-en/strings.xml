@@ -222,6 +222,7 @@
     <string name="mv_karaoke_override_badge">Karaoke active</string>
     <string name="mv_karaoke_override_hint">Switch lyric effect to edit</string>
     <string name="mv_karaoke_color_source">Sweep color source</string>
+    <string name="mv_karaoke_enhanced_color_contrast_desc">Adjust dynamic fill contrast against border and theme</string>
     <string name="mv_karaoke_color_follow_global">Follow global</string>
     <string name="mv_karaoke_color_cover">Cover</string>
     <string name="mv_karaoke_color_system">System</string>
@@ -333,6 +334,7 @@
     <string name="style_show_translation">Show translation</string>
     <string name="style_show_romanization">Show romanization / pinyin</string>
     <string name="style_karaoke_sweep">Word-by-word karaoke sweep</string>
+    <string name="style_enhanced_sweep_contrast">Enhanced sweep color contrast</string>
     <string name="style_sweep_blur">Sweep blur</string>
     <string name="style_sweep_feather">Sweep feather</string>
     <string name="style_blur_inactive">Blur inactive lines</string>

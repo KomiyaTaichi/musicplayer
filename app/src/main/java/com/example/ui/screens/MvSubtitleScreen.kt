@@ -272,6 +272,7 @@ fun MvSubtitleScreen(
     karaokeRubySpacingDp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_RUBY_SPACING_DP,
     karaokeRubyPosition: RubyPosition = RubyPosition.OVER,
     karaokeColorSource: KaraokeColorSource = KaraokeColorSource.FOLLOW_GLOBAL,
+    karaokeEnhancedColorContrast: Boolean = false,
     karaokeCustomColorArgb: Int = StylePreferencesRepository.DEFAULT_KARAOKE_CUSTOM_COLOR_ARGB,
     karaokeOverflowMode: KaraokeOverflowMode = KaraokeOverflowMode.WRAP,
     karaokeCountdownStyle: KaraokeCountdownStyle = KaraokeCountdownStyle.STAR,
@@ -311,6 +312,7 @@ fun MvSubtitleScreen(
     onUpdateKaraokeRubySpacingDp: (Float) -> Unit = {},
     onSelectKaraokeRubyPosition: (RubyPosition) -> Unit = {},
     onSelectKaraokeColorSource: (KaraokeColorSource) -> Unit = {},
+    onToggleKaraokeEnhancedColorContrast: (Boolean) -> Unit = {},
     onUpdateKaraokeCustomColorArgb: (Int) -> Unit = {},
     onSelectKaraokeOverflowMode: (KaraokeOverflowMode) -> Unit = {},
     onSelectKaraokeCountdownStyle: (KaraokeCountdownStyle) -> Unit = {},
@@ -821,6 +823,7 @@ fun MvSubtitleScreen(
                     karaokeRubySpacingDp = karaokeRubySpacingDp,
                     karaokeRubyPosition = karaokeRubyPosition,
                     karaokeColorSource = karaokeColorSource,
+                    karaokeEnhancedColorContrast = karaokeEnhancedColorContrast,
                     karaokeCustomColorArgb = karaokeCustomColorArgb,
                     karaokeOverflowMode = karaokeOverflowMode,
                     karaokeCountdownStyle = karaokeCountdownStyle,
@@ -1086,6 +1089,7 @@ fun MvSubtitleScreen(
                 karaokeRubySpacingDp = karaokeRubySpacingDp,
                 karaokeRubyPosition = karaokeRubyPosition,
                 karaokeColorSource = karaokeColorSource,
+                karaokeEnhancedColorContrast = karaokeEnhancedColorContrast,
                 karaokeCustomColorArgb = karaokeCustomColorArgb,
                 karaokeOverflowMode = karaokeOverflowMode,
                 karaokeCountdownStyle = karaokeCountdownStyle,
@@ -1203,6 +1207,10 @@ fun MvSubtitleScreen(
                 },
                 onSelectKaraokeColorSource = {
                     onSelectKaraokeColorSource(it)
+                    interactionToken++
+                },
+                onToggleKaraokeEnhancedColorContrast = {
+                    onToggleKaraokeEnhancedColorContrast(it)
                     interactionToken++
                 },
                 onUpdateKaraokeCustomColorArgb = {
@@ -1651,7 +1659,7 @@ private fun MvLiveLyricStage(
         forceCenterAlignment -> Alignment.CenterHorizontally
         line.isCentered -> Alignment.CenterHorizontally
         line.isRightAligned -> Alignment.End
-        hasMultipleSoloArtists -> Alignment.Start
+        hasMultipleSoloArtists && !line.isCredit -> Alignment.Start
         else -> Alignment.CenterHorizontally
     }
 
@@ -2242,6 +2250,7 @@ private fun MvSettingsCard(
     karaokeRubySpacingDp: Float,
     karaokeRubyPosition: RubyPosition,
     karaokeColorSource: KaraokeColorSource,
+    karaokeEnhancedColorContrast: Boolean,
     karaokeCustomColorArgb: Int,
     karaokeOverflowMode: KaraokeOverflowMode,
     karaokeCountdownStyle: KaraokeCountdownStyle,
@@ -2283,6 +2292,7 @@ private fun MvSettingsCard(
     onUpdateKaraokeRubySpacingDp: (Float) -> Unit,
     onSelectKaraokeRubyPosition: (RubyPosition) -> Unit,
     onSelectKaraokeColorSource: (KaraokeColorSource) -> Unit,
+    onToggleKaraokeEnhancedColorContrast: (Boolean) -> Unit,
     onUpdateKaraokeCustomColorArgb: (Int) -> Unit,
     onSelectKaraokeOverflowMode: (KaraokeOverflowMode) -> Unit,
     onSelectKaraokeCountdownStyle: (KaraokeCountdownStyle) -> Unit,
@@ -2730,6 +2740,16 @@ private fun MvSettingsCard(
                                     }
                                 }
                             }
+
+                            MvSettingToggleRow(
+                                title = stringResource(R.string.style_enhanced_sweep_contrast),
+                                subtitle = stringResource(R.string.mv_karaoke_enhanced_color_contrast_desc),
+                                checked = karaokeEnhancedColorContrast,
+                                accentColor = accentColor,
+                                isDarkTheme = isDarkTheme,
+                                onCheckedChange = onToggleKaraokeEnhancedColorContrast,
+                                testTag = "mv_karaoke_switch_enhanced_color_contrast",
+                            )
 
                             // 12 curated solid KTV color presets (2 x 6 grid)
                             val opaqueCustomArgb = karaokeCustomColorArgb or 0xFF000000.toInt()

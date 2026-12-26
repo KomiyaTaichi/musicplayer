@@ -698,6 +698,7 @@ fun RubyLyricLineContent(
                             sweepFeatherDp = styleConfig.sweepFeatherDp,
                             maxLiftPx = maxLiftPx,
                             palette = palette,
+                            enhancedSweepContrast = styleConfig.enhancedSweepContrast,
                         )
                     } else {
                         units.forEach { unit ->
@@ -735,6 +736,7 @@ fun RubyLyricLineContent(
                                     sweepFeatherDp = styleConfig.sweepFeatherDp,
                                     maxLiftPx = maxLiftPx,
                                     palette = palette,
+                                    enhancedSweepContrast = styleConfig.enhancedSweepContrast,
                                 )
                             }
                         }
@@ -894,11 +896,12 @@ private fun BaseTextToken(
     sweepBlurDp: Float,
     sweepFeatherDp: Float,
     palette: LyricThemePalette,
+    enhancedSweepContrast: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
     val isDark = LocalIsDarkTheme.current
-    val sweepAccent = palette.sweepAccentColor
+    val sweepAccent = if (enhancedSweepContrast) palette.sweepAccentColor else palette.activeStart
     val undimmedActiveText = LyricStylePresets.resolveUnplayedBaseTextColor(isDark = isDark)
     val inactiveBaseColor = LyricStylePresets.resolveInactiveBaseTextColor(palette = palette, isDark = isDark)
     val clampedBlurDp = sweepBlurDp.coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
@@ -1031,10 +1034,11 @@ private fun RubyAnnotationText(
     sweepBlurDp: Float,
     sweepFeatherDp: Float,
     palette: LyricThemePalette,
+    enhancedSweepContrast: Boolean = false,
 ) {
     val density = LocalDensity.current
     val isDark = LocalIsDarkTheme.current
-    val sweepAccent = palette.sweepAccentColor
+    val sweepAccent = if (enhancedSweepContrast) palette.sweepAccentColor else palette.activeStart
     val undimmedRuby = LyricStylePresets.resolveUnplayedRubyColor(isDark = isDark)
     val inactiveRubyBase = LyricStylePresets.resolveInactiveBaseTextColor(palette = palette, isDark = isDark)
     val clampedBlurDp = sweepBlurDp.coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
@@ -1173,6 +1177,7 @@ private fun RubyAtom(
     sweepFeatherDp: Float,
     maxLiftPx: Float,
     palette: LyricThemePalette,
+    enhancedSweepContrast: Boolean = false,
 ) {
     val liftPx = calculateUnitLiftPx(isActiveLine, karaokeSweep, progress, maxLiftPx)
     val wordScale = calculateHeldWordScale(isActiveLine, karaokeSweep, progress, unitDurationMs)
@@ -1193,6 +1198,7 @@ private fun RubyAtom(
                 sweepBlurDp = sweepBlurDp,
                 sweepFeatherDp = sweepFeatherDp,
                 palette = palette,
+                enhancedSweepContrast = enhancedSweepContrast,
             )
         }
     }
@@ -1211,6 +1217,7 @@ private fun RubyAtom(
             sweepBlurDp = sweepBlurDp,
             sweepFeatherDp = sweepFeatherDp,
             palette = palette,
+            enhancedSweepContrast = enhancedSweepContrast,
         )
     }
 

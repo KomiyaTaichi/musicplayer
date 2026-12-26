@@ -49,6 +49,7 @@ class StylePreferencesRepository(private val context: Context) {
         val SHOW_SONG_PART = booleanPreferencesKey("show_song_part")
         val SHOW_AGENT_LABEL = booleanPreferencesKey("show_agent_label")
         val KARAOKE_SWEEP = booleanPreferencesKey("karaoke_sweep")
+        val ENHANCED_SWEEP_CONTRAST = booleanPreferencesKey("enhanced_sweep_contrast")
         val SWEEP_BLUR_DP = floatPreferencesKey("sweep_blur_dp")
         val SWEEP_FEATHER_DP = floatPreferencesKey("sweep_feather_dp")
         val BLUR_INACTIVE = booleanPreferencesKey("blur_inactive")
@@ -79,6 +80,7 @@ class StylePreferencesRepository(private val context: Context) {
         val MINI_SHOW_SONG_PART = booleanPreferencesKey("mini_show_song_part")
         val MINI_SHOW_AGENT_LABEL = booleanPreferencesKey("mini_show_agent_label")
         val MINI_KARAOKE_SWEEP = booleanPreferencesKey("mini_karaoke_sweep")
+        val MINI_ENHANCED_SWEEP_CONTRAST = booleanPreferencesKey("mini_enhanced_sweep_contrast")
         val MINI_SWEEP_BLUR_DP = floatPreferencesKey("mini_sweep_blur_dp")
         val MINI_SWEEP_FEATHER_DP = floatPreferencesKey("mini_sweep_feather_dp")
         val MINI_BLUR_INACTIVE = booleanPreferencesKey("mini_blur_inactive")
@@ -139,6 +141,7 @@ class StylePreferencesRepository(private val context: Context) {
         val KARAOKE_RUBY_SPACING_DP = floatPreferencesKey("karaoke_ruby_spacing_dp")
         val KARAOKE_RUBY_POSITION = stringPreferencesKey("karaoke_ruby_position")
         val KARAOKE_COLOR_SOURCE = stringPreferencesKey("karaoke_color_source")
+        val KARAOKE_ENHANCED_COLOR_CONTRAST = booleanPreferencesKey("karaoke_enhanced_color_contrast")
         val KARAOKE_CUSTOM_COLOR_ARGB = intPreferencesKey("karaoke_custom_color_argb")
         val KARAOKE_OVERFLOW_MODE = stringPreferencesKey("karaoke_overflow_mode")
         val KARAOKE_COUNTDOWN_STYLE = stringPreferencesKey("karaoke_countdown_style")
@@ -169,6 +172,7 @@ class StylePreferencesRepository(private val context: Context) {
             showSongPart = prefs[Keys.SHOW_SONG_PART] ?: true,
             showAgentLabel = prefs[Keys.SHOW_AGENT_LABEL] ?: true,
             karaokeSweepEnabled = prefs[Keys.KARAOKE_SWEEP] ?: true,
+            enhancedSweepContrast = prefs[Keys.ENHANCED_SWEEP_CONTRAST] ?: false,
             sweepBlurDp = (prefs[Keys.SWEEP_BLUR_DP] ?: LyricVisualStyle.DEFAULT_SWEEP_BLUR_DP)
                 .coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP),
             sweepFeatherDp = (prefs[Keys.SWEEP_FEATHER_DP] ?: LyricVisualStyle.DEFAULT_SWEEP_FEATHER_DP)
@@ -214,6 +218,7 @@ class StylePreferencesRepository(private val context: Context) {
                 showSongPart = prefs[Keys.MINI_SHOW_SONG_PART] ?: defaultMini.showSongPart,
                 showAgentLabel = prefs[Keys.MINI_SHOW_AGENT_LABEL] ?: defaultMini.showAgentLabel,
                 karaokeSweepEnabled = prefs[Keys.MINI_KARAOKE_SWEEP] ?: defaultMini.karaokeSweepEnabled,
+                enhancedSweepContrast = prefs[Keys.MINI_ENHANCED_SWEEP_CONTRAST] ?: defaultMini.enhancedSweepContrast,
                 sweepBlurDp = (prefs[Keys.MINI_SWEEP_BLUR_DP] ?: defaultMini.sweepBlurDp)
                     .coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP),
                 sweepFeatherDp = (prefs[Keys.MINI_SWEEP_FEATHER_DP] ?: defaultMini.sweepFeatherDp)
@@ -255,6 +260,7 @@ class StylePreferencesRepository(private val context: Context) {
             prefs[Keys.SHOW_SONG_PART] = config.showSongPart
             prefs[Keys.SHOW_AGENT_LABEL] = config.showAgentLabel
             prefs[Keys.KARAOKE_SWEEP] = config.karaokeSweepEnabled
+            prefs[Keys.ENHANCED_SWEEP_CONTRAST] = config.enhancedSweepContrast
             prefs[Keys.SWEEP_BLUR_DP] = config.sweepBlurDp
                 .coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
             prefs[Keys.SWEEP_FEATHER_DP] = config.sweepFeatherDp
@@ -288,6 +294,7 @@ class StylePreferencesRepository(private val context: Context) {
             prefs[Keys.MINI_SHOW_SONG_PART] = mini.showSongPart
             prefs[Keys.MINI_SHOW_AGENT_LABEL] = mini.showAgentLabel
             prefs[Keys.MINI_KARAOKE_SWEEP] = mini.karaokeSweepEnabled
+            prefs[Keys.MINI_ENHANCED_SWEEP_CONTRAST] = mini.enhancedSweepContrast
             prefs[Keys.MINI_SWEEP_BLUR_DP] = mini.sweepBlurDp
                 .coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
             prefs[Keys.MINI_SWEEP_FEATHER_DP] = mini.sweepFeatherDp
@@ -827,6 +834,16 @@ class StylePreferencesRepository(private val context: Context) {
         }
     }
 
+    val karaokeEnhancedColorContrastFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.KARAOKE_ENHANCED_COLOR_CONTRAST] ?: DEFAULT_KARAOKE_ENHANCED_COLOR_CONTRAST
+    }
+
+    suspend fun saveKaraokeEnhancedColorContrast(enabled: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_ENHANCED_COLOR_CONTRAST] = enabled
+        }
+    }
+
     val karaokeCustomColorArgbFlow: Flow<Int> = context.styleDataStore.data.map { prefs ->
         (prefs[Keys.KARAOKE_CUSTOM_COLOR_ARGB] ?: DEFAULT_KARAOKE_CUSTOM_COLOR_ARGB) or 0xFF000000.toInt()
     }
@@ -1036,6 +1053,7 @@ class StylePreferencesRepository(private val context: Context) {
         const val DEFAULT_KARAOKE_UNSUNG_BORDER_COLOR_ARGB = 0xFF0A0F1B.toInt()
         const val DEFAULT_KARAOKE_RUBY_SPACING_DP = 0f
         const val DEFAULT_KARAOKE_COLOR_SOURCE = "FOLLOW_GLOBAL"
+        const val DEFAULT_KARAOKE_ENHANCED_COLOR_CONTRAST = false
         const val DEFAULT_KARAOKE_CUSTOM_COLOR_ARGB = 0xFF1E90FF.toInt()
         const val DEFAULT_KARAOKE_OVERFLOW_MODE = "WRAP"
         const val DEFAULT_KARAOKE_COUNTDOWN_STYLE = "STAR"
