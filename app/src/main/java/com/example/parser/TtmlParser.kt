@@ -1493,6 +1493,25 @@ object TtmlParser {
         "^(?:独家|獨家|联合|聯合|官方)?.{0,6}(?:平台|音乐|音樂|电台|電台|合作|发行|發行|出品|制作|製作)\\s*[:：]",
         RegexOption.IGNORE_CASE,
     )
+    private val CREDIT_ROLE_PREFIX_REGEX = Regex(
+        "(?:小提琴|中提琴|大提琴|低音提琴|弦乐|弦樂|管弦乐|管弦樂|铜管|銅管|木管|打击乐|打擊樂|竖琴|豎琴|长笛|長笛|双簧管|雙簧管|单簧管|單簧管|圆号|圓號|小号|小號|长号|長號|萨克斯|薩克斯|合成器|钢琴|鋼琴|吉他|贝斯|貝斯|键盘|鍵盤|鼓|演奏|编写|編寫|监制|監製|助理|录/混音|錄/混音|录音师|錄音師|录音室|錄音室|混音师|混音師|混音室|和声|和聲|合声|合聲|" +
+            "\\b(?:violin|viola|cello|contrabass|double\\s+bass|strings?|brass|woodwind|percussion|harp|flute|oboe|clarinet|horn|trumpet|trombone|saxophone|synth(?:esizer)?|piano|guitar|bass|keys|keyboard|drums?|backing\\s+vocals?|choir|chorus|engineer|assistant|producer|programm(?:er|ing)|arrang(?:er|ement)|recording|mixing|mastering|studio|orchestra)\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun isExtendedCreditLabel(text: String): Boolean {
+        val colonIdx = text.indexOfAny(charArrayOf('：', ':'))
+        if (colonIdx !in 1..36 || text.length > 100) return false
+        val prefix = text.substring(0, colonIdx).trim()
+        if (prefix.isEmpty() ||
+            prefix.contains('，') || prefix.contains(',') ||
+            prefix.contains('。') || prefix.contains('！') || prefix.contains('？') ||
+            prefix.contains('!') || prefix.contains('?')
+        ) {
+            return false
+        }
+        return CREDIT_ROLE_PREFIX_REGEX.containsMatchIn(prefix)
+    }
 
     private val PARENTHETICAL_REGEX = Regex("\\([^()]*\\)|（[^（）]*）")
     private val DASH_BANNER_SEPARATORS = listOf(" - ", " – ", " — ")
@@ -1545,6 +1564,7 @@ object TtmlParser {
         if (CREDIT_TIEIN_REGEX.containsMatchIn(text)) return true
         if (CREDIT_LABEL_REGEX.containsMatchIn(text)) return true
         if (CREDIT_PLATFORM_REGEX.containsMatchIn(text)) return true
+        if (isExtendedCreditLabel(text)) return true
         val colonIdx = text.indexOfAny(charArrayOf('：', ':'))
         if (colonIdx in 1..14 && text.length <= 80) {
             val prefix = text.substring(0, colonIdx).trim()
@@ -1755,10 +1775,11 @@ object TtmlParser {
                 )
             val isExplicitCreditText = CREDIT_LABEL_REGEX.containsMatchIn(trimmedText) ||
                 CREDIT_TIEIN_REGEX.containsMatchIn(trimmedText) ||
-                CREDIT_SECTION_BANNER_REGEX.matches(trimmedText)
+                CREDIT_SECTION_BANNER_REGEX.matches(trimmedText) ||
+                isExtendedCreditLabel(trimmedText)
             val isHighConfidenceCredit = line.segments.all { !it.hasRuby } &&
                 isExplicitCreditText &&
-                trimmedText.length <= 80 &&
+                trimmedText.length <= 100 &&
                 (!line.hasWordTiming || line.durationMs <= 15_000L)
             val isCandidate = when {
                 isOther && (line.durationMs <= 6_000L || textLooksCredit || isFirstTitleBanner) -> true

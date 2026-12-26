@@ -257,8 +257,9 @@ object LrcParser {
 
             val nextStart = grouped.getOrNull(idx + 1)?.first?.startMs
             val lineEnd = when {
-                item.explicitEndMs != null && item.explicitEndMs > item.startMs ->
-                    if (nextStart != null && nextStart > item.startMs) minOf(item.explicitEndMs, nextStart) else item.explicitEndMs
+                // Keep explicit word-level / trailing-tag end times intact so overlapping lines
+                // behave like TTML instead of forcibly ending the previous line at nextStart.
+                item.explicitEndMs != null && item.explicitEndMs > item.startMs -> item.explicitEndMs
                 nextStart != null && nextStart > item.startMs -> nextStart
                 fallbackDurationMs > item.startMs -> fallbackDurationMs
                 else -> item.startMs + 4000L

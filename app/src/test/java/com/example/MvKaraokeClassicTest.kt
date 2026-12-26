@@ -1448,5 +1448,59 @@ class MvKaraokeClassicTest {
         val betweenGap = computeKaraokeClassicSlots(display, 49_000L)
         assertEquals(-1, betweenGap.countdownTargetIndex)
     }
+
+    @Test
+    fun enhancedLrc_roseBoyBilingualInstrumentCredits_showsIntroInfoCard() {
+        val lrc = """
+            [00:00.00]玫瑰少年 - 五月天
+            [00:00.39]词：阿信/蔡依林
+            [00:00.78]曲：剃刀蒋/蔡依林
+            [00:01.22]制作：五月天
+            [00:01.52]编曲：赖暐哲/五月天
+            [00:02.01]乐器演奏：五月天
+            [00:02.40]钢琴/合成器演奏：赖暐哲
+            [00:02.99]弦乐编写：赖暐哲
+            [00:03.38]弦乐监制：蔡曜宇
+            [00:03.77]弦乐 Strings：曜爆甘音乐工作室
+            [00:04.36]第一小提琴 First Violin：蔡曜宇/陈泱瑾/骆思云/陈奕勇
+            [00:05.49]第二小提琴 Second Violin：卢思蒨/朱奕宁/黄雨柔/黄瑾诤
+            [00:06.62]中提琴 Viola：甘威鹏/牟启东/张仁豪
+            [00:07.41]大提琴 Cello：刘涵 （隐分子）/叶欲新
+            [00:08.14]弦乐录音师：林尚伯
+            [00:08.58]弦乐录音室：强力录音室
+            [00:09.12]和声编写：张胜凯
+            [00:09.52]和声演唱：邹謦蓬
+            [00:09.91]录/混音：黄士杰 @五月天录音室
+            [00:10.64]制作助理：江昆余/詹宏业
+            [00:10.994]<00:10.994>谁<00:11.336>把<00:11.436>谁<00:11.829>的<00:12.115>灵<00:12.412>魂 <00:13.415><00:13.600>装进<00:13.840>谁<00:14.312>的<00:14.521>身<00:14.852>体 <00:15.917>
+            [00:15.989]<00:15.989>谁<00:16.271>把<00:16.370>谁<00:16.758>的<00:16.977>身<00:17.411>体 <00:17.675>变成囹圄<00:18.269>囚<00:18.520>禁<00:18.928>自<00:19.203>己 <00:20.789>
+        """.trimIndent()
+
+        val doc = (com.example.parser.LyricFormatParser.parse(lrc) as com.example.model.TtmlParseResult.Success).document
+        assertTrue(doc.lines.take(20).all { it.isCredit })
+        assertFalse(doc.lines[20].isCredit)
+        assertFalse(doc.lines[21].isCredit)
+
+        // Ensure ordinary lyric dialogue with a colon past char 14 is NOT misclassified
+        assertFalse(com.example.parser.TtmlParser.looksLikeCreditText("I just wanna tell you: baby"))
+
+        val singable = filterKaraokeSingableLines(doc.lines)
+        assertEquals(10_994L, singable.first().startMs)
+
+        val result = computeKaraokeInfoCardsWithCoverage(
+            allLines = doc.lines,
+            singableLines = singable,
+            trackTitle = "",
+            trackArtist = "",
+        )
+        assertEquals(1, result.cards.size)
+        val card = result.cards.single()
+        assertEquals(0L, card.displayStartMs)
+        assertEquals(5_000L, card.displayEndMs)
+        assertEquals("玫瑰少年", card.title)
+        assertEquals("五月天", card.artist)
+        assertTrue(card.credits.isNotEmpty())
+        assertEquals((0 until 20).toSet(), result.coveredLineIndices)
+    }
 }
 

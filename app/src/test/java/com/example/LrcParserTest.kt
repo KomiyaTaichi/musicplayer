@@ -406,4 +406,45 @@ class LrcParserTest {
         assertTrue(infoResult.cards[0].displayEndMs >= 1_800L)
         assertTrue(infoResult.coveredLineIndices.containsAll(listOf(0, 1, 2, 5, 6, 7)))
     }
+
+    @Test
+    fun parseOverlappingWordAndEnhancedLrc_preservesPreviousLineEndMs() {
+        val elrc = """
+            [00:12.524]<00:12.524>莫斯<00:12.817>科的<00:13.151>夫司<00:13.443>基<00:13.735>爱上<00:14.033>牛肉<00:14.352>面疙<00:14.640>瘩 <00:15.117>
+            [00:14.957]<00:14.957>各种<00:15.265>颜色<00:15.557>的皮<00:15.840>肤 <00:16.200>各种<00:16.440>颜色<00:16.737>的头<00:16.999>发 <00:17.484>
+            [00:17.331]<00:17.331>嘴里<00:17.643>念的<00:17.942>说的<00:18.243>开始<00:18.534>流行<00:18.826>中国<00:19.092>话 <00:19.742>
+            [02:37.994]<02:37.994>我们<02:38.593>说的<02:39.723>话 <02:40.521><02:40.695>让<02:40.987>世界<02:41.605>都认<02:42.237>真<02:42.786>听<02:43.086>话 <02:45.429>
+            [02:42.793]<02:42.793>全世<02:43.423>界<02:43.997>都<02:44.614>在学<02:45.831>中国<02:47.005>话 <02:47.561>
+        """.trimIndent()
+
+        val result = LyricFormatParser.parse(elrc)
+        assertTrue(result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+        assertEquals(5, doc.lines.size)
+
+        // Line 0 keeps full endMs 15_117 even though line 1 starts at 14_957
+        assertEquals(15_117L, doc.lines[0].endMs)
+        assertEquals(15_117L, doc.lines[0].segments.last().endMs)
+        assertEquals(listOf(0, 1), doc.findActiveLineIndices(15_000L))
+
+        // Line 1 keeps full endMs 17_484 even though line 2 starts at 17_331
+        assertEquals(17_484L, doc.lines[1].endMs)
+        assertEquals(17_484L, doc.lines[1].segments.last().endMs)
+        assertEquals(listOf(1, 2), doc.findActiveLineIndices(17_400L))
+
+        // Large overlap: line 3 ends at 165_429 while line 4 begins at 162_793
+        assertEquals(165_429L, doc.lines[3].endMs)
+        assertEquals(163_086L, doc.lines[3].segments.last().startMs)
+        assertEquals(165_429L, doc.lines[3].segments.last().endMs)
+        assertEquals(listOf(3, 4), doc.findActiveLineIndices(163_500L))
+
+        // Inline word-by-word LRC overlap behaves the same
+        val wordLrc = """
+            [00:10.000]你[00:10.500]好[00:12.000]
+            [00:11.200]世[00:11.700]界[00:12.500]
+        """.trimIndent()
+        val wordDoc = (LyricFormatParser.parse(wordLrc) as TtmlParseResult.Success).document
+        assertEquals(12_000L, wordDoc.lines[0].endMs)
+        assertEquals(listOf(0, 1), wordDoc.findActiveLineIndices(11_500L))
+    }
 }
