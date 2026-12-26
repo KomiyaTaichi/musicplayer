@@ -1391,5 +1391,62 @@ class MvKaraokeClassicTest {
         assertEquals(2_000L, mixedSplit[3].startMs)
         assertEquals(3_000L, mixedSplit[5].endMs)
     }
+
+    @Test
+    fun harmonyVocals_expandAsNormalWordTimedKaraokeLinesAndOverlapCleanly() {
+        val leadWithHarmony = LyricLine(
+            index = 0,
+            startMs = 43_000L,
+            endMs = 49_000L,
+            segments = listOf(
+                LyricSegment("恋", 43_310L, 44_030L, ruby = "こい"),
+                LyricSegment("終", 45_122L, 45_395L, ruby = "お"),
+                LyricSegment("夢", 48_080L, 48_680L, ruby = "ゆめ"),
+            ),
+            translation = "与你的爱恋永无终结",
+            backgroundSegments = listOf(
+                LyricSegment("終", 46_360L, 46_652L, ruby = "お"),
+                LyricSegment("われない", 46_652L, 48_000L),
+            ),
+            backgroundTranslation = "永无终结 无法自拔",
+            isWordTimed = true,
+            agentLabel = "倉木麻衣",
+        )
+        val nextLine = wordTimedLine(1, 52_000L, 55_000L, text = "つぎのうた")
+        val allLines = listOf(leadWithHarmony, nextLine)
+        val singable = filterKaraokeSingableLines(allLines)
+
+        val display = resolveKaraokeDisplayLines(allLines, singable, emptySet())
+        assertEquals(3, display.size)
+
+        // Lead keeps its own ruby & translation, trimmed to lead segments' max endMs
+        val leadOut = display[0]
+        assertEquals(43_000L, leadOut.startMs)
+        assertEquals(48_680L, leadOut.endMs)
+        assertEquals("与你的爱恋永无终结", leadOut.translation)
+        assertTrue(leadOut.backgroundSegments.isEmpty())
+        assertEquals(null, leadOut.backgroundTranslation)
+        assertTrue(leadOut.hasWordTiming)
+
+        // Harmony becomes a normal word-timed line with its own ruby, translation, and agentLabel
+        val bgOut = display[1]
+        assertTrue(bgOut.isBackground)
+        assertTrue(bgOut.hasWordTiming)
+        assertEquals(46_360L, bgOut.startMs)
+        assertEquals(48_000L, bgOut.endMs)
+        assertEquals("お", bgOut.segments[0].ruby)
+        assertEquals("永无终结 无法自拔", bgOut.translation)
+        assertEquals("倉木麻衣", bgOut.agentLabel)
+
+        // While overlapping, lead stays top-left and harmony sweeps in bottom-right
+        val overlapSlots = computeKaraokeClassicSlots(display, 47_000L)
+        assertEquals(0, overlapSlots.topLineIndex)
+        assertEquals(1, overlapSlots.bottomLineIndex)
+
+        // Gap after 48_680ms to 52_000ms is 3_320ms (< 3_500ms countdown threshold),
+        // so shorter bg ending at 48_000ms must NOT trigger a premature countdown
+        val betweenGap = computeKaraokeClassicSlots(display, 49_000L)
+        assertEquals(-1, betweenGap.countdownTargetIndex)
+    }
 }
 

@@ -1299,4 +1299,134 @@ class TtmlParserTest {
         assertTrue("Expected L2..L4 marked as credits: ${doc.lines.subList(1, 4).map { it.plainText to it.isCredit }}", doc.lines.subList(1, 4).all { it.isCredit })
         assertTrue(!doc.lines[4].isCredit)
     }
+
+    @Test
+    fun parseWordTimedBackgroundHarmony_preservesPerWordTimings() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name type="full">林俊杰</ttm:name></ttm:agent>
+                  <ttm:agent type="other" xml:id="v2"/>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:00.316" end="2:28.186">
+                  <p begin="0:00.316" end="0:01.019" itunes:key="L1" ttm:agent="v2"><span begin="0:00.316" end="0:01.019">期待你的爱 - 林俊杰</span></p>
+                  <p begin="2:21.454" end="2:24.997" itunes:key="L26" ttm:agent="v1"><span begin="2:21.454" end="2:21.790">想</span><span begin="2:21.790" end="2:22.004">要</span><span begin="2:22.004" end="2:22.307">找</span><span begin="2:22.307" end="2:22.928">回</span><span begin="2:22.928" end="2:23.527">来</span><span ttm:role="x-bg" begin="2:22.975" end="2:24.997"><span begin="2:22.975" end="2:23.279">(想</span><span begin="2:23.279" end="2:23.381">要</span><span begin="2:23.381" end="2:23.685">找</span><span begin="2:23.685" end="2:24.183">回</span><span begin="2:24.183" end="2:24.997">来)</span></span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+        assertEquals(2, doc.lines.size)
+        assertTrue(doc.lines[0].isCredit && doc.lines[0].isRightAligned)
+        assertTrue(!doc.hasMultipleSoloArtists)
+
+        val line = doc.lines[1]
+        assertEquals(5, line.backgroundSegments.size)
+        assertEquals("想要找回来", line.backgroundSegments.joinToString("") { it.text })
+        assertEquals(142_975L, line.backgroundSegments[0].startMs)
+        assertEquals(143_279L, line.backgroundSegments[0].endMs)
+        assertEquals(144_183L, line.backgroundSegments[4].startMs)
+        assertEquals(144_997L, line.backgroundSegments[4].endMs)
+    }
+
+    @Test
+    fun parseForeignHarmonyWithRubyAndTranslation_stripsAllOuterParensAndAlignsBoth() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name type="full">倉木麻衣</ttm:name></ttm:agent>
+                  <ttm:agent type="person" xml:id="v99"/>
+                  <iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal">
+                    <translations>
+                      <translation type="subtitle" xml:lang="zh-Hans">
+                        <text for="L13">与你的爱恋永无终结 永远沉溺在梦中无法自拔 <span xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" ttm:role="x-bg">(永无终结 无法自拔)</span></text>
+                      </translation>
+                    </translations>
+                    <transliterations>
+                      <transliteration xml:lang="en-Latn">
+                        <text for="L13"><span begin="0:43.310" end="0:44.030" xmlns="http://www.w3.org/ns/ttml">こい</span><span begin="0:45.122" end="0:45.395" xmlns="http://www.w3.org/ns/ttml">お</span><span begin="0:48.080" end="0:48.680" xmlns="http://www.w3.org/ns/ttml">ゆめ</span><span xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" ttm:role="x-bg"><span begin="0:46.360" end="0:46.652" xmlns="http://www.w3.org/ns/ttml">(お)</span></span></text>
+                      </transliteration>
+                    </transliterations>
+                  </iTunesMetadata>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:00.100" end="1:20.000">
+                  <p begin="0:00.100" end="0:00.500" itunes:key="L1" ttm:agent="v99"><span begin="0:00.100" end="0:00.500">渡月橋 - 倉木麻衣</span></p>
+                  <p begin="0:00.500" end="0:01.000" itunes:key="L2" ttm:agent="v99"><span begin="0:00.500" end="0:01.000">作词：倉木麻衣</span></p>
+                  <p begin="0:01.000" end="0:01.500" itunes:key="L3" ttm:agent="v99"><span begin="0:01.000" end="0:01.500">作曲：徳永暁人</span></p>
+                  <p begin="0:01.500" end="0:02.000" itunes:key="L4" ttm:agent="v99"><span begin="0:01.500" end="0:02.000">编曲：徳永暁人</span></p>
+                  <p begin="0:43.000" end="0:49.000" itunes:key="L13" ttm:agent="v1"><span begin="0:43.000" end="0:43.310">君</span><span begin="0:43.310" end="0:44.030">恋</span><span begin="0:45.122" end="0:45.395">終</span><span begin="0:45.395" end="0:46.200">わらない</span><span begin="0:48.080" end="0:48.680">夢</span><span ttm:role="x-bg" begin="0:46.360" end="0:48.000"><span begin="0:46.360" end="0:46.652">(終</span><span begin="0:46.652" end="0:46.850">わ</span><span begin="0:46.850" end="0:47.050">れ</span><span begin="0:47.050" end="0:47.200">な</span><span begin="0:47.200" end="0:47.350">い</span> <span begin="0:47.350" end="0:47.550">い</span><span begin="0:47.550" end="0:47.700">ら</span><span begin="0:47.700" end="0:47.850">れ</span><span begin="0:47.850" end="0:47.920">な</span><span begin="0:47.920" end="0:48.000">い)</span></span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val doc = (result as TtmlParseResult.Success).document
+        assertEquals(5, doc.lines.size)
+        assertTrue(doc.lines.subList(0, 4).all { it.isCredit && it.isRightAligned })
+        assertTrue(!doc.hasMultipleSoloArtists)
+
+        val line = doc.lines[4]
+        assertEquals("こい", line.segments.first { it.text == "恋" }.ruby)
+        assertEquals("お", line.segments.first { it.text == "終" }.ruby)
+        assertEquals("ゆめ", line.segments.first { it.text == "夢" }.ruby)
+        assertEquals("与你的爱恋永无终结 永远沉溺在梦中无法自拔", line.translation)
+        assertEquals("与你的爱恋永无终结 永远沉溺在梦中无法自拔", line.distinctTranslation)
+
+        assertEquals("終われない いられない", line.backgroundPlainText)
+        assertEquals("お", line.backgroundSegments.first { it.text == "終" }.ruby)
+        assertEquals("永无终结 无法自拔", line.backgroundTranslation)
+        assertEquals("永无终结 无法自拔", line.distinctBackgroundTranslation)
+        assertEquals(46_360L, line.backgroundSegments.first { it.text == "終" }.startMs)
+        assertEquals(46_652L, line.backgroundSegments.first { it.text == "終" }.endMs)
+    }
+
+    @Test
+    fun effectiveEndMs_keepsLineActiveUntilTrailingHarmonyEnds() {
+        val lineWithTrailingHarmony = com.example.model.LyricLine(
+            index = 0,
+            startMs = 10_000L,
+            endMs = 13_000L,
+            segments = listOf(com.example.model.LyricSegment("Main", 10_000L, 12_800L)),
+            backgroundSegments = listOf(
+                com.example.model.LyricSegment("Echo", 12_500L, 15_000L),
+            ),
+            isWordTimed = true,
+        )
+        val nextLine = com.example.model.LyricLine(
+            index = 1,
+            startMs = 19_000L,
+            endMs = 22_000L,
+            segments = listOf(com.example.model.LyricSegment("Next", 19_000L, 22_000L)),
+            isWordTimed = true,
+        )
+        val doc = com.example.model.TtmlDocument(
+            metadata = com.example.model.TtmlMetadata(),
+            lines = listOf(lineWithTrailingHarmony, nextLine),
+        )
+        assertEquals(15_000L, lineWithTrailingHarmony.effectiveEndMs)
+        assertEquals(0, doc.findActiveLineIndex(14_500L))
+        assertEquals(listOf(0), doc.findActiveLineIndices(14_500L))
+        // Gap between 15_000 and 19_000 is 4_000ms (< 5_000ms), so NO gap should fire even though lead endMs was 13_000ms
+        assertEquals(null, doc.findActiveGap(14_500L))
+        assertEquals(emptyList<Int>(), doc.findActiveLineIndices(15_000L))
+    }
 }

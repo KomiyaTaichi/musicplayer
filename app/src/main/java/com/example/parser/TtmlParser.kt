@@ -380,7 +380,10 @@ object TtmlParser {
                         translationsByKey[key] = mainText
                     }
                     if (bgText.isNotEmpty() && !bgTranslationsByKey.containsKey(key)) {
-                        bgTranslationsByKey[key] = bgText
+                        val cleanedBgTrans = stripOuterParenthesesText(bgText)
+                        if (cleanedBgTrans.isNotEmpty()) {
+                            bgTranslationsByKey[key] = cleanedBgTrans
+                        }
                     }
                 }
             }
@@ -618,7 +621,7 @@ object TtmlParser {
         )
 
         val cleanedMain = trimEdgeWhitespace(mainSegments)
-        val cleanedBg = trimEdgeWhitespace(bgSegments)
+        val cleanedBg = stripOuterHarmonyParentheses(trimEdgeWhitespace(bgSegments))
         if (cleanedMain.isEmpty() && cleanedBg.isEmpty()) return null
 
         // Fill word timings before attaching iTunesMetadata transliteration tokens
@@ -628,9 +631,15 @@ object TtmlParser {
         // Merge iTunesMetadata translations & timed transliteration ruby tokens by itunes:key (e.g. "L4")
         val finalTranslation = translation?.trim()?.takeIf { it.isNotEmpty() }
             ?: itunesKey?.let { itunesBundle.translationsByKey[it] }
+        val finalBgTranslation = itunesKey?.let { itunesBundle.bgTranslationsByKey[it] }
+            ?.trim()?.takeIf { it.isNotEmpty() }
 
         val mainRubyTokens = itunesKey?.let { itunesBundle.transliterationTokensByKey[it] }.orEmpty()
         val bgRubyTokens = itunesKey?.let { itunesBundle.bgTransliterationTokensByKey[it] }.orEmpty()
+            .mapNotNull { token ->
+                val cleaned = stripOuterParenthesesText(token.text)
+                if (cleaned.isEmpty()) null else token.copy(text = cleaned)
+            }
 
         val rubyAlignedMain = if (mainRubyTokens.isNotEmpty()) {
             attachTransliterationRuby(timedMain, mainRubyTokens)
@@ -685,6 +694,7 @@ object TtmlParser {
             isCentered = isCentered,
             isBackground = isBackgroundLine,
             backgroundSegments = rubyAlignedBg,
+            backgroundTranslation = finalBgTranslation,
             isWordTimed = if (isLikelySingleSpanCredit) false else inheritedWordTiming,
         )
     }
@@ -1543,6 +1553,111 @@ object TtmlParser {
             }
         }
         return false
+    }
+
+    /**
+     * Strips a single pair of matching outer ASCII or full-width parentheses wrapping [raw].
+     */
+    private fun stripOuterParenthesesText(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.length < 2) return trimmed
+        val openChar = trimmed.first()
+        val expectedClose = when (openChar) {
+            '(' -> ')'
+            '（' -> '）'
+            else -> return trimmed
+        }
+        if (trimmed.last() != expectedClose) return trimmed
+        var depth = 0
+        for (i in trimmed.indices) {
+            val ch = trimmed[i]
+            if (ch == openChar) {
+                depth++
+            } else if (ch == expectedClose) {
+                depth--
+                if (depth == 0 && i < trimmed.lastIndex) {
+                    return trimmed
+                }
+            }
+        }
+        return if (depth == 0) trimmed.substring(1, trimmed.lastIndex).trim() else trimmed
+    }
+
+    /**
+     * Strips a single pair of matching outer parentheses (`(...)` or `（...）`) wrapping
+     * an entire harmony (`ttm:role="x-bg"`) segment list while preserving per-segment timings.
+     */
+    private fun stripOuterHarmonyParentheses(segments: List<LyricSegment>): List<LyricSegment> {
+        if (segments.isEmpty()) return segments
+        val firstIdx = segments.indexOfFirst { !it.isWhitespace && it.text.isNotBlank() }
+        val lastIdx = segments.indexOfLast { !it.isWhitespace && it.text.isNotBlank() }
+        if (firstIdx < 0 || lastIdx < firstIdx) return segments
+
+        val firstText = segments[firstIdx].text
+        val firstCharIdx = firstText.indexOfFirst { !it.isWhitespace() }
+        if (firstCharIdx < 0) return segments
+        val openChar = firstText[firstCharIdx]
+        val expectedClose = when (openChar) {
+            '(' -> ')'
+            '（' -> '）'
+            else -> return segments
+        }
+
+        val lastText = segments[lastIdx].text
+        val lastCharIdx = lastText.indexOfLast { !it.isWhitespace() }
+        if (lastCharIdx < 0) return segments
+        if (firstIdx == lastIdx && lastCharIdx <= firstCharIdx) return segments
+        if (lastText[lastCharIdx] != expectedClose) return segments
+
+        // Ensure the opening parenthesis actually closes at the very end (not e.g. "(a) (b)")
+        val combined = segments.subList(firstIdx, lastIdx + 1).joinToString("") { it.text }.trim()
+        var depth = 0
+        for (i in combined.indices) {
+            val ch = combined[i]
+            if (ch == openChar) {
+                depth++
+            } else if (ch == expectedClose) {
+                depth--
+                if (depth == 0 && i < combined.lastIndex) {
+                    return segments
+                }
+            }
+        }
+        if (depth != 0) return segments
+
+        val updated = segments.toMutableList()
+        if (firstIdx == lastIdx) {
+            val stripped = firstText.removeRange(lastCharIdx, lastCharIdx + 1)
+                .removeRange(firstCharIdx, firstCharIdx + 1)
+            if (stripped.isEmpty()) {
+                updated.removeAt(firstIdx)
+            } else {
+                updated[firstIdx] = updated[firstIdx].copy(
+                    text = stripped,
+                    isWhitespace = stripped.isBlank(),
+                )
+            }
+        } else {
+            val newLast = lastText.removeRange(lastCharIdx, lastCharIdx + 1)
+            if (newLast.isEmpty()) {
+                updated.removeAt(lastIdx)
+            } else {
+                updated[lastIdx] = updated[lastIdx].copy(
+                    text = newLast,
+                    isWhitespace = newLast.isBlank(),
+                )
+            }
+            val newFirst = firstText.removeRange(firstCharIdx, firstCharIdx + 1)
+            if (newFirst.isEmpty()) {
+                updated.removeAt(firstIdx)
+            } else {
+                updated[firstIdx] = updated[firstIdx].copy(
+                    text = newFirst,
+                    isWhitespace = newFirst.isBlank(),
+                )
+            }
+        }
+        return trimEdgeWhitespace(updated)
     }
 
     private fun toCreditLine(line: LyricLine): LyricLine {

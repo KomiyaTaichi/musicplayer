@@ -671,6 +671,7 @@ internal fun resolveKaraokeDisplayLines(
     val hasWordTimedSingable = singableLines.any { it.hasWordTiming }
     val singableIndices = singableLines.mapTo(hashSetOf()) { it.index }
     val resolved = mutableListOf<LyricLine>()
+    var syntheticBgIndex = 0
 
     var i = 0
     while (i < allLines.size) {
@@ -681,13 +682,46 @@ internal fun resolveKaraokeDisplayLines(
         }
         val isSingable = line.index in singableIndices && !line.isCredit
         if (isSingable) {
-            resolved.add(
-                if (hasWordTimedSingable && !line.hasWordTiming) {
-                    line.copy(isWordTimed = true)
-                } else {
-                    line
-                },
-            )
+            val bgSegs = line.backgroundSegments
+            val bgHasWordTiming = bgSegs.size > 1 && bgSegs.any { it.startMs != line.startMs || it.endMs != line.endMs }
+            if (bgSegs.isNotEmpty() && (hasWordTimedSingable || bgHasWordTiming)) {
+                if (line.segments.isNotEmpty()) {
+                    val leadEndMs = line.segments.maxOf { it.endMs }.coerceAtLeast(line.startMs + 100L)
+                    resolved.add(
+                        line.copy(
+                            endMs = leadEndMs,
+                            backgroundSegments = emptyList(),
+                            backgroundTranslation = null,
+                            isWordTimed = if (hasWordTimedSingable && !line.hasWordTiming) true else line.isWordTimed,
+                        ),
+                    )
+                }
+                val bgStartMs = bgSegs.first().startMs
+                val bgEndMs = bgSegs.maxOf { it.endMs }.coerceAtLeast(bgStartMs + 100L)
+                resolved.add(
+                    line.copy(
+                        index = -(++syntheticBgIndex),
+                        startMs = bgStartMs,
+                        endMs = bgEndMs,
+                        segments = bgSegs,
+                        translation = line.distinctBackgroundTranslation,
+                        romanization = null,
+                        isBackground = true,
+                        backgroundSegments = emptyList(),
+                        backgroundTranslation = null,
+                        isWordTimed = hasWordTimedSingable || bgHasWordTiming,
+                        isCredit = false,
+                    ),
+                )
+            } else {
+                resolved.add(
+                    if (hasWordTimedSingable && !line.hasWordTiming) {
+                        line.copy(isWordTimed = true)
+                    } else {
+                        line
+                    },
+                )
+            }
             i++
             continue
         }
@@ -714,6 +748,9 @@ internal fun resolveKaraokeDisplayLines(
                 )
             }
         }
+    }
+    if (syntheticBgIndex > 0) {
+        resolved.sortWith(compareBy<LyricLine>({ it.startMs }, { it.isBackground }))
     }
     return resolved.ifEmpty { singableLines }
 }
@@ -983,9 +1020,9 @@ internal fun computeKaraokeClassicSlots(
 
     // Between lines (short breath, 3.5s..5s countdown, or >=5s full fade-out break)
     if (prevIdx >= 0 && nextIdx >= 0) {
-        val prevLine = lines[prevIdx]
+        val prevEndMs = lines.take(prevIdx + 1).maxOf { it.endMs }
         val nextLine = lines[nextIdx]
-        val gapMs = nextLine.startMs - prevLine.endMs
+        val gapMs = nextLine.startMs - prevEndMs
         val timeToNext = nextLine.startMs - adjustedPosMs
 
         // >= 5s gap: immediately fade out BOTH retained lines together until T-3.5s countdown

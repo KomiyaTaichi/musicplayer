@@ -1,5 +1,12 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -606,7 +613,7 @@ fun RubyLyricLineContent(
     val maxLiftPx = remember(density) { with(density) { 3.0.dp.toPx() } }
     val effectiveRubyPosition = styleConfig.rubyPosition
     val hasSecondaryLine = line.backgroundSegments.isNotEmpty() ||
-        (styleConfig.showTranslation && line.distinctTranslation != null) ||
+        (styleConfig.showTranslation && (line.distinctTranslation != null || line.distinctBackgroundTranslation != null)) ||
         (styleConfig.showRomanization && !line.romanization.isNullOrBlank())
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -745,21 +752,189 @@ fun RubyLyricLineContent(
             }
         }
 
-        // Background echo vocal line (Apple Music ttm:role="x-bg")
-        if (line.backgroundSegments.isNotEmpty()) {
+        val displayTranslation = line.distinctTranslation
+        val displayBgTranslation = line.distinctBackgroundTranslation
+        val hasSeparateBgSection = line.backgroundSegments.isNotEmpty()
+        val isDarkForTrans = LocalIsDarkTheme.current
+        val resolvedTransColor = if (styleConfig.showTranslation && (displayTranslation != null || displayBgTranslation != null)) {
+            LyricStylePresets.resolveTranslationColor(
+                baseColor = palette.translationColor,
+                isDark = isDarkForTrans,
+            )
+        } else {
+            palette.translationColor
+        }
+        val mainTransAlpha = if (isDarkForTrans) {
+            if (isActive) 0.90f else 0.40f
+        } else {
+            if (isActive) 0.92f else 0.72f
+        }
+        val mainTransSp = styleConfig.translationFontSizeSp.coerceIn(
+            com.example.model.LyricVisualStyle.MIN_MINI_FONT_SIZE_SP,
+            com.example.model.LyricVisualStyle.MAX_FONT_SIZE_SP,
+        )
+
+        // When harmony vocals exist, keep the lead translation grouped directly beneath the lead vocal.
+        if (hasSeparateBgSection && styleConfig.showTranslation && displayTranslation != null) {
             Spacer(modifier = Modifier.height(4.dp))
-            FlowRow(
+            Text(
+                text = displayTranslation,
+                textAlign = textAlign,
+                color = resolvedTransColor.copy(alpha = mainTransAlpha),
+                fontSize = mainTransSp.sp,
+                lineHeight = (mainTransSp * 1.38f).sp,
+                fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = horizontalArrangement,
-                verticalArrangement = Arrangement.Bottom,
+            )
+        }
+
+        // Background echo vocal line (Apple Music ttm:role="x-bg") with word-by-word sweep,
+        // shown smoothly only while this line is actively playing.
+        if (hasSeparateBgSection) {
+            val bgFontSizeValue = (effectiveFontSizeSp * 0.62f).coerceIn(12f, 32f)
+            val bgFontSp = bgFontSizeValue.sp
+            val bgRubyFontSp = (bgFontSizeValue * styleConfig.rubySizeRatio)
+                .coerceIn(9f, bgFontSizeValue.coerceAtLeast(9f))
+                .sp
+            val bgRubySpacing = (rubySpacing.value * 0.65f).coerceAtLeast(0.5f).dp
+            val bgHasRuby = remember(line.backgroundSegments, styleConfig.showRuby) {
+                styleConfig.showRuby && line.backgroundSegments.any { it.hasRuby }
+            }
+            val bgStartMs = remember(line.backgroundSegments) {
+                line.backgroundSegments.minOfOrNull { it.startMs } ?: line.startMs
+            }
+            val bgHasDistinctTiming = remember(line.backgroundSegments, line.startMs, line.endMs) {
+                line.backgroundSegments.isNotEmpty() &&
+                    (line.backgroundSegments.size > 1 || bgStartMs > line.startMs) &&
+                    line.backgroundSegments.any { it.startMs != line.startMs || it.endMs != line.endMs }
+            }
+            val bgHasWordTiming = remember(line.backgroundSegments, line.startMs, line.endMs) {
+                line.backgroundSegments.size > 1 && line.backgroundSegments.any { it.startMs != line.startMs || it.endMs != line.endMs }
+            }
+            val useBgWordSweep = isActive && styleConfig.karaokeSweepEnabled && (bgHasWordTiming || useWordSweep)
+            val showHarmony = isActive && (!bgHasDistinctTiming || positionMs >= bgStartMs)
+            AnimatedVisibility(
+                visible = showHarmony,
+                enter = fadeIn(animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)) +
+                    expandVertically(animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)),
+                exit = fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
+                    shrinkVertically(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)),
             ) {
-                line.backgroundSegments.forEach { bgSeg ->
-                    Text(
-                        text = bgSeg.text,
-                        color = palette.translationColor.copy(alpha = if (isActive) 0.72f else 0.35f),
-                        fontSize = (effectiveFontSizeSp * 0.62f).coerceIn(12f, 32f).sp,
-                        fontWeight = FontWeight.Medium,
-                    )
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = columnAlign,
+                ) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    SpacePreferredWrapLayout(
+                        horizontalAlignment = columnAlign,
+                        rowSpacing = 2.dp,
+                        alignTop = bgHasRuby && effectiveRubyPosition == RubyPosition.UNDER,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { alpha = 0.78f },
+                    ) {
+                        line.backgroundSegments.forEach { bgSeg ->
+                            val segProgress = if (useBgWordSweep) {
+                                val segDur = bgSeg.durationMs.toFloat()
+                                ((positionMs - bgSeg.startMs).toFloat() / segDur).coerceIn(0f, 1f)
+                            } else if (isActive || isPast) {
+                                1f
+                            } else {
+                                0f
+                            }
+                            if (bgSeg.isWhitespace || isBreakSpaceText(bgSeg.text)) {
+                                Text(
+                                    text = bgSeg.text,
+                                    fontSize = bgFontSp,
+                                    color = Color.Transparent,
+                                    modifier = Modifier.breakSpace(true),
+                                )
+                            } else {
+                                val hasRuby = styleConfig.showRuby && bgSeg.hasRuby
+                                if (hasRuby) {
+                                    RubyAtom(
+                                        text = bgSeg.text,
+                                        ruby = bgSeg.ruby,
+                                        rubyPosition = effectiveRubyPosition,
+                                        rubySpacing = bgRubySpacing,
+                                        progress = segProgress,
+                                        unitDurationMs = bgSeg.durationMs,
+                                        isActiveLine = isActive,
+                                        isPastLine = isPast,
+                                        showRubySlot = bgHasRuby,
+                                        showRubyText = true,
+                                        karaokeSweep = useBgWordSweep,
+                                        baseFontSize = bgFontSp,
+                                        rubyFontSize = bgRubyFontSp,
+                                        fontWeight = FontWeight.Medium,
+                                        glowIntensity = styleConfig.glowIntensity * 0.7f,
+                                        sweepBlurDp = styleConfig.sweepBlurDp,
+                                        sweepFeatherDp = styleConfig.sweepFeatherDp,
+                                        maxLiftPx = maxLiftPx * 0.65f,
+                                        palette = palette,
+                                        enhancedSweepContrast = styleConfig.enhancedSweepContrast,
+                                    )
+                                } else {
+                                    val bgUnits = remember(bgSeg.text) { splitIntoFloatUnits(bgSeg.text) }
+                                    bgUnits.forEach { unit ->
+                                        if (unit.isWhitespace || isBreakSpaceText(unit.text)) {
+                                            Text(
+                                                text = unit.text,
+                                                fontSize = bgFontSp,
+                                                color = Color.Transparent,
+                                                modifier = Modifier.breakSpace(true),
+                                            )
+                                        } else {
+                                            val uProgress = if (useBgWordSweep) unitProgress(segProgress, unit) else segProgress
+                                            val uDurationMs = if (bgUnits.size == 1) {
+                                                bgSeg.durationMs
+                                            } else {
+                                                (bgSeg.durationMs * (unit.endFrac - unit.startFrac)).toLong().coerceAtLeast(1L)
+                                            }
+                                            RubyAtom(
+                                                text = unit.text,
+                                                ruby = null,
+                                                rubyPosition = effectiveRubyPosition,
+                                                rubySpacing = bgRubySpacing,
+                                                progress = uProgress,
+                                                unitDurationMs = uDurationMs,
+                                                isActiveLine = isActive,
+                                                isPastLine = isPast,
+                                                showRubySlot = bgHasRuby,
+                                                showRubyText = false,
+                                                karaokeSweep = useBgWordSweep,
+                                                baseFontSize = bgFontSp,
+                                                rubyFontSize = bgRubyFontSp,
+                                                fontWeight = FontWeight.Medium,
+                                                glowIntensity = styleConfig.glowIntensity * 0.7f,
+                                                sweepBlurDp = styleConfig.sweepBlurDp,
+                                                sweepFeatherDp = styleConfig.sweepFeatherDp,
+                                                maxLiftPx = maxLiftPx * 0.65f,
+                                                palette = palette,
+                                                enhancedSweepContrast = styleConfig.enhancedSweepContrast,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Harmony translation grouped directly under the harmony vocal line
+                    if (styleConfig.showTranslation && displayBgTranslation != null) {
+                        val bgTransSp = (mainTransSp * 0.80f).coerceIn(10f, 22f)
+                        val bgTransAlpha = if (isDarkForTrans) 0.68f else 0.72f
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = displayBgTranslation,
+                            textAlign = textAlign,
+                            color = resolvedTransColor.copy(alpha = bgTransAlpha),
+                            fontSize = bgTransSp.sp,
+                            lineHeight = (bgTransSp * 1.32f).sp,
+                            fontWeight = FontWeight.Normal,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
@@ -777,30 +952,15 @@ fun RubyLyricLineContent(
             )
         }
 
-        // Translation line (omitted when identical to the original line text)
-        val displayTranslation = line.distinctTranslation
-        if (styleConfig.showTranslation && displayTranslation != null) {
-            val isDark = LocalIsDarkTheme.current
-            val resolvedTranslationColor = LyricStylePresets.resolveTranslationColor(
-                baseColor = palette.translationColor,
-                isDark = isDark,
-            )
-            val translationAlpha = if (isDark) {
-                if (isActive) 0.90f else 0.40f
-            } else {
-                if (isActive) 0.92f else 0.72f
-            }
-            val transSp = styleConfig.translationFontSizeSp.coerceIn(
-                com.example.model.LyricVisualStyle.MIN_MINI_FONT_SIZE_SP,
-                com.example.model.LyricVisualStyle.MAX_FONT_SIZE_SP,
-            )
+        // Translation line for lines without harmony vocals (omitted when identical to original text)
+        if (!hasSeparateBgSection && styleConfig.showTranslation && displayTranslation != null) {
             Spacer(modifier = Modifier.height(5.dp))
             Text(
                 text = displayTranslation,
                 textAlign = textAlign,
-                color = resolvedTranslationColor.copy(alpha = translationAlpha),
-                fontSize = transSp.sp,
-                lineHeight = (transSp * 1.38f).sp,
+                color = resolvedTransColor.copy(alpha = mainTransAlpha),
+                fontSize = mainTransSp.sp,
+                lineHeight = (mainTransSp * 1.38f).sp,
                 fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
                 modifier = Modifier.fillMaxWidth(),
             )

@@ -54,11 +54,15 @@ data class LyricLine(
     val isCentered: Boolean = false,
     val isBackground: Boolean = false,
     val backgroundSegments: List<LyricSegment> = emptyList(),
+    val backgroundTranslation: String? = null,
     val isWordTimed: Boolean = false,
     val isCredit: Boolean = false,
 ) {
     val plainText: String
         get() = segments.joinToString(separator = "") { it.text }
+
+    val backgroundPlainText: String
+        get() = backgroundSegments.joinToString(separator = "") { it.text }
 
     val rubyAnnotatedText: String
         get() = segments.joinToString(separator = "") { seg ->
@@ -73,11 +77,25 @@ data class LyricLine(
 
     val durationMs: Long get() = (endMs - startMs).coerceAtLeast(1L)
 
+    /** End time extending to cover any trailing harmony (`x-bg`) segment. */
+    val effectiveEndMs: Long
+        get() {
+            val bgMax = backgroundSegments.maxOfOrNull { it.endMs } ?: 0L
+            return maxOf(endMs, bgMax)
+        }
+
     /** Returns [translation] unless it is blank or identical to [plainText]. */
     val distinctTranslation: String?
         get() {
             val trimmedTranslation = translation?.trim().takeIf { !it.isNullOrEmpty() } ?: return null
             return if (trimmedTranslation == plainText.trim()) null else translation
+        }
+
+    /** Returns [backgroundTranslation] unless it is blank or identical to [backgroundPlainText]. */
+    val distinctBackgroundTranslation: String?
+        get() {
+            val trimmedTranslation = backgroundTranslation?.trim().takeIf { !it.isNullOrEmpty() } ?: return null
+            return if (trimmedTranslation == backgroundPlainText.trim()) null else trimmedTranslation
         }
 }
 
@@ -138,7 +156,7 @@ data class TtmlDocument(
         var lastStarted = -1
         for (i in lines.indices) {
             val line = lines[i]
-            if (positionMs in line.startMs until line.endMs) {
+            if (positionMs in line.startMs until line.effectiveEndMs) {
                 return i
             }
             if (line.startMs <= positionMs) {
@@ -159,7 +177,7 @@ data class TtmlDocument(
         val active = mutableListOf<Int>()
         for (i in lines.indices) {
             val line = lines[i]
-            if (positionMs in line.startMs until line.endMs) {
+            if (positionMs in line.startMs until line.effectiveEndMs) {
                 active.add(i)
             }
         }
@@ -182,9 +200,9 @@ data class TtmlDocument(
             )
         }
 
-        var prevMaxEnd = first.endMs
+        var prevMaxEnd = first.effectiveEndMs
         for (i in 0 until lines.lastIndex) {
-            prevMaxEnd = maxOf(prevMaxEnd, lines[i].endMs)
+            prevMaxEnd = maxOf(prevMaxEnd, lines[i].effectiveEndMs)
             val nextStart = lines[i + 1].startMs
             val gapDuration = nextStart - prevMaxEnd
             if (gapDuration >= minGapMs && positionMs in prevMaxEnd until nextStart) {

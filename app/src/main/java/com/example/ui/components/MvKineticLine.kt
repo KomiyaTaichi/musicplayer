@@ -409,7 +409,7 @@ fun MvKineticLyricLine(
         showRuby && line.segments.any { it.hasRuby }
     }
     val hasSecondaryLine = line.backgroundSegments.isNotEmpty() ||
-        (showTranslation && line.distinctTranslation != null)
+        (showTranslation && (line.distinctTranslation != null || line.distinctBackgroundTranslation != null))
     val lineTextAlign = when (horizontalAlignment) {
         Alignment.Start -> TextAlign.Start
         Alignment.End -> TextAlign.End
@@ -878,46 +878,268 @@ fun MvKineticLyricLine(
                 }
             }
 
-            if (line.backgroundSegments.isNotEmpty()) {
-                Spacer(modifier = Modifier.height((8.dp * animatedScale).coerceAtLeast(4.dp)))
-                val bgText = remember(line.backgroundSegments) {
-                    line.backgroundSegments.joinToString("") { it.text }
-                }
-                Text(
-                    text = bgText,
-                    fontSize = (effectiveBaseSp * 0.52f).coerceIn(13f, 38f).sp,
-                    fontWeight = settledRubyWeight,
-                    letterSpacing = 0.4.sp,
-                    textAlign = lineTextAlign,
-                    color = softTint.copy(alpha = if (isFadingBetweenLines) 0.36f else 0.72f),
-                    style = TextStyle(
-                        shadow = Shadow(
-                            color = dropShadowColor,
-                            offset = Offset(0f, 2f),
-                            blurRadius = 10f,
-                        ),
-                    ),
-                )
-            }
-
             val translation = line.distinctTranslation
-            if (showTranslation && translation != null) {
-                Spacer(modifier = Modifier.height((14.dp * animatedScale).coerceAtLeast(8.dp)))
-                val transSp = (translationFontSizeSp * animatedScale).coerceIn(10f, 200f)
+            val bgTranslation = line.distinctBackgroundTranslation
+            val hasSeparateBgSection = line.backgroundSegments.isNotEmpty()
+            val transInk = if (isDarkTheme) Color(0xFFEFF2F9) else Color(0xFF1E263A)
+            val transShadowColor = if (isDarkTheme) Color.Black.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.65f)
+            val transSp = (translationFontSizeSp * animatedScale).coerceIn(10f, 200f)
+
+            if (hasSeparateBgSection && showTranslation && translation != null) {
+                Spacer(modifier = Modifier.height((10.dp * animatedScale).coerceAtLeast(6.dp)))
                 Text(
                     text = translation,
                     textAlign = lineTextAlign,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
-                        color = (if (isDarkTheme) Color(0xFFEFF2F9) else Color(0xFF1E263A))
-                            .copy(alpha = if (isFadingBetweenLines) 0.40f else 0.78f),
+                        color = transInk.copy(alpha = if (isFadingBetweenLines) 0.40f else 0.78f),
                         fontSize = transSp.sp,
                         lineHeight = (transSp * 1.35f).sp,
                         fontWeight = FontWeight.Normal,
                         letterSpacing = 0.6.sp,
                         shadow = Shadow(
-                            color = if (isDarkTheme) Color.Black.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.65f),
+                            color = transShadowColor,
+                            offset = Offset(0f, if (isDarkTheme) 2f else 1f),
+                            blurRadius = if (isDarkTheme) 12f else 6f,
+                        ),
+                    ),
+                    modifier = Modifier.padding(horizontal = if (horizontalAlignment == Alignment.CenterHorizontally) 20.dp else 4.dp),
+                )
+            }
+
+            if (hasSeparateBgSection) {
+                val bgBaseValue = (effectiveBaseSp * 0.52f).coerceIn(13f, 38f)
+                val bgBaseSp = bgBaseValue.sp
+                val bgRubySp = (bgBaseValue * 0.44f).coerceIn(9f, bgBaseValue.coerceAtLeast(9f)).sp
+                val bgHasRuby = remember(line.backgroundSegments, showRuby) {
+                    showRuby && line.backgroundSegments.any { it.hasRuby }
+                }
+                val bgHasWordTiming = remember(line.backgroundSegments, line.startMs, line.endMs) {
+                    line.backgroundSegments.size > 1 && line.backgroundSegments.any { it.startMs != line.startMs || it.endMs != line.endMs }
+                }
+                val bgUseWordTiming = (bgHasWordTiming || effectiveHasWordTiming) && !isFadingBetweenLines
+                Spacer(modifier = Modifier.height((8.dp * animatedScale).coerceAtLeast(4.dp)))
+                SpacePreferredWrapLayout(
+                    horizontalAlignment = horizontalAlignment,
+                    rowSpacing = 2.dp,
+                    alignTop = bgHasRuby && rubyPosition == RubyPosition.UNDER,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = if (isFadingBetweenLines) 0.40f else 0.78f },
+                ) {
+                    var bgOrdinal = 0
+                    val firstBgSeg = line.backgroundSegments.first()
+                    val lastBgSeg = line.backgroundSegments.last()
+                    val openParenProgress = if (!bgUseWordTiming || positionMs >= firstBgSeg.startMs) 1f else 0f
+                    MvRubyAtom(
+                        text = "(",
+                        ruby = null,
+                        rubyPosition = rubyPosition,
+                        rubySpacingDp = (rubySpacingDp * 0.65f).coerceAtLeast(0.5f),
+                        progress = openParenProgress,
+                        unitDurationMs = 1L,
+                        useWordTiming = bgUseWordTiming,
+                        wholeLineBreath = wholeLineBreath,
+                        showRubySlot = bgHasRuby,
+                        showRubyText = false,
+                        baseFontSize = bgBaseSp,
+                        rubyFontSize = bgRubySp,
+                        activeBaseWeight = activeRubyWeight,
+                        settledBaseWeight = settledRubyWeight,
+                        activeRubyWeight = activeRubyWeight,
+                        settledRubyWeight = settledRubyWeight,
+                        unplayedInk = unplayedInk,
+                        peakInk = peakInk,
+                        settledInk = settledInk,
+                        bloomTint = bloomTint,
+                        secondaryTint = secondaryHighlightTint,
+                        dropShadowColor = dropShadowColor,
+                        maxRisePx = maxRisePx * 0.65f,
+                        isFadingOut = isFadingBetweenLines,
+                        effectStyle = effectStyle,
+                        unitOrdinal = 0,
+                        sweepBlurDp = sweepBlurDp,
+                        sweepFeatherDp = sweepFeatherDp,
+                    )
+                    line.backgroundSegments.forEach { bgSeg ->
+                        val segProgress = if (bgUseWordTiming) {
+                            ((positionMs - bgSeg.startMs).toFloat() / bgSeg.durationMs.toFloat()).coerceIn(0f, 1f)
+                        } else {
+                            1f
+                        }
+                        val segDuration = if (bgUseWordTiming) bgSeg.durationMs else 1L
+                        if (bgSeg.isWhitespace || isBreakSpaceText(bgSeg.text)) {
+                            Text(
+                                text = bgSeg.text,
+                                fontSize = bgBaseSp,
+                                color = Color.Transparent,
+                                modifier = Modifier.breakSpace(true),
+                            )
+                        } else if (showRuby && bgSeg.hasRuby) {
+                            val ord = bgOrdinal++
+                            MvRubyAtom(
+                                text = bgSeg.text,
+                                ruby = bgSeg.ruby,
+                                rubyPosition = rubyPosition,
+                                rubySpacingDp = (rubySpacingDp * 0.65f).coerceAtLeast(0.5f),
+                                progress = segProgress,
+                                unitDurationMs = segDuration,
+                                useWordTiming = bgUseWordTiming,
+                                wholeLineBreath = wholeLineBreath,
+                                showRubySlot = bgHasRuby,
+                                showRubyText = true,
+                                baseFontSize = bgBaseSp,
+                                rubyFontSize = bgRubySp,
+                                activeBaseWeight = activeRubyWeight,
+                                settledBaseWeight = settledRubyWeight,
+                                activeRubyWeight = activeRubyWeight,
+                                settledRubyWeight = settledRubyWeight,
+                                unplayedInk = unplayedInk,
+                                peakInk = peakInk,
+                                settledInk = settledInk,
+                                bloomTint = bloomTint,
+                                secondaryTint = secondaryHighlightTint,
+                                dropShadowColor = dropShadowColor,
+                                maxRisePx = maxRisePx * 0.65f,
+                                isFadingOut = isFadingBetweenLines,
+                                effectStyle = effectStyle,
+                                unitOrdinal = ord,
+                                sweepBlurDp = sweepBlurDp,
+                                sweepFeatherDp = sweepFeatherDp,
+                            )
+                        } else {
+                            val bgUnits = remember(bgSeg.text) { splitIntoFloatUnits(bgSeg.text) }
+                            bgUnits.forEach { unit ->
+                                if (unit.isWhitespace || isBreakSpaceText(unit.text)) {
+                                    Text(
+                                        text = unit.text,
+                                        fontSize = bgBaseSp,
+                                        color = Color.Transparent,
+                                        modifier = Modifier.breakSpace(true),
+                                    )
+                                } else {
+                                    val span = (unit.endFrac - unit.startFrac)
+                                    val uProgress = if (!bgUseWordTiming) {
+                                        1f
+                                    } else if (span <= 0f) {
+                                        if (segProgress >= unit.startFrac) 1f else 0f
+                                    } else {
+                                        ((segProgress - unit.startFrac) / span).coerceIn(0f, 1f)
+                                    }
+                                    val uDuration = if (!bgUseWordTiming || bgUnits.size == 1) {
+                                        segDuration
+                                    } else {
+                                        (segDuration * span).toLong().coerceAtLeast(1L)
+                                    }
+                                    val ord = bgOrdinal++
+                                    MvRubyAtom(
+                                        text = unit.text,
+                                        ruby = null,
+                                        rubyPosition = rubyPosition,
+                                        rubySpacingDp = (rubySpacingDp * 0.65f).coerceAtLeast(0.5f),
+                                        progress = uProgress,
+                                        unitDurationMs = uDuration,
+                                        useWordTiming = bgUseWordTiming,
+                                        wholeLineBreath = wholeLineBreath,
+                                        showRubySlot = bgHasRuby,
+                                        showRubyText = false,
+                                        baseFontSize = bgBaseSp,
+                                        rubyFontSize = bgRubySp,
+                                        activeBaseWeight = activeRubyWeight,
+                                        settledBaseWeight = settledRubyWeight,
+                                        activeRubyWeight = activeRubyWeight,
+                                        settledRubyWeight = settledRubyWeight,
+                                        unplayedInk = unplayedInk,
+                                        peakInk = peakInk,
+                                        settledInk = settledInk,
+                                        bloomTint = bloomTint,
+                                        secondaryTint = secondaryHighlightTint,
+                                        dropShadowColor = dropShadowColor,
+                                        maxRisePx = maxRisePx * 0.65f,
+                                        isFadingOut = isFadingBetweenLines,
+                                        effectStyle = effectStyle,
+                                        unitOrdinal = ord,
+                                        sweepBlurDp = sweepBlurDp,
+                                        sweepFeatherDp = sweepFeatherDp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    val closeParenProgress = if (!bgUseWordTiming || positionMs >= lastBgSeg.endMs) 1f else 0f
+                    MvRubyAtom(
+                        text = ")",
+                        ruby = null,
+                        rubyPosition = rubyPosition,
+                        rubySpacingDp = (rubySpacingDp * 0.65f).coerceAtLeast(0.5f),
+                        progress = closeParenProgress,
+                        unitDurationMs = 1L,
+                        useWordTiming = bgUseWordTiming,
+                        wholeLineBreath = wholeLineBreath,
+                        showRubySlot = bgHasRuby,
+                        showRubyText = false,
+                        baseFontSize = bgBaseSp,
+                        rubyFontSize = bgRubySp,
+                        activeBaseWeight = activeRubyWeight,
+                        settledBaseWeight = settledRubyWeight,
+                        activeRubyWeight = activeRubyWeight,
+                        settledRubyWeight = settledRubyWeight,
+                        unplayedInk = unplayedInk,
+                        peakInk = peakInk,
+                        settledInk = settledInk,
+                        bloomTint = bloomTint,
+                        secondaryTint = secondaryHighlightTint,
+                        dropShadowColor = dropShadowColor,
+                        maxRisePx = maxRisePx * 0.65f,
+                        isFadingOut = isFadingBetweenLines,
+                        effectStyle = effectStyle,
+                        unitOrdinal = 0,
+                        sweepBlurDp = sweepBlurDp,
+                        sweepFeatherDp = sweepFeatherDp,
+                    )
+                }
+            }
+
+            if (hasSeparateBgSection && showTranslation && bgTranslation != null) {
+                Spacer(modifier = Modifier.height((4.dp * animatedScale).coerceAtLeast(2.dp)))
+                val bgTransSp = (transSp * 0.80f).coerceIn(10f, 160f)
+                Text(
+                    text = "($bgTranslation)",
+                    textAlign = lineTextAlign,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(
+                        color = transInk.copy(alpha = if (isFadingBetweenLines) 0.34f else 0.62f),
+                        fontSize = bgTransSp.sp,
+                        lineHeight = (bgTransSp * 1.32f).sp,
+                        fontWeight = FontWeight.Normal,
+                        letterSpacing = 0.4.sp,
+                        shadow = Shadow(
+                            color = transShadowColor,
+                            offset = Offset(0f, if (isDarkTheme) 2f else 1f),
+                            blurRadius = if (isDarkTheme) 10f else 6f,
+                        ),
+                    ),
+                    modifier = Modifier.padding(horizontal = if (horizontalAlignment == Alignment.CenterHorizontally) 20.dp else 4.dp),
+                )
+            }
+
+            if (!hasSeparateBgSection && showTranslation && translation != null) {
+                Spacer(modifier = Modifier.height((14.dp * animatedScale).coerceAtLeast(8.dp)))
+                Text(
+                    text = translation,
+                    textAlign = lineTextAlign,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(
+                        color = transInk.copy(alpha = if (isFadingBetweenLines) 0.40f else 0.78f),
+                        fontSize = transSp.sp,
+                        lineHeight = (transSp * 1.35f).sp,
+                        fontWeight = FontWeight.Normal,
+                        letterSpacing = 0.6.sp,
+                        shadow = Shadow(
+                            color = transShadowColor,
                             offset = Offset(0f, if (isDarkTheme) 2f else 1f),
                             blurRadius = if (isDarkTheme) 12f else 6f,
                         ),

@@ -471,12 +471,7 @@ fun DynamicLyricsView(
                         )
                     }
 
-                    val lineUsesWordSweep = line.hasWordTiming || docHasWordTiming
-                    val linePositionMs = if (isActive && effectiveConfig.karaokeSweepEnabled && lineUsesWordSweep) {
-                        adjustedPositionMs
-                    } else {
-                        0L
-                    }
+                    val linePositionMs = if (isActive) adjustedPositionMs else 0L
                     RubyLyricLineContent(
                         line = line,
                         positionMs = linePositionMs,
