@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.example.MainActivity
+import com.example.R
 import kotlin.system.exitProcess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -58,8 +59,9 @@ object AppBackupManager {
                 put("tracks", tracksArray)
             }
 
+            val localized = AppLanguageManager.wrapContext(context)
             val outputStream = context.contentResolver.openOutputStream(uri)
-                ?: error("無法寫入所選檔案")
+                ?: error(localized.getString(R.string.backup_err_cannot_write))
             outputStream.use { stream ->
                 stream.bufferedWriter(Charsets.UTF_8).use { writer ->
                     writer.write(root.toString(2))
@@ -83,18 +85,19 @@ object AppBackupManager {
         trackRepository: TrackRepository,
     ): Result<BackupSummary> = withContext(Dispatchers.IO) {
         runCatching {
+            val localized = AppLanguageManager.wrapContext(context)
             val inputStream = context.contentResolver.openInputStream(uri)
-                ?: error("無法讀取所選備份檔案")
+                ?: error(localized.getString(R.string.backup_err_cannot_read))
             val rawText = inputStream.use { stream ->
                 stream.bufferedReader(Charsets.UTF_8).readText()
             }
-            if (rawText.isBlank()) error("備份檔案內容為空")
+            if (rawText.isBlank()) error(localized.getString(R.string.backup_err_empty_file))
 
             val root = JSONObject(rawText)
             val format = root.optString("format", "")
             val version = root.optInt("version", 0)
             if (format != BACKUP_FORMAT || version <= 0) {
-                error("不支援的備份檔案格式")
+                error(localized.getString(R.string.backup_err_unsupported_format))
             }
 
             val settingsJson = root.optJSONObject("settings") ?: JSONObject()

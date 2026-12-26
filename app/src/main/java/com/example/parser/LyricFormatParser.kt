@@ -1,5 +1,7 @@
 package com.example.parser
 
+import android.content.Context
+import com.example.R
 import com.example.model.TtmlParseResult
 
 /**
@@ -62,6 +64,27 @@ object LyricFormatParser {
         }
     }
 
+    fun detectFormatLabel(context: Context, rawContent: String): String {
+        val trimmed = rawContent.removePrefix("\uFEFF").trim()
+        return when {
+            isTtmlContent(trimmed) -> "TTML"
+            ENHANCED_LRC_WORD_REGEX.containsMatchIn(trimmed) -> context.getString(R.string.lyric_format_enhanced_lrc)
+            DUAL_TIMESTAMP_LRC_REGEX.containsMatchIn(trimmed) -> context.getString(R.string.lyric_format_word_lrc)
+            LrcParser.looksLikeLrc(trimmed) -> context.getString(R.string.lyric_format_line_lrc)
+            trimmed.isNotEmpty() -> context.getString(R.string.lyric_format_plain_text)
+            else -> context.getString(R.string.lyric_format_none)
+        }
+    }
+
+    /**
+     * Maps canonical parser error strings to localized display text.
+     */
+    fun localizedErrorMessage(context: Context, message: String): String = when (message) {
+        "歌詞內容為空白" -> context.getString(R.string.lyric_err_empty)
+        "找不到有效的歌詞內容" -> context.getString(R.string.lyric_err_no_valid_content)
+        else -> message
+    }
+
     /**
      * Compact badge label for library lists and detail rows:
      * - No lyrics -> "無歌詞"
@@ -80,6 +103,23 @@ object LyricFormatParser {
         }
         return if (lyricsSource.equals(com.example.model.TrackItem.LYRICS_SOURCE_EXTERNAL, ignoreCase = true)) {
             "外部·$base"
+        } else {
+            base
+        }
+    }
+
+    fun detectLibraryBadgeLabel(context: Context, rawContent: String?, lyricsSource: String): String {
+        val trimmed = rawContent?.removePrefix("\uFEFF")?.trim().orEmpty()
+        if (trimmed.isEmpty()) return context.getString(R.string.lyric_format_none)
+        val base = when {
+            isTtmlContent(trimmed) -> "TTML"
+            ENHANCED_LRC_WORD_REGEX.containsMatchIn(trimmed) -> context.getString(R.string.lyric_badge_lrc_word)
+            DUAL_TIMESTAMP_LRC_REGEX.containsMatchIn(trimmed) -> context.getString(R.string.lyric_badge_lrc_word)
+            LrcParser.looksLikeLrc(trimmed) -> context.getString(R.string.lyric_badge_lrc_line)
+            else -> context.getString(R.string.track_details_plain_text)
+        }
+        return if (lyricsSource.equals(com.example.model.TrackItem.LYRICS_SOURCE_EXTERNAL, ignoreCase = true)) {
+            context.getString(R.string.lyric_badge_external_prefix, base)
         } else {
             base
         }

@@ -185,7 +185,7 @@ internal fun PresetSelectorSection(
                     }
                 }
                 Text(
-                    text = preset.labelZh,
+                    text = stringResource(preset.labelRes),
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (selected) onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

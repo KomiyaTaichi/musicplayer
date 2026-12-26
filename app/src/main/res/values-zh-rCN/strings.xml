@@ -45,9 +45,9 @@
     <string name="library_subtitle">优先支持读取系统媒体库，并支持 SAF 文件夹扫描与内嵌歌词封面</string>
     <string name="library_scan_mediastore">读取系统媒体库</string>
     <string name="library_scan_mediastore_hint">默认优先使用 MediaStore 高速扫描，支持数千首歌曲秒级加载</string>
-    <string name="library_folder_scan_title">文件夹扫描与自动配对</string>
+    <string name="library_folder_scan_title">文件夹扫描与自动匹配</string>
     <string name="library_playlist_header">播放列表 · %1$d 首</string>
-    <string name="library_empty_title">曲库目前是空的</string>
+    <string name="library_empty_title">曲库当前为空</string>
     <string name="library_empty_desc">可点击“读取系统媒体库”快速导入，或手动导入单曲与文件夹。</string>
     <string name="settings_title">设置与词幕</string>
     <string name="about_title">关于应用</string>
@@ -56,7 +56,7 @@
     <string name="library_remove_from_library">从曲库移除</string>
     <string name="library_trash_title">已移除的曲目</string>
     <string name="library_trash_subtitle">这里的曲目不会再自动扫描加入曲库，可逐首还原</string>
-    <string name="library_trash_empty">目前没有已移除的曲目</string>
+    <string name="library_trash_empty">当前没有已移除的曲目</string>
     <string name="library_restore_track">还原至曲库</string>
     <string name="library_restore_all">全部还原</string>
     <string name="cd_open_trash">已移除曲目</string>
@@ -76,15 +76,15 @@
     <string name="decoder_software_title">软件解码</string>
     <string name="decoder_software_desc">优先使用 FFmpeg 软件解码，提升特殊格式与兼容性问题音频的播放稳定度</string>
     <string name="settings_replay_gain_title">回放增益 (ReplayGain)</string>
-    <string name="settings_replay_gain_desc">依音频内嵌增益与峰值标签自动平衡音量，避免不同歌曲响度落差过大与爆音</string>
+    <string name="settings_replay_gain_desc">根据音频内嵌增益与峰值标签自动平衡音量，避免不同歌曲响度落差过大与破音</string>
     <string name="cd_locate_current_track">定位当前播放的歌曲</string>
     <string name="library_tab_songs">歌曲</string>
     <string name="library_tab_artists">艺术家</string>
     <string name="library_tab_albums">专辑</string>
     <string name="library_tab_folders">文件夹</string>
-    <string name="library_artists_empty">目前没有艺术家数据</string>
-    <string name="library_albums_empty">目前没有专辑数据</string>
-    <string name="library_folders_empty">目前没有文件夹数据</string>
+    <string name="library_artists_empty">当前没有艺术家数据</string>
+    <string name="library_albums_empty">当前没有专辑数据</string>
+    <string name="library_folders_empty">当前没有文件夹数据</string>
     <string name="library_artist_summary">%1$d 首歌曲 · %2$d 张专辑</string>
     <string name="library_album_summary">%1$d 首歌曲 · %2$s</string>
     <string name="library_folder_summary">%1$d 首歌曲 · %2$s</string>
@@ -100,7 +100,7 @@
     <string name="queue_subtitle">%1$d 首 · 按住左侧拖动排序</string>
     <string name="queue_subtitle_true_random_locked">%1$d 首 · 真·随机（已锁定名称升序）</string>
     <string name="playback_mode_switched_toast">已切换为：%1$s</string>
-    <string name="queue_empty">播放队列目前是空的</string>
+    <string name="queue_empty">播放队列当前为空</string>
     <string name="queue_restore_all">还原队列</string>
     <string name="queue_clear_all">清空队列</string>
     <string name="queue_clear_confirm_title">清空播放队列？</string>
@@ -185,7 +185,7 @@
     <string name="mv_setting_gesture_hint_opacity">提示透明度</string>
     <string name="mv_setting_gesture_hint_opacity_value">%1$d%%</string>
     <string name="mv_setting_gesture_hint_scale">提示大小</string>
-    <string name="mv_setting_gesture_hint_scale_value">%.1fx</string>
+    <string name="mv_setting_gesture_hint_scale_value">%1$.1fx</string>
     <string name="mv_setting_dynamic_bg">动态背景</string>
     <string name="mv_setting_dynamic_bg_desc">开启流光舞台光束、柔波与景深微粒动画</string>
     <string name="mv_setting_cover_motion">封面背景缓动</string>
@@ -230,7 +230,7 @@
     <string name="mv_karaoke_override_badge">卡拉OK已接管</string>
     <string name="mv_karaoke_override_hint">切换至其他走字样式后可调整</string>
     <string name="mv_karaoke_color_source">走字取色</string>
-    <string name="mv_karaoke_enhanced_color_contrast_desc">依主题自动增强走字取色对比度（与歌词页一致）</string>
+    <string name="mv_karaoke_enhanced_color_contrast_desc">根据主题自动增强走字取色对比度（与歌词页一致）</string>
     <string name="mv_karaoke_color_follow_global">跟随全局设置</string>
     <string name="mv_karaoke_color_cover">封面</string>
     <string name="mv_karaoke_color_system">系统</string>
@@ -316,15 +316,15 @@
     <string name="style_play_btn_solid">播放/暂停按钮使用纯色</string>
     <string name="style_play_btn_solid_on_desc">使用单一主题色填充按钮背景</string>
     <string name="style_play_btn_solid_off_desc">使用双色渐变填充按钮背景</string>
-    <string name="style_load_original_cover">载入封面原图</string>
-    <string name="style_load_original_cover_desc">播放页与歌词页以原始分辨率载入封面（并优先读取内嵌原图），关闭可节省内存</string>
+    <string name="style_load_original_cover">加载封面原图</string>
+    <string name="style_load_original_cover_desc">播放页与歌词页以原始分辨率加载封面（并优先读取内嵌原图），关闭可节省内存</string>
     <string name="style_mini_follow_full">完全跟随歌词页</string>
-    <string name="style_mini_follow_full_on_desc">迷你歌词目前完全同步歌词页的所有字体、配色、位置与动画设置</string>
+    <string name="style_mini_follow_full_on_desc">迷你歌词当前完全同步歌词页的所有字体、配色、位置与动画设置</string>
     <string name="style_mini_follow_full_off_desc">已切换为独立设置，下方所有参数仅影响封面页迷你歌词</string>
     <string name="style_copy_full_to_mini">从歌词页复制当前参数作为起点</string>
     <string name="style_harmony_section_title">和声歌词样式</string>
     <string name="style_harmony_follow_main">跟随主歌词样式</string>
-    <string name="style_harmony_follow_main_on_desc">依主歌词等比例缩放注音、歌词、翻译与注音间距（0.35–1.00）</string>
+    <string name="style_harmony_follow_main_on_desc">根据主歌词等比例缩放注音、歌词、翻译与注音间距（0.35–1.00）</string>
     <string name="style_harmony_follow_main_off_desc">已切换为独立设置，下方参数仅影响和声（x-bg）歌词</string>
     <string name="style_harmony_scale">和声缩放比例</string>
     <string name="style_harmony_copy_from_main">从主歌词复制当前参数作为起点</string>
@@ -336,7 +336,7 @@
     <string name="mv_setting_harmony_as_main">和声以主歌词样式独立展示</string>
     <string name="mv_setting_harmony_as_main_desc">将和声拆为独立主歌词行并去除首尾括弧</string>
     <string name="mv_harmony_as_main_badge">已独立展示</string>
-    <string name="mv_harmony_as_main_hint">和声目前套用主歌词样式</string>
+    <string name="mv_harmony_as_main_hint">和声当前应用主歌词样式</string>
     <string name="mv_setting_harmony_scale_value">%1$.2fx</string>
     <string name="mv_setting_harmony_ratio_value">%1$d%%</string>
     <string name="style_active_line_pos">当前行位置</string>
@@ -365,7 +365,7 @@
     <string name="style_blur_inactive">非当前行景深模糊</string>
     <string name="style_preset_title">流光配色主题</string>
     <string name="style_preset_cover_dynamic">封面流光（自适应）</string>
-    <string name="style_preset_cover_dynamic_desc">依封面取色并自动压暗防晃眼，确保走字清晰可读</string>
+    <string name="style_preset_cover_dynamic_desc">根据封面取色并自动压暗防晃眼，确保走字清晰可读</string>
     <string name="style_manual_input_cd">点击手动输入 %1$s</string>
     <string name="style_offset_title">时间轴偏移</string>
     <string name="style_offset_minus_cd">歌词延后 100ms</string>
@@ -378,11 +378,11 @@
     <string name="lyricon_state_waiting">等待 System UI 挂钩连接</string>
     <string name="lyricon_state_not_installed">未检测到词幕主程序</string>
     <string name="lyricon_state_disabled">状态栏同步已暂停</string>
-    <string name="lyricon_folder_scan_desc">直接添加音乐文件夹，自动扫描导入音频并配对同文件夹的 .ttml / .lrc 歌词</string>
+    <string name="lyricon_folder_scan_desc">直接添加音乐文件夹，自动扫描导入音频并匹配同文件夹的 .ttml / .lrc 歌词</string>
     <string name="lyricon_folder_added_summary">已加入 %1$d 个文件夹：%2$s</string>
     <string name="lyricon_folder_scanning">正在扫描“%1$s”… 已找到 %2$d 首，新增 %3$d 首</string>
     <string name="lyricon_folder_add_and_scan">添加并扫描文件夹</string>
-    <string name="lyricon_folder_add">新增文件夹</string>
+    <string name="lyricon_folder_add">添加文件夹</string>
     <string name="lyricon_folder_rescan">重新扫描</string>
     <string name="lyricon_preview_header">状态栏输出实时模拟预览</string>
     <string name="lyricon_push_paused">已暂停推送 · #%1$d</string>
@@ -405,10 +405,10 @@
     <string name="lyricon_ext_salt_analyzer">使用椒盐音频分析查看信息</string>
     <string name="lyricon_ext_hearusy">使用 Hearusy Spectrum 查看频谱</string>
     <string name="lyricon_provider_info_title">Provider 模块信息</string>
-    <string name="lyricon_sdk_package">SDK 套件</string>
+    <string name="lyricon_sdk_package">SDK 组件</string>
     <string name="lyricon_capability_tags">能力标签</string>
     <string name="about_version_label">版本</string>
-    <string name="statusbar_badge_disabled">已停用</string>
+    <string name="statusbar_badge_disabled">已关闭</string>
     <string name="statusbar_badge_synced">词幕同步</string>
     <string name="statusbar_badge_preview">词幕预览</string>
     <string name="statusbar_disabled_hint">点击前往词幕设置开启状态栏同步</string>
@@ -493,4 +493,147 @@
     <string name="track_details_source_uri_copied">已复制来源 URI</string>
     <string name="track_details_section_time">时间记录</string>
     <string name="track_details_created_at">创建时间</string>
+
+    <!-- Backup errors -->
+    <string name="backup_err_cannot_write">无法写入所选文件</string>
+    <string name="backup_err_cannot_read">无法读取所选备份文件</string>
+    <string name="backup_err_empty_file">备份文件内容为空</string>
+    <string name="backup_err_unsupported_format">不支持的备份文件格式</string>
+
+    <!-- Lyricon bridge status -->
+    <string name="lyricon_status_waiting_initial">尚未检测到词幕主程序</string>
+    <string name="lyricon_status_disabled">词幕状态栏同步已关闭</string>
+    <string name="lyricon_status_connected">已连接至词幕中心服务 (System UI)</string>
+    <string name="lyricon_status_reconnected">已重新连接至词幕中心服务</string>
+    <string name="lyricon_status_disconnected">词幕服务连接中断，等待重新连接</string>
+    <string name="lyricon_status_timeout">连接词幕中心超时</string>
+    <string name="lyricon_status_registered_waiting">已注册 Provider，等待 System UI 挂钩连接</string>
+    <string name="lyricon_status_not_installed">设备未安装词幕主程序</string>
+    <string name="lyricon_status_sdk_ready">词幕 SDK 就绪（%1$s）</string>
+    <string name="lyricon_test_ping_message">♪ Fox\'s Music Player × 词幕 状态栏逐字歌词已连接</string>
+    <string name="lyricon_test_ping_sent">测试推送数据包已发送</string>
+
+    <!-- Audio quality tiers & channels -->
+    <string name="quality_tier_hires">Hi-Res 高解析音频</string>
+    <string name="quality_tier_lossless">SQ 无损音质</string>
+    <string name="quality_tier_hq">HQ 高音质</string>
+    <string name="quality_tier_standard">标准音质</string>
+    <string name="quality_channel_mono">单声道 (1 ch)</string>
+    <string name="quality_channel_stereo">立体声 (2 ch)</string>
+    <string name="quality_channel_2_1">2.1 声道 (3 ch)</string>
+    <string name="quality_channel_4_0">4.0 声道 (4 ch)</string>
+    <string name="quality_channel_5_1">5.1 环绕 (6 ch)</string>
+    <string name="quality_channel_7_1">7.1 环绕 (8 ch)</string>
+    <string name="quality_channel_count">%1$d 声道</string>
+
+    <!-- ReplayGain status -->
+    <string name="replay_gain_compact_none">RG 无标签</string>
+    <string name="replay_gain_compact_limited">RG %1$s · 限幅</string>
+    <string name="replay_gain_detail_none">无标签</string>
+    <string name="replay_gain_detail_limited">%1$s（实际 %2$s · 已限幅）</string>
+
+    <!-- Lyric style presets -->
+    <string name="style_preset_cover_dynamic_short">封面流光</string>
+    <string name="style_preset_aurora_cyan">极光青蓝</string>
+    <string name="style_preset_midnight_magenta">霓虹紫莓</string>
+    <string name="style_preset_warm_vinyl">暖金黑胶</string>
+    <string name="style_preset_pure_frost">琉璃雾白</string>
+
+    <!-- Lyric format labels & errors -->
+    <string name="lyric_format_enhanced_lrc">增强型逐字 LRC</string>
+    <string name="lyric_format_word_lrc">逐字 LRC</string>
+    <string name="lyric_format_line_lrc">逐行 LRC</string>
+    <string name="lyric_format_plain_text">纯文本歌词</string>
+    <string name="lyric_format_none">无歌词</string>
+    <string name="lyric_badge_lrc_word">LRC逐字</string>
+    <string name="lyric_badge_lrc_line">LRC逐行</string>
+    <string name="lyric_badge_external_prefix">外部·%1$s</string>
+    <string name="lyric_badge_external_ttml">外部·TTML</string>
+    <string name="lyric_err_empty">歌词内容为空白</string>
+    <string name="lyric_err_no_valid_content">找不到有效的歌词内容</string>
+
+    <!-- Decoder fallback -->
+    <string name="decoder_fallback_to_software">硬件解码无法播放此音频，已自动切换为 FFmpeg 软件解码</string>
+    <string name="decoder_mode_software_short">软件解码</string>
+    <string name="decoder_mode_hardware_short">硬件解码</string>
+    <string name="decoder_remembered_for_track">已记住“%1$s”使用%2$s</string>
+
+    <!-- External apps & track actions -->
+    <string name="ext_app_music_tag_name">音乐标签</string>
+    <string name="ext_app_salt_analyzer_name">椒盐音频分析</string>
+    <string name="track_action_share_no_file">找不到可分享的音频文件</string>
+    <string name="track_action_share_title">分享：%1$s</string>
+    <string name="track_action_share_open_failed">无法打开系统分享菜单：%1$s</string>
+    <string name="track_action_external_not_installed">未安装“%1$s”（%2$s）</string>
+    <string name="track_action_external_no_file">找不到可发送给 %1$s 的音频文件</string>
+    <string name="track_action_external_open_failed_reason">无法打开 %1$s：%2$s</string>
+    <string name="track_action_external_opened_no_direct">已打开“%1$s”，该版本不支持直接接收此音频文件</string>
+    <string name="track_action_external_open_failed">无法打开 %1$s</string>
+    <string name="track_action_external_cannot_open_file">“%1$s”无法打开此音频文件</string>
+    <string name="track_action_cover_read_failed">无法读取封面图片</string>
+    <string name="track_action_cover_create_failed">创建相册图片失败</string>
+    <string name="track_action_cover_saved_gallery">已保存封面至相册（Pictures/FoxMusicPlayer）</string>
+    <string name="track_action_cover_saved_path">已保存封面至 %1$s</string>
+    <string name="track_action_cover_save_failed">保存封面失败</string>
+    <string name="track_action_cover_share_subject">%1$s - 封面</string>
+    <string name="track_action_cover_share_title">分享封面：%1$s</string>
+    <string name="track_action_cover_share_failed">分享封面失败：%1$s</string>
+
+    <!-- ViewModel status & toast messages -->
+    <string name="vm_recovery_rollback">检测到上次启动失败，已自动回溯至上次正常状态</string>
+    <string name="vm_recovery_safe_reset">连续发生启动失败，已自动重置播放状态并恢复安全默认值</string>
+    <string name="vm_startup_protection_enabled">已开启启动失败回溯保护</string>
+    <string name="vm_startup_protection_disabled">已关闭启动失败回溯保护</string>
+    <string name="vm_backup_done">备份完成：%1$d 首歌曲、%2$d 项设置</string>
+    <string name="vm_backup_failed">备份失败：%1$s</string>
+    <string name="vm_restore_failed">恢复失败：%1$s</string>
+    <string name="vm_err_invalid_format">文件格式不正确</string>
+    <string name="vm_playing_collection_album">已开始播放“%1$s”（共 %2$d 首，顺序播放）</string>
+    <string name="vm_playing_collection_folder">已开始播放“%1$s”（共 %2$d 首，顺序播放）</string>
+    <string name="vm_track_already_playing">“%1$s”正在播放中</string>
+    <string name="vm_track_added_play_next">已将“%1$s”添加至下一首播放</string>
+    <string name="vm_decoder_switched_hardware">已切换为硬件解码（失败时自动回退）</string>
+    <string name="vm_decoder_switched_software">已切换为软件解码（FFmpeg 优先）</string>
+    <string name="vm_replay_gain_enabled">已开启回放增益 (ReplayGain)</string>
+    <string name="vm_replay_gain_disabled">已关闭回放增益 (ReplayGain)</string>
+    <string name="vm_style_reset_default">已恢复默认歌词样式</string>
+    <string name="vm_import_audio_first">请先导入一首本地音频</string>
+    <string name="vm_lyrics_extra_ruby">注音 %1$d</string>
+    <string name="vm_lyrics_extra_translation">翻译 %1$d</string>
+    <string name="vm_lyrics_parsed_summary">[%1$s] 已解析 %2$d 行</string>
+    <string name="vm_lyrics_parsed_summary_with_extras">[%1$s] 已解析 %2$d 行（%3$s）</string>
+    <string name="vm_import_extra_cover">封面</string>
+    <string name="vm_import_extra_lyrics">%1$s 歌词</string>
+    <string name="vm_import_extra_separator">与</string>
+    <string name="vm_import_added_to_library">已加入曲库：%1$s</string>
+    <string name="vm_import_added_to_library_with_extras">已加入曲库：%1$s（已自动读取%2$s）</string>
+    <string name="vm_import_audio_done">已导入音频：%1$s</string>
+    <string name="vm_import_audio_done_with_extras">已导入音频：%1$s（已自动读取%2$s）</string>
+    <string name="vm_folder_scanning_wait">正在扫描文件夹中，请稍候…</string>
+    <string name="vm_add_music_folder_first">请先添加音乐文件夹</string>
+    <string name="vm_library_reloaded_removed">音乐库已重新加载（共 %1$d 首，已移除 %2$d 首已删除曲目）</string>
+    <string name="vm_library_reloaded">音乐库已重新加载（共 %1$d 首）</string>
+    <string name="vm_media_scanning_wait">正在扫描媒体库中，请稍候…</string>
+    <string name="vm_media_scan_no_new">系统媒体库扫描完成（共 %1$d 首，无新增曲目）</string>
+    <string name="vm_media_scan_added">新增 %1$d 首</string>
+    <string name="vm_media_scan_removed">移除 %1$d 首已删除曲目</string>
+    <string name="vm_media_scan_merged">合并 %1$d 首重复曲目</string>
+    <string name="vm_media_scan_summary">系统媒体库扫描完成：%1$s（共 %2$d 首）</string>
+    <string name="vm_folder_scan_added">新增 %1$d 首音频</string>
+    <string name="vm_folder_scan_removed">移除 %1$d 首已删除曲目</string>
+    <string name="vm_folder_scan_matched_lyrics">匹配 %1$d 首歌词</string>
+    <string name="vm_folder_scan_backfilled">后台补全 %1$d 首信息</string>
+    <string name="vm_folder_scan_summary">文件夹扫描完成：%1$s</string>
+    <string name="vm_folder_scan_no_new">扫描完成（共发现 %1$d 首音频，无新增曲目）</string>
+    <string name="vm_folder_cleared_removed">已清除授权文件夹，并自音乐库移除 %1$d 首曲目（未删除原文件，其他来源已保留）</string>
+    <string name="vm_folder_cleared">已清除已授权的音乐文件夹</string>
+    <string name="vm_auto_loaded_lyrics">已自动读取同名歌词：%1$s</string>
+    <string name="vm_lyrics_read_failed">无法读取所选歌词文件（支持 .ttml / .elrc / .lrc / .txt）</string>
+    <string name="vm_cover_updated">已更新专辑封面</string>
+    <string name="vm_track_removed_from_library">已从音乐库中移除（不会再自动扫描加入）</string>
+    <string name="vm_track_restored">已还原到音乐库</string>
+    <string name="vm_tracks_restored_count">已还原 %1$d 首曲目到音乐库</string>
+    <string name="vm_lyricon_test_sent">已发送测试歌词至词幕 Provider</string>
+    <string name="vm_list_separator">、</string>
+    <string name="vm_comma_separator">，</string>
 </resources>

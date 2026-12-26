@@ -10,7 +10,10 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
+import androidx.annotation.StringRes
 import androidx.core.content.FileProvider
+import com.example.R
+import com.example.data.AppLanguageManager
 import com.example.model.LyricStyleConfig
 import com.example.model.TrackItem
 import com.example.parser.EmbeddedMediaMetadataExtractor
@@ -21,35 +24,43 @@ import java.io.FileOutputStream
 
 enum class ExternalAudioApp(
     val packageName: String,
-    val displayName: String,
-    val menuLabel: String,
+    @param:StringRes val displayNameRes: Int?,
+    private val fixedDisplayName: String?,
+    @param:StringRes val menuLabelRes: Int,
     val isEditor: Boolean,
 ) {
     LYRICO(
         packageName = "com.lonx.lyrico",
-        displayName = "Lyrico",
-        menuLabel = "使用 Lyrico 編輯歌曲資訊",
+        displayNameRes = null,
+        fixedDisplayName = "Lyrico",
+        menuLabelRes = R.string.lyricon_ext_lyrico,
         isEditor = true,
     ),
     MUSIC_TAG(
         packageName = "com.xjcheng.musictageditor",
-        displayName = "音樂標籤",
-        menuLabel = "使用音樂標籤編輯歌曲資訊",
+        displayNameRes = R.string.ext_app_music_tag_name,
+        fixedDisplayName = null,
+        menuLabelRes = R.string.lyricon_ext_music_tag,
         isEditor = true,
     ),
     SALT_ANALYZER(
         packageName = "com.xuncorp.saltaudioanalyzer",
-        displayName = "椒鹽音訊解析",
-        menuLabel = "使用椒鹽音訊解析查看資訊",
+        displayNameRes = R.string.ext_app_salt_analyzer_name,
+        fixedDisplayName = null,
+        menuLabelRes = R.string.lyricon_ext_salt_analyzer,
         isEditor = false,
     ),
     HEARUSY_SPECTRUM(
         packageName = "com.hearusy.spectrum",
-        displayName = "Hearusy Spectrum",
-        menuLabel = "使用 Hearusy Spectrum 查看頻譜",
+        displayNameRes = null,
+        fixedDisplayName = "Hearusy Spectrum",
+        menuLabelRes = R.string.lyricon_ext_hearusy,
         isEditor = false,
     ),
     ;
+
+    fun localizedDisplayName(context: Context): String =
+        displayNameRes?.let { context.getString(it) } ?: fixedDisplayName.orEmpty()
 
     fun isEnabled(config: LyricStyleConfig): Boolean = when (this) {
         LYRICO -> config.showExternalLyrico
@@ -140,8 +151,9 @@ object TrackActionHelper {
     }
 
     fun shareTrack(context: Context, track: TrackItem): String? {
+        val localized = AppLanguageManager.wrapContext(context)
         val uri = resolveShareableAudioUri(context, track)
-            ?: return "找不到可分享的音訊檔案"
+            ?: return localized.getString(R.string.track_action_share_no_file)
         val mimeType = resolveAudioMimeType(track)
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
@@ -151,12 +163,14 @@ object TrackActionHelper {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         return runCatching {
-            val chooser = Intent.createChooser(intent, "分享：${track.title}").apply {
+            val chooser = Intent.createChooser(intent, localized.getString(R.string.track_action_share_title, track.title)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)
             null
-        }.getOrElse { "無法開啟系統分享選單：${it.localizedMessage.orEmpty()}" }
+        }.getOrElse {
+            localized.getString(R.string.track_action_share_open_failed, it.localizedMessage.orEmpty())
+        }
     }
 
     private fun isPackageInstalled(context: Context, packageName: String): Boolean {
@@ -176,11 +190,13 @@ object TrackActionHelper {
         track: TrackItem,
         app: ExternalAudioApp,
     ): String? {
+        val localized = AppLanguageManager.wrapContext(context)
+        val appName = app.localizedDisplayName(localized)
         if (!isPackageInstalled(context, app.packageName)) {
-            return "未安裝「${app.displayName}」（${app.packageName}）"
+            return localized.getString(R.string.track_action_external_not_installed, appName, app.packageName)
         }
         val uri = resolveShareableAudioUri(context, track)
-            ?: return "找不到可傳送給 ${app.displayName} 的音訊檔案"
+            ?: return localized.getString(R.string.track_action_external_no_file, appName)
         val mimeType = resolveAudioMimeType(track)
         val pm = context.packageManager
 
@@ -236,7 +252,9 @@ object TrackActionHelper {
                 context.grantUriPermission(app.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 context.startActivity(resolvedIntent)
                 null
-            }.getOrElse { "無法開啟 ${app.displayName}：${it.localizedMessage.orEmpty()}" }
+            }.getOrElse {
+                localized.getString(R.string.track_action_external_open_failed_reason, appName, it.localizedMessage.orEmpty())
+            }
         }
 
         // Last-resort launch of the app's main screen if it doesn't declare matching file filters
@@ -245,10 +263,10 @@ object TrackActionHelper {
             runCatching {
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(launchIntent)
-                "已開啟「${app.displayName}」，該版本未支援直接接收此音訊檔案"
-            }.getOrElse { "無法開啟 ${app.displayName}" }
+                localized.getString(R.string.track_action_external_opened_no_direct, appName)
+            }.getOrElse { localized.getString(R.string.track_action_external_open_failed, appName) }
         } else {
-            "「${app.displayName}」無法開啟此音訊檔案"
+            localized.getString(R.string.track_action_external_cannot_open_file, appName)
         }
     }
 
@@ -324,8 +342,9 @@ object TrackActionHelper {
         track: TrackItem,
         coverUriString: String,
     ): String = withContext(Dispatchers.IO) {
+        val localized = AppLanguageManager.wrapContext(context)
         val (bytes, mimeType) = readCoverBytesAndMime(context, coverUriString)
-            ?: return@withContext "無法讀取封面圖片"
+            ?: return@withContext localized.getString(R.string.track_action_cover_read_failed)
         val ext = extensionForImageMime(mimeType)
         val fileName = "${sanitizeFileName(track.title)}_${System.currentTimeMillis()}.$ext"
 
@@ -338,7 +357,7 @@ object TrackActionHelper {
             }
             val resolver = context.contentResolver
             val insertedUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                ?: return@withContext "建立相簿圖片失敗"
+                ?: return@withContext localized.getString(R.string.track_action_cover_create_failed)
             val writeOk = runCatching {
                 resolver.openOutputStream(insertedUri)?.use { out ->
                     out.write(bytes)
@@ -349,10 +368,10 @@ object TrackActionHelper {
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
                 resolver.update(insertedUri, values, null, null)
-                "已保存封面至相簿（Pictures/FoxMusicPlayer）"
+                localized.getString(R.string.track_action_cover_saved_gallery)
             } else {
                 resolver.delete(insertedUri, null, null)
-                "保存封面失敗"
+                localized.getString(R.string.track_action_cover_save_failed)
             }
         } else {
             val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "FoxMusicPlayer")
@@ -360,8 +379,8 @@ object TrackActionHelper {
             val target = File(dir, fileName)
             runCatching {
                 FileOutputStream(target).use { it.write(bytes) }
-                "已保存封面至 ${target.absolutePath}"
-            }.getOrElse { "保存封面失敗" }
+                localized.getString(R.string.track_action_cover_saved_path, target.absolutePath)
+            }.getOrElse { localized.getString(R.string.track_action_cover_save_failed) }
         }
     }
 
@@ -370,8 +389,9 @@ object TrackActionHelper {
         track: TrackItem,
         coverUriString: String,
     ): String? = withContext(Dispatchers.IO) {
+        val localized = AppLanguageManager.wrapContext(context)
         val (bytes, mimeType) = readCoverBytesAndMime(context, coverUriString)
-            ?: return@withContext "無法讀取封面圖片"
+            ?: return@withContext localized.getString(R.string.track_action_cover_read_failed)
         val ext = extensionForImageMime(mimeType)
         val dir = File(context.cacheDir, "shared_covers").apply { if (!exists()) mkdirs() }
         val file = File(dir, "${sanitizeFileName(track.title)}.$ext")
@@ -381,16 +401,16 @@ object TrackActionHelper {
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = mimeType
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "${track.title} - 封面")
+                putExtra(Intent.EXTRA_SUBJECT, localized.getString(R.string.track_action_cover_share_subject, track.title))
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             withContext(Dispatchers.Main) {
-                val chooser = Intent.createChooser(intent, "分享封面：${track.title}").apply {
+                val chooser = Intent.createChooser(intent, localized.getString(R.string.track_action_cover_share_title, track.title)).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(chooser)
             }
             null
-        }.getOrElse { "分享封面失敗：${it.localizedMessage.orEmpty()}" }
+        }.getOrElse { localized.getString(R.string.track_action_cover_share_failed, it.localizedMessage.orEmpty()) }
     }
 }

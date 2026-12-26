@@ -881,11 +881,16 @@ fun LibraryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            val lyricBadge = remember(track.ttmlXml, track.lyricsSource) {
+                            val lyricBadgeKey = remember(track.ttmlXml, track.lyricsSource) {
                                 LyricFormatParser.detectLibraryBadgeLabel(track.ttmlXml, track.lyricsSource)
                             }
-                            if (LyricFormatParser.isVisibleLibraryBadge(lyricBadge)) {
-                                TagPill(lyricBadge, accent)
+                            if (LyricFormatParser.isVisibleLibraryBadge(lyricBadgeKey)) {
+                                val lyricBadgeDisplay = if (lyricBadgeKey == "外部·TTML") {
+                                    stringResource(R.string.lyric_badge_external_ttml)
+                                } else {
+                                    lyricBadgeKey
+                                }
+                                TagPill(lyricBadgeDisplay, accent)
                             }
                             if (audioQuality != null) {
                                 AudioQualityBadge(quality = audioQuality, compact = true, track = track)

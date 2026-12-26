@@ -185,7 +185,7 @@
     <string name="mv_setting_gesture_hint_opacity">Hint opacity</string>
     <string name="mv_setting_gesture_hint_opacity_value">%1$d%%</string>
     <string name="mv_setting_gesture_hint_scale">Hint size</string>
-    <string name="mv_setting_gesture_hint_scale_value">%.1fx</string>
+    <string name="mv_setting_gesture_hint_scale_value">%1$.1fx</string>
     <string name="mv_setting_dynamic_bg">Dynamic background</string>
     <string name="mv_setting_dynamic_bg_desc">Enable sweeping stage beams, soft waves, and depth particles</string>
     <string name="mv_setting_cover_motion">Cover background drift</string>
@@ -493,4 +493,147 @@
     <string name="track_details_source_uri_copied">Copied source URI</string>
     <string name="track_details_section_time">Timestamps</string>
     <string name="track_details_created_at">Created</string>
+
+    <!-- Backup errors -->
+    <string name="backup_err_cannot_write">Unable to write to the selected file</string>
+    <string name="backup_err_cannot_read">Unable to read the selected backup file</string>
+    <string name="backup_err_empty_file">Backup file is empty</string>
+    <string name="backup_err_unsupported_format">Unsupported backup file format</string>
+
+    <!-- Lyricon bridge status -->
+    <string name="lyricon_status_waiting_initial">Lyricon host app not detected yet</string>
+    <string name="lyricon_status_disabled">Lyricon status bar sync is disabled</string>
+    <string name="lyricon_status_connected">Connected to Lyricon service (System UI)</string>
+    <string name="lyricon_status_reconnected">Reconnected to Lyricon service</string>
+    <string name="lyricon_status_disconnected">Lyricon disconnected, waiting to reconnect</string>
+    <string name="lyricon_status_timeout">Connection to Lyricon timed out</string>
+    <string name="lyricon_status_registered_waiting">Provider registered, waiting for System UI hook</string>
+    <string name="lyricon_status_not_installed">Lyricon host app is not installed</string>
+    <string name="lyricon_status_sdk_ready">Lyricon SDK ready (%1$s)</string>
+    <string name="lyricon_test_ping_message">♪ Fox\'s Music Player × Lyricon connected</string>
+    <string name="lyricon_test_ping_sent">Test lyric packet sent</string>
+
+    <!-- Audio quality tiers & channels -->
+    <string name="quality_tier_hires">Hi-Res Audio</string>
+    <string name="quality_tier_lossless">SQ Lossless</string>
+    <string name="quality_tier_hq">HQ Audio</string>
+    <string name="quality_tier_standard">Standard Quality</string>
+    <string name="quality_channel_mono">Mono (1 ch)</string>
+    <string name="quality_channel_stereo">Stereo (2 ch)</string>
+    <string name="quality_channel_2_1">2.1 Channels (3 ch)</string>
+    <string name="quality_channel_4_0">4.0 Channels (4 ch)</string>
+    <string name="quality_channel_5_1">5.1 Surround (6 ch)</string>
+    <string name="quality_channel_7_1">7.1 Surround (8 ch)</string>
+    <string name="quality_channel_count">%1$d channels</string>
+
+    <!-- ReplayGain status -->
+    <string name="replay_gain_compact_none">RG Untagged</string>
+    <string name="replay_gain_compact_limited">RG %1$s · Limited</string>
+    <string name="replay_gain_detail_none">Untagged</string>
+    <string name="replay_gain_detail_limited">%1$s (effective %2$s · limited)</string>
+
+    <!-- Lyric style presets -->
+    <string name="style_preset_cover_dynamic_short">Cover Flow</string>
+    <string name="style_preset_aurora_cyan">Aurora Cyan</string>
+    <string name="style_preset_midnight_magenta">Neon Berry</string>
+    <string name="style_preset_warm_vinyl">Warm Vinyl</string>
+    <string name="style_preset_pure_frost">Pure Frost</string>
+
+    <!-- Lyric format labels & errors -->
+    <string name="lyric_format_enhanced_lrc">Enhanced LRC</string>
+    <string name="lyric_format_word_lrc">Word-by-word LRC</string>
+    <string name="lyric_format_line_lrc">Line-by-line LRC</string>
+    <string name="lyric_format_plain_text">Plain Text Lyrics</string>
+    <string name="lyric_format_none">No Lyrics</string>
+    <string name="lyric_badge_lrc_word">Word LRC</string>
+    <string name="lyric_badge_lrc_line">Line LRC</string>
+    <string name="lyric_badge_external_prefix">External·%1$s</string>
+    <string name="lyric_badge_external_ttml">External·TTML</string>
+    <string name="lyric_err_empty">Lyrics content is empty</string>
+    <string name="lyric_err_no_valid_content">No valid lyrics content found</string>
+
+    <!-- Decoder fallback -->
+    <string name="decoder_fallback_to_software">Hardware decoder failed for this file; switched to FFmpeg software decoder</string>
+    <string name="decoder_mode_software_short">Software Decoder</string>
+    <string name="decoder_mode_hardware_short">Hardware Decoder</string>
+    <string name="decoder_remembered_for_track">Remembered %2$s for “%1$s”</string>
+
+    <!-- External apps & track actions -->
+    <string name="ext_app_music_tag_name">Music Tag</string>
+    <string name="ext_app_salt_analyzer_name">Salt Audio Analyzer</string>
+    <string name="track_action_share_no_file">No shareable audio file found</string>
+    <string name="track_action_share_title">Share: %1$s</string>
+    <string name="track_action_share_open_failed">Unable to open share sheet: %1$s</string>
+    <string name="track_action_external_not_installed">“%1$s” is not installed (%2$s)</string>
+    <string name="track_action_external_no_file">No audio file available to send to %1$s</string>
+    <string name="track_action_external_open_failed_reason">Unable to open %1$s: %2$s</string>
+    <string name="track_action_external_opened_no_direct">Opened “%1$s”, but this version does not support opening this file directly</string>
+    <string name="track_action_external_open_failed">Unable to open %1$s</string>
+    <string name="track_action_external_cannot_open_file">“%1$s” cannot open this audio file</string>
+    <string name="track_action_cover_read_failed">Unable to read cover image</string>
+    <string name="track_action_cover_create_failed">Failed to create gallery image</string>
+    <string name="track_action_cover_saved_gallery">Saved cover to gallery (Pictures/FoxMusicPlayer)</string>
+    <string name="track_action_cover_saved_path">Saved cover to %1$s</string>
+    <string name="track_action_cover_save_failed">Failed to save cover</string>
+    <string name="track_action_cover_share_subject">%1$s - Cover</string>
+    <string name="track_action_cover_share_title">Share cover: %1$s</string>
+    <string name="track_action_cover_share_failed">Failed to share cover: %1$s</string>
+
+    <!-- ViewModel status & toast messages -->
+    <string name="vm_recovery_rollback">Previous launch failed; rolled back to the last good state</string>
+    <string name="vm_recovery_safe_reset">Repeated launch failures detected; playback state reset to safe defaults</string>
+    <string name="vm_startup_protection_enabled">Startup rollback protection enabled</string>
+    <string name="vm_startup_protection_disabled">Startup rollback protection disabled</string>
+    <string name="vm_backup_done">Backup complete: %1$d tracks, %2$d settings</string>
+    <string name="vm_backup_failed">Backup failed: %1$s</string>
+    <string name="vm_restore_failed">Restore failed: %1$s</string>
+    <string name="vm_err_invalid_format">Invalid file format</string>
+    <string name="vm_playing_collection_album">Playing “%1$s” (%2$d tracks, in order)</string>
+    <string name="vm_playing_collection_folder">Playing “%1$s” (%2$d tracks, in order)</string>
+    <string name="vm_track_already_playing">“%1$s” is already playing</string>
+    <string name="vm_track_added_play_next">Added “%1$s” to play next</string>
+    <string name="vm_decoder_switched_hardware">Switched to hardware decoding (auto-fallback on error)</string>
+    <string name="vm_decoder_switched_software">Switched to software decoding (FFmpeg preferred)</string>
+    <string name="vm_replay_gain_enabled">ReplayGain enabled</string>
+    <string name="vm_replay_gain_disabled">ReplayGain disabled</string>
+    <string name="vm_style_reset_default">Lyrics style reset to defaults</string>
+    <string name="vm_import_audio_first">Please import a local audio file first</string>
+    <string name="vm_lyrics_extra_ruby">%1$d ruby</string>
+    <string name="vm_lyrics_extra_translation">%1$d translated</string>
+    <string name="vm_lyrics_parsed_summary">[%1$s] Parsed %2$d lines</string>
+    <string name="vm_lyrics_parsed_summary_with_extras">[%1$s] Parsed %2$d lines (%3$s)</string>
+    <string name="vm_import_extra_cover">cover</string>
+    <string name="vm_import_extra_lyrics">%1$s lyrics</string>
+    <string name="vm_import_extra_separator">" and "</string>
+    <string name="vm_import_added_to_library">Added to library: %1$s</string>
+    <string name="vm_import_added_to_library_with_extras">Added to library: %1$s (loaded %2$s)</string>
+    <string name="vm_import_audio_done">Imported audio: %1$s</string>
+    <string name="vm_import_audio_done_with_extras">Imported audio: %1$s (loaded %2$s)</string>
+    <string name="vm_folder_scanning_wait">Scanning folder, please wait…</string>
+    <string name="vm_add_music_folder_first">Please add a music folder first</string>
+    <string name="vm_library_reloaded_removed">Library reloaded (%1$d tracks, removed %2$d deleted)</string>
+    <string name="vm_library_reloaded">Library reloaded (%1$d tracks)</string>
+    <string name="vm_media_scanning_wait">Scanning media library, please wait…</string>
+    <string name="vm_media_scan_no_new">Media scan complete (%1$d tracks, no new items)</string>
+    <string name="vm_media_scan_added">added %1$d</string>
+    <string name="vm_media_scan_removed">removed %1$d deleted</string>
+    <string name="vm_media_scan_merged">merged %1$d duplicates</string>
+    <string name="vm_media_scan_summary">Media scan complete: %1$s (%2$d total)</string>
+    <string name="vm_folder_scan_added">added %1$d audio</string>
+    <string name="vm_folder_scan_removed">removed %1$d deleted</string>
+    <string name="vm_folder_scan_matched_lyrics">matched %1$d lyrics</string>
+    <string name="vm_folder_scan_backfilled">updated %1$d metadata</string>
+    <string name="vm_folder_scan_summary">Folder scan complete: %1$s</string>
+    <string name="vm_folder_scan_no_new">Scan complete (%1$d audio found, no new items)</string>
+    <string name="vm_folder_cleared_removed">Cleared authorized folders and removed %1$d tracks from library (original files kept)</string>
+    <string name="vm_folder_cleared">Cleared authorized music folders</string>
+    <string name="vm_auto_loaded_lyrics">Auto-loaded matching lyrics: %1$s</string>
+    <string name="vm_lyrics_read_failed">Unable to read selected lyrics file (.ttml / .elrc / .lrc / .txt)</string>
+    <string name="vm_cover_updated">Album cover updated</string>
+    <string name="vm_track_removed_from_library">Removed from library (won\'t be re-scanned automatically)</string>
+    <string name="vm_track_restored">Restored to library</string>
+    <string name="vm_tracks_restored_count">Restored %1$d tracks to library</string>
+    <string name="vm_lyricon_test_sent">Test lyrics sent to Lyricon Provider</string>
+    <string name="vm_list_separator">", "</string>
+    <string name="vm_comma_separator">", "</string>
 </resources>

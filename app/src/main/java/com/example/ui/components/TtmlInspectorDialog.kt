@@ -54,9 +54,10 @@ fun TtmlInspectorDialog(
     onApply: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var xmlText by remember(initialXml) { mutableStateOf(initialXml) }
-    val detectedFormat = remember(xmlText) {
-        if (xmlText.isBlank()) "" else LyricFormatParser.detectFormatLabel(xmlText)
+    val detectedFormat = remember(xmlText, context) {
+        if (xmlText.isBlank()) "" else LyricFormatParser.detectFormatLabel(context, xmlText)
     }
     val liveResult = remember(xmlText) {
         if (xmlText.isBlank()) null else LyricFormatParser.parse(xmlText)
@@ -126,7 +127,7 @@ fun TtmlInspectorDialog(
                     }
                     is TtmlParseResult.Error -> {
                         Text(
-                            text = liveResult.message,
+                            text = LyricFormatParser.localizedErrorMessage(context, liveResult.message),
                             style = MaterialTheme.typography.bodyMedium,
                             color = SoftCoral,
                             modifier = Modifier

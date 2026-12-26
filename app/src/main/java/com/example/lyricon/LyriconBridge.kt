@@ -3,6 +3,7 @@ package com.example.lyricon
 import android.content.Context
 import android.content.pm.PackageManager
 import com.example.R
+import com.example.data.AppLanguageManager
 import com.example.model.LyricGap
 import com.example.model.LyricLine
 import com.example.model.LyricSegment
@@ -57,10 +58,13 @@ class LyriconBridge(private val context: Context) {
 
     fun hasSyncedLyrics(): Boolean = hasLyricsInLastSong
 
+    private fun s(resId: Int, vararg args: Any): String =
+        AppLanguageManager.wrapContext(context).getString(resId, *args)
+
     private val _status = MutableStateFlow(
         LyriconStatus(
             connectionState = LyriconConnectionState.WAITING_FOR_HOST,
-            statusDetail = "尚未偵測到詞幕主程式",
+            statusDetail = s(R.string.lyricon_status_waiting_initial),
         )
     )
     val status: StateFlow<LyriconStatus> = _status.asStateFlow()
@@ -74,7 +78,7 @@ class LyriconBridge(private val context: Context) {
                     connectionState = LyriconConnectionState.DISABLED,
                     isLyriconPackageDetected = detected,
                     isPushPaused = true,
-                    statusDetail = "詞幕狀態列同步已關閉",
+                    statusDetail = s(R.string.lyricon_status_disabled),
                 )
             }
             return
@@ -93,7 +97,7 @@ class LyriconBridge(private val context: Context) {
                         it.copy(
                             connectionState = LyriconConnectionState.CONNECTED,
                             isLyriconPackageDetected = true,
-                            statusDetail = "已連線至詞幕中心服務 (System UI)",
+                            statusDetail = s(R.string.lyricon_status_connected),
                         )
                     }
                     pushSnapshotToRemote(provider)
@@ -104,7 +108,7 @@ class LyriconBridge(private val context: Context) {
                         it.copy(
                             connectionState = LyriconConnectionState.CONNECTED,
                             isLyriconPackageDetected = true,
-                            statusDetail = "已重新連線至詞幕中心服務",
+                            statusDetail = s(R.string.lyricon_status_reconnected),
                         )
                     }
                     pushSnapshotToRemote(provider)
@@ -118,7 +122,7 @@ class LyriconBridge(private val context: Context) {
                             } else {
                                 LyriconConnectionState.NOT_INSTALLED
                             },
-                            statusDetail = "詞幕服務連線中斷，等待重新連接",
+                            statusDetail = s(R.string.lyricon_status_disconnected),
                         )
                     }
                 }
@@ -131,7 +135,7 @@ class LyriconBridge(private val context: Context) {
                             } else {
                                 LyriconConnectionState.NOT_INSTALLED
                             },
-                            statusDetail = "連線詞幕中心逾時",
+                            statusDetail = s(R.string.lyricon_status_timeout),
                         )
                     }
                 }
@@ -147,9 +151,9 @@ class LyriconBridge(private val context: Context) {
                     },
                     isLyriconPackageDetected = detected,
                     statusDetail = if (detected) {
-                        "已註冊 Provider，等待 System UI 掛鉤連線"
+                        s(R.string.lyricon_status_registered_waiting)
                     } else {
-                        "裝置未安裝詞幕主程式"
+                        s(R.string.lyricon_status_not_installed)
                     },
                 )
             }
@@ -158,7 +162,7 @@ class LyriconBridge(private val context: Context) {
                 it.copy(
                     connectionState = LyriconConnectionState.NOT_INSTALLED,
                     isLyriconPackageDetected = detected,
-                    statusDetail = "詞幕 SDK 就緒（${err.javaClass.simpleName}）",
+                    statusDetail = s(R.string.lyricon_status_sdk_ready, err.javaClass.simpleName),
                 )
             }
         }
@@ -471,7 +475,7 @@ class LyriconBridge(private val context: Context) {
         }
     }
 
-    fun sendTestPing(message: String = "♪ Fox's Music Player × 詞幕 狀態列逐字歌詞已連線") {
+    fun sendTestPing(message: String = s(R.string.lyricon_test_ping_message)) {
         runCatching {
             provider?.player?.apply {
                 setDisplayTranslation(true)
@@ -482,7 +486,7 @@ class LyriconBridge(private val context: Context) {
         _status.update {
             it.copy(
                 lastPushedText = message,
-                lastPushedTranslation = "測試推播封包已發送",
+                lastPushedTranslation = s(R.string.lyricon_test_ping_sent),
                 lastPushTimestampMs = System.currentTimeMillis(),
                 pushCount = it.pushCount + 1,
                 isPushPaused = false,

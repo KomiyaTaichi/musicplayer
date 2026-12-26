@@ -97,7 +97,7 @@ fun TrackActionDropdownMenu(
                     ExternalAudioApp.HEARUSY_SPECTRUM -> Icons.Rounded.GraphicEq
                 }
                 DropdownMenuItem(
-                    text = { Text(app.menuLabel) },
+                    text = { Text(stringResource(app.menuLabelRes)) },
                     leadingIcon = {
                         Icon(
                             imageVector = icon,

@@ -112,9 +112,10 @@ fun PlaybackControlsBar(
 
     val hasReplayGain = replayGainDb != null && replayGainDb.isFinite()
     val showReplayGain = replayGainEnabled && hasReplayGain
+    val context = androidx.compose.ui.platform.LocalContext.current
     var lastReplayGainText by remember { mutableStateOf("") }
     if (showReplayGain) {
-        lastReplayGainText = ReplayGainCalculator.formatCompactStatus(replayGainDb, replayGainPeak)
+        lastReplayGainText = ReplayGainCalculator.formatCompactStatus(context, replayGainDb, replayGainPeak)
     }
 
     val controlsTopGap by animateDpAsState(

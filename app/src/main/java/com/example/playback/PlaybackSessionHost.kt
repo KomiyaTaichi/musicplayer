@@ -2,7 +2,9 @@ package com.example.playback
 
 import android.app.Application
 import android.content.Context
+import com.example.R
 import com.example.data.AppDatabase
+import com.example.data.AppLanguageManager
 import com.example.data.LaunchRecoveryResult
 import com.example.data.PlayerStateCheckpoint
 import com.example.data.PlayerStateCheckpointStore
@@ -200,7 +202,9 @@ class PlaybackSessionHost private constructor(appContext: Context) {
             saveCheckpointSync(positionOverrideMs = 0L)
         },
         onDecoderFallbackToSoftware = {
-            toastMessage.tryEmit("硬體解碼無法播放此音檔，已自動切換為 FFmpeg 軟體解碼")
+            toastMessage.tryEmit(
+                AppLanguageManager.wrapContext(applicationContext).getString(R.string.decoder_fallback_to_software)
+            )
         },
         onDecoderFallbackSucceeded = { mediaId, decoderMode ->
             handleDecoderFallbackSucceeded(mediaId, decoderMode)
@@ -484,8 +488,13 @@ class PlaybackSessionHost private constructor(appContext: Context) {
         val fingerprint = target.computeDecoderFingerprint()
         scope.launch {
             trackRepository.updatePreferredDecoder(target.id, decoderMode, fingerprint)
-            val modeLabel = if (decoderMode == AudioDecoderMode.SOFTWARE.name) "軟體解碼" else "硬體解碼"
-            toastMessage.tryEmit("已記住「${target.title}」使用$modeLabel")
+            val localized = AppLanguageManager.wrapContext(applicationContext)
+            val modeLabel = if (decoderMode == AudioDecoderMode.SOFTWARE.name) {
+                localized.getString(R.string.decoder_mode_software_short)
+            } else {
+                localized.getString(R.string.decoder_mode_hardware_short)
+            }
+            toastMessage.tryEmit(localized.getString(R.string.decoder_remembered_for_track, target.title, modeLabel))
         }
     }
 

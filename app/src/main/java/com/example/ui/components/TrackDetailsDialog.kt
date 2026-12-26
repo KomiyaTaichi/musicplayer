@@ -77,8 +77,8 @@ fun TrackDetailsDialog(
     val splitArtists = remember(track.artist, track.title) {
         LibraryCatalog.splitArtists(track.artist, track.title)
     }
-    val lyricLabel = remember(track.ttmlXml, track.lyricsSource) {
-        LyricFormatParser.detectLibraryBadgeLabel(track.ttmlXml, track.lyricsSource)
+    val lyricLabel = remember(track.ttmlXml, track.lyricsSource, context) {
+        LyricFormatParser.detectLibraryBadgeLabel(context, track.ttmlXml, track.lyricsSource)
     }
 
     var qualityDetails by remember(track.id, track.audioUri) {
@@ -174,12 +174,12 @@ fun TrackDetailsDialog(
             codecLabel = effectiveQuality?.codecLabel.orEmpty(),
             tier = effectiveQuality?.tier ?: com.example.model.AudioQualityTier.STANDARD,
             channels = ch,
-        ).channelLabel
+        ).localizedChannelLabel(context)
     } ?: unknownLabel
     val plainTextLabel = stringResource(R.string.track_details_plain_text)
-    val embeddedFormatsSummary = remember(embeddedLyricsList, plainTextLabel) {
+    val embeddedFormatsSummary = remember(embeddedLyricsList, plainTextLabel, context) {
         embeddedLyricsList
-            .map { it.formatLabel.ifBlank { plainTextLabel } }
+            .map { LyricFormatParser.detectFormatLabel(context, it.content).ifBlank { plainTextLabel } }
             .distinct()
             .joinToString(" / ")
     }
@@ -225,7 +225,7 @@ fun TrackDetailsDialog(
                     ) {
                         AudioQualityBadge(quality = effectiveQuality, compact = false, track = track)
                         Text(
-                            text = effectiveQuality.tierDisplayName,
+                            text = stringResource(effectiveQuality.tierDisplayNameRes),
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -259,7 +259,7 @@ fun TrackDetailsDialog(
 
                 DetailSection(stringResource(R.string.quality_detail_title)) {
                     if (effectiveQuality != null) {
-                        DetailInfoRow(stringResource(R.string.track_details_quality_tier), effectiveQuality.tierDisplayName)
+                        DetailInfoRow(stringResource(R.string.track_details_quality_tier), stringResource(effectiveQuality.tierDisplayNameRes))
                     }
                     DetailInfoRow(stringResource(R.string.quality_format_codec), formatLabel)
                     DetailInfoRow(stringResource(R.string.quality_sample_rate), sampleRateLabel)
@@ -268,7 +268,7 @@ fun TrackDetailsDialog(
                     DetailInfoRow(stringResource(R.string.quality_channels), channelLabel)
                     DetailInfoRow(
                         stringResource(R.string.quality_replay_gain),
-                        ReplayGainCalculator.formatDetailValue(replayGain.gainDb, replayGain.peak),
+                        ReplayGainCalculator.formatDetailValue(context, replayGain.gainDb, replayGain.peak),
                     )
                     replayGain.peak?.takeIf { it.isFinite() && it > 0f }?.let { peak ->
                         DetailInfoRow(stringResource(R.string.quality_replay_gain_peak), ReplayGainCalculator.formatPeak(peak))
@@ -310,10 +310,11 @@ fun TrackDetailsDialog(
                                             expandedLyricIndices[index] = !(expandedLyricIndices[index] ?: false)
                                         },
                                         onCopy = {
+                                            val localizedFmt = LyricFormatParser.detectFormatLabel(context, entry.content)
                                             val clipLabel = if (entry.tagLabel.isNotBlank()) {
-                                                "$embeddedLabel (${entry.formatLabel} · ${entry.tagLabel})"
+                                                "$embeddedLabel ($localizedFmt · ${entry.tagLabel})"
                                             } else {
-                                                "$embeddedLabel (${entry.formatLabel})"
+                                                "$embeddedLabel ($localizedFmt)"
                                             }
                                             copyToClipboard(context, clipLabel, entry.content)
                                             onCopied(embeddedCopiedMsg)
@@ -408,7 +409,10 @@ private fun EmbeddedLyricItemBlock(
         if (isExpanded || lines.size <= maxPreviewLines) rawLyrics
         else lines.take(maxPreviewLines).joinToString("\n") + "\n…"
     }
-    val formatText = entry.formatLabel.ifBlank { plainTextLabel }
+    val context = LocalContext.current
+    val formatText = remember(rawLyrics, plainTextLabel, context) {
+        LyricFormatParser.detectFormatLabel(context, rawLyrics).ifBlank { plainTextLabel }
+    }
     val copyTag = if (index == 0) "copy_embedded_lyrics_button" else "copy_embedded_lyrics_button_$index"
     val contentTag = if (index == 0) "embedded_lyrics_content" else "embedded_lyrics_content_$index"
     val toggleTag = if (index == 0) "toggle_embedded_lyrics_expand_button" else "toggle_embedded_lyrics_expand_button_$index"

@@ -11,11 +11,14 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.data.AppBackupManager
 import com.example.data.AppDatabase
+import com.example.data.AppLanguageManager
 import com.example.data.BackupSummary
 import com.example.data.LaunchRecoveryResult
 import com.example.data.PlayerStateCheckpoint
@@ -95,6 +98,11 @@ data class FolderScanProgress(
 )
 
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
+
+    private fun localizedCtx() = AppLanguageManager.wrapContext(getApplication<Application>())
+
+    private fun s(@StringRes resId: Int, vararg args: Any): String =
+        localizedCtx().getString(resId, *args)
 
     private val sessionHost = com.example.playback.PlaybackSessionHost.getInstance(application)
     private val database = sessionHost.database
@@ -593,8 +601,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         } else {
             when (launchRecovery.mode) {
                 RecoveryMode.NORMAL_RESUME -> null
-                RecoveryMode.ROLLBACK_TO_LAST_GOOD -> "偵測到上次啟動失敗，已自動回溯至上次正常狀態"
-                RecoveryMode.SAFE_RESET -> "連續發生啟動失敗，已自動重設播放狀態並恢復安全預設值"
+                RecoveryMode.ROLLBACK_TO_LAST_GOOD -> s(R.string.vm_recovery_rollback)
+                RecoveryMode.SAFE_RESET -> s(R.string.vm_recovery_safe_reset)
             }
         }
     )
@@ -950,7 +958,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             styleRepository.saveCrashRecoveryEnabled(enabled)
         }
         _toastMessage.tryEmit(
-            if (enabled) "已開啟啟動失敗回溯保護" else "已關閉啟動失敗回溯保護"
+            if (enabled) s(R.string.vm_startup_protection_enabled) else s(R.string.vm_startup_protection_disabled)
         )
     }
 
@@ -991,9 +999,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     trackRepository = trackRepository,
                 )
                 result.onSuccess { summary ->
-                    _toastMessage.tryEmit("備份完成：${summary.trackCount} 首歌曲、${summary.settingsCount} 項設定")
+                    _toastMessage.tryEmit(s(R.string.vm_backup_done, summary.trackCount, summary.settingsCount))
                 }.onFailure { err ->
-                    _toastMessage.tryEmit("備份失敗：${err.message ?: "未知錯誤"}")
+                    _toastMessage.tryEmit(s(R.string.vm_backup_failed, err.message ?: s(R.string.common_unknown)))
                 }
             } finally {
                 _backupBusy.value = false
@@ -1021,7 +1029,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     _startupScreenMode.value = restoredStartup
                     _restoreSuccessSummary.value = summary
                 }.onFailure { err ->
-                    _toastMessage.tryEmit("恢復失敗：${err.message ?: "檔案格式不正確"}")
+                    _toastMessage.tryEmit(s(R.string.vm_restore_failed, err.message ?: s(R.string.vm_err_invalid_format)))
                 }
             } finally {
                 _backupBusy.value = false
@@ -1040,8 +1048,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val fingerprint = target.computeDecoderFingerprint()
         viewModelScope.launch {
             trackRepository.updatePreferredDecoder(target.id, decoderMode, fingerprint)
-            val modeLabel = if (decoderMode == AudioDecoderMode.SOFTWARE.name) "軟體解碼" else "硬體解碼"
-            _toastMessage.tryEmit("已記住「${target.title}」使用$modeLabel")
+            val modeLabel = if (decoderMode == AudioDecoderMode.SOFTWARE.name) {
+                s(R.string.decoder_mode_software_short)
+            } else {
+                s(R.string.decoder_mode_hardware_short)
+            }
+            _toastMessage.tryEmit(s(R.string.decoder_remembered_for_track, target.title, modeLabel))
         }
     }
 
@@ -1080,7 +1092,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _restrictQueueToCustomOrder.value = true
         _albumSequentialOverride.value = true
         selectTrack(sorted.first(), autoPlay = true)
-        _toastMessage.tryEmit("已開始播放「${album.name}」（共 ${sorted.size} 首，順序播放）")
+        _toastMessage.tryEmit(s(R.string.vm_playing_collection_album, album.name, sorted.size))
     }
 
     fun playFolder(folder: com.example.model.FolderGroup) {
@@ -1093,7 +1105,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _restrictQueueToCustomOrder.value = true
         _albumSequentialOverride.value = true
         selectTrack(sorted.first(), autoPlay = true)
-        _toastMessage.tryEmit("已開始播放「${folder.name}」（共 ${sorted.size} 首，順序播放）")
+        _toastMessage.tryEmit(s(R.string.vm_playing_collection_folder, folder.name, sorted.size))
     }
 
     fun skipPrevious() {
@@ -1111,7 +1123,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun playNext(track: TrackItem) {
         val currentId = currentTrack.value?.id
         if (currentId == track.id) {
-            _toastMessage.tryEmit("「${track.title}」正在播放中")
+            _toastMessage.tryEmit(s(R.string.vm_track_already_playing, track.title))
             return
         }
         if (currentId == null) {
@@ -1131,7 +1143,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         _queueSnapshotIds.value = orderedIds
         queueController.enqueueNext(track.id)
-        _toastMessage.tryEmit("已將「${track.title}」添加至下一首播放")
+        _toastMessage.tryEmit(s(R.string.vm_track_added_play_next, track.title))
     }
 
     fun removeFromQueue(trackId: String) {
@@ -1260,8 +1272,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             styleRepository.saveAudioDecoderMode(mode)
             val label = when (mode) {
-                AudioDecoderMode.HARDWARE -> "已切換為硬體解碼（失敗時自動回退）"
-                AudioDecoderMode.SOFTWARE -> "已切換為軟體解碼（FFmpeg 優先）"
+                AudioDecoderMode.HARDWARE -> s(R.string.vm_decoder_switched_hardware)
+                AudioDecoderMode.SOFTWARE -> s(R.string.vm_decoder_switched_software)
             }
             _toastMessage.tryEmit(label)
         }
@@ -1271,7 +1283,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             styleRepository.saveReplayGainEnabled(enabled)
             _toastMessage.tryEmit(
-                if (enabled) "已開啟回放增益 (ReplayGain)" else "已關閉回放增益 (ReplayGain)"
+                if (enabled) s(R.string.vm_replay_gain_enabled) else s(R.string.vm_replay_gain_disabled)
             )
             if (enabled) {
                 currentTrack.value?.let { track ->
@@ -1305,13 +1317,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         styleSaveJob = viewModelScope.launch {
             styleRepository.save(defaults)
         }
-        _toastMessage.tryEmit("已恢復預設歌詞樣式")
+        _toastMessage.tryEmit(s(R.string.vm_style_reset_default))
     }
 
     fun applyTtmlXml(rawXml: String) {
         val track = currentTrack.value
         if (track == null) {
-            _toastMessage.tryEmit("請先匯入一首本機音訊")
+            _toastMessage.tryEmit(s(R.string.vm_import_audio_first))
             return
         }
         when (val result = LyricFormatParser.parse(rawXml, track.durationMs)) {
@@ -1325,18 +1337,28 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         result.document,
                         styleConfig.value,
                     )
-                    val formatLabel = LyricFormatParser.detectFormatLabel(rawXml)
+                    val ctx = localizedCtx()
+                    val formatLabel = LyricFormatParser.detectFormatLabel(ctx, rawXml)
                     val transCount = result.document.lines.count { !it.translation.isNullOrBlank() }
                     val extras = buildList {
-                        if (result.document.totalRubyAnnotations > 0) add("注音 ${result.document.totalRubyAnnotations}")
-                        if (transCount > 0) add("翻譯 $transCount")
+                        if (result.document.totalRubyAnnotations > 0) add(ctx.getString(R.string.vm_lyrics_extra_ruby, result.document.totalRubyAnnotations))
+                        if (transCount > 0) add(ctx.getString(R.string.vm_lyrics_extra_translation, transCount))
                     }
-                    val suffix = if (extras.isNotEmpty()) "（${extras.joinToString("・")}）" else ""
-                    _toastMessage.tryEmit("[$formatLabel] 已解析 ${result.document.lines.size} 行$suffix")
+                    val message = if (extras.isNotEmpty()) {
+                        ctx.getString(
+                            R.string.vm_lyrics_parsed_summary_with_extras,
+                            formatLabel,
+                            result.document.lines.size,
+                            extras.joinToString(" · "),
+                        )
+                    } else {
+                        ctx.getString(R.string.vm_lyrics_parsed_summary, formatLabel, result.document.lines.size)
+                    }
+                    _toastMessage.tryEmit(message)
                 }
             }
             is TtmlParseResult.Error -> {
-                _toastMessage.tryEmit(result.message)
+                _toastMessage.tryEmit(LyricFormatParser.localizedErrorMessage(localizedCtx(), result.message))
             }
         }
     }
@@ -1394,15 +1416,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 trackRepository.addTrack(newTrack)
             }
 
+            val ctx = localizedCtx()
             val loadedExtras = buildList {
-                if (!newTrack.coverUri.isNullOrBlank()) add("封面")
+                if (!newTrack.coverUri.isNullOrBlank()) add(ctx.getString(R.string.vm_import_extra_cover))
                 if (!newTrack.ttmlXml.isNullOrBlank()) {
-                    add("${LyricFormatParser.detectFormatLabel(newTrack.ttmlXml)} 歌詞")
+                    add(ctx.getString(R.string.vm_import_extra_lyrics, LyricFormatParser.detectFormatLabel(ctx, newTrack.ttmlXml)))
                 }
             }
-            val extraText = if (loadedExtras.isNotEmpty()) "（已自動讀取${loadedExtras.joinToString("與")}）" else ""
-            val prefix = if (hadActiveTrack) "已加入曲庫" else "已匯入音訊"
-            _toastMessage.tryEmit("$prefix：${newTrack.title}$extraText")
+            val msg = if (loadedExtras.isNotEmpty()) {
+                val joined = loadedExtras.joinToString(ctx.getString(R.string.vm_import_extra_separator))
+                val resId = if (hadActiveTrack) {
+                    R.string.vm_import_added_to_library_with_extras
+                } else {
+                    R.string.vm_import_audio_done_with_extras
+                }
+                ctx.getString(resId, newTrack.title, joined)
+            } else {
+                val resId = if (hadActiveTrack) {
+                    R.string.vm_import_added_to_library
+                } else {
+                    R.string.vm_import_audio_done
+                }
+                ctx.getString(resId, newTrack.title)
+            }
+            _toastMessage.tryEmit(msg)
         }
     }
 
@@ -1413,7 +1450,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun addAndScanMusicFolder(uri: Uri) {
         val app = getApplication<Application>()
         if (folderScanJob?.isActive == true) {
-            _toastMessage.tryEmit("正在掃描資料夾中，請稍候…")
+            _toastMessage.tryEmit(s(R.string.vm_folder_scanning_wait))
             return
         }
         val uriString = uri.toString()
@@ -1436,11 +1473,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun rescanAllAuthorizedFolders() {
         val uris = authorizedFolderUris.value
         if (uris.isEmpty()) {
-            _toastMessage.tryEmit("請先添加音樂資料夾")
+            _toastMessage.tryEmit(s(R.string.vm_add_music_folder_first))
             return
         }
         if (folderScanJob?.isActive == true) {
-            _toastMessage.tryEmit("正在掃描資料夾中，請稍候…")
+            _toastMessage.tryEmit(s(R.string.vm_folder_scanning_wait))
             return
         }
         folderScanJob = viewModelScope.launch {
@@ -1854,9 +1891,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val removedCount = allRemovedIds.size
                 if (!didScanAny || (canReadMediaStore && folders.isEmpty())) {
                     val msg = if (removedCount > 0) {
-                        "音樂庫已重載（共 $remainingCount 首，已移除 $removedCount 首已刪除曲目）"
+                        s(R.string.vm_library_reloaded_removed, remainingCount, removedCount)
                     } else {
-                        "音樂庫已重載（共 $remainingCount 首）"
+                        s(R.string.vm_library_reloaded, remainingCount)
                     }
                     _toastMessage.tryEmit(msg)
                 }
@@ -1868,7 +1905,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun scanSystemMediaStore(silentIfNoNew: Boolean = false) {
         if (folderScanJob?.isActive == true) {
-            if (!silentIfNoNew) _toastMessage.tryEmit("正在掃描媒體庫中，請稍候…")
+            if (!silentIfNoNew) _toastMessage.tryEmit(s(R.string.vm_media_scanning_wait))
             return
         }
         folderScanJob = viewModelScope.launch {
@@ -1990,7 +2027,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
         if (scanPlan == null) {
             if (!silentIfNoNew) {
-                _toastMessage.tryEmit("系統媒體庫掃描完成（共 ${liveScanned.size} 首，無新增曲目）")
+                _toastMessage.tryEmit(s(R.string.vm_media_scan_no_new, liveScanned.size))
             }
             return ScanSummary()
         }
@@ -2014,18 +2051,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val removedCount = scanPlan.staleIds.size
         if (scanPlan.toUpsert.isNotEmpty() || removedCount > 0) {
             // Never change or auto-select the current track when a scan finishes
+            val ctx = localizedCtx()
             val details = buildList {
                 if (scanPlan.newTracks.isNotEmpty() || (mergedCount == 0 && removedCount == 0)) {
-                    add("新增 ${scanPlan.newTracks.size} 首")
+                    add(ctx.getString(R.string.vm_media_scan_added, scanPlan.newTracks.size))
                 }
-                if (removedCount > 0) add("移除 $removedCount 首已刪除曲目")
-                if (mergedCount > 0) add("合併 $mergedCount 首重複曲目")
+                if (removedCount > 0) add(ctx.getString(R.string.vm_media_scan_removed, removedCount))
+                if (mergedCount > 0) add(ctx.getString(R.string.vm_media_scan_merged, mergedCount))
             }
             if (!silentIfNoNew || removedCount > 0) {
-                _toastMessage.tryEmit("系統媒體庫掃描完成：${details.joinToString("，")}（共 ${liveScanned.size} 首）")
+                _toastMessage.tryEmit(
+                    ctx.getString(
+                        R.string.vm_media_scan_summary,
+                        details.joinToString(ctx.getString(R.string.vm_comma_separator)),
+                        liveScanned.size,
+                    )
+                )
             }
         } else if (!silentIfNoNew) {
-            _toastMessage.tryEmit("系統媒體庫掃描完成（共 ${liveScanned.size} 首，無新增曲目）")
+            _toastMessage.tryEmit(s(R.string.vm_media_scan_no_new, liveScanned.size))
         }
 
         if (scanPlan.newTracks.isNotEmpty()) {
@@ -2233,16 +2277,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 backfillIncompleteFolderTracks(existingIncomplete, force = false)
             }
 
+            val ctx = localizedCtx()
             val summary = buildList {
-                if (totalAdded > 0) add("新增 $totalAdded 首音訊")
-                if (removedIds.isNotEmpty()) add("移除 ${removedIds.size} 首已刪除曲目")
-                if (matchedLyrics > 0) add("配對 $matchedLyrics 首歌詞")
-                if (existingIncomplete.isNotEmpty()) add("背景補全 ${existingIncomplete.size} 首資訊")
+                if (totalAdded > 0) add(ctx.getString(R.string.vm_folder_scan_added, totalAdded))
+                if (removedIds.isNotEmpty()) add(ctx.getString(R.string.vm_folder_scan_removed, removedIds.size))
+                if (matchedLyrics > 0) add(ctx.getString(R.string.vm_folder_scan_matched_lyrics, matchedLyrics))
+                if (existingIncomplete.isNotEmpty()) add(ctx.getString(R.string.vm_folder_scan_backfilled, existingIncomplete.size))
             }
             if (summary.isNotEmpty()) {
-                _toastMessage.tryEmit("資料夾掃描完成：${summary.joinToString("、")}")
+                _toastMessage.tryEmit(
+                    ctx.getString(
+                        R.string.vm_folder_scan_summary,
+                        summary.joinToString(ctx.getString(R.string.vm_list_separator)),
+                    )
+                )
             } else {
-                _toastMessage.tryEmit("掃描完成（共發現 $totalFound 首音訊，無新增曲目）")
+                _toastMessage.tryEmit(ctx.getString(R.string.vm_folder_scan_no_new, totalFound))
             }
         } finally {
             _folderScanProgress.value = FolderScanProgress(isScanning = false)
@@ -2280,9 +2330,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             if (idsToRemove.isNotEmpty()) {
-                _toastMessage.tryEmit("已清除授權資料夾，並自音樂庫移除 ${idsToRemove.size} 首曲目（未刪除原檔案，其他來源已保留）")
+                _toastMessage.tryEmit(s(R.string.vm_folder_cleared_removed, idsToRemove.size))
             } else {
-                _toastMessage.tryEmit("已清除已授權的音樂資料夾")
+                _toastMessage.tryEmit(s(R.string.vm_folder_cleared))
             }
         }
     }
@@ -2320,7 +2370,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     parsed.document,
                     styleConfig.value,
                 )
-                _toastMessage.tryEmit("已自動讀取同名歌詞：${matched.fileName}")
+                _toastMessage.tryEmit(s(R.string.vm_auto_loaded_lyrics, matched.fileName))
             }
         }
     }
@@ -2397,7 +2447,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val app = getApplication<Application>()
         val track = currentTrack.value
         if (track == null) {
-            _toastMessage.tryEmit("請先匯入一首本機音訊")
+            _toastMessage.tryEmit(s(R.string.vm_import_audio_first))
             return
         }
         viewModelScope.launch {
@@ -2409,7 +2459,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }.getOrNull()
             }
             if (resultText.isNullOrBlank()) {
-                _toastMessage.tryEmit("無法讀取所選歌詞檔案（支援 .ttml / .elrc / .lrc / .txt）")
+                _toastMessage.tryEmit(s(R.string.vm_lyrics_read_failed))
                 return@launch
             }
             applyTtmlXml(resultText)
@@ -2429,7 +2479,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val updated = track.copy(coverUri = uri.toString())
             trackRepository.updateCover(track.id, uri.toString())
             playbackController.updateCurrentCover(updated)
-            _toastMessage.tryEmit("已更新專輯封面")
+            _toastMessage.tryEmit(s(R.string.vm_cover_updated))
         }
     }
 
@@ -2512,14 +2562,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             trackRepository.markTrackRemoved(trackId)
             styleRepository.setHasUnseenTrash(true)
             handleTracksRemoved(listOf(trackId))
-            _toastMessage.tryEmit("已從音樂庫中移除（不會再自動掃描加入）")
+            _toastMessage.tryEmit(s(R.string.vm_track_removed_from_library))
         }
     }
 
     fun restoreTrack(trackId: String) {
         viewModelScope.launch {
             trackRepository.restoreTrack(trackId)
-            _toastMessage.tryEmit("已還原到音樂庫")
+            _toastMessage.tryEmit(s(R.string.vm_track_restored))
         }
     }
 
@@ -2528,13 +2578,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val count = removedTracks.value.size
             if (count == 0) return@launch
             trackRepository.restoreAllRemovedTracks()
-            _toastMessage.tryEmit("已還原 $count 首曲目到音樂庫")
+            _toastMessage.tryEmit(s(R.string.vm_tracks_restored_count, count))
         }
     }
 
     fun sendLyriconTestPing() {
         lyriconBridge.sendTestPing()
-        _toastMessage.tryEmit("已發送測試歌詞至詞幕 Provider")
+        _toastMessage.tryEmit(s(R.string.vm_lyricon_test_sent))
     }
 
     private fun needsFolderMetadataBackfill(track: TrackItem): Boolean {

@@ -1,7 +1,9 @@
 package com.example.model
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import com.example.R
 import com.example.ui.theme.AuroraCyan
 import com.example.ui.theme.AuroraViolet
 import com.example.ui.theme.CoverPaletteExtractor
@@ -22,6 +24,7 @@ data class LyricThemePalette(
     val inactiveColor: Color,
     val glowColor: Color,
     val sweepAccentColor: Color = activeStart,
+    @param:StringRes val labelRes: Int = R.string.style_preset_cover_dynamic_short,
 )
 
 object LyricStylePresets {
@@ -47,6 +50,7 @@ object LyricStylePresets {
             translationColor = Color(0xFFC2CADC),
             inactiveColor = Color(0x66DCE3F2),
             glowColor = AuroraCyan,
+            labelRes = R.string.style_preset_aurora_cyan,
         ),
         LyricThemePalette(
             id = LyricPresetId.MIDNIGHT_MAGENTA,
@@ -57,6 +61,7 @@ object LyricStylePresets {
             translationColor = Color(0xFFD5CBE6),
             inactiveColor = Color(0x66E6D8EA),
             glowColor = RoseMagenta,
+            labelRes = R.string.style_preset_midnight_magenta,
         ),
         LyricThemePalette(
             id = LyricPresetId.WARM_VINYL,
@@ -67,6 +72,7 @@ object LyricStylePresets {
             translationColor = Color(0xFFDCD3C5),
             inactiveColor = Color(0x66ECE2D3),
             glowColor = WarmAmber,
+            labelRes = R.string.style_preset_warm_vinyl,
         ),
         LyricThemePalette(
             id = LyricPresetId.PURE_FROST,
@@ -77,6 +83,7 @@ object LyricStylePresets {
             translationColor = Color(0xB8C7D0E4),
             inactiveColor = Color(0x52DCE3F2),
             glowColor = Color(0xFFAEC4FF),
+            labelRes = R.string.style_preset_pure_frost,
         ),
     )
 

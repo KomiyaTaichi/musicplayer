@@ -35,7 +35,7 @@
     <string name="mode_true_random">真·隨機播放</string>
     <string name="sort_label">排序</string>
     <string name="sort_name">名稱</string>
-    <string name="sort_created">創建時間</string>
+    <string name="sort_created">建立時間</string>
     <string name="sort_modified">修改時間</string>
     <string name="sort_imported">匯入時間</string>
     <string name="sort_size">檔案大小</string>
@@ -148,12 +148,12 @@
     <string name="settings_backup_title">啟動保護與備份恢復</string>
     <string name="settings_crash_recovery_title">啟動失敗自動回溯</string>
     <string name="settings_crash_recovery_desc">僅在播放器無法正常啟動時回溯至上次正常狀態，不影響正常退出後的續播</string>
-    <string name="settings_backup_desc">備份或恢復所有設定、播放記錄與進度、曲庫及已移除曲目。恢復後須重啟播放器才會生效。</string>
+    <string name="settings_backup_desc">備份或恢復所有設定、播放紀錄與進度、曲庫及已移除曲目。恢復後須重新啟動播放器才會生效。</string>
     <string name="settings_backup_export">匯出備份</string>
     <string name="settings_backup_restore">匯入恢復</string>
     <string name="backup_restore_success_title">恢復完成</string>
-    <string name="backup_restore_success_message">已恢復 %1$d 首曲目與 %2$d 項設定。請重啟播放器以套用所有變更。</string>
-    <string name="backup_restart_now">立即重啟播放器</string>
+    <string name="backup_restore_success_message">已恢復 %1$d 首曲目與 %2$d 項設定。請重新啟動播放器以套用所有變更。</string>
+    <string name="backup_restart_now">立即重新啟動播放器</string>
     <string name="backup_restart_later">稍後再說</string>
     <string name="settings_auto_refresh_on_start_title">啟動時自動重整曲庫</string>
     <string name="settings_auto_refresh_on_start_desc">開啟播放器時自動掃描媒體庫以同步新增歌曲；關閉後僅透過手動掃描或下拉重整更新</string>
@@ -185,7 +185,7 @@
     <string name="mv_setting_gesture_hint_opacity">提示透明度</string>
     <string name="mv_setting_gesture_hint_opacity_value">%1$d%%</string>
     <string name="mv_setting_gesture_hint_scale">提示大小</string>
-    <string name="mv_setting_gesture_hint_scale_value">%.1fx</string>
+    <string name="mv_setting_gesture_hint_scale_value">%1$.1fx</string>
     <string name="mv_setting_dynamic_bg">動態背景</string>
     <string name="mv_setting_dynamic_bg_desc">開啟流光舞台光束、柔波與景深微粒動畫</string>
     <string name="mv_setting_cover_motion">封面背景緩動</string>
@@ -309,8 +309,8 @@
     <string name="style_reset_mini">重設迷你</string>
     <string name="style_tab_full">歌詞頁</string>
     <string name="style_tab_mini">迷你歌詞</string>
-    <string name="style_pos_hint_full">控制當前行在歌詞頁的高度位置</string>
-    <string name="style_pos_hint_mini">控制當前行在迷你歌詞區域的高度位置</string>
+    <string name="style_pos_hint_full">控制目前行在歌詞頁的高度位置</string>
+    <string name="style_pos_hint_mini">控制目前行在迷你歌詞區域的高度位置</string>
     <string name="style_keep_screen_on">歌詞頁常亮顯示</string>
     <string name="style_keep_screen_on_desc">停留於歌詞頁面時保持螢幕喚醒不自動熄滅</string>
     <string name="style_play_btn_solid">播放/暫停按鈕使用純色</string>
@@ -339,7 +339,7 @@
     <string name="mv_harmony_as_main_hint">和聲目前套用主歌詞樣式</string>
     <string name="mv_setting_harmony_scale_value">%1$.2fx</string>
     <string name="mv_setting_harmony_ratio_value">%1$d%%</string>
-    <string name="style_active_line_pos">當前行位置</string>
+    <string name="style_active_line_pos">目前行位置</string>
     <string name="style_font_size">字體大小</string>
     <string name="style_translation_font_size">翻譯字體大小</string>
     <string name="style_font_weight">字體粗細</string>
@@ -353,7 +353,7 @@
     <string name="style_alignment">歌詞對齊方式</string>
     <string name="style_align_start">靠左</string>
     <string name="style_align_center">置中</string>
-    <string name="style_show_song_part">顯示 TTML 段落注釋</string>
+    <string name="style_show_song_part">顯示 TTML 段落註解</string>
     <string name="style_show_agent_label">顯示演唱藝術家標識</string>
     <string name="style_show_ruby">顯示注音</string>
     <string name="style_show_translation">顯示翻譯</string>
@@ -362,7 +362,7 @@
     <string name="style_enhanced_sweep_contrast">增強走字取色對比度</string>
     <string name="style_sweep_blur">走字模糊</string>
     <string name="style_sweep_feather">走字羽化</string>
-    <string name="style_blur_inactive">非當前行景深模糊</string>
+    <string name="style_blur_inactive">非目前行景深模糊</string>
     <string name="style_preset_title">流光配色主題</string>
     <string name="style_preset_cover_dynamic">封面流光（自適應）</string>
     <string name="style_preset_cover_dynamic_desc">依封面取色並自動壓暗防晃眼，確保走字清晰可讀</string>
@@ -378,10 +378,10 @@
     <string name="lyricon_state_waiting">等待 System UI 掛鉤連線</string>
     <string name="lyricon_state_not_installed">未偵測到詞幕主程式</string>
     <string name="lyricon_state_disabled">狀態列同步已暫停</string>
-    <string name="lyricon_folder_scan_desc">直接添加音樂資料夾，自動掃描匯入音訊並配對同資料夾的 .ttml / .lrc 歌詞</string>
+    <string name="lyricon_folder_scan_desc">直接新增音樂資料夾，自動掃描匯入音訊並配對同資料夾的 .ttml / .lrc 歌詞</string>
     <string name="lyricon_folder_added_summary">已加入 %1$d 個資料夾：%2$s</string>
     <string name="lyricon_folder_scanning">正在掃描「%1$s」… 已找到 %2$d 首，新增 %3$d 首</string>
-    <string name="lyricon_folder_add_and_scan">添加並掃描資料夾</string>
+    <string name="lyricon_folder_add_and_scan">新增並掃描資料夾</string>
     <string name="lyricon_folder_add">新增資料夾</string>
     <string name="lyricon_folder_rescan">重新掃描</string>
     <string name="lyricon_preview_header">狀態列輸出即時模擬預覽</string>
@@ -390,7 +390,7 @@
     <string name="lyricon_preview_paused_text">播放已暫停，已停止推播詞幕歌詞</string>
     <string name="lyricon_preview_waiting">等待播放歌詞中…</string>
     <string name="lyricon_preview_translation_prefix">翻譯軌：%1$s</string>
-    <string name="lyricon_send_test">發送測試歌詞至詞幕</string>
+    <string name="lyricon_send_test">傳送測試歌詞至詞幕</string>
     <string name="lyricon_enable_sync">啟用詞幕狀態列同步</string>
     <string name="lyricon_enable_sync_desc">自動透過 LyriconProvider 註冊並同步播放狀態</string>
     <string name="lyricon_push_ruby">主歌詞附帶注音</string>
@@ -402,8 +402,8 @@
     <string name="lyricon_external_apps_title">歌曲長按選單 · 外部應用</string>
     <string name="lyricon_ext_lyrico">使用 Lyrico 編輯歌曲資訊</string>
     <string name="lyricon_ext_music_tag">使用音樂標籤編輯歌曲資訊</string>
-    <string name="lyricon_ext_salt_analyzer">使用椒鹽音訊解析查看資訊</string>
-    <string name="lyricon_ext_hearusy">使用 Hearusy Spectrum 查看頻譜</string>
+    <string name="lyricon_ext_salt_analyzer">使用椒鹽音訊分析檢視資訊</string>
+    <string name="lyricon_ext_hearusy">使用 Hearusy Spectrum 檢視頻譜</string>
     <string name="lyricon_provider_info_title">Provider 模組資訊</string>
     <string name="lyricon_sdk_package">SDK 套件</string>
     <string name="lyricon_capability_tags">能力標籤</string>
@@ -442,16 +442,16 @@
     <string name="library_current_album_not_in_search">目前播放專輯不在搜尋結果中</string>
     <string name="library_current_folder_not_in_search">目前播放資料夾不在搜尋結果中</string>
     <string name="library_locate_artist_dialog_title">選擇要定位的藝術家</string>
-    <string name="menu_view_track_details">查看歌曲詳細資訊</string>
-    <string name="menu_play_next">添加至下一首播放</string>
+    <string name="menu_view_track_details">檢視歌曲詳細資訊</string>
+    <string name="menu_play_next">加入下一首播放</string>
     <string name="menu_share_to">分享至</string>
     <string name="cover_preview_original_cd">封面原圖：%1$s</string>
     <string name="cover_preview_empty_cd">無封面圖片</string>
     <string name="cover_preview_close_cd">關閉封面預覽</string>
-    <string name="cover_preview_save">保存原圖</string>
+    <string name="cover_preview_save">儲存原圖</string>
     <string name="cover_preview_share">分享封面</string>
-    <string name="quality_click_label">查看音質詳細資訊</string>
-    <string name="quality_cd_interactive">音質 %1$s，點擊查看詳細資訊</string>
+    <string name="quality_click_label">檢視音質詳細資訊</string>
+    <string name="quality_cd_interactive">音質 %1$s，點擊檢視詳細資訊</string>
     <string name="quality_cd_static">音質 %1$s</string>
     <string name="quality_detail_title">音質詳細資訊</string>
     <string name="quality_format_codec">格式 / 編碼</string>
@@ -493,4 +493,147 @@
     <string name="track_details_source_uri_copied">已複製來源 URI</string>
     <string name="track_details_section_time">時間紀錄</string>
     <string name="track_details_created_at">建立時間</string>
+
+    <!-- Backup errors -->
+    <string name="backup_err_cannot_write">無法寫入所選檔案</string>
+    <string name="backup_err_cannot_read">無法讀取所選備份檔案</string>
+    <string name="backup_err_empty_file">備份檔案內容為空</string>
+    <string name="backup_err_unsupported_format">不支援的備份檔案格式</string>
+
+    <!-- Lyricon bridge status -->
+    <string name="lyricon_status_waiting_initial">尚未偵測到詞幕主程式</string>
+    <string name="lyricon_status_disabled">詞幕狀態列同步已關閉</string>
+    <string name="lyricon_status_connected">已連線至詞幕中心服務 (System UI)</string>
+    <string name="lyricon_status_reconnected">已重新連線至詞幕中心服務</string>
+    <string name="lyricon_status_disconnected">詞幕服務連線中斷，等待重新連線</string>
+    <string name="lyricon_status_timeout">連線詞幕中心逾時</string>
+    <string name="lyricon_status_registered_waiting">已註冊 Provider，等待 System UI 掛鉤連線</string>
+    <string name="lyricon_status_not_installed">裝置未安裝詞幕主程式</string>
+    <string name="lyricon_status_sdk_ready">詞幕 SDK 就緒（%1$s）</string>
+    <string name="lyricon_test_ping_message">♪ Fox\'s Music Player × 詞幕 狀態列逐字歌詞已連線</string>
+    <string name="lyricon_test_ping_sent">測試推播封包已傳送</string>
+
+    <!-- Audio quality tiers & channels -->
+    <string name="quality_tier_hires">Hi-Res 高解析音訊</string>
+    <string name="quality_tier_lossless">SQ 無損音質</string>
+    <string name="quality_tier_hq">HQ 高音質</string>
+    <string name="quality_tier_standard">標準音質</string>
+    <string name="quality_channel_mono">單聲道 (1 ch)</string>
+    <string name="quality_channel_stereo">立體聲 (2 ch)</string>
+    <string name="quality_channel_2_1">2.1 聲道 (3 ch)</string>
+    <string name="quality_channel_4_0">4.0 聲道 (4 ch)</string>
+    <string name="quality_channel_5_1">5.1 環繞 (6 ch)</string>
+    <string name="quality_channel_7_1">7.1 環繞 (8 ch)</string>
+    <string name="quality_channel_count">%1$d 聲道</string>
+
+    <!-- ReplayGain status -->
+    <string name="replay_gain_compact_none">RG 無標籤</string>
+    <string name="replay_gain_compact_limited">RG %1$s · 限幅</string>
+    <string name="replay_gain_detail_none">無標籤</string>
+    <string name="replay_gain_detail_limited">%1$s（實際 %2$s · 已限幅）</string>
+
+    <!-- Lyric style presets -->
+    <string name="style_preset_cover_dynamic_short">封面流光</string>
+    <string name="style_preset_aurora_cyan">極光青藍</string>
+    <string name="style_preset_midnight_magenta">霓虹紫莓</string>
+    <string name="style_preset_warm_vinyl">暖金黑膠</string>
+    <string name="style_preset_pure_frost">琉璃霧白</string>
+
+    <!-- Lyric format labels & errors -->
+    <string name="lyric_format_enhanced_lrc">增強型逐字 LRC</string>
+    <string name="lyric_format_word_lrc">逐字 LRC</string>
+    <string name="lyric_format_line_lrc">逐行 LRC</string>
+    <string name="lyric_format_plain_text">純文字歌詞</string>
+    <string name="lyric_format_none">無歌詞</string>
+    <string name="lyric_badge_lrc_word">LRC逐字</string>
+    <string name="lyric_badge_lrc_line">LRC逐行</string>
+    <string name="lyric_badge_external_prefix">外部·%1$s</string>
+    <string name="lyric_badge_external_ttml">外部·TTML</string>
+    <string name="lyric_err_empty">歌詞內容為空白</string>
+    <string name="lyric_err_no_valid_content">找不到有效的歌詞內容</string>
+
+    <!-- Decoder fallback -->
+    <string name="decoder_fallback_to_software">硬體解碼無法播放此音檔，已自動切換為 FFmpeg 軟體解碼</string>
+    <string name="decoder_mode_software_short">軟體解碼</string>
+    <string name="decoder_mode_hardware_short">硬體解碼</string>
+    <string name="decoder_remembered_for_track">已記住「%1$s」使用%2$s</string>
+
+    <!-- External apps & track actions -->
+    <string name="ext_app_music_tag_name">音樂標籤</string>
+    <string name="ext_app_salt_analyzer_name">椒鹽音訊分析</string>
+    <string name="track_action_share_no_file">找不到可分享的音訊檔案</string>
+    <string name="track_action_share_title">分享：%1$s</string>
+    <string name="track_action_share_open_failed">無法開啟系統分享選單：%1$s</string>
+    <string name="track_action_external_not_installed">未安裝「%1$s」（%2$s）</string>
+    <string name="track_action_external_no_file">找不到可傳送給 %1$s 的音訊檔案</string>
+    <string name="track_action_external_open_failed_reason">無法開啟 %1$s：%2$s</string>
+    <string name="track_action_external_opened_no_direct">已開啟「%1$s」，該版本未支援直接接收此音訊檔案</string>
+    <string name="track_action_external_open_failed">無法開啟 %1$s</string>
+    <string name="track_action_external_cannot_open_file">「%1$s」無法開啟此音訊檔案</string>
+    <string name="track_action_cover_read_failed">無法讀取封面圖片</string>
+    <string name="track_action_cover_create_failed">建立相簿圖片失敗</string>
+    <string name="track_action_cover_saved_gallery">已儲存封面至相簿（Pictures/FoxMusicPlayer）</string>
+    <string name="track_action_cover_saved_path">已儲存封面至 %1$s</string>
+    <string name="track_action_cover_save_failed">儲存封面失敗</string>
+    <string name="track_action_cover_share_subject">%1$s - 封面</string>
+    <string name="track_action_cover_share_title">分享封面：%1$s</string>
+    <string name="track_action_cover_share_failed">分享封面失敗：%1$s</string>
+
+    <!-- ViewModel status & toast messages -->
+    <string name="vm_recovery_rollback">偵測到上次啟動失敗，已自動回溯至上次正常狀態</string>
+    <string name="vm_recovery_safe_reset">連續發生啟動失敗，已自動重設播放狀態並恢復安全預設值</string>
+    <string name="vm_startup_protection_enabled">已開啟啟動失敗回溯保護</string>
+    <string name="vm_startup_protection_disabled">已關閉啟動失敗回溯保護</string>
+    <string name="vm_backup_done">備份完成：%1$d 首歌曲、%2$d 項設定</string>
+    <string name="vm_backup_failed">備份失敗：%1$s</string>
+    <string name="vm_restore_failed">恢復失敗：%1$s</string>
+    <string name="vm_err_invalid_format">檔案格式不正確</string>
+    <string name="vm_playing_collection_album">已開始播放「%1$s」（共 %2$d 首，順序播放）</string>
+    <string name="vm_playing_collection_folder">已開始播放「%1$s」（共 %2$d 首，順序播放）</string>
+    <string name="vm_track_already_playing">「%1$s」正在播放中</string>
+    <string name="vm_track_added_play_next">已將「%1$s」加入下一首播放</string>
+    <string name="vm_decoder_switched_hardware">已切換為硬體解碼（失敗時自動回退）</string>
+    <string name="vm_decoder_switched_software">已切換為軟體解碼（FFmpeg 優先）</string>
+    <string name="vm_replay_gain_enabled">已開啟回放增益 (ReplayGain)</string>
+    <string name="vm_replay_gain_disabled">已關閉回放增益 (ReplayGain)</string>
+    <string name="vm_style_reset_default">已恢復預設歌詞樣式</string>
+    <string name="vm_import_audio_first">請先匯入一首本機音訊</string>
+    <string name="vm_lyrics_extra_ruby">注音 %1$d</string>
+    <string name="vm_lyrics_extra_translation">翻譯 %1$d</string>
+    <string name="vm_lyrics_parsed_summary">[%1$s] 已解析 %2$d 行</string>
+    <string name="vm_lyrics_parsed_summary_with_extras">[%1$s] 已解析 %2$d 行（%3$s）</string>
+    <string name="vm_import_extra_cover">封面</string>
+    <string name="vm_import_extra_lyrics">%1$s 歌詞</string>
+    <string name="vm_import_extra_separator">與</string>
+    <string name="vm_import_added_to_library">已加入曲庫：%1$s</string>
+    <string name="vm_import_added_to_library_with_extras">已加入曲庫：%1$s（已自動讀取%2$s）</string>
+    <string name="vm_import_audio_done">已匯入音訊：%1$s</string>
+    <string name="vm_import_audio_done_with_extras">已匯入音訊：%1$s（已自動讀取%2$s）</string>
+    <string name="vm_folder_scanning_wait">正在掃描資料夾中，請稍候…</string>
+    <string name="vm_add_music_folder_first">請先新增音樂資料夾</string>
+    <string name="vm_library_reloaded_removed">音樂庫已重新載入（共 %1$d 首，已移除 %2$d 首已刪除曲目）</string>
+    <string name="vm_library_reloaded">音樂庫已重新載入（共 %1$d 首）</string>
+    <string name="vm_media_scanning_wait">正在掃描媒體庫中，請稍候…</string>
+    <string name="vm_media_scan_no_new">系統媒體庫掃描完成（共 %1$d 首，無新增曲目）</string>
+    <string name="vm_media_scan_added">新增 %1$d 首</string>
+    <string name="vm_media_scan_removed">移除 %1$d 首已刪除曲目</string>
+    <string name="vm_media_scan_merged">合併 %1$d 首重複曲目</string>
+    <string name="vm_media_scan_summary">系統媒體庫掃描完成：%1$s（共 %2$d 首）</string>
+    <string name="vm_folder_scan_added">新增 %1$d 首音訊</string>
+    <string name="vm_folder_scan_removed">移除 %1$d 首已刪除曲目</string>
+    <string name="vm_folder_scan_matched_lyrics">配對 %1$d 首歌詞</string>
+    <string name="vm_folder_scan_backfilled">背景補全 %1$d 首資訊</string>
+    <string name="vm_folder_scan_summary">資料夾掃描完成：%1$s</string>
+    <string name="vm_folder_scan_no_new">掃描完成（共發現 %1$d 首音訊，無新增曲目）</string>
+    <string name="vm_folder_cleared_removed">已清除授權資料夾，並自音樂庫移除 %1$d 首曲目（未刪除原檔案，其他來源已保留）</string>
+    <string name="vm_folder_cleared">已清除已授權的音樂資料夾</string>
+    <string name="vm_auto_loaded_lyrics">已自動讀取同名歌詞：%1$s</string>
+    <string name="vm_lyrics_read_failed">無法讀取所選歌詞檔案（支援 .ttml / .elrc / .lrc / .txt）</string>
+    <string name="vm_cover_updated">已更新專輯封面</string>
+    <string name="vm_track_removed_from_library">已從音樂庫中移除（不會再自動掃描加入）</string>
+    <string name="vm_track_restored">已還原到音樂庫</string>
+    <string name="vm_tracks_restored_count">已還原 %1$d 首曲目到音樂庫</string>
+    <string name="vm_lyricon_test_sent">已傳送測試歌詞至詞幕 Provider</string>
+    <string name="vm_list_separator">、</string>
+    <string name="vm_comma_separator">，</string>
 </resources>

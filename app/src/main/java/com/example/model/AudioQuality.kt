@@ -1,6 +1,9 @@
 package com.example.model
 
+import android.content.Context
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
+import com.example.R
 
 enum class AudioQualityTier {
     HIRES,
@@ -34,6 +37,17 @@ data class AudioQualityInfo(
             AudioQualityTier.STANDARD -> "標準音質"
         }
 
+    @get:StringRes
+    val tierDisplayNameRes: Int
+        get() = when (tier) {
+            AudioQualityTier.HIRES -> R.string.quality_tier_hires
+            AudioQualityTier.LOSSLESS -> R.string.quality_tier_lossless
+            AudioQualityTier.HQ -> R.string.quality_tier_hq
+            AudioQualityTier.STANDARD -> R.string.quality_tier_standard
+        }
+
+    fun localizedTierDisplayName(context: Context): String = context.getString(tierDisplayNameRes)
+
     val channelLabel: String?
         get() = when (channels) {
             1 -> "單聲道 (1 ch)"
@@ -45,6 +59,17 @@ data class AudioQualityInfo(
             null -> null
             else -> if (channels > 0) "$channels 聲道" else null
         }
+
+    fun localizedChannelLabel(context: Context): String? = when (channels) {
+        1 -> context.getString(R.string.quality_channel_mono)
+        2 -> context.getString(R.string.quality_channel_stereo)
+        3 -> context.getString(R.string.quality_channel_2_1)
+        4 -> context.getString(R.string.quality_channel_4_0)
+        6 -> context.getString(R.string.quality_channel_5_1)
+        8 -> context.getString(R.string.quality_channel_7_1)
+        null -> null
+        else -> if (channels > 0) context.getString(R.string.quality_channel_count, channels) else null
+    }
 
     /**
      * Concise label for song list rows, e.g. "FLAC 24/96", "FLAC", "MP3 320k", "AAC 256k".

@@ -1,5 +1,8 @@
 package com.example.model
 
+import android.content.Context
+import com.example.R
+
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.log10
@@ -91,12 +94,36 @@ object ReplayGainCalculator {
         }
     }
 
+    fun formatCompactStatus(context: Context, gainDb: Float?, peak: Float?): String {
+        if (gainDb == null || !gainDb.isFinite()) return context.getString(R.string.replay_gain_compact_none)
+        val effective = computeEffectiveGainDb(gainDb, peak)
+        val limited = abs(effective - gainDb) > 0.05f
+        val gainText = formatGainDb(effective)
+        return when {
+            limited -> context.getString(R.string.replay_gain_compact_limited, gainText)
+            peak != null && peak.isFinite() && peak > 0f ->
+                "RG $gainText · ${String.format(Locale.US, "%.2f", peak)}"
+            else -> "RG $gainText"
+        }
+    }
+
     fun formatDetailValue(gainDb: Float?, peak: Float?): String {
         if (gainDb == null || !gainDb.isFinite()) return "無標籤"
         val effective = computeEffectiveGainDb(gainDb, peak)
         val rawText = formatGainDb(gainDb)
         return if (abs(effective - gainDb) > 0.05f) {
             "$rawText（實際 ${formatGainDb(effective)} · 已限幅）"
+        } else {
+            rawText
+        }
+    }
+
+    fun formatDetailValue(context: Context, gainDb: Float?, peak: Float?): String {
+        if (gainDb == null || !gainDb.isFinite()) return context.getString(R.string.replay_gain_detail_none)
+        val effective = computeEffectiveGainDb(gainDb, peak)
+        val rawText = formatGainDb(gainDb)
+        return if (abs(effective - gainDb) > 0.05f) {
+            context.getString(R.string.replay_gain_detail_limited, rawText, formatGainDb(effective))
         } else {
             rawText
         }

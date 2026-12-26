@@ -269,7 +269,7 @@ fun AudioQualityDetailDialog(
             codecLabel = effectiveInfo.codecLabel,
             tier = effectiveInfo.tier,
             channels = ch,
-        ).channelLabel
+        ).localizedChannelLabel(context)
     } ?: unknownLabel
 
     AlertDialog(
@@ -313,7 +313,7 @@ fun AudioQualityDetailDialog(
                 ) {
                     AudioQualityBadge(quality = effectiveInfo, compact = false, onClick = {})
                     Text(
-                        text = effectiveInfo.tierDisplayName,
+                        text = stringResource(effectiveInfo.tierDisplayNameRes),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = accent,
                         maxLines = 1,
@@ -356,7 +356,7 @@ fun AudioQualityDetailDialog(
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                     QualitySpecRow(
                         stringResource(R.string.quality_replay_gain),
-                        ReplayGainCalculator.formatDetailValue(replayGain.gainDb, replayGain.peak),
+                        ReplayGainCalculator.formatDetailValue(context, replayGain.gainDb, replayGain.peak),
                     )
                     replayGain.peak?.takeIf { it.isFinite() && it > 0f }?.let { peak ->
                         HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))

@@ -1416,11 +1416,11 @@ private fun DetailTrackRow(
     val haptics = LocalHapticFeedback.current
     var showTrackMenu by remember(track.id) { mutableStateOf(false) }
     val accent = remember(track.accentHex) { Color(track.accentHex) }
-    val lyricBadge = remember(track.id, track.lyricsSource, track.ttmlXml?.length, track.ttmlXml?.hashCode()) {
+    val lyricBadge = remember(track.id, track.lyricsSource, track.ttmlXml?.length, track.ttmlXml?.hashCode(), context) {
         if (!LyricFormatParser.isTtmlContent(track.ttmlXml)) {
             ""
         } else if (track.lyricsSource.equals(TrackItem.LYRICS_SOURCE_EXTERNAL, ignoreCase = true)) {
-            "外部·TTML"
+            context.getString(R.string.lyric_badge_external_ttml)
         } else {
             "TTML"
         }
