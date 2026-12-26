@@ -504,24 +504,35 @@ fun MvSubtitleScreen(
             CoverPaletteExtractor.softenForLightAura(effectivePalette.glowColor, maxSaturation = 0.32f, minValue = 0.87f)
         }
     }
-    val mvAccent = remember(effectivePalette.activeStart, coverColors, isDarkTheme) {
-        val base = if (followCoverColor && coverColors != null) coverColors.vividPrimary else effectivePalette.activeStart
+    val mvCoverPalette = remember(coverColors, isDarkTheme) {
+        if (coverColors != null) {
+            com.example.model.LyricStylePresets.resolve(
+                com.example.model.LyricPresetId.COVER_DYNAMIC,
+                coverColors,
+                isDark = isDarkTheme,
+            )
+        } else {
+            null
+        }
+    }
+    val mvAccent = remember(effectivePalette.activeStart, mvCoverPalette, followCoverColor, isDarkTheme) {
+        val base = if (followCoverColor && mvCoverPalette != null) mvCoverPalette.activeStart else effectivePalette.activeStart
         if (isDarkTheme) {
             CoverPaletteExtractor.ensureReadableOnDarkColor(base, minContrast = 5.4)
         } else {
             CoverPaletteExtractor.ensureReadableOnLightColor(base, minContrast = 4.8)
         }
     }
-    val overlaySecondary = remember(effectivePalette.activeEnd, coverColors, isDarkTheme) {
-        val base = if (followCoverColor && coverColors != null) coverColors.vividSecondary else effectivePalette.activeEnd
+    val overlaySecondary = remember(effectivePalette.activeEnd, mvCoverPalette, followCoverColor, isDarkTheme) {
+        val base = if (followCoverColor && mvCoverPalette != null) mvCoverPalette.activeEnd else effectivePalette.activeEnd
         if (isDarkTheme) {
             CoverPaletteExtractor.ensureReadableOnDarkColor(base, minContrast = 4.8)
         } else {
             CoverPaletteExtractor.ensureReadableOnLightColor(base, minContrast = 4.4)
         }
     }
-    val overlayGlow = remember(effectivePalette.glowColor, coverColors, isDarkTheme) {
-        val base = if (followCoverColor && coverColors != null) coverColors.vividPrimary else effectivePalette.glowColor
+    val overlayGlow = remember(effectivePalette.glowColor, mvCoverPalette, followCoverColor, isDarkTheme) {
+        val base = if (followCoverColor && mvCoverPalette != null) mvCoverPalette.glowColor else effectivePalette.glowColor
         if (isDarkTheme) {
             CoverPaletteExtractor.ensureReadableOnDarkColor(base, minContrast = 4.4)
         } else {

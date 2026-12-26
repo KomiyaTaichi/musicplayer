@@ -96,6 +96,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.StylePreferencesRepository
 import com.example.model.LyricLine
+import com.example.model.LyricPresetId
+import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
 import com.example.model.LyricVisualStyle
 import com.example.model.MonetColorSource
@@ -1170,7 +1172,13 @@ fun MvKaraokeClassicStage(
     // Contrast is checked against the actual glyph border (when enabled) so dark borders keep vivid
     // bright fills even in light mode, and light borders keep deep vivid fills even in dark mode.
     val hasGlyphBorder = clampedBorderDp >= 0.5f
-    val rawCoverColor = coverColors?.vividPrimary ?: palette.activeStart
+    val rawCoverColor = remember(coverColors, palette.activeStart, isDarkTheme) {
+        if (coverColors != null) {
+            LyricStylePresets.resolve(LyricPresetId.COVER_DYNAMIC, coverColors, isDark = isDarkTheme).activeStart
+        } else {
+            palette.activeStart
+        }
+    }
     val coverSolidColor = remember(rawCoverColor, sungBorderColor, hasGlyphBorder, isDarkTheme, karaokeEnhancedColorContrast) {
         if (karaokeEnhancedColorContrast) {
             CoverPaletteExtractor.ensureKaraokeFillColor(
