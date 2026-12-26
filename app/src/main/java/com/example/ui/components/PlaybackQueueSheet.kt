@@ -229,10 +229,10 @@ fun PlaybackQueueSheet(
                 val isLandscape = maxWidth > maxHeight
                 val drawerWidth = if (maxWidth >= 600.dp) {
                     val originalWidth = (maxWidth * 0.42f).coerceIn(300.dp, 420.dp)
-                    if (isLandscape) (originalWidth * 1.5f).coerceAtMost(maxWidth) else originalWidth
+                    if (isLandscape) ((originalWidth * 1.5f).coerceAtMost(maxWidth) * 0.80f) else originalWidth
                 } else {
                     val originalWidth = (maxWidth * 0.86f).coerceIn(280.dp, 360.dp)
-                    if (isLandscape) (originalWidth * 1.5f).coerceAtMost(maxWidth * 0.94f) else originalWidth
+                    if (isLandscape) ((originalWidth * 1.5f).coerceAtMost(maxWidth * 0.94f) * 0.80f) else originalWidth
                 }
 
                 AnimatedVisibility(
@@ -325,20 +325,28 @@ fun PlaybackQueueSheet(
                 val measuredWidthDp = coverPaneBounds?.let { with(density) { it.widthPx.toDp() } }
 
                 val isLandscape = maxWidth > maxHeight
+                val horizontalPad = if (isCompactHeight) 12.dp else 24.dp
                 val (sheetStartDp, sheetWidthDp) = if (
                     measuredStartDp != null &&
                     measuredWidthDp != null &&
                     measuredWidthDp >= 140.dp
                 ) {
                     val originalW = measuredWidthDp.coerceIn(180.dp, maxWidth)
-                    val clampedW = if (isLandscape) (originalW * 1.5f).coerceAtMost(maxWidth) else originalW
-                    val clampedS = measuredStartDp.coerceIn(0.dp, (maxWidth - clampedW).coerceAtLeast(0.dp))
-                    clampedS to clampedW
+                    if (isLandscape) {
+                        val prevW = (originalW * 1.5f).coerceAtMost(maxWidth)
+                        val shiftedStart = (measuredStartDp - horizontalPad).coerceAtLeast(0.dp)
+                        val targetEnd = (measuredStartDp + prevW * 1.20f).coerceAtMost(maxWidth)
+                        val widenedW = (targetEnd - shiftedStart).coerceIn(originalW, maxWidth)
+                        val clampedS = shiftedStart.coerceIn(0.dp, (maxWidth - widenedW).coerceAtLeast(0.dp))
+                        clampedS to widenedW
+                    } else {
+                        val clampedS = measuredStartDp.coerceIn(0.dp, (maxWidth - originalW).coerceAtLeast(0.dp))
+                        clampedS to originalW
+                    }
                 } else {
                     // Fallback matching NowPlayingScreen landscape cover-column geometry + NavigationRail
                     val railWidth = 81.dp
                     val contentWidth = (maxWidth - railWidth).coerceAtLeast(240.dp)
-                    val horizontalPad = if (isCompactHeight) 12.dp else 24.dp
                     val columnGap = if (isCompactHeight) 14.dp else 24.dp
                     val leftWeight = when {
                         contentWidth >= 1000.dp -> 0.25f
@@ -347,9 +355,18 @@ fun PlaybackQueueSheet(
                     }
                     val innerWidth = (contentWidth - horizontalPad * 2 - columnGap).coerceAtLeast(180.dp)
                     val originalFallbackW = (innerWidth * leftWeight).coerceIn(180.dp, maxWidth)
-                    val fallbackW = if (isLandscape) (originalFallbackW * 1.5f).coerceAtMost(maxWidth) else originalFallbackW
-                    val fallbackS = (railWidth + horizontalPad).coerceIn(0.dp, (maxWidth - fallbackW).coerceAtLeast(0.dp))
-                    fallbackS to fallbackW
+                    if (isLandscape) {
+                        val prevW = (originalFallbackW * 1.5f).coerceAtMost(maxWidth)
+                        val baseStart = railWidth + horizontalPad
+                        val shiftedStart = railWidth.coerceAtLeast(0.dp)
+                        val targetEnd = (baseStart + prevW * 1.20f).coerceAtMost(maxWidth)
+                        val widenedW = (targetEnd - shiftedStart).coerceIn(originalFallbackW, maxWidth)
+                        val clampedS = shiftedStart.coerceIn(0.dp, (maxWidth - widenedW).coerceAtLeast(0.dp))
+                        clampedS to widenedW
+                    } else {
+                        val fallbackS = (railWidth + horizontalPad).coerceIn(0.dp, (maxWidth - originalFallbackW).coerceAtLeast(0.dp))
+                        fallbackS to originalFallbackW
+                    }
                 }
 
                 val heightFraction = if (isCompactHeight) 0.90f else 0.78f

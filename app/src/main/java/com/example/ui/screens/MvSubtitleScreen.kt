@@ -39,6 +39,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -166,7 +168,11 @@ import com.example.ui.components.KaraokeOverflowMode
 import com.example.ui.components.MV_COVER_MOTION_CYCLE_NANOS
 import com.example.ui.components.MV_TWO_PI
 import com.example.ui.components.MvBackgroundStyle
+import com.example.ui.components.MvDoubleTapZone
 import com.example.ui.components.MvDynamicStageOverlay
+import com.example.ui.components.MvGestureActionFeedback
+import com.example.ui.components.MvGestureFeedbackKind
+import com.example.ui.components.MvGestureFeedbackOverlay
 import com.example.ui.components.MvKaraokeClassicStage
 import com.example.ui.components.MvKineticLyricLine
 import com.example.ui.components.MvLyricEffectStyle
@@ -174,10 +180,13 @@ import com.example.ui.components.MvUpcomingLinePreview
 import com.example.ui.components.PlaybackModeDropdownMenu
 import com.example.ui.components.TrackCoverImage
 import com.example.ui.components.computeCoverDynamicViewportTransform
+import com.example.ui.components.computeMvHorizontalSeekTarget
 import com.example.ui.components.computeMvOverlapScale
 import com.example.ui.components.formatFontWeightLabel
+import com.example.ui.components.resolveMvDoubleTapZone
 import com.example.ui.components.smoothOrientationTransition
 import com.example.ui.components.softenMvTint
+import androidx.compose.ui.input.pointer.pointerInput
 import com.example.ui.theme.CoverPaletteExtractor
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.LocalIsDarkTheme
@@ -563,29 +572,152 @@ fun MvSubtitleScreen(
         }
     }
     val coverDensity = LocalDensity.current
+    var gestureFeedback by remember { mutableStateOf<MvGestureActionFeedback?>(null) }
+    var gestureFeedbackToken by remember { mutableIntStateOf(0) }
+    var isHorizontalSeeking by remember { mutableStateOf(false) }
+    var horizontalSeekStartMs by remember { mutableLongStateOf(0L) }
+    var horizontalSeekDragPx by remember { mutableFloatStateOf(0f) }
+    var horizontalSeekTargetMs by remember { mutableLongStateOf(0L) }
+    var horizontalSeekDeltaMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(gestureFeedbackToken) {
+        if (gestureFeedbackToken == 0) return@LaunchedEffect
+        val tokenSnapshot = gestureFeedbackToken
+        delay(750L)
+        if (gestureFeedbackToken == tokenSnapshot) {
+            gestureFeedback = null
+        }
+    }
+
+    val latestShowSettingsPanel by rememberUpdatedState(showSettingsPanel)
+    val latestShowModeMenu by rememberUpdatedState(showModeMenu)
+    val latestIsQueueOpen by rememberUpdatedState(isQueueOpen)
+    val latestControlsAlwaysVisible by rememberUpdatedState(controlsAlwaysVisible)
+    val latestTrackInfoAlwaysVisible by rememberUpdatedState(trackInfoAlwaysVisible)
+    val latestControlsVisible by rememberUpdatedState(controlsVisible)
+    val latestTrackInfoVisible by rememberUpdatedState(trackInfoVisible)
+    val latestTrack by rememberUpdatedState(track)
+    val latestIsPlaying by rememberUpdatedState(isPlaying)
+    val latestDurationMs by rememberUpdatedState(durationMs)
+    val latestPositionMsFlow by rememberUpdatedState(positionMsFlow)
+    val latestOnPlayPause by rememberUpdatedState(onPlayPause)
+    val latestOnPrevious by rememberUpdatedState(onPrevious)
+    val latestOnNext by rememberUpdatedState(onNext)
+    val latestOnSeek by rememberUpdatedState(onSeek)
+    val latestDensity by rememberUpdatedState(coverDensity.density)
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(stageBgColor)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) {
-                if (showSettingsPanel) {
-                    showSettingsPanel = false
-                } else if (!controlsAlwaysVisible || !trackInfoAlwaysVisible) {
-                    val anyAutoVisible = (!controlsAlwaysVisible && controlsVisible) ||
-                        (!trackInfoAlwaysVisible && trackInfoVisible)
-                    if (anyAutoVisible) {
-                        if (!controlsAlwaysVisible) controlsVisible = false
-                        if (!trackInfoAlwaysVisible) trackInfoVisible = false
-                    } else {
-                        if (!controlsAlwaysVisible) controlsVisible = true
-                        if (!trackInfoAlwaysVisible) trackInfoVisible = true
-                        interactionToken++
-                    }
-                }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = {
+                        if (latestShowSettingsPanel) {
+                            showSettingsPanel = false
+                        } else if (!latestControlsAlwaysVisible || !latestTrackInfoAlwaysVisible) {
+                            val anyAutoVisible = (!latestControlsAlwaysVisible && latestControlsVisible) ||
+                                (!latestTrackInfoAlwaysVisible && latestTrackInfoVisible)
+                            if (anyAutoVisible) {
+                                if (!latestControlsAlwaysVisible) controlsVisible = false
+                                if (!latestTrackInfoAlwaysVisible) trackInfoVisible = false
+                            } else {
+                                if (!latestControlsAlwaysVisible) controlsVisible = true
+                                if (!latestTrackInfoAlwaysVisible) trackInfoVisible = true
+                                interactionToken++
+                            }
+                        }
+                    },
+                    onDoubleTap = { offset ->
+                        if (latestShowSettingsPanel || latestShowModeMenu || latestIsQueueOpen || latestTrack == null) {
+                            return@detectTapGestures
+                        }
+                        when (resolveMvDoubleTapZone(offset.x, size.width.toFloat())) {
+                            MvDoubleTapZone.LEFT_PREVIOUS -> {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                latestOnPrevious()
+                                val nextToken = gestureFeedbackToken + 1
+                                gestureFeedbackToken = nextToken
+                                gestureFeedback = MvGestureActionFeedback(nextToken, MvGestureFeedbackKind.PREVIOUS)
+                            }
+                            MvDoubleTapZone.RIGHT_NEXT -> {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                latestOnNext()
+                                val nextToken = gestureFeedbackToken + 1
+                                gestureFeedbackToken = nextToken
+                                gestureFeedback = MvGestureActionFeedback(nextToken, MvGestureFeedbackKind.NEXT)
+                            }
+                            MvDoubleTapZone.CENTER_PLAY_PAUSE -> {
+                                val nextKind = if (latestIsPlaying) {
+                                    MvGestureFeedbackKind.PAUSE
+                                } else {
+                                    MvGestureFeedbackKind.PLAY
+                                }
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                latestOnPlayPause()
+                                val nextToken = gestureFeedbackToken + 1
+                                gestureFeedbackToken = nextToken
+                                gestureFeedback = MvGestureActionFeedback(nextToken, nextKind)
+                            }
+                        }
+                    },
+                )
+            }
+            .pointerInput(Unit) {
+                var dragActive = false
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        if (latestShowSettingsPanel ||
+                            latestShowModeMenu ||
+                            latestIsQueueOpen ||
+                            latestTrack == null ||
+                            latestDurationMs <= 0L
+                        ) {
+                            dragActive = false
+                            return@detectHorizontalDragGestures
+                        }
+                        val currentPos = latestPositionMsFlow.value.coerceIn(0L, latestDurationMs)
+                        dragActive = true
+                        horizontalSeekStartMs = currentPos
+                        horizontalSeekDragPx = 0f
+                        horizontalSeekTargetMs = currentPos
+                        horizontalSeekDeltaMs = 0L
+                        isHorizontalSeeking = true
+                        isSeeking = true
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        if (!dragActive) return@detectHorizontalDragGestures
+                        change.consume()
+                        horizontalSeekDragPx += dragAmount
+                        val (target, delta) = computeMvHorizontalSeekTarget(
+                            startMs = horizontalSeekStartMs,
+                            totalDragPx = horizontalSeekDragPx,
+                            density = latestDensity,
+                            durationMs = latestDurationMs,
+                        )
+                        horizontalSeekTargetMs = target
+                        horizontalSeekDeltaMs = delta
+                    },
+                    onDragEnd = {
+                        if (!dragActive) return@detectHorizontalDragGestures
+                        dragActive = false
+                        val finalTarget = horizontalSeekTargetMs
+                        val hadMovement = kotlin.math.abs(horizontalSeekDeltaMs) >= 250L
+                        isHorizontalSeeking = false
+                        isSeeking = false
+                        if (hadMovement) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            latestOnSeek(finalTarget)
+                            interactionToken++
+                        }
+                    },
+                    onDragCancel = {
+                        if (!dragActive) return@detectHorizontalDragGestures
+                        dragActive = false
+                        isHorizontalSeeking = false
+                        isSeeking = false
+                    },
+                )
             }
             .testTag("mv_subtitle_fullscreen_root"),
     ) {
@@ -1057,6 +1189,20 @@ fun MvSubtitleScreen(
                     ) { showSettingsPanel = false },
             )
         }
+
+        // Gesture feedback HUD (play/pause, prev/next, horizontal seek preview)
+        MvGestureFeedbackOverlay(
+            actionFeedback = gestureFeedback,
+            isHorizontalSeeking = isHorizontalSeeking,
+            seekTargetMs = horizontalSeekTargetMs,
+            seekDeltaMs = horizontalSeekDeltaMs,
+            durationMs = durationMs,
+            accentColor = mvAccent,
+            isDarkTheme = isDarkTheme,
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.displayCutout),
+        )
 
         // Floating MV-mode settings card above bottom-right playback controls
         AnimatedVisibility(

@@ -159,6 +159,8 @@
     <string name="settings_auto_refresh_on_start_desc">開啟播放器時自動掃描媒體庫以同步新增歌曲；關閉後僅透過手動掃描或下拉重整更新</string>
     <string name="cd_enter_mv_mode">進入全螢幕 MV</string>
     <string name="mv_exit_double_back_hint">再按一次返回退出全螢幕 MV</string>
+    <string name="mv_gesture_previous">上一曲</string>
+    <string name="mv_gesture_next">下一曲</string>
     <string name="player_exit_double_back_hint">再按一次返回回到桌面</string>
     <string name="mv_settings_title">MV 字幕設定</string>
     <string name="mv_setting_ruby">注音</string>

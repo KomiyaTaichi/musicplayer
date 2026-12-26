@@ -399,7 +399,7 @@ fun NowPlayingScreen(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(18.dp))
+                            Spacer(modifier = Modifier.height(22.dp))
 
                             TrackMetadataHeader(
                                 track = track,
