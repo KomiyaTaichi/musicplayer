@@ -1766,6 +1766,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private data class ScanSummary(
+        val addedIds: Set<String> = emptySet(),
+        val removedIds: Set<String> = emptySet(),
+    )
+
+    private data class MediaStoreScanPlan(
+        val mergeResult: TrackDeduplicator.MergeResult,
+        val survivingPlusScanned: List<TrackItem>,
+        val newTracks: List<TrackItem>,
+        val toUpsert: List<TrackItem>,
+        val staleIds: List<String>,
+        val idsToDelete: List<String>,
+    )
+
     fun refreshLibrary(canReadMediaStore: Boolean) {
         if (folderScanJob?.isActive == true) return
         folderScanJob = viewModelScope.launch {
@@ -1776,6 +1790,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     foundAudio = 0,
                     addedTracks = 0,
                 )
+                val initialIds = rawTracks.value.mapTo(HashSet()) { it.id }
+                val allAddedIds = HashSet<String>()
+                val allRemovedIds = HashSet<String>()
+
                 // 1. Clean up any lingering duplicates in DB first
                 val currentList = rawTracks.value
                 if (currentList.size > 1) {
@@ -1785,29 +1803,62 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     if (dedup.updatedTracks.isNotEmpty() || dedup.idsToDelete.isNotEmpty()) {
                         trackRepository.applyMerge(dedup.updatedTracks, dedup.idsToDelete)
                         if (dedup.idsToDelete.isNotEmpty()) {
+                            allRemovedIds.addAll(dedup.idsToDelete)
                             remapCurrentTrackAfterMerge(dedup, currentList)
                         }
                     }
                 }
 
-                // 2. Re-scan system MediaStore if permission is granted
+                // 2. Re-scan system MediaStore if permission is granted (verifying file existence for File Manager deletions)
                 var didScanAny = false
                 if (canReadMediaStore) {
                     didScanAny = true
-                    executeMediaStoreScan(silentIfNoNew = true)
+                    val msSummary = executeMediaStoreScan(
+                        silentIfNoNew = true,
+                        verifyExistence = true,
+                    )
+                    allAddedIds.addAll(msSummary.addedIds)
+                    allRemovedIds.addAll(msSummary.removedIds)
                 }
 
-                // 3. Re-scan any authorized SAF folders
+                // 3. Re-scan any authorized SAF folders (pruning files removed from disk)
                 val folders = authorizedFolderUris.value
                 if (folders.isNotEmpty()) {
                     didScanAny = true
-                    executeFolderScan(folders, forceTtmlRescan = true)
+                    val folderSummary = executeFolderScan(folders, forceTtmlRescan = true)
+                    allAddedIds.addAll(folderSummary.addedIds)
+                    allRemovedIds.addAll(folderSummary.removedIds)
                 }
 
-                if (!didScanAny) {
-                    _toastMessage.tryEmit("音樂庫已重載（共 ${tracks.value.size} 首）")
-                } else if (canReadMediaStore && folders.isEmpty()) {
-                    _toastMessage.tryEmit("音樂庫已重載（共 ${tracks.value.size} 首）")
+                // 4. Prune manually imported single-file tracks whose underlying file was deleted
+                val app = getApplication<Application>()
+                val singleFileCandidates = rawTracks.value.filter { track ->
+                    track.id !in allRemovedIds &&
+                        !TrackDeduplicator.isMediaStoreTrack(track) &&
+                        !FolderAudioScanner.belongsToAnyTreeUri(track.audioUri, folders)
+                }
+                if (singleFileCandidates.isNotEmpty()) {
+                    val missingSingleIds = withContext(Dispatchers.IO) {
+                        singleFileCandidates
+                            .filter { MediaStoreAudioScanner.isAudioTrackFileMissing(app, it) }
+                            .map { it.id }
+                    }
+                    if (missingSingleIds.isNotEmpty()) {
+                        trackRepository.deleteTracks(missingSingleIds)
+                        handleTracksRemoved(missingSingleIds)
+                        allRemovedIds.addAll(missingSingleIds)
+                    }
+                }
+
+                val remainingCount = (initialIds + allAddedIds - allRemovedIds).size
+                val removedCount = allRemovedIds.size
+                if (!didScanAny || (canReadMediaStore && folders.isEmpty())) {
+                    val msg = if (removedCount > 0) {
+                        "音樂庫已重載（共 $remainingCount 首，已移除 $removedCount 首已刪除曲目）"
+                    } else {
+                        "音樂庫已重載（共 $remainingCount 首）"
+                    }
+                    _toastMessage.tryEmit(msg)
                 }
             } finally {
                 _folderScanProgress.value = FolderScanProgress(isScanning = false)
@@ -1822,14 +1873,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         folderScanJob = viewModelScope.launch {
             try {
-                executeMediaStoreScan(silentIfNoNew = silentIfNoNew)
+                executeMediaStoreScan(
+                    silentIfNoNew = silentIfNoNew,
+                    verifyExistence = !silentIfNoNew,
+                )
             } finally {
                 _folderScanProgress.value = FolderScanProgress(isScanning = false)
             }
         }
     }
 
-    private suspend fun executeMediaStoreScan(silentIfNoNew: Boolean) {
+    private suspend fun executeMediaStoreScan(
+        silentIfNoNew: Boolean,
+        verifyExistence: Boolean = false,
+    ): ScanSummary {
         val app = getApplication<Application>()
         _folderScanProgress.value = FolderScanProgress(
             isScanning = true,
@@ -1841,8 +1898,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val removedSnapshot = withContext(Dispatchers.IO) { trackRepository.getRemovedTrackItems() }
         val removedLookup = withContext(Dispatchers.Default) { buildRemovedLookup(removedSnapshot) }
 
-        val scanned = withContext(Dispatchers.IO) {
-            MediaStoreAudioScanner.scanAllAudio(app, includeSiblingLyrics = false) { found ->
+        val scanResult = withContext(Dispatchers.IO) {
+            MediaStoreAudioScanner.scanAllAudioWithStatus(app, includeSiblingLyrics = false) { found ->
                 _folderScanProgress.value = FolderScanProgress(
                     isScanning = true,
                     folderLabel = "MediaStore",
@@ -1851,17 +1908,38 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
         }
+        // When explicitly refreshing, filter out stale MediaStore rows whose files were deleted via File Manager
+        val liveScanned = if (verifyExistence && scanResult.querySucceeded && scanResult.tracks.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                scanResult.tracks.filterNot { candidate ->
+                    MediaStoreAudioScanner.isAudioTrackFileMissing(app, candidate)
+                }
+            }
+        } else {
+            scanResult.tracks
+        }
         val filteredScanned = withContext(Dispatchers.Default) {
-            scanned.filterNot { candidate -> removedLookup.matches(candidate) }
+            liveScanned.filterNot { candidate -> removedLookup.matches(candidate) }
         }
 
         val scanPlan = withContext(Dispatchers.Default) {
-            val existingById = HashMap<String, TrackItem>(existingSnapshot.size * 2)
-            val existingByUri = HashMap<String, TrackItem>(existingSnapshot.size * 2)
-            val existingByPath = HashMap<String, TrackItem>(existingSnapshot.size * 2)
-            var hasChangesOrDuplicates = false
+            val staleIds = if (scanResult.querySucceeded) {
+                MediaStoreAudioScanner.findStaleTrackIds(existingSnapshot, liveScanned)
+            } else {
+                emptyList()
+            }
+            val staleIdSet = staleIds.toHashSet()
+            val survivingExisting = if (staleIds.isEmpty()) {
+                existingSnapshot
+            } else {
+                existingSnapshot.filterNot { it.id in staleIdSet }
+            }
+            val existingById = HashMap<String, TrackItem>(survivingExisting.size * 2)
+            val existingByUri = HashMap<String, TrackItem>(survivingExisting.size * 2)
+            val existingByPath = HashMap<String, TrackItem>(survivingExisting.size * 2)
+            var hasChangesOrDuplicates = staleIds.isNotEmpty()
 
-            for (item in existingSnapshot) {
+            for (item in survivingExisting) {
                 if (existingById.put(item.id, item) != null) hasChangesOrDuplicates = true
                 item.audioUri?.takeIf { it.isNotBlank() }?.let { uri ->
                     if (existingByUri.put(uri, item) != null) hasChangesOrDuplicates = true
@@ -1891,62 +1969,87 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             if (!hasChangesOrDuplicates) {
                 null
             } else {
-                val existingIds = existingById.keys
-                val mergeResult = TrackDeduplicator.deduplicateAndMerge(existingSnapshot + filteredScanned)
-                val newTracks = mergeResult.mergedTracks.filter { it.id !in existingIds }
-                val toUpsert = (newTracks + mergeResult.updatedTracks).distinctBy { it.id }
-                Triple(mergeResult, newTracks, toUpsert)
+                val survivingIds = existingById.keys
+                val survivingPlusScanned = survivingExisting + filteredScanned
+                val mergeResult = TrackDeduplicator.deduplicateAndMerge(survivingPlusScanned)
+                val newTracks = mergeResult.mergedTracks.filter { it.id !in survivingIds }
+                val toUpsert = (newTracks + mergeResult.updatedTracks)
+                    .distinctBy { it.id }
+                    .filterNot { it.id in staleIdSet }
+                val idsToDelete = (mergeResult.idsToDelete + staleIds).distinct()
+                MediaStoreScanPlan(
+                    mergeResult = mergeResult,
+                    survivingPlusScanned = survivingPlusScanned,
+                    newTracks = newTracks,
+                    toUpsert = toUpsert,
+                    staleIds = staleIds,
+                    idsToDelete = idsToDelete,
+                )
             }
         }
 
         if (scanPlan == null) {
             if (!silentIfNoNew) {
-                _toastMessage.tryEmit("系統媒體庫掃描完成（共 ${scanned.size} 首，無新增曲目）")
+                _toastMessage.tryEmit("系統媒體庫掃描完成（共 ${liveScanned.size} 首，無新增曲目）")
             }
-            return
+            return ScanSummary()
         }
 
-        val (mergeResult, newTracks, toUpsert) = scanPlan
-        if (toUpsert.isNotEmpty() || mergeResult.idsToDelete.isNotEmpty()) {
-            trackRepository.applyMerge(toUpsert, mergeResult.idsToDelete)
-            if (mergeResult.idsToDelete.isNotEmpty()) {
-                remapCurrentTrackAfterMerge(mergeResult, existingSnapshot + filteredScanned)
+        if (scanPlan.toUpsert.isNotEmpty() || scanPlan.idsToDelete.isNotEmpty()) {
+            trackRepository.applyMerge(scanPlan.toUpsert, scanPlan.idsToDelete)
+            if (scanPlan.mergeResult.idsToDelete.isNotEmpty()) {
+                remapCurrentTrackAfterMerge(scanPlan.mergeResult, scanPlan.survivingPlusScanned)
+            }
+            if (scanPlan.staleIds.isNotEmpty()) {
+                handleTracksRemoved(scanPlan.staleIds)
             }
             _folderScanProgress.value = FolderScanProgress(
                 isScanning = true,
                 folderLabel = "MediaStore",
-                foundAudio = scanned.size,
-                addedTracks = newTracks.size,
+                foundAudio = liveScanned.size,
+                addedTracks = scanPlan.newTracks.size,
             )
         }
-        if (toUpsert.isNotEmpty()) {
+        val mergedCount = scanPlan.mergeResult.idsToDelete.size
+        val removedCount = scanPlan.staleIds.size
+        if (scanPlan.toUpsert.isNotEmpty() || removedCount > 0) {
             // Never change or auto-select the current track when a scan finishes
-            val mergedCount = mergeResult.idsToDelete.size
-            val msg = buildString {
-                append("系統媒體庫掃描完成：新增 ${newTracks.size} 首")
-                if (mergedCount > 0) append("，合併 $mergedCount 首重複曲目")
-                append("（共 ${scanned.size} 首）")
+            val details = buildList {
+                if (scanPlan.newTracks.isNotEmpty() || (mergedCount == 0 && removedCount == 0)) {
+                    add("新增 ${scanPlan.newTracks.size} 首")
+                }
+                if (removedCount > 0) add("移除 $removedCount 首已刪除曲目")
+                if (mergedCount > 0) add("合併 $mergedCount 首重複曲目")
             }
-            _toastMessage.tryEmit(msg)
+            if (!silentIfNoNew || removedCount > 0) {
+                _toastMessage.tryEmit("系統媒體庫掃描完成：${details.joinToString("，")}（共 ${liveScanned.size} 首）")
+            }
         } else if (!silentIfNoNew) {
-            _toastMessage.tryEmit("系統媒體庫掃描完成（共 ${scanned.size} 首，無新增曲目）")
+            _toastMessage.tryEmit("系統媒體庫掃描完成（共 ${liveScanned.size} 首，無新增曲目）")
         }
 
-        if (newTracks.isNotEmpty()) {
-            scheduleSiblingLyricBackfill(newTracks)
+        if (scanPlan.newTracks.isNotEmpty()) {
+            scheduleSiblingLyricBackfill(scanPlan.newTracks)
         }
+        return ScanSummary(
+            addedIds = scanPlan.newTracks.mapTo(HashSet()) { it.id },
+            removedIds = scanPlan.idsToDelete.toHashSet(),
+        )
     }
 
-    private suspend fun executeFolderScan(folderUris: Set<String>, forceTtmlRescan: Boolean) {
+    private suspend fun executeFolderScan(folderUris: Set<String>, forceTtmlRescan: Boolean): ScanSummary {
         val app = getApplication<Application>()
         var totalFound = 0
         var totalAdded = 0
+        val addedIds = HashSet<String>()
+        val removedIds = HashSet<String>()
+        val scannedAudioUris = HashSet<String>()
+        val scannedLyricByUri = HashMap<String, String>()
         val existingUris = rawTracks.value.mapNotNullTo(HashSet()) { it.audioUri }
         val removedSnapshot = withContext(Dispatchers.IO) { trackRepository.getRemovedTrackItems() }
         val removedLookup = withContext(Dispatchers.Default) { buildRemovedLookup(removedSnapshot) }
         val removedUris = removedLookup.uris
         val semaphore = Semaphore(4)
-        val importedNow = System.currentTimeMillis()
 
         try {
             for (folderUri in folderUris) {
@@ -1959,8 +2062,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 )
 
                 val baseFound = totalFound
-                val entries = withContext(Dispatchers.IO) {
-                    FolderAudioScanner.scanFolderTree(app, folderUri) { found ->
+                val scanResult = withContext(Dispatchers.IO) {
+                    FolderAudioScanner.scanFolderTreeWithStatus(app, folderUri) { found ->
                         _folderScanProgress.value = FolderScanProgress(
                             isScanning = true,
                             folderLabel = label,
@@ -1969,10 +2072,35 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     }
                 }
+                val entries = scanResult.entries
                 totalFound += entries.size
-                val candidates = entries.filter { it.audioUri !in existingUris && it.audioUri !in removedUris }
+                for (entry in entries) {
+                    scannedAudioUris.add(entry.audioUri)
+                    entry.matchedLyricUri?.let { scannedLyricByUri[entry.audioUri] = it }
+                }
 
-                for (batch in candidates.chunked(24)) {
+                if (scanResult.complete) {
+                    val staleIds = withContext(Dispatchers.Default) {
+                        FolderAudioScanner.findStaleTrackIds(rawTracks.value, folderUri, entries)
+                    }
+                    if (staleIds.isNotEmpty()) {
+                        trackRepository.deleteTracks(staleIds)
+                        handleTracksRemoved(staleIds)
+                        removedIds.addAll(staleIds)
+                    }
+                }
+
+                val candidates = entries.filter { it.audioUri !in existingUris && it.audioUri !in removedUris }
+                var offset = 0
+                var batchIndex = 0
+
+                while (offset < candidates.size) {
+                    val batchSize = if (batchIndex == 0) 24 else 100
+                    val batchEnd = minOf(offset + batchSize, candidates.size)
+                    val batch = candidates.subList(offset, batchEnd)
+                    offset = batchEnd
+                    batchIndex++
+
                     val preparedBatch = withContext(Dispatchers.IO) {
                         coroutineScope {
                             batch.map { entry ->
@@ -1992,6 +2120,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                                             explicitId = trackId,
                                             sizeHint = entry.sizeBytes,
                                             modifiedHint = entry.lastModifiedMs,
+                                            displayNameHint = entry.displayName,
                                         )
                                         val resolvedTrack = if (base.album == "Local Import" && label.isNotBlank()) {
                                             base.copy(album = label)
@@ -2034,11 +2163,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     if (toUpsert.isNotEmpty() || mergeResult.idsToDelete.isNotEmpty()) {
                         trackRepository.applyMerge(toUpsert, mergeResult.idsToDelete)
                         if (mergeResult.idsToDelete.isNotEmpty()) {
+                            removedIds.addAll(mergeResult.idsToDelete)
                             remapCurrentTrackAfterMerge(mergeResult, existingSnapshot + notRemovedBatch)
                         }
                     }
                     preparedBatch.forEach { it.audioUri?.let(existingUris::add) }
                     // Never change or auto-select the current track when a scan finishes
+                    genuinelyNew.forEach { addedIds.add(it.id) }
                     totalAdded += genuinelyNew.size
                     _folderScanProgress.value = FolderScanProgress(
                         isScanning = true,
@@ -2049,23 +2180,62 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
 
-            // Also update same-folder TTML lyrics on previously imported tracks (only for small counts or forced)
-            val matchedLyrics = if (forceTtmlRescan || rawTracks.value.size <= 300) {
-                scanTracksForSameFolderTtml(
-                    uris = authorizedFolderUris.value + folderUris,
-                    force = forceTtmlRescan,
-                )
-            } else {
-                0
+            // Match sibling lyrics for already-imported tracks in O(1) using the folder index collected above,
+            // avoiding expensive per-track SAF BFS directory scans.
+            var matchedLyrics = 0
+            val alreadyIndexedExcludeIds = HashSet<String>(addedIds)
+            val existingTracksSnapshot = rawTracks.value
+            for (track in existingTracksSnapshot) {
+                val trackUri = track.audioUri ?: continue
+                if (trackUri !in scannedAudioUris) continue
+                alreadyIndexedExcludeIds.add(track.id)
+                if (track.id in addedIds) continue
+                val hasEmbeddedTtml = LyricFormatParser.hasEmbeddedTtml(track.ttmlXml, track.lyricsSource)
+                if (hasEmbeddedTtml) continue
+                val hasCurrentTtml = LyricFormatParser.isTtmlContent(track.ttmlXml)
+                if (!forceTtmlRescan && hasCurrentTtml) continue
+                val lyricUri = scannedLyricByUri[trackUri] ?: continue
+                val content = withContext(Dispatchers.IO) {
+                    FolderAudioScanner.readLyricText(app, lyricUri)
+                } ?: continue
+                if (content == track.ttmlXml) continue
+                val parsed = LyricFormatParser.parse(content, track.durationMs)
+                if (parsed !is TtmlParseResult.Success) continue
+                trackRepository.updateTtml(track.id, content, TrackItem.LYRICS_SOURCE_EXTERNAL)
+                matchedLyrics++
+                if (currentTrack.value?.id == track.id) {
+                    loadedTrackKey = "${track.id}|${content.hashCode()}"
+                    if (_currentDocument.value != parsed.document) {
+                        _currentDocument.value = parsed.document
+                    }
+                    lyriconBridge.syncSong(
+                        track.copy(ttmlXml = content, lyricsSource = TrackItem.LYRICS_SOURCE_EXTERNAL),
+                        parsed.document,
+                        styleConfig.value,
+                    )
+                }
             }
 
-            val existingIncomplete = rawTracks.value.filter { needsFolderMetadataBackfill(it) }
+            // Only fall back to BFS lookup for tracks not covered by the scanned folder index
+            if (forceTtmlRescan || existingTracksSnapshot.size <= 300) {
+                matchedLyrics += scanTracksForSameFolderTtml(
+                    uris = authorizedFolderUris.value + folderUris,
+                    force = forceTtmlRescan,
+                    excludeIds = alreadyIndexedExcludeIds,
+                )
+            }
+
+            // Avoid re-extracting freshly added tracks or tracks already checked and found to have no cover.
+            val existingIncomplete = rawTracks.value.filter {
+                it.id !in addedIds && it.id !in attemptedBackfillIds && needsFolderMetadataBackfill(it)
+            }
             if (existingIncomplete.isNotEmpty()) {
-                backfillIncompleteFolderTracks(existingIncomplete, force = forceTtmlRescan)
+                backfillIncompleteFolderTracks(existingIncomplete, force = false)
             }
 
             val summary = buildList {
                 if (totalAdded > 0) add("新增 $totalAdded 首音訊")
+                if (removedIds.isNotEmpty()) add("移除 ${removedIds.size} 首已刪除曲目")
                 if (matchedLyrics > 0) add("配對 $matchedLyrics 首歌詞")
                 if (existingIncomplete.isNotEmpty()) add("背景補全 ${existingIncomplete.size} 首資訊")
             }
@@ -2077,6 +2247,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         } finally {
             _folderScanProgress.value = FolderScanProgress(isScanning = false)
         }
+        return ScanSummary(addedIds = addedIds, removedIds = removedIds)
     }
 
     fun clearAuthorizedFolders() {
@@ -2154,9 +2325,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private suspend fun scanTracksForSameFolderTtml(uris: Set<String>, force: Boolean): Int {
+    private suspend fun scanTracksForSameFolderTtml(
+        uris: Set<String>,
+        force: Boolean,
+        excludeIds: Set<String> = emptySet(),
+    ): Int {
         val app = getApplication<Application>()
-        val currentList = tracks.value
+        val currentList = if (excludeIds.isEmpty()) tracks.value else tracks.value.filter { it.id !in excludeIds }
         if (currentList.isEmpty()) return 0
 
         var matchedCount = 0
@@ -2313,21 +2488,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun handleTracksRemoved(removedIds: List<String>) {
+        if (removedIds.isEmpty()) return
+        val removedSet = removedIds.toHashSet()
+        _queueSnapshotIds.value = _queueSnapshotIds.value?.filterNot { it in removedSet }
+        val removedFromQueue = _removedFromQueueIds.value
+        if (removedFromQueue.any { it in removedSet }) {
+            _removedFromQueueIds.value = removedFromQueue.filterNotTo(HashSet()) { it in removedSet }
+        }
+        if (_currentTrackId.value in removedSet) {
+            sameFolderLookupJob?.cancel()
+            _currentTrackId.value = null
+            loadedTrackKey = null
+            loadedTrackCanonicalPath = null
+            _currentDocument.value = null
+            playbackController.clear()
+            lyriconBridge.onStopped()
+        }
+    }
+
     fun deleteTrack(trackId: String) {
         viewModelScope.launch {
-            val wasCurrent = currentTrack.value?.id == trackId
             trackRepository.markTrackRemoved(trackId)
             styleRepository.setHasUnseenTrash(true)
-            _queueSnapshotIds.value = _queueSnapshotIds.value?.filterNot { it == trackId }
-            if (wasCurrent) {
-                sameFolderLookupJob?.cancel()
-                _currentTrackId.value = null
-                loadedTrackKey = null
-                loadedTrackCanonicalPath = null
-                _currentDocument.value = null
-                playbackController.clear()
-                lyriconBridge.onStopped()
-            }
+            handleTracksRemoved(listOf(trackId))
             _toastMessage.tryEmit("已從音樂庫中移除（不會再自動掃描加入）")
         }
     }
@@ -2419,7 +2603,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private fun buildEnrichedTrack(app: Application, track: TrackItem): TrackItem {
         val audioUriStr = track.audioUri ?: return track
         val uri = Uri.parse(audioUriStr)
-        val extracted = EmbeddedMediaMetadataExtractor.extract(app, uri, track.id)
+        val displayNameHint = track.filePath.substringAfterLast('/').takeIf { it.isNotBlank() }
+        val extracted = EmbeddedMediaMetadataExtractor.extract(app, uri, track.id, displayNameHint = displayNameHint)
 
         val isPlaceholderArtist = track.artist.isBlank() ||
             track.artist.equals("Local Folder", ignoreCase = true) ||
@@ -2607,11 +2792,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         explicitId: String? = null,
         sizeHint: Long = 0L,
         modifiedHint: Long = 0L,
+        displayNameHint: String? = null,
     ): TrackItem {
         val app = getApplication<Application>()
         val trackId = explicitId ?: "local_${UUID.randomUUID()}"
-        val extracted = EmbeddedMediaMetadataExtractor.extract(app, uri, trackId)
-        val queried = queryFileColumns(uri)
+        val extracted = EmbeddedMediaMetadataExtractor.extract(
+            context = app,
+            uri = uri,
+            trackId = trackId,
+            displayNameHint = displayNameHint,
+        )
+        val needQuery = fallbackNameOverride.isNullOrBlank() || sizeHint <= 0L
+        val queried = if (needQuery) queryFileColumns(uri) else (displayNameHint to sizeHint)
         val fallbackName = fallbackNameOverride?.takeIf { it.isNotBlank() }
             ?: queried.first?.substringBeforeLast('.')
             ?: "Local Audio"
@@ -2856,19 +3048,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (folderScanJob?.isActive == true || liveMediaStoreRefreshJob?.isActive == true) return
         val app = getApplication<Application>()
         liveMediaStoreRefreshJob = viewModelScope.launch {
-            val scanned = withContext(Dispatchers.IO) {
-                MediaStoreAudioScanner.scanAllAudio(app, includeSiblingLyrics = false)
+            val scanResult = withContext(Dispatchers.IO) {
+                MediaStoreAudioScanner.scanAllAudioWithStatus(app, includeSiblingLyrics = false)
             }
-            if (scanned.isEmpty()) return@launch
+            if (!scanResult.querySucceeded) return@launch
+            val scanned = scanResult.tracks
             val existingList = rawTracks.value
             val removedSnapshot = withContext(Dispatchers.IO) { trackRepository.getRemovedTrackItems() }
             val activeId = _currentTrackId.value
 
-            val (newTracks, toUpsert) = withContext(Dispatchers.Default) {
+            val (newTracks, toUpsert, staleIds) = withContext(Dispatchers.Default) {
+                val stale = MediaStoreAudioScanner.findStaleTrackIds(existingList, scanned)
+                val staleSet = stale.toHashSet()
                 val removedLookup = buildRemovedLookup(removedSnapshot)
-                val existingById = existingList.associateBy { it.id }
-                val existingByPath = HashMap<String, TrackItem>(existingList.size * 2)
-                for (item in existingList) {
+                val surviving = if (staleSet.isEmpty()) existingList else existingList.filterNot { it.id in staleSet }
+                val existingById = surviving.associateBy { it.id }
+                val existingByPath = HashMap<String, TrackItem>(surviving.size * 2)
+                for (item in surviving) {
                     TrackDeduplicator.canonicalPathOf(item)?.let { existingByPath[it] = item }
                 }
 
@@ -2887,11 +3083,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     }
                 }
-                added to upserts.distinctBy { it.id }
+                Triple(added, upserts.distinctBy { it.id }, stale)
             }
 
-            if (toUpsert.isNotEmpty()) {
-                trackRepository.applyMerge(toUpsert, emptyList())
+            if (toUpsert.isNotEmpty() || staleIds.isNotEmpty()) {
+                trackRepository.applyMerge(toUpsert, staleIds)
+                if (staleIds.isNotEmpty()) {
+                    handleTracksRemoved(staleIds)
+                }
                 if (newTracks.isNotEmpty()) {
                     scheduleSiblingLyricBackfill(newTracks)
                 }

@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +54,7 @@ import com.example.model.ReplayGainCalculator
 import com.example.model.ReplayGainInfo
 import com.example.model.TrackItem
 import com.example.parser.AudioQualityInspector
+import com.example.parser.EmbeddedLyricEntry
 import com.example.parser.EmbeddedMediaMetadataExtractor
 import com.example.parser.LyricFormatParser
 import com.example.parser.TtmlTimeParser
@@ -97,11 +99,15 @@ fun TrackDetailsDialog(
     var replayGain by remember(track.id, track.audioUri, track.replayGainDb, track.replayGainPeak) {
         mutableStateOf(ReplayGainInfo(track.replayGainDb, track.replayGainPeak))
     }
-    var embeddedLyrics by remember(track.id, track.audioUri) { mutableStateOf<String?>(null) }
+    var embeddedLyricsList by remember(track.id, track.audioUri) {
+        mutableStateOf<List<EmbeddedLyricEntry>>(emptyList())
+    }
     var isLoadingEmbeddedLyrics by remember(track.id, track.audioUri) {
         mutableStateOf(!track.audioUri.isNullOrBlank())
     }
-    var expandEmbeddedLyrics by remember(track.id, track.audioUri) { mutableStateOf(false) }
+    val expandedLyricIndices = remember(track.id, track.audioUri) {
+        mutableStateMapOf<Int, Boolean>()
+    }
 
     LaunchedEffect(track.id, track.audioUri) {
         isLoadingQuality = true
@@ -123,15 +129,15 @@ fun TrackDetailsDialog(
     LaunchedEffect(track.id, track.audioUri) {
         val uriStr = track.audioUri?.takeIf { it.isNotBlank() }
         if (uriStr == null) {
-            embeddedLyrics = null
+            embeddedLyricsList = emptyList()
             isLoadingEmbeddedLyrics = false
             return@LaunchedEffect
         }
         isLoadingEmbeddedLyrics = true
         val extracted = withContext(Dispatchers.IO) {
-            EmbeddedMediaMetadataExtractor.extractEmbeddedLyrics(context, Uri.parse(uriStr))
+            EmbeddedMediaMetadataExtractor.extractAllEmbeddedLyrics(context, Uri.parse(uriStr))
         }
-        embeddedLyrics = extracted
+        embeddedLyricsList = extracted
         isLoadingEmbeddedLyrics = false
     }
 
@@ -170,14 +176,12 @@ fun TrackDetailsDialog(
             channels = ch,
         ).channelLabel
     } ?: unknownLabel
-    val embeddedLyricFormat = remember(embeddedLyrics) {
-        embeddedLyrics?.takeIf { it.isNotBlank() }?.let { LyricFormatParser.detectFormatLabel(it) }
-    }
-    val embeddedLyricsPreviewLines = remember(embeddedLyrics, expandEmbeddedLyrics) {
-        val text = embeddedLyrics.orEmpty()
-        val lines = text.lines()
-        if (expandEmbeddedLyrics || lines.size <= 10) text to false
-        else lines.take(10).joinToString("\n") + "\n…" to true
+    val plainTextLabel = stringResource(R.string.track_details_plain_text)
+    val embeddedFormatsSummary = remember(embeddedLyricsList, plainTextLabel) {
+        embeddedLyricsList
+            .map { it.formatLabel.ifBlank { plainTextLabel } }
+            .distinct()
+            .joinToString(" / ")
     }
 
     AlertDialog(
@@ -280,71 +284,40 @@ fun TrackDetailsDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        !embeddedLyrics.isNullOrBlank() -> {
-                            val rawLyrics = embeddedLyrics!!
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.track_details_embedded_detected,
-                                            embeddedLyricFormat ?: stringResource(R.string.track_details_plain_text),
-                                            rawLyrics.lines().size,
-                                            rawLyrics.length,
-                                        ),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        copyToClipboard(context, embeddedLabel, rawLyrics)
-                                        onCopied(embeddedCopiedMsg)
-                                    },
-                                    modifier = Modifier.testTag("copy_embedded_lyrics_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ContentCopy,
-                                        contentDescription = stringResource(R.string.track_details_copy_embedded),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f))
-                                    .padding(10.dp),
-                            ) {
+                        embeddedLyricsList.isNotEmpty() -> {
+                            val isMultiple = embeddedLyricsList.size > 1
+                            if (isMultiple) {
                                 Text(
-                                    text = embeddedLyricsPreviewLines.first,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 11.sp,
-                                        lineHeight = 16.sp,
+                                    text = stringResource(
+                                        R.string.track_details_embedded_multi_summary,
+                                        embeddedLyricsList.size,
+                                        embeddedFormatsSummary,
                                     ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.testTag("embedded_lyrics_content"),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.testTag("embedded_lyrics_multi_summary"),
                                 )
                             }
-                            if (embeddedLyricsPreviewLines.second || (expandEmbeddedLyrics && rawLyrics.lines().size > 10)) {
-                                TextButton(
-                                    onClick = { expandEmbeddedLyrics = !expandEmbeddedLyrics },
-                                    modifier = Modifier
-                                        .align(Alignment.End)
-                                        .testTag("toggle_embedded_lyrics_expand_button"),
-                                ) {
-                                    Text(
-                                        if (expandEmbeddedLyrics) {
-                                            stringResource(R.string.track_details_collapse)
-                                        } else {
-                                            stringResource(R.string.track_details_expand_all)
-                                        }
+                            Column(verticalArrangement = Arrangement.spacedBy(if (isMultiple) 10.dp else 6.dp)) {
+                                embeddedLyricsList.forEachIndexed { index, entry ->
+                                    EmbeddedLyricItemBlock(
+                                        entry = entry,
+                                        index = index,
+                                        isMultiple = isMultiple,
+                                        isExpanded = expandedLyricIndices[index] == true,
+                                        plainTextLabel = plainTextLabel,
+                                        onToggleExpand = {
+                                            expandedLyricIndices[index] = !(expandedLyricIndices[index] ?: false)
+                                        },
+                                        onCopy = {
+                                            val clipLabel = if (entry.tagLabel.isNotBlank()) {
+                                                "$embeddedLabel (${entry.formatLabel} · ${entry.tagLabel})"
+                                            } else {
+                                                "$embeddedLabel (${entry.formatLabel})"
+                                            }
+                                            copyToClipboard(context, clipLabel, entry.content)
+                                            onCopied(embeddedCopiedMsg)
+                                        },
                                     )
                                 }
                             }
@@ -415,6 +388,157 @@ fun TrackDetailsDialog(
         },
         modifier = Modifier.testTag("track_details_dialog"),
     )
+}
+
+@Composable
+private fun EmbeddedLyricItemBlock(
+    entry: EmbeddedLyricEntry,
+    index: Int,
+    isMultiple: Boolean,
+    isExpanded: Boolean,
+    plainTextLabel: String,
+    onToggleExpand: () -> Unit,
+    onCopy: () -> Unit,
+) {
+    val maxPreviewLines = if (isMultiple) 6 else 10
+    val rawLyrics = entry.content
+    val lines = remember(rawLyrics) { rawLyrics.lines() }
+    val hasOverflow = lines.size > maxPreviewLines
+    val previewText = remember(rawLyrics, lines, isExpanded, maxPreviewLines) {
+        if (isExpanded || lines.size <= maxPreviewLines) rawLyrics
+        else lines.take(maxPreviewLines).joinToString("\n") + "\n…"
+    }
+    val formatText = entry.formatLabel.ifBlank { plainTextLabel }
+    val copyTag = if (index == 0) "copy_embedded_lyrics_button" else "copy_embedded_lyrics_button_$index"
+    val contentTag = if (index == 0) "embedded_lyrics_content" else "embedded_lyrics_content_$index"
+    val toggleTag = if (index == 0) "toggle_embedded_lyrics_expand_button" else "toggle_embedded_lyrics_expand_button_$index"
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (isMultiple) {
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                            RoundedCornerShape(10.dp),
+                        )
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                } else {
+                    Modifier
+                }
+            ),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (isMultiple) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = formatText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                        if (entry.tagLabel.isNotBlank()) {
+                            Text(
+                                text = entry.tagLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(
+                            R.string.track_details_embedded_item_meta,
+                            lines.size,
+                            rawLyrics.length,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    )
+                } else {
+                    val formatWithTag = if (entry.tagLabel.isNotBlank()) {
+                        "$formatText · ${entry.tagLabel}"
+                    } else {
+                        formatText
+                    }
+                    Text(
+                        text = stringResource(
+                            R.string.track_details_embedded_detected,
+                            formatWithTag,
+                            lines.size,
+                            rawLyrics.length,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            IconButton(
+                onClick = onCopy,
+                modifier = Modifier.testTag(copyTag),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentCopy,
+                    contentDescription = stringResource(R.string.track_details_copy_embedded),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f))
+                .padding(10.dp),
+        ) {
+            Text(
+                text = previewText,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag(contentTag),
+            )
+        }
+        if (hasOverflow) {
+            TextButton(
+                onClick = onToggleExpand,
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .testTag(toggleTag),
+            ) {
+                Text(
+                    if (isExpanded) {
+                        stringResource(R.string.track_details_collapse)
+                    } else {
+                        stringResource(R.string.track_details_expand_all)
+                    }
+                )
+            }
+        }
+    }
 }
 
 @Composable

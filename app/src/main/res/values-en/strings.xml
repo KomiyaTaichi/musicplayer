@@ -475,6 +475,8 @@
     <string name="track_details_embedded_lyrics">Embedded Lyrics</string>
     <string name="track_details_embedded_loading">Reading embedded lyrics…</string>
     <string name="track_details_embedded_detected">Detected: %1$s (%2$d lines · %3$d chars)</string>
+    <string name="track_details_embedded_multi_summary">Detected %1$d embedded lyrics: %2$s</string>
+    <string name="track_details_embedded_item_meta">%1$d lines · %2$d chars</string>
     <string name="track_details_plain_text">Plain Text</string>
     <string name="track_details_embedded_copied">Copied embedded lyrics</string>
     <string name="track_details_copy_embedded">Copy embedded lyrics</string>

@@ -475,6 +475,8 @@
     <string name="track_details_embedded_lyrics">内嵌歌词</string>
     <string name="track_details_embedded_loading">正在读取文件内嵌歌词…</string>
     <string name="track_details_embedded_detected">检测格式：%1$s（%2$d 行 · %3$d 字符）</string>
+    <string name="track_details_embedded_multi_summary">共检测到 %1$d 种内嵌歌词：%2$s</string>
+    <string name="track_details_embedded_item_meta">%1$d 行 · %2$d 字符</string>
     <string name="track_details_plain_text">纯文本</string>
     <string name="track_details_embedded_copied">已复制内嵌歌词</string>
     <string name="track_details_copy_embedded">复制内嵌歌词</string>

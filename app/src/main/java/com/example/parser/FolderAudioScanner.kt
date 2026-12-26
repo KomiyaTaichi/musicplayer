@@ -3,6 +3,8 @@ package com.example.parser
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import com.example.model.TrackDeduplicator
+import com.example.model.TrackItem
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.ArrayDeque
@@ -15,6 +17,15 @@ data class ScannedAudioEntry(
     val matchedLyricName: String? = null,
     val sizeBytes: Long = 0L,
     val lastModifiedMs: Long = 0L,
+)
+
+/**
+ * Result of a recursive SAF folder scan. [complete] is true only when every directory query
+ * succeeded without errors and traversal was not truncated by traversal limits.
+ */
+data class FolderScanResult(
+    val entries: List<ScannedAudioEntry>,
+    val complete: Boolean,
 )
 
 /**
@@ -71,14 +82,26 @@ object FolderAudioScanner {
         context: Context,
         treeUriString: String,
         onProgress: ((foundAudio: Int) -> Unit)? = null,
-    ): List<ScannedAudioEntry> {
-        val treeUri = runCatching { Uri.parse(treeUriString) }.getOrNull() ?: return emptyList()
-        val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return emptyList()
+    ): List<ScannedAudioEntry> = scanFolderTreeWithStatus(context, treeUriString, onProgress).entries
+
+    fun scanFolderTreeWithStatus(
+        context: Context,
+        treeUriString: String,
+        onProgress: ((foundAudio: Int) -> Unit)? = null,
+    ): FolderScanResult {
+        val treeUri = runCatching { Uri.parse(treeUriString) }.getOrNull()
+            ?: return FolderScanResult(emptyList(), complete = false)
+        val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+            ?: return FolderScanResult(emptyList(), complete = false)
 
         val results = mutableListOf<ScannedAudioEntry>()
         val queue = ArrayDeque<Pair<String, Int>>()
         queue.add(rootDocId to 0)
         var visited = 0
+        var complete = true
+        var truncated = false
+        var lastProgressNs = System.nanoTime()
+        val progressIntervalNs = 150_000_000L
 
         while (queue.isNotEmpty() && visited < MAX_VISITED_DOCS) {
             val (folderId, depth) = queue.removeFirst()
@@ -87,6 +110,7 @@ object FolderAudioScanner {
             val folderAudios = mutableListOf<RawDocAudio>()
             // baseLower -> (priority, docId, displayName)
             val folderLyrics = mutableMapOf<String, Triple<Int, String, String>>()
+            var dirQueryOk = false
 
             runCatching {
                 context.contentResolver.query(childrenUri, docProjection, null, null, null)?.use { cursor ->
@@ -116,9 +140,16 @@ object FolderAudioScanner {
                             }
                         }
 
-                        if (visited >= MAX_VISITED_DOCS) break
+                        if (visited >= MAX_VISITED_DOCS) {
+                            truncated = true
+                            break
+                        }
                     }
+                    dirQueryOk = true
                 }
+            }
+            if (!dirQueryOk) {
+                complete = false
             }
 
             for (raw in folderAudios) {
@@ -137,12 +168,50 @@ object FolderAudioScanner {
                     )
                 )
             }
-            if (folderAudios.isNotEmpty()) {
-                onProgress?.invoke(results.size)
+            if (folderAudios.isNotEmpty() && onProgress != null) {
+                val nowNs = System.nanoTime()
+                if (nowNs - lastProgressNs >= progressIntervalNs) {
+                    lastProgressNs = nowNs
+                    onProgress(results.size)
+                }
             }
         }
 
-        return results
+        if (queue.isNotEmpty() || truncated) {
+            complete = false
+        }
+        onProgress?.invoke(results.size)
+
+        return FolderScanResult(entries = results, complete = complete)
+    }
+
+    /**
+     * Returns IDs of non-MediaStore tracks belonging to [folderUri] that are absent from [scannedEntries].
+     */
+    internal fun findStaleTrackIds(
+        existingTracks: List<TrackItem>,
+        folderUri: String,
+        scannedEntries: List<ScannedAudioEntry>,
+    ): List<String> {
+        if (existingTracks.isEmpty()) return emptyList()
+        val singleTreeSet = setOf(folderUri)
+        val scannedUris = HashSet<String>(scannedEntries.size * 2)
+        val scannedPaths = HashSet<String>(scannedEntries.size * 2)
+        for (entry in scannedEntries) {
+            if (entry.audioUri.isNotBlank()) {
+                scannedUris.add(entry.audioUri)
+                TrackDeduplicator.resolveCanonicalPathFromUri(entry.audioUri)?.let(scannedPaths::add)
+            }
+        }
+        return existingTracks.mapNotNull { existing ->
+            if (TrackDeduplicator.isMediaStoreTrack(existing)) return@mapNotNull null
+            if (!belongsToAnyTreeUri(existing.audioUri, singleTreeSet)) return@mapNotNull null
+            val uri = existing.audioUri
+            if (!uri.isNullOrBlank() && uri in scannedUris) return@mapNotNull null
+            val path = TrackDeduplicator.canonicalPathOf(existing)
+            if (path != null && path in scannedPaths) return@mapNotNull null
+            existing.id
+        }
     }
 
     fun readLyricText(context: Context, uriString: String): String? {

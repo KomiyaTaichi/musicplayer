@@ -7,8 +7,19 @@ import android.os.Build
 import android.provider.MediaStore
 import com.example.model.AudioQualityClassifier
 import com.example.model.LibraryCatalog
+import com.example.model.TrackDeduplicator
 import com.example.model.TrackItem
 import java.io.File
+import java.io.FileNotFoundException
+
+/**
+ * Result of a MediaStore audio query along with whether the cursor completed without error.
+ * Only prune missing MediaStore rows when [querySucceeded] is true.
+ */
+data class MediaStoreScanResult(
+    val tracks: List<TrackItem>,
+    val querySucceeded: Boolean,
+)
 
 /**
  * High-speed system MediaStore audio library reader that retrieves 4,000+ songs in a single
@@ -21,7 +32,13 @@ object MediaStoreAudioScanner {
         context: Context,
         includeSiblingLyrics: Boolean = false,
         onProgress: ((found: Int) -> Unit)? = null,
-    ): List<TrackItem> {
+    ): List<TrackItem> = scanAllAudioWithStatus(context, includeSiblingLyrics, onProgress).tracks
+
+    fun scanAllAudioWithStatus(
+        context: Context,
+        includeSiblingLyrics: Boolean = false,
+        onProgress: ((found: Int) -> Unit)? = null,
+    ): MediaStoreScanResult {
         val collection: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
         } else {
@@ -56,6 +73,7 @@ object MediaStoreAudioScanner {
         val sortOrder = "${MediaStore.Audio.Media.DATE_ADDED} DESC"
         val importedNow = System.currentTimeMillis()
         val results = mutableListOf<TrackItem>()
+        var querySucceeded = false
 
         runCatching {
             context.contentResolver.query(
@@ -177,10 +195,86 @@ object MediaStoreAudioScanner {
                         onProgress(results.size)
                     }
                 }
+                querySucceeded = true
             }
+        }.onFailure {
+            querySucceeded = false
         }
         onProgress?.invoke(results.size)
-        return results
+        return MediaStoreScanResult(tracks = results, querySucceeded = querySucceeded)
+    }
+
+    /**
+     * Returns IDs of existing MediaStore tracks that are absent from a completed [scannedTracks] snapshot.
+     * Matches by ID, URI, and canonical file path so ID changes for the same file never trigger false deletions.
+     */
+    internal fun findStaleTrackIds(
+        existingTracks: List<TrackItem>,
+        scannedTracks: List<TrackItem>,
+    ): List<String> {
+        if (existingTracks.isEmpty()) return emptyList()
+        val scannedIds = HashSet<String>(scannedTracks.size * 2)
+        val scannedUris = HashSet<String>(scannedTracks.size * 2)
+        val scannedPaths = HashSet<String>(scannedTracks.size * 2)
+        for (fresh in scannedTracks) {
+            scannedIds.add(fresh.id)
+            fresh.audioUri?.takeIf { it.isNotBlank() }?.let(scannedUris::add)
+            TrackDeduplicator.canonicalPathOf(fresh)?.let(scannedPaths::add)
+        }
+        return existingTracks.mapNotNull { existing ->
+            if (!TrackDeduplicator.isMediaStoreTrack(existing)) return@mapNotNull null
+            if (existing.id in scannedIds) return@mapNotNull null
+            val uri = existing.audioUri
+            if (!uri.isNullOrBlank() && uri in scannedUris) return@mapNotNull null
+            val path = TrackDeduplicator.canonicalPathOf(existing)
+            if (path != null && path in scannedPaths) return@mapNotNull null
+            existing.id
+        }
+    }
+
+    /**
+     * Checks whether an audio track's underlying file genuinely no longer exists on disk or in
+     * its content provider (e.g. deleted from a File Manager while MediaStore still caches a row).
+     * Uses a fast `File.exists()` check first and only falls back to `openAssetFileDescriptor`
+     * when the direct file path is missing, treating only [FileNotFoundException] as deleted so
+     * scoped-storage or permission errors never cause false removals.
+     */
+    fun isAudioTrackFileMissing(context: Context, track: TrackItem): Boolean {
+        val rawUri = track.audioUri?.trim().orEmpty()
+        val filePath = track.filePath.trim()
+        if (filePath.isNotEmpty() && runCatching { File(filePath).exists() }.getOrDefault(false)) {
+            return false
+        }
+        if (rawUri.startsWith("file://", ignoreCase = true) || rawUri.startsWith("/")) {
+            val path = if (rawUri.startsWith("file://", ignoreCase = true)) {
+                runCatching { Uri.parse(rawUri).path }.getOrNull().orEmpty()
+            } else {
+                rawUri
+            }
+            if (path.isBlank()) return false
+            val file = File(path)
+            val parent = file.parentFile ?: return false
+            return parent.isDirectory && parent.canRead() && !file.exists()
+        }
+        if (rawUri.startsWith("content://", ignoreCase = true)) {
+            val uri = runCatching { Uri.parse(rawUri) }.getOrNull() ?: return false
+            return try {
+                val afd = context.contentResolver.openAssetFileDescriptor(uri, "r")
+                if (afd == null) {
+                    false
+                } else {
+                    afd.close()
+                    false
+                }
+            } catch (_: FileNotFoundException) {
+                true
+            } catch (_: SecurityException) {
+                false
+            } catch (_: Throwable) {
+                false
+            }
+        }
+        return false
     }
 
     /**

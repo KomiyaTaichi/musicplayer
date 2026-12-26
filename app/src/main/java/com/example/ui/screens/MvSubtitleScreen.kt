@@ -177,8 +177,10 @@ import com.example.ui.components.MvKaraokeClassicStage
 import com.example.ui.components.MvKineticLyricLine
 import com.example.ui.components.MvLyricEffectStyle
 import com.example.ui.components.MvUpcomingLinePreview
+import com.example.ui.components.NumericInputDialog
 import com.example.ui.components.PlaybackModeDropdownMenu
 import com.example.ui.components.TrackCoverImage
+import com.example.ui.components.ValueEditBadge
 import com.example.ui.components.computeCoverDynamicViewportTransform
 import com.example.ui.components.computeMvHorizontalSeekTarget
 import com.example.ui.components.computeMvOverlapScale
@@ -2790,51 +2792,36 @@ private fun MvSettingsCard(
                 StylePreferencesRepository.MIN_MV_BG_DIM_PERCENT,
                 StylePreferencesRepository.MAX_MV_BG_DIM_PERCENT,
             )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 2.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.mv_setting_bg_dim),
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = ink.copy(alpha = 0.88f),
-                    )
-                    Text(
-                        text = stringResource(R.string.mv_setting_bg_dim_value, clampedDim),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = JetBrainsMono,
-                            fontWeight = FontWeight.SemiBold,
+            MvNumericSliderRow(
+                title = stringResource(R.string.mv_setting_bg_dim),
+                valueLabel = stringResource(R.string.mv_setting_bg_dim_value, clampedDim),
+                sliderValue = clampedDim.toFloat(),
+                valueRange = StylePreferencesRepository.MIN_MV_BG_DIM_PERCENT.toFloat()..StylePreferencesRepository.MAX_MV_BG_DIM_PERCENT.toFloat(),
+                inputInitialText = clampedDim.toString(),
+                inputUnit = "%",
+                isInteger = true,
+                accentColor = accentColor,
+                isDarkTheme = isDarkTheme,
+                ink = ink,
+                sliderTestTag = "mv_setting_bg_dim_slider",
+                onSliderValueChange = { raw ->
+                    onUpdateMvBgDimPercent(
+                        raw.roundToInt().coerceIn(
+                            StylePreferencesRepository.MIN_MV_BG_DIM_PERCENT,
+                            StylePreferencesRepository.MAX_MV_BG_DIM_PERCENT,
                         ),
-                        color = accentColor,
                     )
-                }
-                Slider(
-                    value = clampedDim.toFloat(),
-                    onValueChange = { raw ->
-                        onUpdateMvBgDimPercent(
-                            raw.roundToInt().coerceIn(
-                                StylePreferencesRepository.MIN_MV_BG_DIM_PERCENT,
-                                StylePreferencesRepository.MAX_MV_BG_DIM_PERCENT,
-                            ),
-                        )
-                    },
-                    valueRange = StylePreferencesRepository.MIN_MV_BG_DIM_PERCENT.toFloat()..StylePreferencesRepository.MAX_MV_BG_DIM_PERCENT.toFloat(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = if (isDarkTheme) Color.White else accentColor,
-                        activeTrackColor = accentColor,
-                        inactiveTrackColor = ink.copy(alpha = 0.20f),
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("mv_setting_bg_dim_slider"),
-                )
-            }
+                },
+                onManualConfirm = { entered ->
+                    onUpdateMvBgDimPercent(
+                        entered.roundToInt().coerceIn(
+                            StylePreferencesRepository.MIN_MV_BG_DIM_PERCENT,
+                            StylePreferencesRepository.MAX_MV_BG_DIM_PERCENT,
+                        ),
+                    )
+                },
+                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+            )
             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
             MvSettingToggleRow(
                 title = stringResource(R.string.mv_setting_dynamic_bg),
@@ -3152,201 +3139,136 @@ private fun MvSettingsCard(
                                         Triple("G", g, Color(0xFF4CAF50)),
                                         Triple("B", b, Color(0xFF448AFF)),
                                     )
+                                    val rgbTitle = stringResource(R.string.mv_karaoke_rgb_custom)
                                     channels.forEach { (label, value, channelColor) ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = JetBrainsMono,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                ),
-                                                color = channelColor,
-                                                modifier = Modifier.width(14.dp),
-                                            )
-                                            Slider(
-                                                value = value.toFloat(),
-                                                onValueChange = { raw ->
-                                                    val next = raw.roundToInt().coerceIn(0, 255)
-                                                    val nextArgb = when (label) {
-                                                        "R" -> (0xFF shl 24) or (next shl 16) or (g shl 8) or b
-                                                        "G" -> (0xFF shl 24) or (r shl 16) or (next shl 8) or b
-                                                        else -> (0xFF shl 24) or (r shl 16) or (g shl 8) or next
-                                                    }
-                                                    onUpdateKaraokeCustomColorArgb(nextArgb)
-                                                },
-                                                valueRange = 0f..255f,
-                                                colors = SliderDefaults.colors(
-                                                    thumbColor = channelColor,
-                                                    activeTrackColor = channelColor,
-                                                    inactiveTrackColor = ink.copy(alpha = 0.16f),
-                                                ),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("mv_karaoke_rgb_${label.lowercase()}_slider"),
-                                            )
-                                            Text(
-                                                text = value.toString(),
-                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
-                                                color = ink.copy(alpha = 0.78f),
-                                                textAlign = TextAlign.End,
-                                                modifier = Modifier.width(28.dp),
-                                            )
-                                        }
+                                        MvRgbChannelRow(
+                                            label = label,
+                                            value = value,
+                                            channelColor = channelColor,
+                                            ink = ink,
+                                            dialogTitle = "$rgbTitle ($label)",
+                                            sliderTestTag = "mv_karaoke_rgb_${label.lowercase()}_slider",
+                                            onValueChange = { next ->
+                                                val clamped = next.coerceIn(0, 255)
+                                                val nextArgb = when (label) {
+                                                    "R" -> (0xFF shl 24) or (clamped shl 16) or (g shl 8) or b
+                                                    "G" -> (0xFF shl 24) or (r shl 16) or (clamped shl 8) or b
+                                                    else -> (0xFF shl 24) or (r shl 16) or (g shl 8) or clamped
+                                                }
+                                                onUpdateKaraokeCustomColorArgb(nextArgb)
+                                            },
+                                        )
                                     }
                                 }
                             }
 
                             // Karaoke font size slider
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.mv_setting_font_size),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = ink.copy(alpha = 0.88f),
-                                )
-                                Text(
-                                    text = stringResource(R.string.mv_setting_font_size_value, karaokeFontSizeSp.roundToInt()),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = JetBrainsMono,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = accentColor,
-                                )
-                            }
-                            Slider(
-                                value = karaokeFontSizeSp.coerceIn(
-                                    StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
-                                    StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
-                                ),
-                                onValueChange = { onUpdateKaraokeFontSizeSp(it.roundToInt().toFloat()) },
+                            val clampedKaraokeFont = karaokeFontSizeSp.coerceIn(
+                                StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
+                                StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                            )
+                            MvNumericSliderRow(
+                                title = stringResource(R.string.mv_setting_font_size),
+                                valueLabel = stringResource(R.string.mv_setting_font_size_value, clampedKaraokeFont.roundToInt()),
+                                sliderValue = clampedKaraokeFont,
                                 valueRange = StylePreferencesRepository.MIN_MV_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("mv_karaoke_font_size_slider"),
+                                inputInitialText = clampedKaraokeFont.roundToInt().toString(),
+                                inputUnit = "sp",
+                                isInteger = true,
+                                accentColor = accentColor,
+                                isDarkTheme = isDarkTheme,
+                                ink = ink,
+                                sliderTestTag = "mv_karaoke_font_size_slider",
+                                onSliderValueChange = { onUpdateKaraokeFontSizeSp(it.roundToInt().toFloat()) },
+                                onManualConfirm = { entered ->
+                                    onUpdateKaraokeFontSizeSp(
+                                        entered.roundToInt().toFloat().coerceIn(
+                                            StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
+                                            StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                                        ),
+                                    )
+                                },
                             )
 
                             // Karaoke translation font size slider
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.mv_setting_translation_font_size),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = ink.copy(alpha = 0.88f),
-                                )
-                                Text(
-                                    text = stringResource(R.string.mv_setting_font_size_value, karaokeTranslationFontSizeSp.roundToInt()),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = JetBrainsMono,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = accentColor,
-                                )
-                            }
-                            Slider(
-                                value = karaokeTranslationFontSizeSp.coerceIn(
-                                    StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
-                                    StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
-                                ),
-                                onValueChange = { onUpdateKaraokeTranslationFontSizeSp(it.roundToInt().toFloat()) },
+                            val clampedKaraokeTransFont = karaokeTranslationFontSizeSp.coerceIn(
+                                StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
+                                StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                            )
+                            MvNumericSliderRow(
+                                title = stringResource(R.string.mv_setting_translation_font_size),
+                                valueLabel = stringResource(R.string.mv_setting_font_size_value, clampedKaraokeTransFont.roundToInt()),
+                                sliderValue = clampedKaraokeTransFont,
                                 valueRange = StylePreferencesRepository.MIN_MV_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("mv_karaoke_translation_font_size_slider"),
+                                inputInitialText = clampedKaraokeTransFont.roundToInt().toString(),
+                                inputUnit = "sp",
+                                isInteger = true,
+                                accentColor = accentColor,
+                                isDarkTheme = isDarkTheme,
+                                ink = ink,
+                                sliderTestTag = "mv_karaoke_translation_font_size_slider",
+                                onSliderValueChange = { onUpdateKaraokeTranslationFontSizeSp(it.roundToInt().toFloat()) },
+                                onManualConfirm = { entered ->
+                                    onUpdateKaraokeTranslationFontSizeSp(
+                                        entered.roundToInt().toFloat().coerceIn(
+                                            StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
+                                            StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                                        ),
+                                    )
+                                },
                             )
 
                             // Karaoke ruby font size slider
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.mv_karaoke_ruby_font_size),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = ink.copy(alpha = 0.88f),
-                                )
-                                Text(
-                                    text = stringResource(R.string.mv_setting_font_size_value, karaokeRubyFontSizeSp.roundToInt()),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = JetBrainsMono,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = accentColor,
-                                )
-                            }
-                            Slider(
-                                value = karaokeRubyFontSizeSp.coerceIn(
-                                    StylePreferencesRepository.MIN_KARAOKE_RUBY_FONT_SIZE_SP,
-                                    StylePreferencesRepository.MAX_KARAOKE_RUBY_FONT_SIZE_SP,
-                                ),
-                                onValueChange = { onUpdateKaraokeRubyFontSizeSp(it.roundToInt().toFloat()) },
+                            val clampedKaraokeRubyFont = karaokeRubyFontSizeSp.coerceIn(
+                                StylePreferencesRepository.MIN_KARAOKE_RUBY_FONT_SIZE_SP,
+                                StylePreferencesRepository.MAX_KARAOKE_RUBY_FONT_SIZE_SP,
+                            )
+                            MvNumericSliderRow(
+                                title = stringResource(R.string.mv_karaoke_ruby_font_size),
+                                valueLabel = stringResource(R.string.mv_setting_font_size_value, clampedKaraokeRubyFont.roundToInt()),
+                                sliderValue = clampedKaraokeRubyFont,
                                 valueRange = StylePreferencesRepository.MIN_KARAOKE_RUBY_FONT_SIZE_SP..StylePreferencesRepository.MAX_KARAOKE_RUBY_FONT_SIZE_SP,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("mv_karaoke_ruby_font_size_slider"),
+                                inputInitialText = clampedKaraokeRubyFont.roundToInt().toString(),
+                                inputUnit = "sp",
+                                isInteger = true,
+                                accentColor = accentColor,
+                                isDarkTheme = isDarkTheme,
+                                ink = ink,
+                                sliderTestTag = "mv_karaoke_ruby_font_size_slider",
+                                onSliderValueChange = { onUpdateKaraokeRubyFontSizeSp(it.roundToInt().toFloat()) },
+                                onManualConfirm = { entered ->
+                                    onUpdateKaraokeRubyFontSizeSp(
+                                        entered.roundToInt().toFloat().coerceIn(
+                                            StylePreferencesRepository.MIN_KARAOKE_RUBY_FONT_SIZE_SP,
+                                            StylePreferencesRepository.MAX_KARAOKE_RUBY_FONT_SIZE_SP,
+                                        ),
+                                    )
+                                },
                             )
 
                             // Karaoke font weight slider
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.mv_setting_font_weight),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = ink.copy(alpha = 0.88f),
-                                )
-                                Text(
-                                    text = karaokeWeightLabel,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = JetBrainsMono,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = accentColor,
-                                )
-                            }
-                            Slider(
-                                value = karaokeFontWeight.coerceIn(100, 900).toFloat(),
-                                onValueChange = { raw ->
+                            val clampedKaraokeWeight = karaokeFontWeight.coerceIn(100, 900)
+                            MvNumericSliderRow(
+                                title = stringResource(R.string.mv_setting_font_weight),
+                                valueLabel = karaokeWeightLabel,
+                                sliderValue = clampedKaraokeWeight.toFloat(),
+                                valueRange = 100f..900f,
+                                inputInitialText = clampedKaraokeWeight.toString(),
+                                inputUnit = "",
+                                isInteger = true,
+                                stepSnap = 100,
+                                steps = 7,
+                                accentColor = accentColor,
+                                isDarkTheme = isDarkTheme,
+                                ink = ink,
+                                sliderTestTag = "mv_karaoke_font_weight_slider",
+                                onSliderValueChange = { raw ->
                                     val snapped = ((raw / 100f).roundToInt() * 100).coerceIn(100, 900)
                                     onUpdateKaraokeFontWeight(snapped)
                                 },
-                                valueRange = 100f..900f,
-                                steps = 7,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("mv_karaoke_font_weight_slider"),
+                                onManualConfirm = { entered ->
+                                    onUpdateKaraokeFontWeight(entered.roundToInt().coerceIn(100, 900))
+                                },
                             )
 
                             // Karaoke text border width slider (0.0..14.0 dp)
@@ -3354,43 +3276,33 @@ private fun MvSettingsCard(
                                 StylePreferencesRepository.MIN_KARAOKE_BORDER_WIDTH_DP,
                                 StylePreferencesRepository.MAX_KARAOKE_BORDER_WIDTH_DP,
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.mv_karaoke_border_width),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = ink.copy(alpha = 0.88f),
-                                )
-                                Text(
-                                    text = stringResource(R.string.mv_karaoke_border_width_value, clampedBorder),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = JetBrainsMono,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = accentColor,
-                                )
-                            }
-                            Slider(
-                                value = clampedBorder,
-                                onValueChange = { raw ->
+                            MvNumericSliderRow(
+                                title = stringResource(R.string.mv_karaoke_border_width),
+                                valueLabel = stringResource(R.string.mv_karaoke_border_width_value, clampedBorder),
+                                sliderValue = clampedBorder,
+                                valueRange = StylePreferencesRepository.MIN_KARAOKE_BORDER_WIDTH_DP..StylePreferencesRepository.MAX_KARAOKE_BORDER_WIDTH_DP,
+                                inputInitialText = String.format(Locale.US, "%.1f", clampedBorder),
+                                inputUnit = "dp",
+                                isInteger = false,
+                                accentColor = accentColor,
+                                isDarkTheme = isDarkTheme,
+                                ink = ink,
+                                sliderTestTag = "mv_karaoke_border_width_slider",
+                                onSliderValueChange = { raw ->
                                     val snapped = ((raw * 2f).roundToInt() / 2f).coerceIn(
                                         StylePreferencesRepository.MIN_KARAOKE_BORDER_WIDTH_DP,
                                         StylePreferencesRepository.MAX_KARAOKE_BORDER_WIDTH_DP,
                                     )
                                     onUpdateKaraokeBorderWidthDp(snapped)
                                 },
-                                valueRange = StylePreferencesRepository.MIN_KARAOKE_BORDER_WIDTH_DP..StylePreferencesRepository.MAX_KARAOKE_BORDER_WIDTH_DP,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("mv_karaoke_border_width_slider"),
+                                onManualConfirm = { entered ->
+                                    onUpdateKaraokeBorderWidthDp(
+                                        entered.coerceIn(
+                                            StylePreferencesRepository.MIN_KARAOKE_BORDER_WIDTH_DP,
+                                            StylePreferencesRepository.MAX_KARAOKE_BORDER_WIDTH_DP,
+                                        ),
+                                    )
+                                },
                             )
 
                             // Split sung / unsung Karaoke border color pickers
@@ -3591,39 +3503,30 @@ private fun MvSettingsCard(
                                 StylePreferencesRepository.MIN_KARAOKE_COUNTDOWN_SCALE,
                                 StylePreferencesRepository.MAX_KARAOKE_COUNTDOWN_SCALE,
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.mv_karaoke_countdown_size),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = ink.copy(alpha = 0.88f),
-                                )
-                                Text(
-                                    text = stringResource(R.string.mv_karaoke_countdown_size_value, clampedCountdownScale),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = JetBrainsMono,
-                                        color = accentColor,
-                                    ),
-                                )
-                            }
-                            Slider(
-                                value = clampedCountdownScale,
-                                onValueChange = { raw ->
+                            MvNumericSliderRow(
+                                title = stringResource(R.string.mv_karaoke_countdown_size),
+                                valueLabel = stringResource(R.string.mv_karaoke_countdown_size_value, clampedCountdownScale),
+                                sliderValue = clampedCountdownScale,
+                                valueRange = StylePreferencesRepository.MIN_KARAOKE_COUNTDOWN_SCALE..StylePreferencesRepository.MAX_KARAOKE_COUNTDOWN_SCALE,
+                                inputInitialText = String.format(Locale.US, "%.1f", clampedCountdownScale),
+                                inputUnit = "×",
+                                isInteger = false,
+                                accentColor = accentColor,
+                                isDarkTheme = isDarkTheme,
+                                ink = ink,
+                                sliderTestTag = "mv_karaoke_countdown_size_slider",
+                                onSliderValueChange = { raw ->
                                     val snapped = (raw * 10f).roundToInt() / 10f
                                     onUpdateKaraokeCountdownScale(snapped)
                                 },
-                                valueRange = StylePreferencesRepository.MIN_KARAOKE_COUNTDOWN_SCALE..StylePreferencesRepository.MAX_KARAOKE_COUNTDOWN_SCALE,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = ink.copy(alpha = 0.16f),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("mv_karaoke_countdown_size_slider"),
+                                onManualConfirm = { entered ->
+                                    onUpdateKaraokeCountdownScale(
+                                        entered.coerceIn(
+                                            StylePreferencesRepository.MIN_KARAOKE_COUNTDOWN_SCALE,
+                                            StylePreferencesRepository.MAX_KARAOKE_COUNTDOWN_SCALE,
+                                        ),
+                                    )
+                                },
                             )
 
                             // Karaoke countdown border width slider (0.0–10.0 dp)
@@ -3631,42 +3534,33 @@ private fun MvSettingsCard(
                                 StylePreferencesRepository.MIN_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
                                 StylePreferencesRepository.MAX_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.mv_karaoke_countdown_border_width),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = ink.copy(alpha = 0.88f),
-                                )
-                                Text(
-                                    text = stringResource(R.string.mv_karaoke_countdown_border_width_value, clampedCountdownBorder),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = JetBrainsMono,
-                                        color = accentColor,
-                                    ),
-                                )
-                            }
-                            Slider(
-                                value = clampedCountdownBorder,
-                                onValueChange = { raw ->
+                            MvNumericSliderRow(
+                                title = stringResource(R.string.mv_karaoke_countdown_border_width),
+                                valueLabel = stringResource(R.string.mv_karaoke_countdown_border_width_value, clampedCountdownBorder),
+                                sliderValue = clampedCountdownBorder,
+                                valueRange = StylePreferencesRepository.MIN_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP..StylePreferencesRepository.MAX_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
+                                inputInitialText = String.format(Locale.US, "%.1f", clampedCountdownBorder),
+                                inputUnit = "dp",
+                                isInteger = false,
+                                accentColor = accentColor,
+                                isDarkTheme = isDarkTheme,
+                                ink = ink,
+                                sliderTestTag = "mv_karaoke_countdown_border_slider",
+                                onSliderValueChange = { raw ->
                                     val snapped = ((raw * 2f).roundToInt() / 2f).coerceIn(
                                         StylePreferencesRepository.MIN_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
                                         StylePreferencesRepository.MAX_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
                                     )
                                     onUpdateKaraokeCountdownBorderWidthDp(snapped)
                                 },
-                                valueRange = StylePreferencesRepository.MIN_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP..StylePreferencesRepository.MAX_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("mv_karaoke_countdown_border_slider"),
+                                onManualConfirm = { entered ->
+                                    onUpdateKaraokeCountdownBorderWidthDp(
+                                        entered.coerceIn(
+                                            StylePreferencesRepository.MIN_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
+                                            StylePreferencesRepository.MAX_KARAOKE_COUNTDOWN_BORDER_WIDTH_DP,
+                                        ),
+                                    )
+                                },
                             )
 
                             // Countdown fill color selector (hidden when App icon style is active)
@@ -3852,50 +3746,25 @@ private fun MvSettingsCard(
                                                 Triple("G", g, Color(0xFF4CAF50)),
                                                 Triple("B", b, Color(0xFF448AFF)),
                                             )
+                                            val rgbTitle = stringResource(R.string.mv_karaoke_rgb_custom)
                                             channels.forEach { (label, value, channelColor) ->
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                ) {
-                                                    Text(
-                                                        text = label,
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontFamily = JetBrainsMono,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                        ),
-                                                        color = channelColor,
-                                                        modifier = Modifier.width(14.dp),
-                                                    )
-                                                    Slider(
-                                                        value = value.toFloat(),
-                                                        onValueChange = { raw ->
-                                                            val next = raw.roundToInt().coerceIn(0, 255)
-                                                            val nextArgb = when (label) {
-                                                                "R" -> (0xFF shl 24) or (next shl 16) or (g shl 8) or b
-                                                                "G" -> (0xFF shl 24) or (r shl 16) or (next shl 8) or b
-                                                                else -> (0xFF shl 24) or (r shl 16) or (g shl 8) or next
-                                                            }
-                                                            onUpdateKaraokeCountdownCustomColorArgb(nextArgb)
-                                                        },
-                                                        valueRange = 0f..255f,
-                                                        colors = SliderDefaults.colors(
-                                                            thumbColor = channelColor,
-                                                            activeTrackColor = channelColor,
-                                                            inactiveTrackColor = ink.copy(alpha = 0.16f),
-                                                        ),
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .testTag("mv_karaoke_countdown_rgb_${label.lowercase()}_slider"),
-                                                    )
-                                                    Text(
-                                                        text = value.toString(),
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
-                                                        color = ink.copy(alpha = 0.78f),
-                                                        textAlign = TextAlign.End,
-                                                        modifier = Modifier.width(28.dp),
-                                                    )
-                                                }
+                                                MvRgbChannelRow(
+                                                    label = label,
+                                                    value = value,
+                                                    channelColor = channelColor,
+                                                    ink = ink,
+                                                    dialogTitle = "$rgbTitle ($label)",
+                                                    sliderTestTag = "mv_karaoke_countdown_rgb_${label.lowercase()}_slider",
+                                                    onValueChange = { next ->
+                                                        val clamped = next.coerceIn(0, 255)
+                                                        val nextArgb = when (label) {
+                                                            "R" -> (0xFF shl 24) or (clamped shl 16) or (g shl 8) or b
+                                                            "G" -> (0xFF shl 24) or (r shl 16) or (clamped shl 8) or b
+                                                            else -> (0xFF shl 24) or (r shl 16) or (g shl 8) or clamped
+                                                        }
+                                                        onUpdateKaraokeCountdownCustomColorArgb(nextArgb)
+                                                    },
+                                                )
                                             }
                                         }
                                     }
@@ -3907,37 +3776,27 @@ private fun MvSettingsCard(
                                 LyricVisualStyle.MIN_RUBY_SPACING_DP,
                                 LyricVisualStyle.MAX_RUBY_SPACING_DP,
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.mv_setting_ruby_spacing),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = ink.copy(alpha = 0.88f),
-                                )
-                                Text(
-                                    text = stringResource(R.string.mv_setting_ruby_spacing_value, clampedKaraokeRubySpacing.roundToInt()),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = JetBrainsMono,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = accentColor,
-                                )
-                            }
-                            Slider(
-                                value = clampedKaraokeRubySpacing,
-                                onValueChange = { onUpdateKaraokeRubySpacingDp(it.roundToInt().toFloat()) },
+                            MvNumericSliderRow(
+                                title = stringResource(R.string.mv_setting_ruby_spacing),
+                                valueLabel = stringResource(R.string.mv_setting_ruby_spacing_value, clampedKaraokeRubySpacing.roundToInt()),
+                                sliderValue = clampedKaraokeRubySpacing,
                                 valueRange = LyricVisualStyle.MIN_RUBY_SPACING_DP..LyricVisualStyle.MAX_RUBY_SPACING_DP,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("mv_karaoke_ruby_spacing_slider"),
+                                inputInitialText = clampedKaraokeRubySpacing.roundToInt().toString(),
+                                inputUnit = "dp",
+                                isInteger = true,
+                                accentColor = accentColor,
+                                isDarkTheme = isDarkTheme,
+                                ink = ink,
+                                sliderTestTag = "mv_karaoke_ruby_spacing_slider",
+                                onSliderValueChange = { onUpdateKaraokeRubySpacingDp(it.roundToInt().toFloat()) },
+                                onManualConfirm = { entered ->
+                                    onUpdateKaraokeRubySpacingDp(
+                                        entered.roundToInt().toFloat().coerceIn(
+                                            LyricVisualStyle.MIN_RUBY_SPACING_DP,
+                                            LyricVisualStyle.MAX_RUBY_SPACING_DP,
+                                        ),
+                                    )
+                                },
                             )
                         }
                     }
@@ -4001,54 +3860,39 @@ private fun MvSettingsCard(
             }
             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
             // Top-left track info badge scale slider (1.0x..3.0x decimal)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 2.dp),
-            ) {
-                val clampedScale = trackInfoScale.coerceIn(
-                    StylePreferencesRepository.MIN_MV_TRACK_INFO_SCALE,
-                    StylePreferencesRepository.MAX_MV_TRACK_INFO_SCALE,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.mv_setting_track_info_scale),
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = ink.copy(alpha = 0.88f),
+            val clampedTrackInfoScale = trackInfoScale.coerceIn(
+                StylePreferencesRepository.MIN_MV_TRACK_INFO_SCALE,
+                StylePreferencesRepository.MAX_MV_TRACK_INFO_SCALE,
+            )
+            MvNumericSliderRow(
+                title = stringResource(R.string.mv_setting_track_info_scale),
+                valueLabel = stringResource(R.string.mv_setting_track_info_scale_value, clampedTrackInfoScale),
+                sliderValue = clampedTrackInfoScale,
+                valueRange = StylePreferencesRepository.MIN_MV_TRACK_INFO_SCALE..StylePreferencesRepository.MAX_MV_TRACK_INFO_SCALE,
+                inputInitialText = String.format(Locale.US, "%.1f", clampedTrackInfoScale),
+                inputUnit = "×",
+                isInteger = false,
+                accentColor = accentColor,
+                isDarkTheme = isDarkTheme,
+                ink = ink,
+                sliderTestTag = "mv_setting_track_info_scale_slider",
+                onSliderValueChange = { raw ->
+                    val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(
+                        StylePreferencesRepository.MIN_MV_TRACK_INFO_SCALE,
+                        StylePreferencesRepository.MAX_MV_TRACK_INFO_SCALE,
                     )
-                    Text(
-                        text = stringResource(R.string.mv_setting_track_info_scale_value, clampedScale),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = JetBrainsMono,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = accentColor,
-                    )
-                }
-                Slider(
-                    value = clampedScale,
-                    onValueChange = { raw ->
-                        val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(
+                    onUpdateTrackInfoScale(snapped)
+                },
+                onManualConfirm = { entered ->
+                    onUpdateTrackInfoScale(
+                        entered.coerceIn(
                             StylePreferencesRepository.MIN_MV_TRACK_INFO_SCALE,
                             StylePreferencesRepository.MAX_MV_TRACK_INFO_SCALE,
-                        )
-                        onUpdateTrackInfoScale(snapped)
-                    },
-                    valueRange = StylePreferencesRepository.MIN_MV_TRACK_INFO_SCALE..StylePreferencesRepository.MAX_MV_TRACK_INFO_SCALE,
-                    colors = SliderDefaults.colors(
-                        thumbColor = if (isDarkTheme) Color.White else accentColor,
-                        activeTrackColor = accentColor,
-                        inactiveTrackColor = ink.copy(alpha = 0.20f),
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("mv_setting_track_info_scale_slider"),
-                )
-            }
+                        ),
+                    )
+                },
+                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+            )
             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
 
             // Standard MV typography controls (disabled while Classic Karaoke uses its dedicated settings)
@@ -4082,186 +3926,129 @@ private fun MvSettingsCard(
             }
 
             // Font size slider
-            Column(
+            val clampedMvFont = mvFontSizeSp.coerceIn(
+                StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
+                StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+            )
+            MvNumericSliderRow(
+                title = stringResource(R.string.mv_setting_font_size),
+                valueLabel = stringResource(R.string.mv_setting_font_size_value, clampedMvFont.roundToInt()),
+                sliderValue = clampedMvFont,
+                valueRange = StylePreferencesRepository.MIN_MV_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                inputInitialText = clampedMvFont.roundToInt().toString(),
+                inputUnit = "sp",
+                isInteger = true,
+                enabled = stdEnabled,
+                accentColor = accentColor,
+                isDarkTheme = isDarkTheme,
+                ink = ink,
+                sliderTestTag = "mv_setting_font_size_slider",
+                onSliderValueChange = { onUpdateMvFontSizeSp(it.roundToInt().toFloat()) },
+                onManualConfirm = { entered ->
+                    onUpdateMvFontSizeSp(
+                        entered.roundToInt().toFloat().coerceIn(
+                            StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
+                            StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                        ),
+                    )
+                },
                 modifier = Modifier
-                    .fillMaxWidth()
                     .padding(top = 8.dp, bottom = 2.dp)
                     .graphicsLayer { alpha = stdAlpha },
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.mv_setting_font_size),
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = ink.copy(alpha = 0.88f),
-                    )
-                    Text(
-                        text = stringResource(R.string.mv_setting_font_size_value, mvFontSizeSp.roundToInt()),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = JetBrainsMono,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = accentColor,
-                    )
-                }
-                Slider(
-                    value = mvFontSizeSp.coerceIn(
-                        StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
-                        StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
-                    ),
-                    onValueChange = { onUpdateMvFontSizeSp(it.roundToInt().toFloat()) },
-                    enabled = stdEnabled,
-                    valueRange = StylePreferencesRepository.MIN_MV_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
-                    colors = SliderDefaults.colors(
-                        thumbColor = if (isDarkTheme) Color.White else accentColor,
-                        activeTrackColor = accentColor,
-                        inactiveTrackColor = ink.copy(alpha = 0.20f),
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("mv_setting_font_size_slider"),
-                )
-            }
+            )
 
             // Translation font size slider (same range as MV main font size)
-            Column(
+            val clampedMvTransFont = mvTranslationFontSizeSp.coerceIn(
+                StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
+                StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+            )
+            MvNumericSliderRow(
+                title = stringResource(R.string.mv_setting_translation_font_size),
+                valueLabel = stringResource(R.string.mv_setting_font_size_value, clampedMvTransFont.roundToInt()),
+                sliderValue = clampedMvTransFont,
+                valueRange = StylePreferencesRepository.MIN_MV_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                inputInitialText = clampedMvTransFont.roundToInt().toString(),
+                inputUnit = "sp",
+                isInteger = true,
+                enabled = stdEnabled,
+                accentColor = accentColor,
+                isDarkTheme = isDarkTheme,
+                ink = ink,
+                sliderTestTag = "mv_setting_translation_font_size_slider",
+                onSliderValueChange = { onUpdateMvTranslationFontSizeSp(it.roundToInt().toFloat()) },
+                onManualConfirm = { entered ->
+                    onUpdateMvTranslationFontSizeSp(
+                        entered.roundToInt().toFloat().coerceIn(
+                            StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
+                            StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                        ),
+                    )
+                },
                 modifier = Modifier
-                    .fillMaxWidth()
                     .padding(top = 2.dp, bottom = 2.dp)
                     .graphicsLayer { alpha = stdAlpha },
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.mv_setting_translation_font_size),
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = ink.copy(alpha = 0.88f),
-                    )
-                    Text(
-                        text = stringResource(R.string.mv_setting_font_size_value, mvTranslationFontSizeSp.roundToInt()),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = JetBrainsMono,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = accentColor,
-                    )
-                }
-                Slider(
-                    value = mvTranslationFontSizeSp.coerceIn(
-                        StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
-                        StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
-                    ),
-                    onValueChange = { onUpdateMvTranslationFontSizeSp(it.roundToInt().toFloat()) },
-                    enabled = stdEnabled,
-                    valueRange = StylePreferencesRepository.MIN_MV_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
-                    colors = SliderDefaults.colors(
-                        thumbColor = if (isDarkTheme) Color.White else accentColor,
-                        activeTrackColor = accentColor,
-                        inactiveTrackColor = ink.copy(alpha = 0.20f),
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("mv_setting_translation_font_size_slider"),
-                )
-            }
+            )
 
             // Font weight slider (100..900 step 100)
-            Column(
+            val clampedMvWeight = mvFontWeight.coerceIn(100, 900)
+            MvNumericSliderRow(
+                title = stringResource(R.string.mv_setting_font_weight),
+                valueLabel = weightLabel,
+                sliderValue = clampedMvWeight.toFloat(),
+                valueRange = 100f..900f,
+                inputInitialText = clampedMvWeight.toString(),
+                inputUnit = "",
+                isInteger = true,
+                stepSnap = 100,
+                steps = 7,
+                enabled = stdEnabled,
+                accentColor = accentColor,
+                isDarkTheme = isDarkTheme,
+                ink = ink,
+                sliderTestTag = "mv_setting_font_weight_slider",
+                onSliderValueChange = { raw ->
+                    val snapped = ((raw / 100f).roundToInt() * 100).coerceIn(100, 900)
+                    onUpdateMvFontWeight(snapped)
+                },
+                onManualConfirm = { entered ->
+                    onUpdateMvFontWeight(entered.roundToInt().coerceIn(100, 900))
+                },
                 modifier = Modifier
-                    .fillMaxWidth()
                     .padding(top = 2.dp, bottom = 4.dp)
                     .graphicsLayer { alpha = stdAlpha },
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.mv_setting_font_weight),
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = ink.copy(alpha = 0.88f),
-                    )
-                    Text(
-                        text = weightLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = JetBrainsMono,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = accentColor,
-                    )
-                }
-                Slider(
-                    value = mvFontWeight.coerceIn(100, 900).toFloat(),
-                    onValueChange = { raw ->
-                        val snapped = ((raw / 100f).roundToInt() * 100).coerceIn(100, 900)
-                        onUpdateMvFontWeight(snapped)
-                    },
-                    enabled = stdEnabled,
-                    valueRange = 100f..900f,
-                    steps = 7,
-                    colors = SliderDefaults.colors(
-                        thumbColor = if (isDarkTheme) Color.White else accentColor,
-                        activeTrackColor = accentColor,
-                        inactiveTrackColor = ink.copy(alpha = 0.20f),
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("mv_setting_font_weight_slider"),
-                )
-            }
+            )
 
             // Ruby-to-base spacing slider (-20..20 dp, matching playback page)
-            Column(
+            val clampedRubySpacing = mvRubySpacingDp.coerceIn(
+                LyricVisualStyle.MIN_RUBY_SPACING_DP,
+                LyricVisualStyle.MAX_RUBY_SPACING_DP,
+            )
+            MvNumericSliderRow(
+                title = stringResource(R.string.mv_setting_ruby_spacing),
+                valueLabel = stringResource(R.string.mv_setting_ruby_spacing_value, clampedRubySpacing.roundToInt()),
+                sliderValue = clampedRubySpacing,
+                valueRange = LyricVisualStyle.MIN_RUBY_SPACING_DP..LyricVisualStyle.MAX_RUBY_SPACING_DP,
+                inputInitialText = clampedRubySpacing.roundToInt().toString(),
+                inputUnit = "dp",
+                isInteger = true,
+                enabled = stdEnabled,
+                accentColor = accentColor,
+                isDarkTheme = isDarkTheme,
+                ink = ink,
+                sliderTestTag = "mv_setting_ruby_spacing_slider",
+                onSliderValueChange = { onUpdateMvRubySpacingDp(it.roundToInt().toFloat()) },
+                onManualConfirm = { entered ->
+                    onUpdateMvRubySpacingDp(
+                        entered.roundToInt().toFloat().coerceIn(
+                            LyricVisualStyle.MIN_RUBY_SPACING_DP,
+                            LyricVisualStyle.MAX_RUBY_SPACING_DP,
+                        ),
+                    )
+                },
                 modifier = Modifier
-                    .fillMaxWidth()
                     .padding(top = 2.dp, bottom = 4.dp)
                     .graphicsLayer { alpha = stdAlpha },
-            ) {
-                val clampedRubySpacing = mvRubySpacingDp.coerceIn(
-                    LyricVisualStyle.MIN_RUBY_SPACING_DP,
-                    LyricVisualStyle.MAX_RUBY_SPACING_DP,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.mv_setting_ruby_spacing),
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = ink.copy(alpha = 0.88f),
-                    )
-                    Text(
-                        text = stringResource(R.string.mv_setting_ruby_spacing_value, clampedRubySpacing.roundToInt()),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = JetBrainsMono,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = accentColor,
-                    )
-                }
-                Slider(
-                    value = clampedRubySpacing,
-                    onValueChange = { onUpdateMvRubySpacingDp(it.roundToInt().toFloat()) },
-                    enabled = stdEnabled,
-                    valueRange = LyricVisualStyle.MIN_RUBY_SPACING_DP..LyricVisualStyle.MAX_RUBY_SPACING_DP,
-                    colors = SliderDefaults.colors(
-                        thumbColor = if (isDarkTheme) Color.White else accentColor,
-                        activeTrackColor = accentColor,
-                        inactiveTrackColor = ink.copy(alpha = 0.20f),
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("mv_setting_ruby_spacing_slider"),
-                )
-            }
+            )
 
             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
 
@@ -4349,51 +4136,36 @@ private fun MvSettingsCard(
                             LyricVisualStyle.MIN_HARMONY_SCALE,
                             LyricVisualStyle.MAX_HARMONY_SCALE,
                         )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 2.dp, bottom = 2.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.style_harmony_scale),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = ink.copy(alpha = 0.88f),
+                        MvNumericSliderRow(
+                            title = stringResource(R.string.style_harmony_scale),
+                            valueLabel = stringResource(R.string.mv_setting_harmony_scale_value, clampedScale),
+                            sliderValue = clampedScale,
+                            valueRange = LyricVisualStyle.MIN_HARMONY_SCALE..LyricVisualStyle.MAX_HARMONY_SCALE,
+                            inputInitialText = String.format(Locale.US, "%.2f", clampedScale),
+                            inputUnit = "×",
+                            isInteger = false,
+                            enabled = harmonyStyleEnabled,
+                            accentColor = accentColor,
+                            isDarkTheme = isDarkTheme,
+                            ink = ink,
+                            sliderTestTag = "mv_setting_harmony_scale_slider",
+                            onSliderValueChange = { raw ->
+                                val snapped = ((raw * 100f).roundToInt() / 100f).coerceIn(
+                                    LyricVisualStyle.MIN_HARMONY_SCALE,
+                                    LyricVisualStyle.MAX_HARMONY_SCALE,
                                 )
-                                Text(
-                                    text = stringResource(R.string.mv_setting_harmony_scale_value, clampedScale),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = JetBrainsMono,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = accentColor,
-                                )
-                            }
-                            Slider(
-                                value = clampedScale,
-                                onValueChange = { raw ->
-                                    val snapped = ((raw * 100f).roundToInt() / 100f).coerceIn(
+                                onUpdateMvHarmonyScale(snapped)
+                            },
+                            onManualConfirm = { entered ->
+                                onUpdateMvHarmonyScale(
+                                    entered.coerceIn(
                                         LyricVisualStyle.MIN_HARMONY_SCALE,
                                         LyricVisualStyle.MAX_HARMONY_SCALE,
-                                    )
-                                    onUpdateMvHarmonyScale(snapped)
-                                },
-                                enabled = harmonyStyleEnabled,
-                                valueRange = LyricVisualStyle.MIN_HARMONY_SCALE..LyricVisualStyle.MAX_HARMONY_SCALE,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("mv_setting_harmony_scale_slider"),
-                            )
-                        }
+                                    ),
+                                )
+                            },
+                            modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
+                        )
                     }
 
                     AnimatedVisibility(
@@ -4409,38 +4181,28 @@ private fun MvSettingsCard(
                                 StylePreferencesRepository.MIN_MV_HARMONY_FONT_SIZE_SP,
                                 StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.style_harmony_font_size),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = ink.copy(alpha = 0.88f),
-                                )
-                                Text(
-                                    text = stringResource(R.string.mv_setting_font_size_value, clampedHFont.roundToInt()),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = JetBrainsMono,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = accentColor,
-                                )
-                            }
-                            Slider(
-                                value = clampedHFont,
-                                onValueChange = { onUpdateMvHarmonyFontSizeSp(it.roundToInt().toFloat()) },
-                                enabled = harmonyStyleEnabled,
+                            MvNumericSliderRow(
+                                title = stringResource(R.string.style_harmony_font_size),
+                                valueLabel = stringResource(R.string.mv_setting_font_size_value, clampedHFont.roundToInt()),
+                                sliderValue = clampedHFont,
                                 valueRange = StylePreferencesRepository.MIN_MV_HARMONY_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("mv_setting_harmony_font_size_slider"),
+                                inputInitialText = clampedHFont.roundToInt().toString(),
+                                inputUnit = "sp",
+                                isInteger = true,
+                                enabled = harmonyStyleEnabled,
+                                accentColor = accentColor,
+                                isDarkTheme = isDarkTheme,
+                                ink = ink,
+                                sliderTestTag = "mv_setting_harmony_font_size_slider",
+                                onSliderValueChange = { onUpdateMvHarmonyFontSizeSp(it.roundToInt().toFloat()) },
+                                onManualConfirm = { entered ->
+                                    onUpdateMvHarmonyFontSizeSp(
+                                        entered.roundToInt().toFloat().coerceIn(
+                                            StylePreferencesRepository.MIN_MV_HARMONY_FONT_SIZE_SP,
+                                            StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                                        ),
+                                    )
+                                },
                             )
 
                             // Harmony translation font size slider
@@ -4448,77 +4210,54 @@ private fun MvSettingsCard(
                                 StylePreferencesRepository.MIN_MV_HARMONY_TRANSLATION_FONT_SIZE_SP,
                                 StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.style_harmony_translation_font_size),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = ink.copy(alpha = 0.88f),
-                                )
-                                Text(
-                                    text = stringResource(R.string.mv_setting_font_size_value, clampedHTrans.roundToInt()),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = JetBrainsMono,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = accentColor,
-                                )
-                            }
-                            Slider(
-                                value = clampedHTrans,
-                                onValueChange = { onUpdateMvHarmonyTranslationFontSizeSp(it.roundToInt().toFloat()) },
-                                enabled = harmonyStyleEnabled,
+                            MvNumericSliderRow(
+                                title = stringResource(R.string.style_harmony_translation_font_size),
+                                valueLabel = stringResource(R.string.mv_setting_font_size_value, clampedHTrans.roundToInt()),
+                                sliderValue = clampedHTrans,
                                 valueRange = StylePreferencesRepository.MIN_MV_HARMONY_TRANSLATION_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("mv_setting_harmony_translation_font_size_slider"),
+                                inputInitialText = clampedHTrans.roundToInt().toString(),
+                                inputUnit = "sp",
+                                isInteger = true,
+                                enabled = harmonyStyleEnabled,
+                                accentColor = accentColor,
+                                isDarkTheme = isDarkTheme,
+                                ink = ink,
+                                sliderTestTag = "mv_setting_harmony_translation_font_size_slider",
+                                onSliderValueChange = { onUpdateMvHarmonyTranslationFontSizeSp(it.roundToInt().toFloat()) },
+                                onManualConfirm = { entered ->
+                                    onUpdateMvHarmonyTranslationFontSizeSp(
+                                        entered.roundToInt().toFloat().coerceIn(
+                                            StylePreferencesRepository.MIN_MV_HARMONY_TRANSLATION_FONT_SIZE_SP,
+                                            StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                                        ),
+                                    )
+                                },
                             )
 
                             // Harmony font weight slider
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.style_harmony_font_weight),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = ink.copy(alpha = 0.88f),
-                                )
-                                Text(
-                                    text = harmonyWeightLabel,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = JetBrainsMono,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = accentColor,
-                                )
-                            }
-                            Slider(
-                                value = mvHarmonyFontWeight.coerceIn(100, 900).toFloat(),
-                                onValueChange = { raw ->
+                            val clampedHWeight = mvHarmonyFontWeight.coerceIn(100, 900)
+                            MvNumericSliderRow(
+                                title = stringResource(R.string.style_harmony_font_weight),
+                                valueLabel = harmonyWeightLabel,
+                                sliderValue = clampedHWeight.toFloat(),
+                                valueRange = 100f..900f,
+                                inputInitialText = clampedHWeight.toString(),
+                                inputUnit = "",
+                                isInteger = true,
+                                stepSnap = 100,
+                                steps = 7,
+                                enabled = harmonyStyleEnabled,
+                                accentColor = accentColor,
+                                isDarkTheme = isDarkTheme,
+                                ink = ink,
+                                sliderTestTag = "mv_setting_harmony_font_weight_slider",
+                                onSliderValueChange = { raw ->
                                     val snapped = ((raw / 100f).roundToInt() * 100).coerceIn(100, 900)
                                     onUpdateMvHarmonyFontWeight(snapped)
                                 },
-                                enabled = harmonyStyleEnabled,
-                                valueRange = 100f..900f,
-                                steps = 7,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("mv_setting_harmony_font_weight_slider"),
+                                onManualConfirm = { entered ->
+                                    onUpdateMvHarmonyFontWeight(entered.roundToInt().coerceIn(100, 900))
+                                },
                             )
 
                             // Harmony ruby ratio slider
@@ -4526,38 +4265,33 @@ private fun MvSettingsCard(
                                 LyricVisualStyle.MIN_RUBY_RATIO,
                                 LyricVisualStyle.MAX_RUBY_RATIO,
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.style_harmony_ruby_ratio),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = ink.copy(alpha = 0.88f),
-                                )
-                                Text(
-                                    text = stringResource(R.string.mv_setting_harmony_ratio_value, (clampedHRubyRatio * 100f).roundToInt()),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = JetBrainsMono,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = accentColor,
-                                )
-                            }
-                            Slider(
-                                value = clampedHRubyRatio,
-                                onValueChange = onUpdateMvHarmonyRubySizeRatio,
-                                enabled = harmonyStyleEnabled,
+                            val clampedHRubyPercent = (clampedHRubyRatio * 100f).roundToInt()
+                            val minHRubyPercent = (LyricVisualStyle.MIN_RUBY_RATIO * 100f).roundToInt()
+                            val maxHRubyPercent = (LyricVisualStyle.MAX_RUBY_RATIO * 100f).roundToInt()
+                            MvNumericSliderRow(
+                                title = stringResource(R.string.style_harmony_ruby_ratio),
+                                valueLabel = stringResource(R.string.mv_setting_harmony_ratio_value, clampedHRubyPercent),
+                                sliderValue = clampedHRubyRatio,
                                 valueRange = LyricVisualStyle.MIN_RUBY_RATIO..LyricVisualStyle.MAX_RUBY_RATIO,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("mv_setting_harmony_ruby_ratio_slider"),
+                                inputInitialText = clampedHRubyPercent.toString(),
+                                inputMin = minHRubyPercent.toFloat(),
+                                inputMax = maxHRubyPercent.toFloat(),
+                                inputUnit = "%",
+                                isInteger = true,
+                                enabled = harmonyStyleEnabled,
+                                accentColor = accentColor,
+                                isDarkTheme = isDarkTheme,
+                                ink = ink,
+                                sliderTestTag = "mv_setting_harmony_ruby_ratio_slider",
+                                onSliderValueChange = onUpdateMvHarmonyRubySizeRatio,
+                                onManualConfirm = { entered ->
+                                    onUpdateMvHarmonyRubySizeRatio(
+                                        (entered / 100f).coerceIn(
+                                            LyricVisualStyle.MIN_RUBY_RATIO,
+                                            LyricVisualStyle.MAX_RUBY_RATIO,
+                                        ),
+                                    )
+                                },
                             )
 
                             // Harmony ruby spacing slider
@@ -4565,38 +4299,28 @@ private fun MvSettingsCard(
                                 LyricVisualStyle.MIN_RUBY_SPACING_DP,
                                 LyricVisualStyle.MAX_RUBY_SPACING_DP,
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.style_harmony_ruby_spacing),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = ink.copy(alpha = 0.88f),
-                                )
-                                Text(
-                                    text = stringResource(R.string.mv_setting_ruby_spacing_value, clampedHRubySpacing.roundToInt()),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFamily = JetBrainsMono,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = accentColor,
-                                )
-                            }
-                            Slider(
-                                value = clampedHRubySpacing,
-                                onValueChange = { onUpdateMvHarmonyRubySpacingDp(it.roundToInt().toFloat()) },
-                                enabled = harmonyStyleEnabled,
+                            MvNumericSliderRow(
+                                title = stringResource(R.string.style_harmony_ruby_spacing),
+                                valueLabel = stringResource(R.string.mv_setting_ruby_spacing_value, clampedHRubySpacing.roundToInt()),
+                                sliderValue = clampedHRubySpacing,
                                 valueRange = LyricVisualStyle.MIN_RUBY_SPACING_DP..LyricVisualStyle.MAX_RUBY_SPACING_DP,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = if (isDarkTheme) Color.White else accentColor,
-                                    activeTrackColor = accentColor,
-                                    inactiveTrackColor = ink.copy(alpha = 0.20f),
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("mv_setting_harmony_ruby_spacing_slider"),
+                                inputInitialText = clampedHRubySpacing.roundToInt().toString(),
+                                inputUnit = "dp",
+                                isInteger = true,
+                                enabled = harmonyStyleEnabled,
+                                accentColor = accentColor,
+                                isDarkTheme = isDarkTheme,
+                                ink = ink,
+                                sliderTestTag = "mv_setting_harmony_ruby_spacing_slider",
+                                onSliderValueChange = { onUpdateMvHarmonyRubySpacingDp(it.roundToInt().toFloat()) },
+                                onManualConfirm = { entered ->
+                                    onUpdateMvHarmonyRubySpacingDp(
+                                        entered.roundToInt().toFloat().coerceIn(
+                                            LyricVisualStyle.MIN_RUBY_SPACING_DP,
+                                            LyricVisualStyle.MAX_RUBY_SPACING_DP,
+                                        ),
+                                    )
+                                },
                             )
                         }
                     }
@@ -4615,86 +4339,66 @@ private fun MvSettingsCard(
                     StylePreferencesRepository.MIN_MV_SWEEP_BLUR_DP,
                     StylePreferencesRepository.MAX_MV_SWEEP_BLUR_DP,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.mv_setting_sweep_blur),
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = ink.copy(alpha = 0.88f),
-                    )
-                    Text(
-                        text = stringResource(R.string.mv_setting_sweep_blur_value, clampedSweepBlur),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = JetBrainsMono,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = accentColor,
-                    )
-                }
-                Slider(
-                    value = clampedSweepBlur,
-                    onValueChange = { raw ->
+                MvNumericSliderRow(
+                    title = stringResource(R.string.mv_setting_sweep_blur),
+                    valueLabel = stringResource(R.string.mv_setting_sweep_blur_value, clampedSweepBlur),
+                    sliderValue = clampedSweepBlur,
+                    valueRange = StylePreferencesRepository.MIN_MV_SWEEP_BLUR_DP..StylePreferencesRepository.MAX_MV_SWEEP_BLUR_DP,
+                    inputInitialText = String.format(Locale.US, "%.1f", clampedSweepBlur),
+                    inputUnit = "dp",
+                    isInteger = false,
+                    accentColor = accentColor,
+                    isDarkTheme = isDarkTheme,
+                    ink = ink,
+                    sliderTestTag = "mv_setting_sweep_blur_slider",
+                    onSliderValueChange = { raw ->
                         val snapped = ((raw * 2f).roundToInt() / 2f).coerceIn(
                             StylePreferencesRepository.MIN_MV_SWEEP_BLUR_DP,
                             StylePreferencesRepository.MAX_MV_SWEEP_BLUR_DP,
                         )
                         onUpdateMvSweepBlurDp(snapped)
                     },
-                    valueRange = StylePreferencesRepository.MIN_MV_SWEEP_BLUR_DP..StylePreferencesRepository.MAX_MV_SWEEP_BLUR_DP,
-                    colors = SliderDefaults.colors(
-                        thumbColor = if (isDarkTheme) Color.White else accentColor,
-                        activeTrackColor = accentColor,
-                        inactiveTrackColor = ink.copy(alpha = 0.20f),
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("mv_setting_sweep_blur_slider"),
+                    onManualConfirm = { entered ->
+                        onUpdateMvSweepBlurDp(
+                            entered.coerceIn(
+                                StylePreferencesRepository.MIN_MV_SWEEP_BLUR_DP,
+                                StylePreferencesRepository.MAX_MV_SWEEP_BLUR_DP,
+                            ),
+                        )
+                    },
                 )
 
                 val clampedSweepFeather = mvSweepFeatherDp.coerceIn(
                     StylePreferencesRepository.MIN_MV_SWEEP_FEATHER_DP,
                     StylePreferencesRepository.MAX_MV_SWEEP_FEATHER_DP,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.mv_setting_sweep_feather),
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = ink.copy(alpha = 0.88f),
-                    )
-                    Text(
-                        text = stringResource(R.string.mv_setting_sweep_feather_value, clampedSweepFeather),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = JetBrainsMono,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = accentColor,
-                    )
-                }
-                Slider(
-                    value = clampedSweepFeather,
-                    onValueChange = { raw ->
+                MvNumericSliderRow(
+                    title = stringResource(R.string.mv_setting_sweep_feather),
+                    valueLabel = stringResource(R.string.mv_setting_sweep_feather_value, clampedSweepFeather),
+                    sliderValue = clampedSweepFeather,
+                    valueRange = StylePreferencesRepository.MIN_MV_SWEEP_FEATHER_DP..StylePreferencesRepository.MAX_MV_SWEEP_FEATHER_DP,
+                    inputInitialText = String.format(Locale.US, "%.1f", clampedSweepFeather),
+                    inputUnit = "dp",
+                    isInteger = false,
+                    accentColor = accentColor,
+                    isDarkTheme = isDarkTheme,
+                    ink = ink,
+                    sliderTestTag = "mv_setting_sweep_feather_slider",
+                    onSliderValueChange = { raw ->
                         val snapped = ((raw * 2f).roundToInt() / 2f).coerceIn(
                             StylePreferencesRepository.MIN_MV_SWEEP_FEATHER_DP,
                             StylePreferencesRepository.MAX_MV_SWEEP_FEATHER_DP,
                         )
                         onUpdateMvSweepFeatherDp(snapped)
                     },
-                    valueRange = StylePreferencesRepository.MIN_MV_SWEEP_FEATHER_DP..StylePreferencesRepository.MAX_MV_SWEEP_FEATHER_DP,
-                    colors = SliderDefaults.colors(
-                        thumbColor = if (isDarkTheme) Color.White else accentColor,
-                        activeTrackColor = accentColor,
-                        inactiveTrackColor = ink.copy(alpha = 0.20f),
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("mv_setting_sweep_feather_slider"),
+                    onManualConfirm = { entered ->
+                        onUpdateMvSweepFeatherDp(
+                            entered.coerceIn(
+                                StylePreferencesRepository.MIN_MV_SWEEP_FEATHER_DP,
+                                StylePreferencesRepository.MAX_MV_SWEEP_FEATHER_DP,
+                            ),
+                        )
+                    },
                 )
             }
 
@@ -4725,45 +4429,41 @@ private fun MvSettingsCard(
                 exit = fadeOut(tween(200, easing = FastOutSlowInEasing)) +
                     shrinkVertically(tween(220, easing = MvStageEase)),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp, bottom = 2.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.mv_setting_controls_timeout),
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = ink.copy(alpha = 0.88f),
-                        )
-                        Text(
-                            text = stringResource(R.string.mv_setting_controls_timeout_value, controlsTimeoutSec),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = JetBrainsMono,
-                                fontWeight = FontWeight.SemiBold,
+                val clampedTimeoutSec = controlsTimeoutSec.coerceIn(
+                    StylePreferencesRepository.MIN_MV_CONTROLS_TIMEOUT_SEC,
+                    StylePreferencesRepository.MAX_MV_CONTROLS_TIMEOUT_SEC,
+                )
+                MvNumericSliderRow(
+                    title = stringResource(R.string.mv_setting_controls_timeout),
+                    valueLabel = stringResource(R.string.mv_setting_controls_timeout_value, clampedTimeoutSec),
+                    sliderValue = clampedTimeoutSec.toFloat(),
+                    valueRange = StylePreferencesRepository.MIN_MV_CONTROLS_TIMEOUT_SEC.toFloat()..StylePreferencesRepository.MAX_MV_CONTROLS_TIMEOUT_SEC.toFloat(),
+                    inputInitialText = clampedTimeoutSec.toString(),
+                    inputUnit = "s",
+                    isInteger = true,
+                    steps = 6,
+                    accentColor = accentColor,
+                    isDarkTheme = isDarkTheme,
+                    ink = ink,
+                    sliderTestTag = "mv_setting_controls_timeout_slider",
+                    onSliderValueChange = {
+                        onUpdateControlsTimeoutSec(
+                            it.roundToInt().coerceIn(
+                                StylePreferencesRepository.MIN_MV_CONTROLS_TIMEOUT_SEC,
+                                StylePreferencesRepository.MAX_MV_CONTROLS_TIMEOUT_SEC,
                             ),
-                            color = accentColor,
                         )
-                    }
-                    Slider(
-                        value = controlsTimeoutSec.coerceIn(3, 10).toFloat(),
-                        onValueChange = { onUpdateControlsTimeoutSec(it.roundToInt().coerceIn(3, 10)) },
-                        valueRange = 3f..10f,
-                        steps = 6,
-                        colors = SliderDefaults.colors(
-                            thumbColor = if (isDarkTheme) Color.White else accentColor,
-                            activeTrackColor = accentColor,
-                            inactiveTrackColor = ink.copy(alpha = 0.20f),
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("mv_setting_controls_timeout_slider"),
-                    )
-                }
+                    },
+                    onManualConfirm = { entered ->
+                        onUpdateControlsTimeoutSec(
+                            entered.roundToInt().coerceIn(
+                                StylePreferencesRepository.MIN_MV_CONTROLS_TIMEOUT_SEC,
+                                StylePreferencesRepository.MAX_MV_CONTROLS_TIMEOUT_SEC,
+                            ),
+                        )
+                    },
+                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+                )
             }
             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
             MvSettingToggleRow(
@@ -4795,88 +4495,219 @@ private fun MvSettingsCard(
                         .fillMaxWidth()
                         .padding(top = 6.dp, bottom = 2.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.mv_setting_gesture_hint_opacity),
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = ink.copy(alpha = 0.88f),
-                        )
-                        Text(
-                            text = stringResource(R.string.mv_setting_gesture_hint_opacity_value, safeOpacity),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = JetBrainsMono,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = accentColor,
-                        )
-                    }
-                    Slider(
-                        value = safeOpacity.toFloat(),
-                        onValueChange = {
+                    MvNumericSliderRow(
+                        title = stringResource(R.string.mv_setting_gesture_hint_opacity),
+                        valueLabel = stringResource(R.string.mv_setting_gesture_hint_opacity_value, safeOpacity),
+                        sliderValue = safeOpacity.toFloat(),
+                        valueRange = StylePreferencesRepository.MIN_MV_GESTURE_HINT_OPACITY_PERCENT.toFloat()..
+                            StylePreferencesRepository.MAX_MV_GESTURE_HINT_OPACITY_PERCENT.toFloat(),
+                        inputInitialText = safeOpacity.toString(),
+                        inputUnit = "%",
+                        isInteger = true,
+                        accentColor = accentColor,
+                        isDarkTheme = isDarkTheme,
+                        ink = ink,
+                        sliderTestTag = "mv_setting_gesture_hint_opacity_slider",
+                        onSliderValueChange = {
                             val snapped = ((it / 5f).roundToInt() * 5).coerceIn(
                                 StylePreferencesRepository.MIN_MV_GESTURE_HINT_OPACITY_PERCENT,
                                 StylePreferencesRepository.MAX_MV_GESTURE_HINT_OPACITY_PERCENT,
                             )
                             onUpdateGestureHintOpacityPercent(snapped)
                         },
-                        valueRange = StylePreferencesRepository.MIN_MV_GESTURE_HINT_OPACITY_PERCENT.toFloat()..
-                            StylePreferencesRepository.MAX_MV_GESTURE_HINT_OPACITY_PERCENT.toFloat(),
-                        colors = SliderDefaults.colors(
-                            thumbColor = if (isDarkTheme) Color.White else accentColor,
-                            activeTrackColor = accentColor,
-                            inactiveTrackColor = ink.copy(alpha = 0.20f),
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("mv_setting_gesture_hint_opacity_slider"),
+                        onManualConfirm = { entered ->
+                            onUpdateGestureHintOpacityPercent(
+                                entered.roundToInt().coerceIn(
+                                    StylePreferencesRepository.MIN_MV_GESTURE_HINT_OPACITY_PERCENT,
+                                    StylePreferencesRepository.MAX_MV_GESTURE_HINT_OPACITY_PERCENT,
+                                ),
+                            )
+                        },
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.mv_setting_gesture_hint_scale),
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = ink.copy(alpha = 0.88f),
-                        )
-                        Text(
-                            text = stringResource(R.string.mv_setting_gesture_hint_scale_value, safeScale),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = JetBrainsMono,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = accentColor,
-                        )
-                    }
-                    Slider(
-                        value = safeScale,
-                        onValueChange = {
+                    MvNumericSliderRow(
+                        title = stringResource(R.string.mv_setting_gesture_hint_scale),
+                        valueLabel = stringResource(R.string.mv_setting_gesture_hint_scale_value, safeScale),
+                        sliderValue = safeScale,
+                        valueRange = StylePreferencesRepository.MIN_MV_GESTURE_HINT_SCALE..
+                            StylePreferencesRepository.MAX_MV_GESTURE_HINT_SCALE,
+                        inputInitialText = String.format(Locale.US, "%.1f", safeScale),
+                        inputUnit = "×",
+                        isInteger = false,
+                        accentColor = accentColor,
+                        isDarkTheme = isDarkTheme,
+                        ink = ink,
+                        sliderTestTag = "mv_setting_gesture_hint_scale_slider",
+                        onSliderValueChange = {
                             val snapped = ((it * 10f).roundToInt() / 10f).coerceIn(
                                 StylePreferencesRepository.MIN_MV_GESTURE_HINT_SCALE,
                                 StylePreferencesRepository.MAX_MV_GESTURE_HINT_SCALE,
                             )
                             onUpdateGestureHintScale(snapped)
                         },
-                        valueRange = StylePreferencesRepository.MIN_MV_GESTURE_HINT_SCALE..
-                            StylePreferencesRepository.MAX_MV_GESTURE_HINT_SCALE,
-                        colors = SliderDefaults.colors(
-                            thumbColor = if (isDarkTheme) Color.White else accentColor,
-                            activeTrackColor = accentColor,
-                            inactiveTrackColor = ink.copy(alpha = 0.20f),
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("mv_setting_gesture_hint_scale_slider"),
+                        onManualConfirm = { entered ->
+                            onUpdateGestureHintScale(
+                                entered.coerceIn(
+                                    StylePreferencesRepository.MIN_MV_GESTURE_HINT_SCALE,
+                                    StylePreferencesRepository.MAX_MV_GESTURE_HINT_SCALE,
+                                ),
+                            )
+                        },
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MvNumericSliderRow(
+    title: String,
+    valueLabel: String,
+    sliderValue: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    inputInitialText: String,
+    inputUnit: String,
+    isInteger: Boolean,
+    accentColor: Color,
+    isDarkTheme: Boolean,
+    ink: Color,
+    sliderTestTag: String,
+    onSliderValueChange: (Float) -> Unit,
+    onManualConfirm: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    inputMin: Float = valueRange.start,
+    inputMax: Float = valueRange.endInclusive,
+    stepSnap: Int? = null,
+    steps: Int = 0,
+    enabled: Boolean = true,
+) {
+    var showInputDialog by remember { mutableStateOf(false) }
+
+    if (showInputDialog) {
+        NumericInputDialog(
+            title = title,
+            initialText = inputInitialText,
+            minValue = inputMin,
+            maxValue = inputMax,
+            unit = inputUnit,
+            isInteger = isInteger,
+            stepSnap = stepSnap,
+            onDismiss = { showInputDialog = false },
+            onConfirm = { entered ->
+                onManualConfirm(entered)
+                showInputDialog = false
+            },
+        )
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                color = ink.copy(alpha = 0.88f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp),
+            )
+            ValueEditBadge(
+                valueLabel = valueLabel,
+                accent = accentColor,
+                contentDescription = stringResource(R.string.style_manual_input_cd, title),
+                testTag = "${sliderTestTag}_value_button",
+                enabled = enabled,
+                compact = true,
+                onClick = { showInputDialog = true },
+            )
+        }
+        Slider(
+            value = sliderValue.coerceIn(valueRange),
+            onValueChange = onSliderValueChange,
+            enabled = enabled,
+            valueRange = valueRange,
+            steps = steps,
+            colors = SliderDefaults.colors(
+                thumbColor = if (isDarkTheme) Color.White else accentColor,
+                activeTrackColor = accentColor,
+                inactiveTrackColor = ink.copy(alpha = 0.20f),
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(sliderTestTag),
+        )
+    }
+}
+
+@Composable
+private fun MvRgbChannelRow(
+    label: String,
+    value: Int,
+    channelColor: Color,
+    ink: Color,
+    dialogTitle: String,
+    sliderTestTag: String,
+    onValueChange: (Int) -> Unit,
+) {
+    var showInputDialog by remember { mutableStateOf(false) }
+
+    if (showInputDialog) {
+        NumericInputDialog(
+            title = dialogTitle,
+            initialText = value.coerceIn(0, 255).toString(),
+            minValue = 0f,
+            maxValue = 255f,
+            unit = "",
+            isInteger = true,
+            onDismiss = { showInputDialog = false },
+            onConfirm = { entered ->
+                onValueChange(entered.roundToInt().coerceIn(0, 255))
+                showInputDialog = false
+            },
+        )
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = JetBrainsMono,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            color = channelColor,
+            modifier = Modifier.width(14.dp),
+        )
+        Slider(
+            value = value.coerceIn(0, 255).toFloat(),
+            onValueChange = { raw -> onValueChange(raw.roundToInt().coerceIn(0, 255)) },
+            valueRange = 0f..255f,
+            colors = SliderDefaults.colors(
+                thumbColor = channelColor,
+                activeTrackColor = channelColor,
+                inactiveTrackColor = ink.copy(alpha = 0.16f),
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .testTag(sliderTestTag),
+        )
+        ValueEditBadge(
+            valueLabel = value.coerceIn(0, 255).toString(),
+            accent = channelColor,
+            contentDescription = stringResource(R.string.style_manual_input_cd, dialogTitle),
+            testTag = "${sliderTestTag}_value_button",
+            compact = true,
+            onClick = { showInputDialog = true },
+        )
     }
 }
 
@@ -5079,50 +4910,25 @@ private fun KaraokeBorderColorPickerSection(
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                     color = ink.copy(alpha = 0.80f),
                 )
+                val rgbTitle = stringResource(R.string.mv_karaoke_rgb_custom)
                 channels.forEach { (label, value, channelColor) ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = JetBrainsMono,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = channelColor,
-                            modifier = Modifier.width(14.dp),
-                        )
-                        Slider(
-                            value = value.toFloat(),
-                            onValueChange = { raw ->
-                                val next = raw.roundToInt().coerceIn(0, 255)
-                                val nextArgb = when (label) {
-                                    "R" -> (0xFF shl 24) or (next shl 16) or (g shl 8) or b
-                                    "G" -> (0xFF shl 24) or (r shl 16) or (next shl 8) or b
-                                    else -> (0xFF shl 24) or (r shl 16) or (g shl 8) or next
-                                }
-                                onUpdateColorArgb(nextArgb)
-                            },
-                            valueRange = 0f..255f,
-                            colors = SliderDefaults.colors(
-                                thumbColor = channelColor,
-                                activeTrackColor = channelColor,
-                                inactiveTrackColor = ink.copy(alpha = 0.16f),
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("${tagPrefix}_rgb_${label.lowercase()}_slider"),
-                        )
-                        Text(
-                            text = value.toString(),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
-                            color = ink.copy(alpha = 0.78f),
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.width(28.dp),
-                        )
-                    }
+                    MvRgbChannelRow(
+                        label = label,
+                        value = value,
+                        channelColor = channelColor,
+                        ink = ink,
+                        dialogTitle = "$title · $rgbTitle ($label)",
+                        sliderTestTag = "${tagPrefix}_rgb_${label.lowercase()}_slider",
+                        onValueChange = { next ->
+                            val clamped = next.coerceIn(0, 255)
+                            val nextArgb = when (label) {
+                                "R" -> (0xFF shl 24) or (clamped shl 16) or (g shl 8) or b
+                                "G" -> (0xFF shl 24) or (r shl 16) or (clamped shl 8) or b
+                                else -> (0xFF shl 24) or (r shl 16) or (g shl 8) or clamped
+                            }
+                            onUpdateColorArgb(nextArgb)
+                        },
+                    )
                 }
             }
         }

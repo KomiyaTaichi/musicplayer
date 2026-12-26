@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -351,41 +352,44 @@ internal fun StyleOffsetRow(
 }
 
 @Composable
-private fun ValueEditBadge(
+internal fun ValueEditBadge(
     valueLabel: String,
     accent: Color,
     contentDescription: String,
     testTag: String?,
+    enabled: Boolean = true,
+    compact: Boolean = false,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .heightIn(min = 48.dp)
+            .then(if (compact) Modifier.widthIn(min = 48.dp) else Modifier)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = if (compact) 6.dp else 8.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
         contentAlignment = Alignment.CenterEnd,
     ) {
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
-                .background(accent.copy(alpha = 0.12f))
-                .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+                .background(accent.copy(alpha = if (enabled) 0.12f else 0.06f))
+                .border(1.dp, accent.copy(alpha = if (enabled) 0.28f else 0.14f), RoundedCornerShape(8.dp))
+                .padding(horizontal = if (compact) 6.dp else 10.dp, vertical = if (compact) 3.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp),
         ) {
             Text(
                 text = valueLabel,
                 style = MaterialTheme.typography.labelMedium,
-                color = accent,
+                color = if (enabled) accent else accent.copy(alpha = 0.55f),
             )
             Icon(
                 imageVector = Icons.Rounded.Edit,
                 contentDescription = contentDescription,
-                tint = accent.copy(alpha = 0.85f),
-                modifier = Modifier.size(12.dp),
+                tint = accent.copy(alpha = if (enabled) 0.85f else 0.45f),
+                modifier = Modifier.size(if (compact) 11.dp else 12.dp),
             )
         }
     }
