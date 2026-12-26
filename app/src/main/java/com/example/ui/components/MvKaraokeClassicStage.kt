@@ -783,7 +783,7 @@ private fun computeKaraokePhraseBounds(
     for (i in 1 until lines.size) {
         val prev = lines[i - 1]
         val cur = lines[i]
-        val isBreak = !prev.hasWordTiming || !cur.hasWordTiming || prev.isCredit != cur.isCredit || (cur.startMs - maxEnd >= KTV_COUNTDOWN_WINDOW_MS)
+        val isBreak = !prev.hasWordTiming || !cur.hasWordTiming || (cur.startMs - maxEnd >= KTV_COUNTDOWN_WINDOW_MS)
         if (isBreak) {
             if (i > safeIdx) return phraseStart to (i - 1)
             phraseStart = i
@@ -1169,26 +1169,21 @@ fun MvKaraokeClassicStage(
     }
 
     // Pure solid fill color (NO gradient) resolved from Karaoke color source selector.
-    // Contrast is checked against the actual glyph border (when enabled) so dark borders keep vivid
-    // bright fills even in light mode, and light borders keep deep vivid fills even in dark mode.
-    val hasGlyphBorder = clampedBorderDp >= 0.5f
-    val rawCoverColor = remember(coverColors, palette.activeStart, isDarkTheme) {
+    // Enhanced contrast reuses the exact same vibrant hue-preserving sweep color algorithm
+    // (LyricStylePresets.sweepAccentColor / CoverPaletteExtractor.ensureVibrantSweepColor)
+    // as the Lyrics page and Cover mini lyrics.
+    val rawCoverPalette = remember(coverColors, palette, isDarkTheme) {
         if (coverColors != null) {
-            LyricStylePresets.resolve(LyricPresetId.COVER_DYNAMIC, coverColors, isDark = isDarkTheme).activeStart
+            LyricStylePresets.resolve(LyricPresetId.COVER_DYNAMIC, coverColors, isDark = isDarkTheme)
         } else {
-            palette.activeStart
+            palette
         }
     }
-    val coverSolidColor = remember(rawCoverColor, sungBorderColor, hasGlyphBorder, isDarkTheme, karaokeEnhancedColorContrast) {
+    val coverSolidColor = remember(rawCoverPalette, karaokeEnhancedColorContrast) {
         if (karaokeEnhancedColorContrast) {
-            CoverPaletteExtractor.ensureKaraokeFillColor(
-                baseColor = rawCoverColor,
-                borderColor = sungBorderColor,
-                hasBorder = hasGlyphBorder,
-                isDarkTheme = isDarkTheme,
-            )
+            rawCoverPalette.sweepAccentColor
         } else {
-            rawCoverColor
+            rawCoverPalette.activeStart
         }
     }
     val rawSystemColor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -1199,16 +1194,24 @@ fun MvKaraokeClassicStage(
     } else {
         MaterialTheme.colorScheme.primary
     }
-    val systemSolidColor = remember(rawSystemColor, sungBorderColor, hasGlyphBorder, isDarkTheme, karaokeEnhancedColorContrast) {
+    val systemSolidColor = remember(rawSystemColor, isDarkTheme, karaokeEnhancedColorContrast) {
         if (karaokeEnhancedColorContrast) {
-            CoverPaletteExtractor.ensureKaraokeFillColor(
+            CoverPaletteExtractor.ensureVibrantSweepColor(
                 baseColor = rawSystemColor,
-                borderColor = sungBorderColor,
-                hasBorder = hasGlyphBorder,
-                isDarkTheme = isDarkTheme,
+                isDark = isDarkTheme,
             )
         } else {
             rawSystemColor
+        }
+    }
+    val defaultBlueSolidColor = remember(isDarkTheme, karaokeEnhancedColorContrast) {
+        if (karaokeEnhancedColorContrast) {
+            CoverPaletteExtractor.ensureVibrantSweepColor(
+                baseColor = KTV_CLASSIC_SOLID_BLUE,
+                isDark = isDarkTheme,
+            )
+        } else {
+            KTV_CLASSIC_SOLID_BLUE
         }
     }
     val fillColor = remember(
@@ -1218,6 +1221,7 @@ fun MvKaraokeClassicStage(
         globalMonetSource,
         coverSolidColor,
         systemSolidColor,
+        defaultBlueSolidColor,
     ) {
         when (karaokeColorSource) {
             KaraokeColorSource.COVER -> coverSolidColor
@@ -1230,7 +1234,7 @@ fun MvKaraokeClassicStage(
                         MonetColorSource.COVER -> coverSolidColor
                     }
                 } else {
-                    KTV_CLASSIC_SOLID_BLUE
+                    defaultBlueSolidColor
                 }
             }
         }

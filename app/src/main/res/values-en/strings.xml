@@ -222,7 +222,7 @@
     <string name="mv_karaoke_override_badge">Karaoke active</string>
     <string name="mv_karaoke_override_hint">Switch lyric effect to edit</string>
     <string name="mv_karaoke_color_source">Sweep color source</string>
-    <string name="mv_karaoke_enhanced_color_contrast_desc">Adjust dynamic fill contrast against border and theme</string>
+    <string name="mv_karaoke_enhanced_color_contrast_desc">Enhance sweep color contrast by theme (matches lyrics page)</string>
     <string name="mv_karaoke_color_follow_global">Follow global</string>
     <string name="mv_karaoke_color_cover">Cover</string>
     <string name="mv_karaoke_color_system">System</string>

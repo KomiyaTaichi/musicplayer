@@ -222,7 +222,7 @@
     <string name="mv_karaoke_override_badge">卡拉OK已接管</string>
     <string name="mv_karaoke_override_hint">切換至其他走字樣式後可調整</string>
     <string name="mv_karaoke_color_source">走字取色</string>
-    <string name="mv_karaoke_enhanced_color_contrast_desc">依邊框與主題自動提亮或加深動態取色</string>
+    <string name="mv_karaoke_enhanced_color_contrast_desc">依主題自動增強走字取色對比度（與歌詞頁一致）</string>
     <string name="mv_karaoke_color_follow_global">跟隨全局設定</string>
     <string name="mv_karaoke_color_cover">封面</string>
     <string name="mv_karaoke_color_system">系統</string>

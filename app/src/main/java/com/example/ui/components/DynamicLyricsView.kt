@@ -135,7 +135,7 @@ fun DynamicLyricsView(
         var firstAgent: String? = null
         var multi = false
         for (l in alignedLines) {
-            if (l.isCentered || l.isCredit) continue
+            if (l.isCentered) continue
             val agent = l.agentId?.trim()?.takeIf { it.isNotEmpty() } ?: continue
             if (firstAgent == null) {
                 firstAgent = agent
@@ -359,18 +359,17 @@ fun DynamicLyricsView(
                 label = "line_translation_y",
             )
 
-            val lineForceArtistAlign = hasMultipleSoloArtists && !line.isCredit
             val pivotX = when {
                 line.isCentered -> 0.5f
                 line.isRightAligned -> 1f
-                lineForceArtistAlign -> 0f
+                hasMultipleSoloArtists -> 0f
                 effectiveConfig.alignment == LyricAlignment.CENTER -> 0.5f
                 else -> 0f
             }
             val lineColumnAlign = when {
                 line.isCentered -> Alignment.CenterHorizontally
                 line.isRightAligned -> Alignment.End
-                lineForceArtistAlign -> Alignment.Start
+                hasMultipleSoloArtists -> Alignment.Start
                 effectiveConfig.alignment == LyricAlignment.CENTER -> Alignment.CenterHorizontally
                 else -> Alignment.Start
             }
@@ -402,7 +401,7 @@ fun DynamicLyricsView(
                             accentColor = palette.activeStart,
                             alignment = when {
                                 line.isCentered -> LyricAlignment.CENTER
-                                lineForceArtistAlign -> LyricAlignment.START
+                                hasMultipleSoloArtists -> LyricAlignment.START
                                 else -> effectiveConfig.alignment
                             },
                             alignEnd = !line.isCentered && line.isRightAligned,
@@ -484,7 +483,7 @@ fun DynamicLyricsView(
                         isPast = isPast,
                         styleConfig = effectiveConfig,
                         palette = palette,
-                        forceArtistAlternating = lineForceArtistAlign,
+                        forceArtistAlternating = hasMultipleSoloArtists,
                         forceWordSweep = docHasWordTiming,
                     )
                 }

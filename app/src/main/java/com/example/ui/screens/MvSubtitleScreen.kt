@@ -1670,7 +1670,7 @@ private fun MvLiveLyricStage(
         forceCenterAlignment -> Alignment.CenterHorizontally
         line.isCentered -> Alignment.CenterHorizontally
         line.isRightAligned -> Alignment.End
-        hasMultipleSoloArtists && !line.isCredit -> Alignment.Start
+        hasMultipleSoloArtists -> Alignment.Start
         else -> Alignment.CenterHorizontally
     }
 
