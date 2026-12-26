@@ -257,7 +257,7 @@ fun NowPlayingScreen(
                         val loose = constraints.copy(minHeight = 0)
                         val controlsPlaceable = measurables[0].measure(loose)
                         val metadataPlaceable = measurables[1].measure(loose)
-                        val tuckPx = 12.dp.roundToPx().coerceAtMost(controlsPlaceable.height / 4)
+                        val tuckPx = 8.dp.roundToPx().coerceAtMost(controlsPlaceable.height / 4)
                         val totalHeight = (metadataPlaceable.height + controlsPlaceable.height - tuckPx)
                             .coerceAtLeast(controlsPlaceable.height)
                         layout(constraints.maxWidth, totalHeight) {

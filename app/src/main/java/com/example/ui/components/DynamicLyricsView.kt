@@ -327,7 +327,7 @@ fun DynamicLyricsView(
                     val fadeBrush = Brush.verticalGradient(
                         0.0f to Color.Transparent,
                         (if (compactMode) 0.04f else 0.06f) to Color.Black,
-                        (if (compactMode) 0.88f else 0.86f) to Color.Black,
+                        (if (compactMode) 0.96f else 0.86f) to Color.Black,
                         1.0f to Color.Transparent,
                     )
                     onDrawWithContent {

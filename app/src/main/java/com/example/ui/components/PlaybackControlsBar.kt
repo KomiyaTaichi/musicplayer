@@ -284,10 +284,15 @@ fun PlaybackControlsBar(
         ) {
             val activeTrackColor = accentColor
             val inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
-            val thumbSize by animateDpAsState(
-                targetValue = if (isDragging) 14.dp else 10.dp,
+            val thumbWidth by animateDpAsState(
+                targetValue = if (isDragging) 3.dp else 4.dp,
                 animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f),
-                label = "seek_thumb_size",
+                label = "seek_thumb_width",
+            )
+            val thumbHeight by animateDpAsState(
+                targetValue = if (isDragging) 26.dp else 24.dp,
+                animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f),
+                label = "seek_thumb_height",
             )
             Box(modifier = Modifier.fillMaxWidth()) {
                 Slider(
@@ -308,8 +313,8 @@ fun PlaybackControlsBar(
                     thumb = {
                         Box(
                             modifier = Modifier
-                                .size(thumbSize)
-                                .clip(CircleShape)
+                                .size(width = thumbWidth, height = thumbHeight)
+                                .clip(RoundedCornerShape(999.dp))
                                 .background(MaterialTheme.colorScheme.onSurface),
                         )
                     },
@@ -321,7 +326,7 @@ fun PlaybackControlsBar(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(4.dp)
+                                .height(10.dp)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(inactiveTrackColor),
                             contentAlignment = Alignment.CenterStart,
@@ -329,7 +334,7 @@ fun PlaybackControlsBar(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(fraction)
-                                    .height(4.dp)
+                                    .height(10.dp)
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(activeTrackColor),
                             )
@@ -344,7 +349,7 @@ fun PlaybackControlsBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 34.dp),
+                        .padding(top = 38.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

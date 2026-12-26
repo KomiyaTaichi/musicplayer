@@ -97,16 +97,17 @@ fun AmbientAuraBackground(
                 }
                 val vignetteBrush = if (dimForDarkMode) {
                     Brush.verticalGradient(
-                        0.0f to baseBg.copy(alpha = 0.32f),
+                        0.0f to baseBg.copy(alpha = 0.28f),
                         0.32f to baseBg.copy(alpha = 0.08f),
-                        0.72f to baseBg.copy(alpha = 0.18f),
-                        1.0f to baseBg.copy(alpha = 0.56f),
+                        0.68f to baseBg.copy(alpha = 0.08f),
+                        1.0f to baseBg.copy(alpha = 0.24f),
                     )
                 } else {
                     Brush.verticalGradient(
                         0.0f to baseBg.copy(alpha = 0.38f),
-                        0.45f to baseBg.copy(alpha = 0.22f),
-                        1.0f to baseBg.copy(alpha = 0.62f),
+                        0.35f to baseBg.copy(alpha = 0.22f),
+                        0.65f to baseBg.copy(alpha = 0.22f),
+                        1.0f to baseBg.copy(alpha = 0.38f),
                     )
                 }
 
