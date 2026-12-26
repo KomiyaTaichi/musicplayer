@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import com.example.ui.theme.AuroraCyan
 import com.example.ui.theme.AuroraViolet
+import com.example.ui.theme.CoverPaletteExtractor
 import com.example.ui.theme.ExtractedCoverColors
 import com.example.ui.theme.MintEmerald
 import com.example.ui.theme.RoseMagenta
@@ -83,10 +84,15 @@ object LyricStylePresets {
     /**
      * Resolves the effective lyric palette: when [LyricPresetId.COVER_DYNAMIC] is selected and
      * [coverColors] have been extracted, returns a high-contrast adaptive palette matched to the cover.
+     * In light mode ([isDark] == false), deepens active/ruby/glow colors so lyrics remain crisp against bright backdrops.
      */
-    fun resolve(id: LyricPresetId, coverColors: ExtractedCoverColors?): LyricThemePalette {
-        if (id == LyricPresetId.COVER_DYNAMIC && coverColors != null) {
-            return LyricThemePalette(
+    fun resolve(
+        id: LyricPresetId,
+        coverColors: ExtractedCoverColors?,
+        isDark: Boolean = true,
+    ): LyricThemePalette {
+        val base = if (id == LyricPresetId.COVER_DYNAMIC && coverColors != null) {
+            LyricThemePalette(
                 id = LyricPresetId.COVER_DYNAMIC,
                 labelZh = "封面流光",
                 activeStart = coverColors.readableLyricAccent,
@@ -96,8 +102,52 @@ object LyricStylePresets {
                 inactiveColor = Color(0x6ADFE6F4),
                 glowColor = coverColors.readableGlow,
             )
+        } else {
+            byId(id)
         }
-        return byId(id)
+        if (isDark) {
+            return base
+        }
+        if (base.id == LyricPresetId.PURE_FROST) {
+            return base.copy(
+                activeStart = Color(0xFF28344E),
+                activeEnd = Color(0xFF425070),
+                rubyColor = Color(0xFF3E4D6B),
+                translationColor = Color(0xFF1F2636),
+                inactiveColor = LightInactiveLyricColor,
+                glowColor = Color(0xFF51638A),
+            )
+        }
+        val startHsv = CoverPaletteExtractor.rgbToHsv(base.activeStart.red, base.activeStart.green, base.activeStart.blue)
+        val endHsv = CoverPaletteExtractor.rgbToHsv(base.activeEnd.red, base.activeEnd.green, base.activeEnd.blue)
+        val rubyHsv = CoverPaletteExtractor.rgbToHsv(base.rubyColor.red, base.rubyColor.green, base.rubyColor.blue)
+        val lightStart = CoverPaletteExtractor.ensureReadableOnLightBackdrop(
+            hue = startHsv[0],
+            saturation = startHsv[1].coerceIn(0.42f, 0.80f),
+            value = 0.56f,
+            minContrast = 5.4,
+        )
+        val lightEnd = CoverPaletteExtractor.ensureReadableOnLightBackdrop(
+            hue = endHsv[0],
+            saturation = endHsv[1].coerceIn(0.36f, 0.76f),
+            value = 0.58f,
+            minContrast = 5.0,
+        )
+        val lightRuby = CoverPaletteExtractor.ensureReadableOnLightBackdrop(
+            hue = rubyHsv[0],
+            saturation = rubyHsv[1].coerceIn(0.34f, 0.72f),
+            value = 0.58f,
+            minContrast = 4.6,
+        )
+        val lightGlow = CoverPaletteExtractor.ensureReadableOnLightColor(base.glowColor, minContrast = 3.4)
+        return base.copy(
+            activeStart = lightStart,
+            activeEnd = lightEnd,
+            rubyColor = lightRuby,
+            translationColor = Color(0xFF1F2636),
+            inactiveColor = LightInactiveLyricColor,
+            glowColor = lightGlow,
+        )
     }
 
     private val LightInactiveLyricColor = Color(0xFF5A6278)

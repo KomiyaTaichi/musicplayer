@@ -60,6 +60,14 @@ object CoverPaletteExtractor {
     )
     private const val MIN_LYRIC_CONTRAST_RATIO = 7.2
 
+    // Conservative tinted light ambient canvas luminance (#E6EAF2) to guarantee crisp dark text atop pastel orbs.
+    private val worstCaseLightBackdropLuminance = relativeLuminance(
+        r = 0xE6 / 255f,
+        g = 0xEA / 255f,
+        b = 0xF2 / 255f,
+    )
+    private const val MIN_LIGHT_LYRIC_CONTRAST_RATIO = 5.4
+
     fun peekExactCached(coverUri: String?): ExtractedCoverColors? {
         if (coverUri.isNullOrBlank()) return null
         return cache[coverUri]
@@ -149,13 +157,17 @@ object CoverPaletteExtractor {
             val v = hsv[2]
 
             // Down-weight near-black shadows and blown-out pure whites so actual cover color wins
-            val isNeutralExtreme = v < 0.08f || (v > 0.96f && s < 0.08f)
+            val isNeutralExtreme = v < 0.10f || (v > 0.96f && s < 0.08f)
             if (isNeutralExtreme || s < 0.12f) continue
 
             chromaticSamples++
             val bucket = (((h / 360f) * bucketCount).toInt()).coerceIn(0, bucketCount - 1)
-            val lumPreference = 1.0 - abs(v - 0.55f) * 0.6
-            val weight = (0.25 + s * 1.35) * lumPreference
+            val lumPreference = (1.0 - abs(v - 0.56f) * 0.72).coerceAtLeast(0.28)
+            val satWeight = 0.25 + s * 1.40
+            // Gently attenuate extreme neon yellows/cyans that look harsh when sampled as a raw dominant hue
+            val rawLum = relativeLuminance(r, g, b)
+            val glarePenalty = if (rawLum > 0.72) 0.78 else 1.0
+            val weight = satWeight * lumPreference * glarePenalty
             bucketWeight[bucket] += weight
             bucketR[bucket] += r * weight
             bucketG[bucket] += g * weight
@@ -217,10 +229,34 @@ object CoverPaletteExtractor {
             floatArrayOf((primaryHsv[0] + 324f) % 360f, (primaryHsv[1] * 0.75f).coerceAtLeast(0.22f), primaryHsv[2])
         }
 
-        // Clamp ambient aura brightness & saturation so dark-mode background stays velvety & never glaring
-        val auraPrimary = dimForDarkAura(primaryHsv[0], primaryHsv[1], primaryHsv[2], maxV = 0.42f, minV = 0.20f, maxS = 0.56f)
-        val auraSecondary = dimForDarkAura(secondaryHsv[0], secondaryHsv[1], secondaryHsv[2], maxV = 0.36f, minV = 0.17f, maxS = 0.52f)
-        val auraTertiary = dimForDarkAura(tertiaryHsv[0], tertiaryHsv[1], tertiaryHsv[2], maxV = 0.32f, minV = 0.15f, maxS = 0.48f)
+        // Clamp ambient aura brightness, saturation, and relative luminance so even yellow/cyan covers stay velvety
+        val auraPrimary = dimForDarkAura(
+            hue = primaryHsv[0],
+            saturation = primaryHsv[1],
+            value = primaryHsv[2],
+            maxV = 0.42f,
+            minV = 0.20f,
+            maxS = 0.56f,
+            maxLuminance = 0.065,
+        )
+        val auraSecondary = dimForDarkAura(
+            hue = secondaryHsv[0],
+            saturation = secondaryHsv[1],
+            value = secondaryHsv[2],
+            maxV = 0.36f,
+            minV = 0.17f,
+            maxS = 0.52f,
+            maxLuminance = 0.048,
+        )
+        val auraTertiary = dimForDarkAura(
+            hue = tertiaryHsv[0],
+            saturation = tertiaryHsv[1],
+            value = tertiaryHsv[2],
+            maxV = 0.32f,
+            minV = 0.15f,
+            maxS = 0.48f,
+            maxLuminance = 0.038,
+        )
 
         // Derive high-contrast, comfortable-to-read active lyric sweep color
         val lyricAccent = ensureReadableLyricAccent(
@@ -256,7 +292,25 @@ object CoverPaletteExtractor {
      */
     fun dimFallbackColor(color: Color, maxValue: Float = 0.40f, maxSaturation: Float = 0.54f): Color {
         val hsv = rgbToHsv(color.red, color.green, color.blue)
-        return dimForDarkAura(hsv[0], hsv[1], hsv[2], maxV = maxValue, minV = 0.18f, maxS = maxSaturation)
+        return dimForDarkAura(
+            hue = hsv[0],
+            saturation = hsv[1],
+            value = hsv[2],
+            maxV = maxValue,
+            minV = 0.18f,
+            maxS = maxSaturation,
+            maxLuminance = 0.062,
+        )
+    }
+
+    /**
+     * Produces a soft, airy pastel aura color for light-mode backgrounds so dark text stays sharp.
+     */
+    fun softenForLightAura(color: Color, maxSaturation: Float = 0.44f, minValue: Float = 0.80f): Color {
+        val hsv = rgbToHsv(color.red, color.green, color.blue)
+        val s = hsv[1].coerceIn(0.08f, maxSaturation)
+        val v = hsv[2].coerceIn(minValue, 0.96f)
+        return blendTowardWhite(hsvToColor(hsv[0], s, v), 0.24f)
     }
 
     internal fun dimForDarkAura(
@@ -266,10 +320,16 @@ object CoverPaletteExtractor {
         maxV: Float,
         minV: Float,
         maxS: Float,
+        maxLuminance: Double = 0.068,
     ): Color {
         val clampedS = saturation.coerceIn(0.14f, maxS)
-        val clampedV = value.coerceIn(minV, maxV)
-        return hsvToColor(hue, clampedS, clampedV)
+        var clampedV = value.coerceIn(minV, maxV)
+        var color = hsvToColor(hue, clampedS, clampedV)
+        while (clampedV > 0.12f && relativeLuminance(color.red, color.green, color.blue) > maxLuminance) {
+            clampedV = (clampedV - 0.025f).coerceAtLeast(0.12f)
+            color = hsvToColor(hue, clampedS, clampedV)
+        }
+        return color
     }
 
     /**
@@ -303,9 +363,174 @@ object CoverPaletteExtractor {
         return Color(0xFFF0F4FC)
     }
 
+    /**
+     * Ensures an accent color maintains crisp contrast against a light backdrop by preserving hue
+     * while deepening brightness/value (and gently deepening toward slate ink for bright yellow/lime hues).
+     */
+    internal fun ensureReadableOnLightBackdrop(
+        hue: Float,
+        saturation: Float,
+        value: Float,
+        minContrast: Double = MIN_LIGHT_LYRIC_CONTRAST_RATIO,
+    ): Color {
+        val s = saturation.coerceIn(0.08f, 0.82f)
+        var v = value.coerceIn(0.20f, 0.64f)
+        var color = hsvToColor(hue, s, v)
+        if (contrastWithLightBackdrop(color) >= minContrast) return color
+
+        while (v > 0.16f && contrastWithLightBackdrop(color) < minContrast) {
+            v = (v - 0.04f).coerceAtLeast(0.16f)
+            color = hsvToColor(hue, s, v)
+        }
+        if (contrastWithLightBackdrop(color) >= minContrast) return color
+
+        var blend = 0.10f
+        while (blend <= 0.85f) {
+            val blended = blendTowardInk(hsvToColor(hue, s, v), blend)
+            if (contrastWithLightBackdrop(blended) >= minContrast) return blended
+            blend += 0.06f
+        }
+        return Color(0xFF1A2234)
+    }
+
+    fun ensureReadableOnDarkColor(color: Color, minContrast: Double = MIN_LYRIC_CONTRAST_RATIO): Color {
+        return ensureReadableForeground(
+            foreground = color,
+            background = Color(0xFF1B2030),
+            minContrast = minContrast,
+            preferLight = true,
+        )
+    }
+
+    fun ensureReadableOnLightColor(color: Color, minContrast: Double = MIN_LIGHT_LYRIC_CONTRAST_RATIO): Color {
+        return ensureReadableForeground(
+            foreground = color,
+            background = Color(0xFFE6EAF2),
+            minContrast = minContrast,
+            preferLight = false,
+        )
+    }
+
+    /**
+     * Adjusts [foreground] minimally until its WCAG contrast against [background] reaches [minContrast].
+     * Preserves hue by stepping HSV value first, then blending toward frost white or deep ink.
+     */
+    fun ensureReadableForeground(
+        foreground: Color,
+        background: Color,
+        minContrast: Double = 4.5,
+        preferLight: Boolean = relativeLuminance(background.red, background.green, background.blue) < 0.25,
+    ): Color {
+        val bgLum = relativeLuminance(background.red, background.green, background.blue)
+        val fgLum = relativeLuminance(foreground.red, foreground.green, foreground.blue)
+        if (contrastRatio(fgLum, bgLum) >= minContrast) return foreground
+
+        val adjustedPreferred = shiftTowardContrast(
+            color = foreground,
+            bgLum = bgLum,
+            minContrast = minContrast,
+            lighten = preferLight,
+        )
+        if (contrastRatio(
+                relativeLuminance(adjustedPreferred.red, adjustedPreferred.green, adjustedPreferred.blue),
+                bgLum,
+            ) >= minContrast
+        ) {
+            return adjustedPreferred
+        }
+
+        val adjustedOpposite = shiftTowardContrast(
+            color = foreground,
+            bgLum = bgLum,
+            minContrast = minContrast,
+            lighten = !preferLight,
+        )
+        val prefRatio = contrastRatio(
+            relativeLuminance(adjustedPreferred.red, adjustedPreferred.green, adjustedPreferred.blue),
+            bgLum,
+        )
+        val oppRatio = contrastRatio(
+            relativeLuminance(adjustedOpposite.red, adjustedOpposite.green, adjustedOpposite.blue),
+            bgLum,
+        )
+        return if (oppRatio > prefRatio) adjustedOpposite else adjustedPreferred
+    }
+
+    /**
+     * Picks a high-contrast text/icon color on top of a filled button or badge surface.
+     * Preserves [preferred] when already accessible, otherwise chooses the higher-contrast ink.
+     */
+    fun ensureBestOnColor(
+        preferred: Color,
+        surface: Color,
+        minContrast: Double = 4.8,
+    ): Color {
+        val surfLum = relativeLuminance(surface.red, surface.green, surface.blue)
+        val prefLum = relativeLuminance(preferred.red, preferred.green, preferred.blue)
+        if (contrastRatio(prefLum, surfLum) >= minContrast) return preferred
+
+        val whiteContrast = contrastRatio(relativeLuminance(1f, 1f, 1f), surfLum)
+        val darkInk = Color(0xFF0E1320)
+        val darkContrast = contrastRatio(relativeLuminance(darkInk.red, darkInk.green, darkInk.blue), surfLum)
+        return if (darkContrast >= whiteContrast) darkInk else Color.White
+    }
+
+    private fun shiftTowardContrast(
+        color: Color,
+        bgLum: Double,
+        minContrast: Double,
+        lighten: Boolean,
+    ): Color {
+        val hsv = rgbToHsv(color.red, color.green, color.blue)
+        var s = hsv[1]
+        var v = hsv[2]
+        var candidate = color
+        if (lighten) {
+            while (v < 0.98f) {
+                v = (v + 0.04f).coerceAtMost(0.98f)
+                candidate = hsvToColor(hsv[0], s, v)
+                if (contrastRatio(relativeLuminance(candidate.red, candidate.green, candidate.blue), bgLum) >= minContrast) {
+                    return candidate.copy(alpha = color.alpha)
+                }
+            }
+            var blend = 0.08f
+            while (blend <= 1.0f) {
+                val blended = blendTowardWhite(candidate, blend.coerceAtMost(1f))
+                if (contrastRatio(relativeLuminance(blended.red, blended.green, blended.blue), bgLum) >= minContrast) {
+                    return blended.copy(alpha = color.alpha)
+                }
+                blend += 0.06f
+            }
+            return Color(0xFFF5F7FC).copy(alpha = color.alpha)
+        } else {
+            while (v > 0.14f) {
+                v = (v - 0.04f).coerceAtLeast(0.14f)
+                s = s.coerceAtMost(0.86f)
+                candidate = hsvToColor(hsv[0], s, v)
+                if (contrastRatio(relativeLuminance(candidate.red, candidate.green, candidate.blue), bgLum) >= minContrast) {
+                    return candidate.copy(alpha = color.alpha)
+                }
+            }
+            var blend = 0.08f
+            while (blend <= 1.0f) {
+                val blended = blendTowardInk(candidate, blend.coerceAtMost(1f))
+                if (contrastRatio(relativeLuminance(blended.red, blended.green, blended.blue), bgLum) >= minContrast) {
+                    return blended.copy(alpha = color.alpha)
+                }
+                blend += 0.06f
+            }
+            return Color(0xFF0E1320).copy(alpha = color.alpha)
+        }
+    }
+
     internal fun contrastWithBackdrop(color: Color): Double {
         val lum = relativeLuminance(color.red, color.green, color.blue)
         return contrastRatio(lum, worstCaseBackdropLuminance)
+    }
+
+    internal fun contrastWithLightBackdrop(color: Color): Double {
+        val lum = relativeLuminance(color.red, color.green, color.blue)
+        return contrastRatio(lum, worstCaseLightBackdropLuminance)
     }
 
     internal fun relativeLuminance(r: Float, g: Float, b: Float): Double {
@@ -348,6 +573,19 @@ object CoverPaletteExtractor {
         val targetR = 0.96f
         val targetG = 0.97f
         val targetB = 0.99f
+        return Color(
+            red = color.red + (targetR - color.red) * f,
+            green = color.green + (targetG - color.green) * f,
+            blue = color.blue + (targetB - color.blue) * f,
+            alpha = 1f,
+        )
+    }
+
+    private fun blendTowardInk(color: Color, fraction: Float): Color {
+        val f = fraction.coerceIn(0f, 1f)
+        val targetR = 0.08f
+        val targetG = 0.10f
+        val targetB = 0.16f
         return Color(
             red = color.red + (targetR - color.red) * f,
             green = color.green + (targetG - color.green) * f,

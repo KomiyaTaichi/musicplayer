@@ -484,21 +484,21 @@ fun MvSubtitleScreen(
         if (isDarkTheme) {
             CoverPaletteExtractor.dimFallbackColor(effectivePalette.activeStart, maxValue = 0.40f)
         } else {
-            lerp(effectivePalette.activeStart, Color(0xFFFFFFFF), 0.35f)
+            CoverPaletteExtractor.softenForLightAura(effectivePalette.activeStart, maxSaturation = 0.42f, minValue = 0.82f)
         }
     }
     val auraSecondary = remember(effectivePalette.activeEnd, isDarkTheme) {
         if (isDarkTheme) {
             CoverPaletteExtractor.dimFallbackColor(effectivePalette.activeEnd, maxValue = 0.34f)
         } else {
-            lerp(effectivePalette.activeEnd, Color(0xFFFFFFFF), 0.42f)
+            CoverPaletteExtractor.softenForLightAura(effectivePalette.activeEnd, maxSaturation = 0.36f, minValue = 0.85f)
         }
     }
     val auraTertiary = remember(effectivePalette.glowColor, isDarkTheme) {
         if (isDarkTheme) {
             CoverPaletteExtractor.dimFallbackColor(effectivePalette.glowColor, maxValue = 0.30f)
         } else {
-            lerp(effectivePalette.glowColor, Color(0xFFFFFFFF), 0.45f)
+            CoverPaletteExtractor.softenForLightAura(effectivePalette.glowColor, maxSaturation = 0.32f, minValue = 0.87f)
         }
     }
     val mvAccent = remember(effectivePalette.activeStart, isDarkTheme) {
@@ -825,7 +825,7 @@ fun MvSubtitleScreen(
                     sweepFeatherDp = mvSweepFeatherDp,
                     globalMonetEnabled = globalMonetEnabled,
                     globalMonetSource = globalMonetSource,
-                    palette = effectivePalette,
+                    palette = palette,
                     controlsVisible = controlsVisible,
                     controlsStacked = stackProgressAboveControls,
                     isPlaying = isPlaying,

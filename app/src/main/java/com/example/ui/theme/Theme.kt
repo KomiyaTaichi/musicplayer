@@ -166,6 +166,99 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(32.dp),
 )
 
+internal fun ensureAccessibleColorScheme(
+    scheme: ColorScheme,
+    darkTheme: Boolean,
+): ColorScheme {
+    val bg = scheme.background
+    val surface = scheme.surface
+    val surfaceHigh = scheme.surfaceContainerHigh
+
+    val onBg = CoverPaletteExtractor.ensureReadableForeground(
+        foreground = scheme.onBackground,
+        background = bg,
+        minContrast = 9.0,
+        preferLight = darkTheme,
+    )
+    val onSurf = CoverPaletteExtractor.ensureReadableForeground(
+        foreground = scheme.onSurface,
+        background = surface,
+        minContrast = 9.0,
+        preferLight = darkTheme,
+    )
+    val onSurfVarVsSurface = CoverPaletteExtractor.ensureReadableForeground(
+        foreground = scheme.onSurfaceVariant,
+        background = surface,
+        minContrast = 5.5,
+        preferLight = darkTheme,
+    )
+    val onSurfVar = CoverPaletteExtractor.ensureReadableForeground(
+        foreground = onSurfVarVsSurface,
+        background = surfaceHigh,
+        minContrast = 5.0,
+        preferLight = darkTheme,
+    )
+
+    val primary = CoverPaletteExtractor.ensureReadableForeground(
+        foreground = scheme.primary,
+        background = surfaceHigh,
+        minContrast = 4.6,
+        preferLight = darkTheme,
+    )
+    val secondary = CoverPaletteExtractor.ensureReadableForeground(
+        foreground = scheme.secondary,
+        background = surfaceHigh,
+        minContrast = 4.5,
+        preferLight = darkTheme,
+    )
+    val tertiary = CoverPaletteExtractor.ensureReadableForeground(
+        foreground = scheme.tertiary,
+        background = surfaceHigh,
+        minContrast = 4.5,
+        preferLight = darkTheme,
+    )
+
+    val onPrimary = CoverPaletteExtractor.ensureBestOnColor(scheme.onPrimary, primary, minContrast = 4.8)
+    val onSecondary = CoverPaletteExtractor.ensureBestOnColor(scheme.onSecondary, secondary, minContrast = 4.8)
+    val onTertiary = CoverPaletteExtractor.ensureBestOnColor(scheme.onTertiary, tertiary, minContrast = 4.8)
+
+    val onPrimaryContainer = CoverPaletteExtractor.ensureReadableForeground(
+        foreground = scheme.onPrimaryContainer,
+        background = scheme.primaryContainer,
+        minContrast = 5.5,
+        preferLight = darkTheme,
+    )
+    val onSecondaryContainer = CoverPaletteExtractor.ensureReadableForeground(
+        foreground = scheme.onSecondaryContainer,
+        background = scheme.secondaryContainer,
+        minContrast = 5.5,
+        preferLight = darkTheme,
+    )
+    val onTertiaryContainer = CoverPaletteExtractor.ensureReadableForeground(
+        foreground = scheme.onTertiaryContainer,
+        background = scheme.tertiaryContainer,
+        minContrast = 5.5,
+        preferLight = darkTheme,
+    )
+    val onError = CoverPaletteExtractor.ensureBestOnColor(scheme.onError, scheme.error, minContrast = 4.8)
+
+    return scheme.copy(
+        primary = primary,
+        onPrimary = onPrimary,
+        onPrimaryContainer = onPrimaryContainer,
+        secondary = secondary,
+        onSecondary = onSecondary,
+        onSecondaryContainer = onSecondaryContainer,
+        tertiary = tertiary,
+        onTertiary = onTertiary,
+        onTertiaryContainer = onTertiaryContainer,
+        onBackground = onBg,
+        onSurface = onSurf,
+        onSurfaceVariant = onSurfVar,
+        onError = onError,
+    )
+}
+
 internal fun applyPureBlackSurface(scheme: ColorScheme): ColorScheme {
     return scheme.copy(
         background = Color.Black,
@@ -202,14 +295,18 @@ fun YunmuTheme(
     ) {
         val baseScheme = when {
             monetEnabled && monetSource == MonetColorSource.WALLPAPER && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                val raw = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                ensureAccessibleColorScheme(raw, darkTheme = darkTheme)
             }
             monetEnabled && monetSource == MonetColorSource.COVER -> {
-                buildCoverColorScheme(
-                    coverColors = coverColors,
+                ensureAccessibleColorScheme(
+                    buildCoverColorScheme(
+                        coverColors = coverColors,
+                        darkTheme = darkTheme,
+                        fallbackPrimary = coverAccentFallback,
+                        fallbackSecondary = coverSecondaryFallback,
+                    ),
                     darkTheme = darkTheme,
-                    fallbackPrimary = coverAccentFallback,
-                    fallbackSecondary = coverSecondaryFallback,
                 )
             }
             darkTheme -> YunmuDarkColorScheme

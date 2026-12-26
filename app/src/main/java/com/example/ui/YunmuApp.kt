@@ -443,14 +443,14 @@ fun YunmuApp(
     }
 
     val coverColors = rememberCoverColors(currentTrack?.coverUri)
-    val palette = remember(styleConfig.preset, coverColors) {
-        LyricStylePresets.resolve(styleConfig.preset, coverColors)
+    val palette = remember(styleConfig.preset, coverColors, isDarkTheme) {
+        LyricStylePresets.resolve(styleConfig.preset, coverColors, isDark = isDarkTheme)
     }
-    val miniPalette = remember(styleConfig.miniFollowFullStyle, styleConfig.preset, styleConfig.miniStyle.preset, coverColors) {
+    val miniPalette = remember(styleConfig.miniFollowFullStyle, styleConfig.preset, styleConfig.miniStyle.preset, coverColors, isDarkTheme) {
         if (styleConfig.miniFollowFullStyle) {
             palette
         } else {
-            LyricStylePresets.resolve(styleConfig.miniStyle.preset, coverColors)
+            LyricStylePresets.resolve(styleConfig.miniStyle.preset, coverColors, isDark = isDarkTheme)
         }
     }
     val coverAccentFallback = currentTrack?.let { Color(it.accentHex) }
@@ -472,22 +472,51 @@ fun YunmuApp(
         val themePrimary = androidx.compose.material3.MaterialTheme.colorScheme.primary
         val themeSecondary = androidx.compose.material3.MaterialTheme.colorScheme.secondary
         val themeTertiary = androidx.compose.material3.MaterialTheme.colorScheme.tertiary
-        val auraPrimary = when {
-            useWallpaperMonet -> CoverPaletteExtractor.dimFallbackColor(themePrimary)
-            useCoverAura && coverColors != null -> coverColors.auraPrimary
-            useCoverAura && coverAccentFallback != null -> CoverPaletteExtractor.dimFallbackColor(coverAccentFallback)
-            else -> CoverPaletteExtractor.dimFallbackColor(palette.activeStart)
+        val auraPrimary = if (isDarkTheme) {
+            when {
+                useWallpaperMonet -> CoverPaletteExtractor.dimFallbackColor(themePrimary)
+                useCoverAura && coverColors != null -> coverColors.auraPrimary
+                useCoverAura && coverAccentFallback != null -> CoverPaletteExtractor.dimFallbackColor(coverAccentFallback)
+                else -> CoverPaletteExtractor.dimFallbackColor(palette.activeStart)
+            }
+        } else {
+            val base = when {
+                useWallpaperMonet -> themePrimary
+                useCoverAura && coverColors != null -> coverColors.readableLyricAccent
+                useCoverAura && coverAccentFallback != null -> coverAccentFallback
+                else -> palette.activeStart
+            }
+            CoverPaletteExtractor.softenForLightAura(base, maxSaturation = 0.44f, minValue = 0.80f)
         }
-        val auraSecondary = when {
-            useWallpaperMonet -> CoverPaletteExtractor.dimFallbackColor(themeSecondary, maxValue = 0.36f)
-            useCoverAura && coverColors != null -> coverColors.auraSecondary
-            useCoverAura && coverSecondaryFallback != null -> CoverPaletteExtractor.dimFallbackColor(coverSecondaryFallback, maxValue = 0.36f)
-            else -> CoverPaletteExtractor.dimFallbackColor(palette.activeEnd, maxValue = 0.36f)
+        val auraSecondary = if (isDarkTheme) {
+            when {
+                useWallpaperMonet -> CoverPaletteExtractor.dimFallbackColor(themeSecondary, maxValue = 0.36f)
+                useCoverAura && coverColors != null -> coverColors.auraSecondary
+                useCoverAura && coverSecondaryFallback != null -> CoverPaletteExtractor.dimFallbackColor(coverSecondaryFallback, maxValue = 0.36f)
+                else -> CoverPaletteExtractor.dimFallbackColor(palette.activeEnd, maxValue = 0.36f)
+            }
+        } else {
+            val base = when {
+                useWallpaperMonet -> themeSecondary
+                useCoverAura && coverColors != null -> coverColors.readableLyricEnd
+                useCoverAura && coverSecondaryFallback != null -> coverSecondaryFallback
+                else -> palette.activeEnd
+            }
+            CoverPaletteExtractor.softenForLightAura(base, maxSaturation = 0.38f, minValue = 0.84f)
         }
-        val auraTertiary = when {
-            useWallpaperMonet -> CoverPaletteExtractor.dimFallbackColor(themeTertiary, maxValue = 0.32f)
-            useCoverAura && coverColors != null -> coverColors.auraTertiary
-            else -> CoverPaletteExtractor.dimFallbackColor(palette.glowColor, maxValue = 0.32f)
+        val auraTertiary = if (isDarkTheme) {
+            when {
+                useWallpaperMonet -> CoverPaletteExtractor.dimFallbackColor(themeTertiary, maxValue = 0.32f)
+                useCoverAura && coverColors != null -> coverColors.auraTertiary
+                else -> CoverPaletteExtractor.dimFallbackColor(palette.glowColor, maxValue = 0.32f)
+            }
+        } else {
+            val base = when {
+                useWallpaperMonet -> themeTertiary
+                useCoverAura && coverColors != null -> coverColors.readableGlow
+                else -> palette.glowColor
+            }
+            CoverPaletteExtractor.softenForLightAura(base, maxSaturation = 0.34f, minValue = 0.86f)
         }
         val navAccent = if (monetColorEnabled) themePrimary else palette.activeStart
 

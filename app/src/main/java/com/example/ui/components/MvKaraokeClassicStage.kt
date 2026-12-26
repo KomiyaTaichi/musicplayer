@@ -102,6 +102,7 @@ import com.example.model.MonetColorSource
 import com.example.model.RubyPosition
 import com.example.model.TtmlDocument
 import com.example.model.shouldShowAgentLabelAt
+import com.example.ui.theme.CoverPaletteExtractor
 import com.example.ui.theme.LocalIsDarkTheme
 import kotlin.math.PI
 import kotlin.math.abs
@@ -1149,7 +1150,11 @@ fun MvKaraokeClassicStage(
     val systemSolidColor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         remember(context, isDarkTheme) {
             val scheme = if (isDarkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            scheme.primary
+            if (isDarkTheme) {
+                CoverPaletteExtractor.ensureReadableOnDarkColor(scheme.primary, minContrast = 5.4)
+            } else {
+                CoverPaletteExtractor.ensureReadableOnLightColor(scheme.primary, minContrast = 4.6)
+            }
         }
     } else {
         MaterialTheme.colorScheme.primary
@@ -1194,8 +1199,9 @@ fun MvKaraokeClassicStage(
     }
 
     // GPU-accelerated smooth vertical elevation/descent in sync with the bottom bar (no relayout stutter)
+    // Compensates for the tighter 22dp resting bottom margin so lifted lyrics preserve clean bar clearance
     val targetSubtitleLiftDp = if (controlsVisible) {
-        if (controlsStacked) 122.dp else 58.dp
+        if (controlsStacked) 150.dp else 86.dp
     } else {
         0.dp
     }
@@ -1286,7 +1292,7 @@ fun MvKaraokeClassicStage(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 30.dp)
+                            .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 20.dp)
                             .graphicsLayer {
                                 translationY = -subtitleLiftDp.toPx()
                             }
@@ -1300,7 +1306,7 @@ fun MvKaraokeClassicStage(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = if (isCompactStage) 6.dp else 22.dp),
+                                .padding(bottom = if (isCompactStage) 0.dp else 2.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(if (isCompactStage) 10.dp else 16.dp),
                         ) {
@@ -1400,7 +1406,7 @@ fun MvKaraokeClassicStage(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = if (isCompactStage) 4.dp else 20.dp)
+                                .padding(bottom = if (isCompactStage) 0.dp else 2.dp)
                                 .graphicsLayer {
                                     alpha = if (showInfoCard) 0f else 1f
                                 },
@@ -1538,7 +1544,7 @@ fun MvKaraokeClassicStage(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 30.dp)
+                                .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 20.dp)
                                 .onGloballyPositioned { coords ->
                                     staticStageCoords = coords
                                 },

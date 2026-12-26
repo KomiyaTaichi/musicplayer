@@ -55,4 +55,66 @@ class CoverPaletteExtractorTest {
         assertTrue(CoverPaletteExtractor.contrastWithBackdrop(liftedRed) >= 7.2)
         assertTrue(CoverPaletteExtractor.contrastWithBackdrop(liftedIndigo) >= 7.2)
     }
+
+    @Test
+    fun extractFromArgbPixels_capsYellowAuraLuminanceAndKeepsLightModeReadable() {
+        val yellowPixels = IntArray(400) { 0xFFFFEE00.toInt() }
+        val colors = CoverPaletteExtractor.extractFromArgbPixels(yellowPixels)
+        val auraLum = CoverPaletteExtractor.relativeLuminance(
+            colors.auraPrimary.red,
+            colors.auraPrimary.green,
+            colors.auraPrimary.blue,
+        )
+        assertTrue("Expected luminance-capped yellow aura <= 0.068, got $auraLum", auraLum <= 0.068)
+        assertTrue(CoverPaletteExtractor.contrastWithBackdrop(colors.readableLyricAccent) >= 7.2)
+
+        val lightYellowPalette = com.example.model.LyricStylePresets.resolve(
+            id = com.example.model.LyricPresetId.COVER_DYNAMIC,
+            coverColors = colors,
+            isDark = false,
+        )
+        assertTrue(
+            "Expected light-mode COVER_DYNAMIC contrast >= 5.4, got ${CoverPaletteExtractor.contrastWithLightBackdrop(lightYellowPalette.activeStart)}",
+            CoverPaletteExtractor.contrastWithLightBackdrop(lightYellowPalette.activeStart) >= 5.4,
+        )
+
+        val lightFrostPalette = com.example.model.LyricStylePresets.resolve(
+            id = com.example.model.LyricPresetId.PURE_FROST,
+            coverColors = colors,
+            isDark = false,
+        )
+        assertTrue(
+            "Expected light-mode PURE_FROST contrast >= 5.4, got ${CoverPaletteExtractor.contrastWithLightBackdrop(lightFrostPalette.activeStart)}",
+            CoverPaletteExtractor.contrastWithLightBackdrop(lightFrostPalette.activeStart) >= 5.4,
+        )
+    }
+
+    @Test
+    fun ensureReadableForegroundAndBestOnColor_enforceWcagTargets() {
+        val brightYellow = androidx.compose.ui.graphics.Color(0xFFFFEE33)
+        val onYellow = CoverPaletteExtractor.ensureBestOnColor(
+            preferred = androidx.compose.ui.graphics.Color.White,
+            surface = brightYellow,
+            minContrast = 4.8,
+        )
+        val onYellowContrast = CoverPaletteExtractor.contrastRatio(
+            CoverPaletteExtractor.relativeLuminance(onYellow.red, onYellow.green, onYellow.blue),
+            CoverPaletteExtractor.relativeLuminance(brightYellow.red, brightYellow.green, brightYellow.blue),
+        )
+        assertTrue("Expected onYellow contrast >= 4.8, got $onYellowContrast", onYellowContrast >= 4.8)
+
+        val darkSurface = androidx.compose.ui.graphics.Color(0xFF1E2230)
+        val lowContrastBlue = androidx.compose.ui.graphics.Color(0xFF2B3568)
+        val fixedBlue = CoverPaletteExtractor.ensureReadableForeground(
+            foreground = lowContrastBlue,
+            background = darkSurface,
+            minContrast = 4.6,
+            preferLight = true,
+        )
+        val fixedContrast = CoverPaletteExtractor.contrastRatio(
+            CoverPaletteExtractor.relativeLuminance(fixedBlue.red, fixedBlue.green, fixedBlue.blue),
+            CoverPaletteExtractor.relativeLuminance(darkSurface.red, darkSurface.green, darkSurface.blue),
+        )
+        assertTrue("Expected lifted primary contrast >= 4.6, got $fixedContrast", fixedContrast >= 4.6)
+    }
 }
