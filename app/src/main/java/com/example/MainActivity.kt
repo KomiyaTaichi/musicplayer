@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
         installCrashHandler()
         installCoilImageLoader()
         super.onCreate(savedInstanceState)
+        applyRequestedOrientation(playerViewModel.resolvedOrientationMode.value, force = true)
         window.attributes = window.attributes.apply {
             rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_CROSSFADE
         }
@@ -50,7 +51,7 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val themeMode by playerViewModel.themeMode.collectAsStateWithLifecycle()
-            val screenOrientationMode by playerViewModel.screenOrientationMode.collectAsStateWithLifecycle()
+            val resolvedOrientationMode by playerViewModel.resolvedOrientationMode.collectAsStateWithLifecycle()
             val globalDisplayScale by playerViewModel.globalDisplayScale.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
             val useDarkTheme = when (themeMode) {
@@ -59,13 +60,8 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.LIGHT -> false
             }
 
-            LaunchedEffect(screenOrientationMode) {
-                requestedOrientation = when (screenOrientationMode) {
-                    ScreenOrientationMode.SYSTEM -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                    ScreenOrientationMode.FULL_SENSOR -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-                    ScreenOrientationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    ScreenOrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                }
+            LaunchedEffect(resolvedOrientationMode) {
+                applyRequestedOrientation(resolvedOrientationMode)
             }
 
             LaunchedEffect(useDarkTheme) {
@@ -107,7 +103,30 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyRequestedOrientation(playerViewModel.resolvedOrientationMode.value, force = true)
         playerViewModel.onAppResumed()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            val mode = playerViewModel.resolvedOrientationMode.value
+            if (mode != ScreenOrientationMode.SYSTEM) {
+                applyRequestedOrientation(mode)
+            }
+        }
+    }
+
+    private fun applyRequestedOrientation(mode: ScreenOrientationMode, force: Boolean = false) {
+        val target = when (mode) {
+            ScreenOrientationMode.SYSTEM -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            ScreenOrientationMode.FULL_SENSOR -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            ScreenOrientationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            ScreenOrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        if (force || requestedOrientation != target) {
+            requestedOrientation = target
+        }
     }
 
     override fun onStop() {

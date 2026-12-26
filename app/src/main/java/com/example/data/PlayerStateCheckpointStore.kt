@@ -230,6 +230,32 @@ class PlayerStateCheckpointStore(context: Context) {
         prefs.edit().putString(KEY_STARTUP_SCREEN_MODE, mode.name).commit()
     }
 
+    fun getScreenOrientationMode(): com.example.model.ScreenOrientationMode {
+        val raw = prefs.getString(KEY_SCREEN_ORIENTATION_MODE, null)
+        return runCatching {
+            if (raw != null) com.example.model.ScreenOrientationMode.valueOf(raw)
+            else com.example.model.ScreenOrientationMode.SYSTEM
+        }.getOrDefault(com.example.model.ScreenOrientationMode.SYSTEM)
+    }
+
+    fun setScreenOrientationMode(mode: com.example.model.ScreenOrientationMode) {
+        if (prefs.getString(KEY_SCREEN_ORIENTATION_MODE, null) == mode.name) return
+        prefs.edit().putString(KEY_SCREEN_ORIENTATION_MODE, mode.name).commit()
+    }
+
+    fun getMvOrientationMode(): com.example.model.ScreenOrientationMode {
+        val raw = prefs.getString(KEY_MV_ORIENTATION_MODE, null)
+        return runCatching {
+            if (raw != null) com.example.model.ScreenOrientationMode.valueOf(raw)
+            else com.example.model.ScreenOrientationMode.LANDSCAPE
+        }.getOrDefault(com.example.model.ScreenOrientationMode.LANDSCAPE)
+    }
+
+    fun setMvOrientationMode(mode: com.example.model.ScreenOrientationMode) {
+        if (prefs.getString(KEY_MV_ORIENTATION_MODE, null) == mode.name) return
+        prefs.edit().putString(KEY_MV_ORIENTATION_MODE, mode.name).commit()
+    }
+
     /**
      * Clears the startup-in-progress guard once the UI has successfully mounted.
      * Any exit/kill after this point will always resume the exact last song and position.
@@ -726,6 +752,8 @@ class PlayerStateCheckpointStore(context: Context) {
         private const val KEY_STARTUP_IN_PROGRESS = "startup_in_progress"
         private const val KEY_CRASH_RECOVERY_ENABLED = "crash_recovery_enabled"
         private const val KEY_STARTUP_SCREEN_MODE = "startup_screen_mode"
+        private const val KEY_SCREEN_ORIENTATION_MODE = "screen_orientation_mode"
+        private const val KEY_MV_ORIENTATION_MODE = "mv_orientation_mode"
         private const val KEY_UNCLEAN_LAUNCH_COUNT = "unclean_launch_count"
         private const val KEY_CONSECUTIVE_ROLLBACKS = "consecutive_rollbacks"
         private const val KEY_LAST_CRASH_TIME_MS = "last_crash_time_ms"

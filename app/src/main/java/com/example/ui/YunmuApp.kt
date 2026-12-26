@@ -692,7 +692,10 @@ fun YunmuApp(
                                     onOpenAlbum = openAlbumInLibrary,
                                     onOpenQueue = { showQueueSheet = true },
                                     onCoverPaneBoundsChanged = { coverPaneBounds = it },
-                                    onEnterMvMode = { showMvMode = true },
+                                    onEnterMvMode = {
+                                        viewModel.setMvModeActive(true)
+                                        showMvMode = true
+                                    },
                                     onShowMessage = showFeedback,
                                     replayGainEnabled = replayGainEnabled,
                                 )
@@ -1055,7 +1058,10 @@ fun YunmuApp(
                     onOpenQueue = { showQueueSheet = true },
                     playbackMode = playbackMode,
                     onSelectPlaybackMode = selectPlaybackModeWithToast,
-                    onExit = { showMvMode = false },
+                    onExit = {
+                        viewModel.setMvModeActive(false)
+                        showMvMode = false
+                    },
                     onShowMessage = showFeedback,
             )
         }

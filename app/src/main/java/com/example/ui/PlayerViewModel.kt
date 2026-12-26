@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -171,11 +172,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         )
 
     val screenOrientationMode: StateFlow<com.example.model.ScreenOrientationMode> =
-        styleRepository.screenOrientationModeFlow.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = com.example.model.ScreenOrientationMode.SYSTEM,
-        )
+        styleRepository.screenOrientationModeFlow
+            .onEach { checkpointStore.setScreenOrientationMode(it) }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = checkpointStore.getScreenOrientationMode(),
+            )
 
     val globalDisplayScale: StateFlow<Float> =
         styleRepository.globalDisplayScaleFlow.stateIn(
@@ -226,11 +229,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     )
 
     val mvOrientationMode: StateFlow<com.example.model.ScreenOrientationMode> =
-        styleRepository.mvOrientationModeFlow.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = com.example.model.ScreenOrientationMode.LANDSCAPE,
-        )
+        styleRepository.mvOrientationModeFlow
+            .onEach { checkpointStore.setMvOrientationMode(it) }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = checkpointStore.getMvOrientationMode(),
+            )
 
     val mvControlsAlwaysVisible: StateFlow<Boolean> = styleRepository.mvControlsAlwaysVisibleFlow.stateIn(
         scope = viewModelScope,
@@ -510,6 +515,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         recoveryMode = launchRecovery.mode,
         checkpoint = initialCheckpoint,
     )
+
+    private val _isMvModeActive = MutableStateFlow(initialNavigationState.showMvMode)
+    val isMvModeActive: StateFlow<Boolean> = _isMvModeActive.asStateFlow()
+
+    val resolvedOrientationMode: StateFlow<com.example.model.ScreenOrientationMode> =
+        combine(
+            _isMvModeActive,
+            mvOrientationMode,
+            screenOrientationMode,
+        ) { mvActive, mvMode, globalMode ->
+            resolveTargetOrientationMode(
+                isMvModeActive = mvActive,
+                mvOrientationMode = mvMode,
+                globalOrientationMode = globalMode,
+            )
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = resolveTargetOrientationMode(
+                isMvModeActive = initialNavigationState.showMvMode,
+                mvOrientationMode = mvOrientationMode.value,
+                globalOrientationMode = screenOrientationMode.value,
+            ),
+        )
 
     private val _startupScreenMode = MutableStateFlow(checkpointStore.getStartupScreenMode())
     val startupScreenMode: StateFlow<com.example.model.StartupScreenMode> = _startupScreenMode.asStateFlow()
@@ -850,11 +879,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         saveCheckpointAsync(positionOverrideMs = targetMs)
     }
 
+    fun setMvModeActive(active: Boolean) {
+        if (_isMvModeActive.value != active) {
+            _isMvModeActive.value = active
+        }
+    }
+
     fun updateNavigationState(
         destination: AppDestination,
         showingLyrics: Boolean,
         showMvMode: Boolean = false,
     ) {
+        _isMvModeActive.value = showMvMode
         if (lastDestinationName == destination.name &&
             lastShowingLyrics == showingLyrics &&
             lastShowMvMode == showMvMode
@@ -1180,6 +1216,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateScreenOrientationMode(mode: com.example.model.ScreenOrientationMode) {
+        checkpointStore.setScreenOrientationMode(mode)
         viewModelScope.launch {
             styleRepository.saveScreenOrientationMode(mode)
         }
@@ -1418,6 +1455,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateMvOrientationMode(mode: com.example.model.ScreenOrientationMode) {
+        checkpointStore.setMvOrientationMode(mode)
         viewModelScope.launch {
             styleRepository.saveMvOrientationMode(mode)
         }
@@ -2954,6 +2992,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     showingLyrics = true,
                     showMvMode = false,
                 )
+            }
+        }
+
+        internal fun resolveTargetOrientationMode(
+            isMvModeActive: Boolean,
+            mvOrientationMode: com.example.model.ScreenOrientationMode,
+            globalOrientationMode: com.example.model.ScreenOrientationMode,
+        ): com.example.model.ScreenOrientationMode {
+            return if (isMvModeActive && mvOrientationMode != com.example.model.ScreenOrientationMode.SYSTEM) {
+                mvOrientationMode
+            } else {
+                globalOrientationMode
             }
         }
     }

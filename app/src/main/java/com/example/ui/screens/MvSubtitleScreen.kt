@@ -1,7 +1,8 @@
 package com.example.ui.screens
 
 import android.app.Activity
-import android.content.pm.ActivityInfo
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
 import android.os.SystemClock
 import android.view.WindowManager
@@ -358,22 +359,10 @@ fun MvSubtitleScreen(
     val view = LocalView.current
     val exitHint = stringResource(R.string.mv_exit_double_back_hint)
 
-    val effectiveMvOrientationMode = if (mvOrientationMode == ScreenOrientationMode.SYSTEM) {
-        globalOrientationMode
-    } else {
-        mvOrientationMode
-    }
-    val targetMvOrientation = when (effectiveMvOrientationMode) {
-        ScreenOrientationMode.FULL_SENSOR -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-        ScreenOrientationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        ScreenOrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        ScreenOrientationMode.SYSTEM -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-    }
-    val latestGlobalOrientation by rememberUpdatedState(globalOrientationMode)
-
-    // Apply MV orientation (or Follow Global), hide system bars, keep screen awake, and restore global orientation on exit
+    // Hide system bars, extend into display cutout, and keep screen awake while MV is visible.
+    // Activity.requestedOrientation is managed centrally by MainActivity via PlayerViewModel.resolvedOrientationMode.
     DisposableEffect(context, view) {
-        val activity = context as? Activity
+        val activity = context.findActivity()
         val window = activity?.window
         val previousCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window?.attributes?.layoutInDisplayCutoutMode ?: WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
@@ -383,7 +372,6 @@ fun MvSubtitleScreen(
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         val prevKeepScreenOn = view.keepScreenOn
 
-        activity?.requestedOrientation = targetMvOrientation
         if (window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val attrs = window.attributes
             attrs.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -407,18 +395,7 @@ fun MvSubtitleScreen(
                 window.attributes = attrs
             }
             controller?.show(WindowInsetsCompat.Type.systemBars())
-            val restoreOrientation = when (latestGlobalOrientation) {
-                ScreenOrientationMode.FULL_SENSOR -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-                ScreenOrientationMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                ScreenOrientationMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                ScreenOrientationMode.SYSTEM -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            }
-            activity?.requestedOrientation = restoreOrientation
         }
-    }
-
-    LaunchedEffect(context, targetMvOrientation) {
-        (context as? Activity)?.requestedOrientation = targetMvOrientation
     }
 
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
@@ -4868,3 +4845,8 @@ private fun KaraokeBorderColorPickerSection(
     }
 }
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
