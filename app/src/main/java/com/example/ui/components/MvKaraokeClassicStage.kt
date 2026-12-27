@@ -386,7 +386,7 @@ private val KTV_MULTI_WHITESPACE_REGEX = Regex("\\s{2,}")
  * (e.g. `词：应晓璃@SoundJoin词曲` -> `词：应晓璃`) while preserving emails and empty values.
  */
 internal fun sanitizeKaraokeCreditText(raw: String): String {
-    val trimmed = raw.trim()
+    val trimmed = raw.replace('\u00A0', ' ').trim()
     val colonIdx = trimmed.indexOfAny(charArrayOf('：', ':'))
     if (colonIdx <= 0 || colonIdx >= trimmed.lastIndex) return trimmed
     val prefix = trimmed.substring(0, colonIdx + 1)
@@ -1749,6 +1749,78 @@ internal fun packKaraokeIntroCreditRows(
     return rows
 }
 
+internal fun wrapTextPreferringSpaces(
+    text: String,
+    maxWidth: Float,
+    measureWidth: (String) -> Float,
+): List<String> {
+    if (text.isEmpty()) return emptyList()
+    if (maxWidth <= 0f || measureWidth(text) <= maxWidth) return listOf(text)
+
+    data class Chunk(val text: String, val isSpace: Boolean)
+
+    val chunks = mutableListOf<Chunk>()
+    var i = 0
+    while (i < text.length) {
+        val isWs = text[i] == ' ' || text[i] == '\u3000' || text[i].isWhitespace()
+        val start = i
+        while (i < text.length && (text[i] == ' ' || text[i] == '\u3000' || text[i].isWhitespace()) == isWs) {
+            i++
+        }
+        chunks.add(Chunk(text.substring(start, i), isWs))
+    }
+
+    val lines = mutableListOf<String>()
+    val current = StringBuilder()
+    val pendingSpaces = StringBuilder()
+
+    fun flushLine() {
+        if (current.isNotEmpty()) {
+            lines.add(current.toString())
+            current.clear()
+        }
+        pendingSpaces.clear()
+    }
+
+    for (chunk in chunks) {
+        if (chunk.isSpace) {
+            if (current.isNotEmpty()) {
+                pendingSpaces.append(chunk.text)
+            }
+            continue
+        }
+
+        val candidate = if (current.isNotEmpty()) {
+            "${current}${pendingSpaces}${chunk.text}"
+        } else {
+            chunk.text
+        }
+        if (current.isNotEmpty() && measureWidth(candidate) <= maxWidth) {
+            current.append(pendingSpaces).append(chunk.text)
+            pendingSpaces.clear()
+        } else {
+            if (current.isNotEmpty()) {
+                flushLine()
+            }
+            if (measureWidth(chunk.text) <= maxWidth) {
+                current.append(chunk.text)
+            } else {
+                val units = splitIntoFloatUnits(chunk.text)
+                for (unit in units) {
+                    val unitCandidate = "${current}${unit.text}"
+                    if (current.isNotEmpty() && measureWidth(unitCandidate) > maxWidth) {
+                        flushLine()
+                    }
+                    current.append(unit.text)
+                }
+            }
+        }
+    }
+
+    flushLine()
+    return if (lines.isEmpty()) listOf(text) else lines
+}
+
 internal data class KaraokeIntroCardLayoutMetrics(
     val titleSp: Float,
     val versionSp: Float,
@@ -1791,8 +1863,15 @@ internal fun computeKaraokeIntroCardLayoutMetrics(
     )
     val joinedCreditRows = creditRows.map { it.joinToString(separator = "  ·  ") }
 
-    fun estimateWrappedLines(text: String, sp: Float): Int {
+    fun estimateWrappedLines(text: String, sp: Float, preferSpaceBreaks: Boolean = false): Int {
         if (text.isEmpty()) return 0
+        if (preferSpaceBreaks && text.any { it == ' ' || it == '\u3000' || it.isWhitespace() }) {
+            return wrapTextPreferringSpaces(
+                text = text,
+                maxWidth = effectiveWidthDp,
+                measureWidth = { s -> introTextVisualWidthEm(s) * sp * safeFontScale * 1.08f },
+            ).size.coerceAtLeast(1)
+        }
         val lineWidthPxEm = introTextVisualWidthEm(text) * sp * safeFontScale * 1.08f
         return kotlin.math.ceil((lineWidthPxEm / effectiveWidthDp).toDouble()).toInt().coerceAtLeast(1)
     }
@@ -1827,7 +1906,7 @@ internal fun computeKaraokeIntroCardLayoutMetrics(
         if (hasTitleBlock) {
             sectionCount++
             if (data.title.isNotEmpty()) {
-                height += estimateWrappedLines(data.title, m.titleSp) * m.titleSp * safeFontScale * 1.22f
+                height += estimateWrappedLines(data.title, m.titleSp, preferSpaceBreaks = true) * m.titleSp * safeFontScale * 1.22f
             }
             if (data.versionNote.isNotEmpty()) {
                 height += estimateWrappedLines(data.versionNote, m.versionSp) * m.versionSp * safeFontScale * 1.32f
@@ -1940,15 +2019,42 @@ private fun KaraokeIntroCard(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (data.title.isNotEmpty()) {
+                        val textMeasurer = rememberTextMeasurer()
+                        val titleBaseStyle = remember(metrics.titleSp, fontWeight) {
+                            TextStyle(
+                                fontSize = metrics.titleSp.sp,
+                                fontWeight = fontWeight,
+                                textAlign = TextAlign.Center,
+                                lineHeight = (metrics.titleSp * 1.18f).sp,
+                            )
+                        }
+                        val titleMaxWidthPx = remember(cardWidthDp, strokeWidthPx, density) {
+                            (with(density) { cardWidthDp.dp.toPx() } - strokeWidthPx * 2f).coerceAtLeast(1f)
+                        }
+                        val displayTitle = remember(data.title, titleBaseStyle, titleMaxWidthPx, textMeasurer) {
+                            val hasSpace = data.title.any { it == ' ' || it == '\u3000' || it.isWhitespace() }
+                            if (!hasSpace) {
+                                data.title
+                            } else {
+                                wrapTextPreferringSpaces(
+                                    text = data.title,
+                                    maxWidth = titleMaxWidthPx,
+                                    measureWidth = { chunk ->
+                                        textMeasurer.measure(
+                                            text = chunk,
+                                            style = titleBaseStyle,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        ).size.width.toFloat()
+                                    },
+                                ).joinToString(separator = "\n")
+                            }
+                        }
                         Box(contentAlignment = Alignment.Center) {
                             if (strokeWidthPx > 0.25f) {
                                 Text(
-                                    text = data.title,
-                                    style = TextStyle(
-                                        fontSize = metrics.titleSp.sp,
-                                        fontWeight = fontWeight,
-                                        textAlign = TextAlign.Center,
-                                        lineHeight = (metrics.titleSp * 1.18f).sp,
+                                    text = displayTitle,
+                                    style = titleBaseStyle.copy(
                                         drawStyle = Stroke(
                                             width = strokeWidthPx,
                                             join = StrokeJoin.Round,
@@ -1959,12 +2065,8 @@ private fun KaraokeIntroCard(
                                 )
                             }
                             Text(
-                                text = data.title,
-                                style = TextStyle(
-                                    fontSize = metrics.titleSp.sp,
-                                    fontWeight = fontWeight,
-                                    textAlign = TextAlign.Center,
-                                    lineHeight = (metrics.titleSp * 1.18f).sp,
+                                text = displayTitle,
+                                style = titleBaseStyle.copy(
                                     shadow = Shadow(
                                         color = Color.Black.copy(alpha = 0.45f),
                                         offset = Offset(0f, 3f),

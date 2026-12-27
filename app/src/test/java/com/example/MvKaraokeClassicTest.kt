@@ -1698,6 +1698,265 @@ class MvKaraokeClassicTest {
         )
         assertTrue("Expected fontScale=1.4f ($scaledSp) < fontScale=1.0f ($normalSp)", scaledSp < normalSp)
     }
+
+    @Test
+    fun wrapTextPreferringSpaces_breaksAtHalfAndFullWidthSpacesFirst() {
+        val measureLen: (String) -> Float = { it.length.toFloat() }
+
+        // Fits on a single line -> unchanged
+        assertEquals(
+            listOf("短歌 名稱"),
+            com.example.ui.components.wrapTextPreferringSpaces("短歌 名稱", maxWidth = 20f, measureWidth = measureLen),
+        )
+
+        // Long Japanese title with half-width space -> breaks cleanly at space boundary
+        val halfWidthTitle = "きみと恋のままで終われない いつも夢のままじゃいられない"
+        assertEquals(
+            listOf("きみと恋のままで終われない", "いつも夢のままじゃいられない"),
+            com.example.ui.components.wrapTextPreferringSpaces(halfWidthTitle, maxWidth = 18f, measureWidth = measureLen),
+        )
+
+        // Full-width space '\u3000' -> treated as break boundary
+        assertEquals(
+            listOf("光るなら", "君と僕"),
+            com.example.ui.components.wrapTextPreferringSpaces("光るなら　君と僕", maxWidth = 6f, measureWidth = measureLen),
+        )
+
+        // Multiple phrases -> packs greedily while keeping breaks on spaces
+        assertEquals(
+            listOf("Part One", "Part Two", "Part Three"),
+            com.example.ui.components.wrapTextPreferringSpaces("Part One Part Two Part Three", maxWidth = 10f, measureWidth = measureLen),
+        )
+
+        // Oversized space-free phrase after a space -> still breaks at space first, then wraps characters
+        assertEquals(
+            listOf("Intro", "一二三四五", "六七八"),
+            com.example.ui.components.wrapTextPreferringSpaces("Intro 一二三四五六七八", maxWidth = 5f, measureWidth = measureLen),
+        )
+    }
+
+    @Test
+    fun dashedTitleBanner_allowsAsciiColonInArtistNameAndRejectsCredits() {
+        assertEquals(
+            "gravityWall" to "SawanoHiroyuki[nZk]: Tielle & Gemie",
+            com.example.parser.TtmlParser.splitDashedTitleBanner("gravityWall - SawanoHiroyuki[nZk]: Tielle & Gemie"),
+        )
+        org.junit.Assert.assertNull(com.example.parser.TtmlParser.splitDashedTitleBanner("词：张三 - 李四"))
+        org.junit.Assert.assertNull(com.example.parser.TtmlParser.splitDashedTitleBanner("Lyrics: Alice - Bob"))
+        org.junit.Assert.assertNull(com.example.parser.TtmlParser.splitDashedTitleBanner("Title - 词：张三"))
+        org.junit.Assert.assertNull(com.example.parser.TtmlParser.splitDashedTitleBanner("Title - Vocal: Alice"))
+        org.junit.Assert.assertNull(com.example.parser.TtmlParser.splitDashedTitleBanner("Title - OP: Sony Music"))
+
+        val rawLrc = """
+            [00:00.00]gravityWall - SawanoHiroyuki[nZk]: Tielle & Gemie
+            [00:05.94]词：澤野弘之/Tielle
+            [00:07.24]曲：澤野弘之
+            [00:16.82]交わる時間上にない
+            [00:16.82]在错综复杂的时间上
+            [00:18.51]涙腺曲がる快楽
+            [00:18.51]不存在泪腺扭曲的愉悦
+        """.trimIndent()
+        val doc = (com.example.parser.LyricFormatParser.parse(rawLrc) as com.example.model.TtmlParseResult.Success).document
+        assertTrue(doc.lines.size >= 5)
+        assertTrue("Line 0 header should be marked as credit", doc.lines[0].isCredit)
+        assertTrue("Line 1 lyricist credit should be marked as credit", doc.lines[1].isCredit)
+        assertTrue("Line 2 composer credit should be marked as credit", doc.lines[2].isCredit)
+        assertFalse("First sung lyric line should not be marked as credit", doc.lines[3].isCredit)
+        assertEquals("交わる時間上にない", doc.lines[3].plainText)
+
+        val singable = filterKaraokeSingableLines(doc.lines)
+        assertEquals(16_820L, singable.first().startMs)
+
+        val result = computeKaraokeInfoCardsWithCoverage(
+            allLines = doc.lines,
+            singableLines = singable,
+            trackTitle = "gravityWall",
+            trackArtist = "澤野弘之/Tielle/Gemie",
+        )
+        assertEquals(1, result.cards.size)
+        val card = result.cards[0]
+        assertEquals("gravityWall", card.title)
+        assertEquals("澤野弘之/Tielle/Gemie", card.artist)
+        assertEquals(listOf("词：澤野弘之/Tielle", "曲：澤野弘之"), card.credits)
+        assertEquals(setOf(0, 1, 2), result.coveredLineIndices)
+        assertEquals(0L, card.displayStartMs)
+        assertEquals(5_000L, card.displayEndMs)
+    }
+
+    @Test
+    fun introCard_recognizesLongIntroDashedTitleBannerAndStripsNbspInCredits() {
+        val rawLrc = """
+            [00:00.50]乘风 - 星华
+            [00:18.51]作词：吴梦知
+            [00:18.81]作曲：唐汉霄
+            [00:19.14]编曲：弋洋/郎梓朔
+            [00:19.62]制作人：${'\u00A0'}荒井十一/唐汉霄
+            [00:23.76]千帆过尽了雾依然浓
+            [00:28.74]点一只萤火照亮凛冬
+        """.trimIndent()
+        val doc = (com.example.parser.LyricFormatParser.parse(rawLrc) as com.example.model.TtmlParseResult.Success).document
+        assertTrue("Line 0 long-intro banner should be marked as credit", doc.lines[0].isCredit)
+        assertTrue(doc.lines.take(5).all { it.isCredit })
+        assertFalse(doc.lines[5].isCredit)
+        assertEquals("千帆过尽了雾依然浓", doc.lines[5].plainText)
+
+        val singable = filterKaraokeSingableLines(doc.lines)
+        assertEquals(23_760L, singable.first().startMs)
+
+        val result = computeKaraokeInfoCardsWithCoverage(
+            allLines = doc.lines,
+            singableLines = singable,
+            trackTitle = "",
+            trackArtist = "",
+        )
+        assertEquals(1, result.cards.size)
+        val card = result.cards[0]
+        assertEquals("乘风", card.title)
+        assertEquals("星华", card.artist)
+        assertEquals(
+            listOf(
+                "作词：吴梦知",
+                "作曲：唐汉霄",
+                "编曲：弋洋/郎梓朔",
+                "制作人：荒井十一/唐汉霄",
+            ),
+            card.credits,
+        )
+        assertEquals(setOf(0, 1, 2, 3, 4), result.coveredLineIndices)
+        assertEquals(0L, card.displayStartMs)
+        assertEquals(5_000L, card.displayEndMs)
+    }
+
+    @Test
+    fun introCard_recognizesComposedByCreditWithLongIntroAndCopyrightTranslation() {
+        val rawLrc = """
+            [00:00.00]Children of the Dark (2021) - Mono Inc./Martin Engler
+            [00:00.00]QQ音乐享有本翻译作品的著作权
+            [00:18.54]Composed by：Martin Engler
+            [00:37.09]We're nothing like you
+            [00:37.09]我们跟你不是一类人
+            [00:38.35]The wall in black
+            [00:38.35]我们是阻挡去路的黑色屏障
+        """.trimIndent()
+        val doc = (com.example.parser.LyricFormatParser.parse(rawLrc) as com.example.model.TtmlParseResult.Success).document
+        assertTrue("Line 0 header should be marked as credit", doc.lines[0].isCredit)
+        assertTrue("Line 1 Composed by credit should be marked as credit", doc.lines[1].isCredit)
+        assertFalse("First sung line should not be marked as credit", doc.lines[2].isCredit)
+        assertEquals("We're nothing like you", doc.lines[2].plainText)
+
+        val singable = filterKaraokeSingableLines(doc.lines)
+        assertEquals(37_090L, singable.first().startMs)
+
+        val result = computeKaraokeInfoCardsWithCoverage(
+            allLines = doc.lines,
+            singableLines = singable,
+            trackTitle = "",
+            trackArtist = "",
+        )
+        assertEquals(1, result.cards.size)
+        val card = result.cards[0]
+        assertEquals("Children of the Dark", card.title)
+        assertEquals("2021", card.versionNote)
+        assertEquals("Mono Inc./Martin Engler", card.artist)
+        assertEquals(listOf("Composed by：Martin Engler"), card.credits)
+        assertEquals(setOf(0, 1), result.coveredLineIndices)
+        assertEquals(0L, card.displayStartMs)
+        assertEquals(5_000L, card.displayEndMs)
+    }
+
+    @Test
+    fun midSongInfoCard_recognizesJapaneseTieInCreditBlock() {
+        val rawLrc = """
+            [00:00.76]千年続く恋に落ちて
+            [00:06.03]運命は巡りめぐり それでも
+            [00:12.13]永遠に我愛你 宙の果て
+            [00:17.04]赤い糸を手繰ろう (紅綫牽)
+            [00:22.50]何度も巡り逢う 縁よ
+            [00:30.36]あなたへと
+            [00:36.80]
+            [00:37.28]「縁 -YUÁN-」
+            [00:38.15]映画「白蛇：縁起」 日本語吹替版主題歌
+            [00:39.26]作詞：田中秀典
+            [00:40.24]作曲：千佐真里奈
+            [00:41.15]編曲：PRIMAGIC
+            [00:42.50]歌：Snow Man
+            [00:42.85]
+            [00:48.19]後悔の傷を塞いでは
+            [00:53.83]夜毎に忘れようとした
+            [00:59.65]涙がとめどなく溢れて
+            [01:05.35]ふたたび 悔いは舞い戻った
+            [01:11.55]
+            [01:12.15]花散る季節 あなたを夢に見る
+            [01:22.80]瞼 閉じるたびに深く
+            [01:28.87]心 捕らえる白き蛇
+            [01:34.38]
+            [01:35.70]千年続く恋に落ちて
+            [01:40.34]運命は巡りめぐり それでも
+            [01:46.59]永遠に我愛你 宙の果て
+            [01:51.49]赤い糸を手繰ろう (紅綫牽)
+            [01:56.71]何度も巡り逢う 縁よ
+            [02:04.66]あなたへと
+            [02:10.40](前世今生)
+            [02:15.36](輪回轉世)
+            [02:18.14]
+            [02:23.00]たとえ別れを繰り返しても
+            [02:28.17]憶えていようと誓った
+            [02:34.10]命の灯火を焚べて
+            [02:39.61]あなたを見つけ出すその日まで
+            [02:45.76]
+            [02:46.70]星の降る夜 彼方で繋がってる
+            [02:57.12]何時かでも 何処かでもない
+            [03:03.17]今も 此処にある慕情
+            [03:09.01]
+            [03:26.06]生まれ変わり 逢いに行くから
+            [03:32.20]
+            [03:35.70]千年之恋 いま時を超え
+            [03:40.26]積もるこの想いすべて 伝えて
+            [03:46.70]永遠に我愛你 旅の果て
+            [03:51.50]同じ河を渡ろう (紅綫牽)
+            [03:57.56]
+            [03:57.82]千年続く恋に落ちて
+            [04:03.20]運命は巡りめぐり それでも
+            [04:09.29]永遠に我愛你 宙の果て
+            [04:14.26]赤い糸を手繰ろう (紅綫牽)
+            [04:19.57]無限に巡り逢う 縁よ
+            [04:27.50]あなたへと 還ろう
+            [04:32.82](前世今生)
+            [04:37.82]
+            [04:40.60]終わり
+            [04:43.25]
+        """.trimIndent()
+        val doc = (com.example.parser.LyricFormatParser.parse(rawLrc) as com.example.model.TtmlParseResult.Success).document
+        val creditTexts = doc.lines.filter { it.isCredit }.map { "${it.index}:${it.plainText}" }
+        assertEquals(
+            "Expected lines 6..11 marked as credits, got $creditTexts",
+            listOf(
+                "6:「縁 -YUÁN-」",
+                "7:映画「白蛇：縁起」 日本語吹替版主題歌",
+                "8:作詞：田中秀典",
+                "9:作曲：千佐真里奈",
+                "10:編曲：PRIMAGIC",
+                "11:歌：Snow Man",
+            ),
+            creditTexts,
+        )
+        val singable = filterKaraokeSingableLines(doc.lines)
+        val result = computeKaraokeInfoCardsWithCoverage(
+            allLines = doc.lines,
+            singableLines = singable,
+            trackTitle = "",
+            trackArtist = "",
+        )
+        assertEquals("Expected 1 mid-song info card, got ${result.cards}", 1, result.cards.size)
+        val card = result.cards[0]
+        assertEquals("縁 -YUÁN-", card.title)
+        assertEquals("Snow Man", card.artist)
+        assertEquals("映画「白蛇：縁起」 日本語吹替版主題歌", card.tieInNote)
+        assertEquals(listOf("作詞：田中秀典", "作曲：千佐真里奈", "編曲：PRIMAGIC"), card.credits)
+        assertEquals(setOf(6, 7, 8, 9, 10, 11), result.coveredLineIndices)
+        assertEquals(37_280L, card.displayStartMs)
+        assertEquals(41_280L, card.displayEndMs)
+    }
 }
 
 

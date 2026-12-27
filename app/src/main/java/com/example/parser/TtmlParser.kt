@@ -1485,7 +1485,7 @@ object TtmlParser {
             "音乐发行|音樂發行|发行|發行|发售|発賣|特别鸣谢|特別鳴謝|鸣谢|鳴謝|音乐版权顾问|音樂版權顧問|版权|版權|创意顾问|創意顧問|翻译|翻譯|翻訳|" +
             "音乐总监|音樂總監|制作总监|製作總監|首席运营官|首席運營官|策略行销|策略行銷|平面设计|平面設計|海报设计团队|海報設計團隊|" +
             "宣传物料及黑胶设计|宣傳物料及黑膠設計|花絮拍摄|花絮拍攝|制作协力|製作協力|制作進行|製作進行|助理|执行|執行|媒介|承制|承製|工作室|平台|" +
-            "(?:词|詞|曲)?(?:op|sp)|(?:japanese|chinese|mandarin|cantonese|english|korean|original|additional|co-)?\\s*lyrics?|composed?|arranged?|produced?|mixed?|mastered?|vocals?|recording|studio|publisher|title|artist|credits?)" +
+            "(?:词|詞|曲)?(?:op|sp)|(?:(?:japanese|chinese|mandarin|cantonese|english|korean|original|additional|co-)?\\s*lyrics?|written|words?|music|composed?|arranged?|produced?|mixed?|mastered?|performed|vocals?)(?:\\s+by)?|recording|studio|publisher|title|artist|credits?)" +
             "\\s*[:：]",
         RegexOption.IGNORE_CASE,
     )
@@ -1529,8 +1529,6 @@ object TtmlParser {
     internal fun splitDashedTitleBanner(raw: String): Pair<String, String>? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
-        val withoutParens = stripParentheticals(trimmed)
-        if (withoutParens.contains('：') || withoutParens.contains(':')) return null
         var depth = 0
         var i = 0
         while (i < trimmed.length) {
@@ -1542,10 +1540,21 @@ object TtmlParser {
                         if (trimmed.startsWith(sep, startIndex = i)) {
                             val left = trimmed.substring(0, i).trim()
                             val right = trimmed.substring(i + sep.length).trim()
-                            if (left.isNotEmpty() && right.isNotEmpty()) {
-                                return left to right
+                            if (left.isEmpty() || right.isEmpty()) return null
+                            val leftNoParens = stripParentheticals(left)
+                            if (leftNoParens.contains('：') || leftNoParens.contains(':')) return null
+                            val rightNoParens = stripParentheticals(right)
+                            if (rightNoParens.contains('：')) return null
+                            if (rightNoParens.contains(':')) {
+                                if (CREDIT_LABEL_REGEX.containsMatchIn(right) ||
+                                    CREDIT_PLATFORM_REGEX.containsMatchIn(right) ||
+                                    isExtendedCreditLabel(right) ||
+                                    CREDIT_TIEIN_REGEX.containsMatchIn(right)
+                                ) {
+                                    return null
+                                }
                             }
-                            return null
+                            return left to right
                         }
                     }
                 }
@@ -1751,7 +1760,7 @@ object TtmlParser {
                     return@all false
                 }
                 val maxDur = when {
-                    isDashedBanner && ht.length <= 80 -> 15_000L
+                    isDashedBanner && ht.length <= 80 -> if (!h.hasWordTiming) 60_000L else 15_000L
                     else -> 2_500L
                 }
                 h.durationMs <= maxDur && h.segments.all { !it.hasRuby }
@@ -1769,9 +1778,10 @@ object TtmlParser {
             val textLooksCredit = looksLikeCreditText(trimmedText)
             val isRapidLine = line.durationMs <= 600L
             val isDashedBanner = isDashedTitleBanner(trimmedText)
+            val maxBannerDur = if (!line.hasWordTiming) 60_000L else 15_000L
             val isFirstTitleBanner = i == 0 && isDashedBanner && (
                 line.durationMs <= 6_000L ||
-                    (line.segments.all { !it.hasRuby } && trimmedText.length <= 80 && line.durationMs <= 15_000L)
+                    (line.segments.all { !it.hasRuby } && trimmedText.length <= 80 && line.durationMs <= maxBannerDur)
                 )
             val isExplicitCreditText = CREDIT_LABEL_REGEX.containsMatchIn(trimmedText) ||
                 CREDIT_TIEIN_REGEX.containsMatchIn(trimmedText) ||
@@ -1816,7 +1826,14 @@ object TtmlParser {
                 (prefix.all { it.durationMs <= 4_500L } ||
                     (lastIsLineTimedExplicit && prefix.dropLast(1).all { it.durationMs <= 4_500L }) ||
                     (CREDIT_LABEL_REGEX.containsMatchIn(prefix.last().plainText.trim()) &&
-                        prefix.all { it.durationMs <= 15_000L && it.plainText.trim().length <= 80 && it.segments.all { seg -> !seg.hasRuby } }))
+                        prefix.withIndex().all { (idx, p) ->
+                            val isLongIntroLineTimed = !p.hasWordTiming && (
+                                (idx == 0 && firstIsDashedBanner) ||
+                                    CREDIT_LABEL_REGEX.containsMatchIn(p.plainText.trim())
+                                )
+                            val maxDur = if (isLongIntroLineTimed) 60_000L else 15_000L
+                            p.durationMs <= maxDur && p.plainText.trim().length <= 80 && p.segments.all { seg -> !seg.hasRuby }
+                        }))
 
             val confirmed = when {
                 prefix.size >= 3 && avgDurationMs <= 600.0 && (hasStrongCreditText || allOtherAgent || gapAfterPrefixMs >= 1_000L) -> true
