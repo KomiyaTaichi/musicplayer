@@ -32,8 +32,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -97,6 +99,7 @@ import com.example.R
 import com.example.data.StylePreferencesRepository
 import com.example.model.LyricLine
 import com.example.model.LyricPresetId
+import com.example.model.LyricSegment
 import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
 import com.example.model.LyricVisualStyle
@@ -1645,10 +1648,18 @@ fun MvKaraokeClassicStage(
         }
 
         // Static, un-lifted info card overlay shared by both word-timed and line-timed Karaoke lyrics
+        val isNarrowStage = maxWidth < 520.dp
+        val introOuterHorizontalPad = if (isNarrowStage) 16.dp else 28.dp
+        val introInnerHorizontalPad = if (isNarrowStage) 4.dp else 20.dp
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 20.dp)
+                .padding(
+                    start = introOuterHorizontalPad,
+                    end = introOuterHorizontalPad,
+                    top = 16.dp,
+                    bottom = if (isNarrowStage) 16.dp else 20.dp,
+                )
                 .onGloballyPositioned { coords ->
                     staticStageCoords = coords
                 },
@@ -1661,7 +1672,8 @@ fun MvKaraokeClassicStage(
                     scaleOut(tween(380, easing = FastOutLinearInEasing), targetScale = 1.02f),
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(horizontal = 20.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = introInnerHorizontalPad),
             ) {
                 val cardToShow = activeInfoCard ?: lastDisplayedInfoCard
                 if (cardToShow != null) {
@@ -1694,6 +1706,180 @@ fun MvKaraokeClassicStage(
     }
 }
 
+internal fun introTextVisualWidthEm(text: String): Float {
+    var width = 0f
+    for (ch in text) {
+        width += when {
+            ch == ' ' -> 0.34f
+            ch == '\u3000' -> 1.00f
+            ch.isWhitespace() -> 0.30f
+            ch.code > 0x7F -> 1.04f
+            ch in 'i'..'l' || ch == 'I' || ch == '!' || ch == '.' || ch == ',' || ch == ':' || ch == ';' || ch == '\'' -> 0.36f
+            ch == 'W' || ch == 'M' || ch == 'm' || ch == 'w' -> 0.88f
+            ch.isUpperCase() -> 0.72f
+            else -> 0.58f
+        }
+    }
+    return width
+}
+
+internal fun packKaraokeIntroCreditRows(
+    credits: List<String>,
+    maxRowEm: Float,
+): List<List<String>> {
+    if (credits.isEmpty()) return emptyList()
+    val safeMaxEm = maxRowEm.coerceAtLeast(10f)
+    val separatorEm = 2.8f // "  ·  "
+    val rows = mutableListOf<List<String>>()
+    var i = 0
+    while (i < credits.size) {
+        val current = credits[i]
+        val next = credits.getOrNull(i + 1)
+        if (next != null) {
+            val combinedEm = introTextVisualWidthEm(current) + separatorEm + introTextVisualWidthEm(next)
+            if (combinedEm <= safeMaxEm) {
+                rows.add(listOf(current, next))
+                i += 2
+                continue
+            }
+        }
+        rows.add(listOf(current))
+        i += 1
+    }
+    return rows
+}
+
+internal data class KaraokeIntroCardLayoutMetrics(
+    val titleSp: Float,
+    val versionSp: Float,
+    val artistSp: Float,
+    val tieInSp: Float,
+    val creditSp: Float,
+    val sectionGapDp: Float,
+    val creditGapDp: Float,
+    val fitScale: Float,
+    val creditRows: List<List<String>>,
+)
+
+internal fun computeKaraokeIntroCardLayoutMetrics(
+    data: KaraokeIntroCardData,
+    heroFontSp: Float,
+    isCompactStage: Boolean,
+    availableWidthDp: Float,
+    availableHeightDp: Float,
+    fontScale: Float = 1f,
+): KaraokeIntroCardLayoutMetrics {
+    val safeWidthDp = availableWidthDp.coerceAtLeast(160f)
+    val safeFontScale = fontScale.coerceIn(0.8f, 2.0f)
+    val isNarrowWidth = safeWidthDp < 520f
+
+    val baseTitleSp = (heroFontSp * if (isCompactStage) 0.78f else if (isNarrowWidth) 0.76f else 0.92f)
+        .coerceIn(22f, 64f)
+    val baseVersionSp = (baseTitleSp * 0.36f).coerceIn(11f, 20f)
+    val baseArtistSp = (baseTitleSp * 0.44f).coerceIn(13f, 26f)
+    val baseCreditSp = (baseTitleSp * 0.34f).coerceIn(11f, 20f)
+    val baseTieInSp = (baseCreditSp * 1.05f).coerceIn(11f, 22f)
+    val baseSectionGapDp = if (isCompactStage) 8f else 12f
+    val baseCreditGapDp = 4f
+    val titleVersionGapDp = if (isCompactStage) 2f else 4f
+
+    val effectiveWidthDp = (safeWidthDp * 0.94f).coerceAtLeast(120f)
+    val maxRowEmForPairing = effectiveWidthDp / (baseCreditSp * safeFontScale).coerceAtLeast(8f)
+    val creditRows = packKaraokeIntroCreditRows(
+        credits = data.credits,
+        maxRowEm = if (isNarrowWidth) maxRowEmForPairing * 0.90f else maxRowEmForPairing,
+    )
+    val joinedCreditRows = creditRows.map { it.joinToString(separator = "  ·  ") }
+
+    fun estimateWrappedLines(text: String, sp: Float): Int {
+        if (text.isEmpty()) return 0
+        val lineWidthPxEm = introTextVisualWidthEm(text) * sp * safeFontScale * 1.08f
+        return kotlin.math.ceil((lineWidthPxEm / effectiveWidthDp).toDouble()).toInt().coerceAtLeast(1)
+    }
+
+    fun buildMetrics(scale: Float): KaraokeIntroCardLayoutMetrics {
+        val clampedScale = scale.coerceIn(0.45f, 1.0f)
+        val titleSp = (baseTitleSp * clampedScale).coerceAtLeast(minOf(baseTitleSp, 18f))
+        val versionSp = (baseVersionSp * clampedScale).coerceAtLeast(minOf(baseVersionSp, 10f))
+        val artistSp = (baseArtistSp * clampedScale).coerceAtLeast(minOf(baseArtistSp, 12f))
+        val creditSp = (baseCreditSp * clampedScale).coerceAtLeast(minOf(baseCreditSp, 9.5f))
+        val tieInSp = (baseTieInSp * clampedScale).coerceAtLeast(minOf(baseTieInSp, 10f))
+        val sectionGapDp = (baseSectionGapDp * clampedScale).coerceAtLeast(4f)
+        val creditGapDp = (baseCreditGapDp * clampedScale).coerceAtLeast(2f)
+        return KaraokeIntroCardLayoutMetrics(
+            titleSp = titleSp,
+            versionSp = versionSp,
+            artistSp = artistSp,
+            tieInSp = tieInSp,
+            creditSp = creditSp,
+            sectionGapDp = sectionGapDp,
+            creditGapDp = creditGapDp,
+            fitScale = clampedScale,
+            creditRows = creditRows,
+        )
+    }
+
+    fun estimateTotalHeightDp(m: KaraokeIntroCardLayoutMetrics): Float {
+        var sectionCount = 1 // accent divider bar
+        var height = 3f // accent divider bar height
+
+        val hasTitleBlock = data.title.isNotEmpty() || data.versionNote.isNotEmpty()
+        if (hasTitleBlock) {
+            sectionCount++
+            if (data.title.isNotEmpty()) {
+                height += estimateWrappedLines(data.title, m.titleSp) * m.titleSp * safeFontScale * 1.22f
+            }
+            if (data.versionNote.isNotEmpty()) {
+                height += estimateWrappedLines(data.versionNote, m.versionSp) * m.versionSp * safeFontScale * 1.32f
+            }
+            if (data.title.isNotEmpty() && data.versionNote.isNotEmpty()) {
+                height += titleVersionGapDp * m.fitScale
+            }
+        }
+        if (data.artist.isNotEmpty()) {
+            sectionCount++
+            height += estimateWrappedLines(data.artist, m.artistSp) * m.artistSp * safeFontScale * 1.28f
+        }
+        if (data.tieInNote.isNotEmpty()) {
+            sectionCount++
+            height += estimateWrappedLines(data.tieInNote, m.tieInSp) * m.tieInSp * safeFontScale * 1.32f
+        }
+        if (joinedCreditRows.isNotEmpty()) {
+            sectionCount++
+            joinedCreditRows.forEachIndexed { idx, rowText ->
+                height += estimateWrappedLines(rowText, m.creditSp) * m.creditSp * safeFontScale * 1.36f
+                if (idx > 0) height += m.creditGapDp
+            }
+        }
+        if (sectionCount > 1) {
+            height += (sectionCount - 1) * m.sectionGapDp
+        }
+        return height
+    }
+
+    val unscaled = buildMetrics(1.0f)
+    if (availableHeightDp <= 0f) return unscaled
+    val maxAllowedHeightDp = availableHeightDp * 0.94f
+    if (estimateTotalHeightDp(unscaled) <= maxAllowedHeightDp) return unscaled
+
+    val minScale = 0.50f
+    if (estimateTotalHeightDp(buildMetrics(minScale)) > maxAllowedHeightDp) {
+        return buildMetrics(minScale)
+    }
+
+    var lo = minScale
+    var hi = 1.0f
+    repeat(12) {
+        val mid = (lo + hi) * 0.5f
+        if (estimateTotalHeightDp(buildMetrics(mid)) <= maxAllowedHeightDp) {
+            lo = mid
+        } else {
+            hi = mid
+        }
+    }
+    return buildMetrics(lo)
+}
+
 @Composable
 private fun KaraokeIntroCard(
     data: KaraokeIntroCardData,
@@ -1706,160 +1892,179 @@ private fun KaraokeIntroCard(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val titleSp = (heroFontSp * if (isCompactStage) 0.78f else 0.92f).coerceIn(24f, 64f)
-    val versionSp = (titleSp * 0.36f).coerceIn(12f, 20f)
-    val artistSp = (titleSp * 0.44f).coerceIn(14f, 26f)
-    val creditSp = (titleSp * 0.34f).coerceIn(12f, 20f)
-    val strokeWidthPx = remember(borderWidthDp, density) {
-        with(density) { (borderWidthDp * 1.15f).dp.toPx() }.coerceIn(0f, 14f)
-    }
-    val creditRows = remember(data.credits) { data.credits.chunked(2) }
+    val scrollState = rememberScrollState()
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (isCompactStage) 8.dp else 12.dp),
+    BoxWithConstraints(
+        contentAlignment = Alignment.Center,
         modifier = modifier
-            .widthIn(max = 760.dp)
+            .fillMaxWidth()
             .testTag("mv_karaoke_intro_card"),
     ) {
-        if (data.title.isNotEmpty() || data.versionNote.isNotEmpty()) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(if (isCompactStage) 2.dp else 4.dp),
-            ) {
-                if (data.title.isNotEmpty()) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (strokeWidthPx > 0.25f) {
+        val cardWidthDp = minOf(maxWidth.value, 760f)
+        val cardHeightDp = if (constraints.hasBoundedHeight) maxHeight.value else 0f
+        val metrics = remember(
+            data,
+            heroFontSp,
+            isCompactStage,
+            cardWidthDp,
+            cardHeightDp,
+            density.fontScale,
+        ) {
+            computeKaraokeIntroCardLayoutMetrics(
+                data = data,
+                heroFontSp = heroFontSp,
+                isCompactStage = isCompactStage,
+                availableWidthDp = cardWidthDp,
+                availableHeightDp = cardHeightDp,
+                fontScale = density.fontScale,
+            )
+        }
+        val strokeWidthPx = remember(borderWidthDp, density, metrics.fitScale) {
+            with(density) { (borderWidthDp * 1.15f * metrics.fitScale.coerceIn(0.65f, 1f)).dp.toPx() }
+                .coerceIn(0f, 14f)
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(metrics.sectionGapDp.dp),
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxWidth()
+                .verticalScroll(scrollState)
+                .padding(vertical = 2.dp),
+        ) {
+            if (data.title.isNotEmpty() || data.versionNote.isNotEmpty()) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy((if (isCompactStage) 2f else 4f * metrics.fitScale).dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (data.title.isNotEmpty()) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (strokeWidthPx > 0.25f) {
+                                Text(
+                                    text = data.title,
+                                    style = TextStyle(
+                                        fontSize = metrics.titleSp.sp,
+                                        fontWeight = fontWeight,
+                                        textAlign = TextAlign.Center,
+                                        lineHeight = (metrics.titleSp * 1.18f).sp,
+                                        drawStyle = Stroke(
+                                            width = strokeWidthPx,
+                                            join = StrokeJoin.Round,
+                                            cap = StrokeCap.Round,
+                                        ),
+                                    ),
+                                    color = borderColor.copy(alpha = 0.94f),
+                                )
+                            }
                             Text(
                                 text = data.title,
                                 style = TextStyle(
-                                    fontSize = titleSp.sp,
+                                    fontSize = metrics.titleSp.sp,
                                     fontWeight = fontWeight,
                                     textAlign = TextAlign.Center,
-                                    lineHeight = (titleSp * 1.18f).sp,
-                                    drawStyle = Stroke(
-                                        width = strokeWidthPx,
-                                        join = StrokeJoin.Round,
-                                        cap = StrokeCap.Round,
+                                    lineHeight = (metrics.titleSp * 1.18f).sp,
+                                    shadow = Shadow(
+                                        color = Color.Black.copy(alpha = 0.45f),
+                                        offset = Offset(0f, 3f),
+                                        blurRadius = 10f,
                                     ),
                                 ),
-                                color = borderColor.copy(alpha = 0.94f),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                                color = Color.White,
                             )
                         }
+                    }
+                    if (data.versionNote.isNotEmpty()) {
                         Text(
-                            text = data.title,
+                            text = data.versionNote,
                             style = TextStyle(
-                                fontSize = titleSp.sp,
-                                fontWeight = fontWeight,
+                                fontSize = metrics.versionSp.sp,
+                                lineHeight = (metrics.versionSp * 1.28f).sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.4.sp,
                                 textAlign = TextAlign.Center,
-                                lineHeight = (titleSp * 1.18f).sp,
                                 shadow = Shadow(
-                                    color = Color.Black.copy(alpha = 0.45f),
-                                    offset = Offset(0f, 3f),
-                                    blurRadius = 10f,
+                                    color = Color.Black.copy(alpha = 0.68f),
+                                    offset = Offset(0f, 1.5f),
+                                    blurRadius = 6f,
                                 ),
                             ),
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                            color = Color.White.copy(alpha = 0.82f),
+                            modifier = Modifier.testTag("mv_karaoke_intro_version_note"),
                         )
                     }
                 }
-                if (data.versionNote.isNotEmpty()) {
-                    Text(
-                        text = data.versionNote,
-                        style = TextStyle(
-                            fontSize = versionSp.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 0.4.sp,
-                            textAlign = TextAlign.Center,
-                            shadow = Shadow(
-                                color = Color.Black.copy(alpha = 0.68f),
-                                offset = Offset(0f, 1.5f),
-                                blurRadius = 6f,
-                            ),
-                        ),
-                        color = Color.White.copy(alpha = 0.82f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("mv_karaoke_intro_version_note"),
-                    )
-                }
             }
-        }
 
-        Box(
-            modifier = Modifier
-                .width(if (isCompactStage) 52.dp else 72.dp)
-                .height(3.dp)
-                .clip(CircleShape)
-                .background(accentColor),
-        )
-
-        if (data.artist.isNotEmpty()) {
-            Text(
-                text = data.artist,
-                style = TextStyle(
-                    fontSize = artistSp.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                    shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.65f),
-                        offset = Offset(0f, 2f),
-                        blurRadius = 8f,
-                    ),
-                ),
-                color = Color.White.copy(alpha = 0.94f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Box(
+                modifier = Modifier
+                    .width(if (isCompactStage) 52.dp else 72.dp)
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(accentColor),
             )
-        }
 
-        if (data.tieInNote.isNotEmpty()) {
-            Text(
-                text = data.tieInNote,
-                style = TextStyle(
-                    fontSize = (creditSp * 1.05f).coerceIn(12f, 22f).sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    lineHeight = ((creditSp * 1.05f).coerceIn(12f, 22f) * 1.28f).sp,
-                    shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.72f),
-                        offset = Offset(0f, 1.5f),
-                        blurRadius = 6f,
-                    ),
-                ),
-                color = Color.White.copy(alpha = 0.90f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("mv_karaoke_intro_tiein"),
-            )
-        }
-
-        if (creditRows.isNotEmpty()) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                creditRows.forEach { rowItems ->
-                    Text(
-                        text = rowItems.joinToString(separator = "  ·  "),
-                        style = TextStyle(
-                            fontSize = creditSp.sp,
-                            fontWeight = FontWeight.Medium,
-                            textAlign = TextAlign.Center,
-                            shadow = Shadow(
-                                color = Color.Black.copy(alpha = 0.72f),
-                                offset = Offset(0f, 1.5f),
-                                blurRadius = 6f,
-                            ),
+            if (data.artist.isNotEmpty()) {
+                Text(
+                    text = data.artist,
+                    style = TextStyle(
+                        fontSize = metrics.artistSp.sp,
+                        lineHeight = (metrics.artistSp * 1.26f).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        shadow = Shadow(
+                            color = Color.Black.copy(alpha = 0.65f),
+                            offset = Offset(0f, 2f),
+                            blurRadius = 8f,
                         ),
-                        color = Color.White.copy(alpha = 0.84f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    ),
+                    color = Color.White.copy(alpha = 0.94f),
+                )
+            }
+
+            if (data.tieInNote.isNotEmpty()) {
+                Text(
+                    text = data.tieInNote,
+                    style = TextStyle(
+                        fontSize = metrics.tieInSp.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        lineHeight = (metrics.tieInSp * 1.28f).sp,
+                        shadow = Shadow(
+                            color = Color.Black.copy(alpha = 0.72f),
+                            offset = Offset(0f, 1.5f),
+                            blurRadius = 6f,
+                        ),
+                    ),
+                    color = Color.White.copy(alpha = 0.90f),
+                    modifier = Modifier.testTag("mv_karaoke_intro_tiein"),
+                )
+            }
+
+            if (metrics.creditRows.isNotEmpty()) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(metrics.creditGapDp.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    metrics.creditRows.forEach { rowItems ->
+                        Text(
+                            text = rowItems.joinToString(separator = "  ·  "),
+                            style = TextStyle(
+                                fontSize = metrics.creditSp.sp,
+                                lineHeight = (metrics.creditSp * 1.32f).sp,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                shadow = Shadow(
+                                    color = Color.Black.copy(alpha = 0.72f),
+                                    offset = Offset(0f, 1.5f),
+                                    blurRadius = 6f,
+                                ),
+                            ),
+                            color = Color.White.copy(alpha = 0.84f),
+                        )
+                    }
                 }
             }
         }
@@ -1997,6 +2202,50 @@ private fun KaraokeFloatingHeightSlot(
     }
 }
 
+internal fun expandWrapUnitsForKaraoke(
+    segments: List<LyricSegment>,
+    showRuby: Boolean,
+    lineHasWordTiming: Boolean,
+): List<LyricSegment> {
+    val wsSplit = splitWhitespaceForWrap(segments)
+    val shouldSplitText = !lineHasWordTiming || wsSplit.any { seg ->
+        !seg.isWhitespace && !isBreakSpaceText(seg.text) && !(showRuby && !seg.ruby.isNullOrBlank()) && seg.text.length >= 8
+    }
+    if (!shouldSplitText) return wsSplit
+    val out = ArrayList<LyricSegment>(wsSplit.size * 2)
+    for (seg in wsSplit) {
+        val hasVisibleRuby = showRuby && !seg.ruby.isNullOrBlank()
+        if (seg.isWhitespace || isBreakSpaceText(seg.text) || hasVisibleRuby || seg.text.length <= 1) {
+            out.add(seg)
+            continue
+        }
+        if (lineHasWordTiming && seg.text.length < 8) {
+            out.add(seg)
+            continue
+        }
+        val units = splitIntoFloatUnits(seg.text)
+        if (units.size <= 1) {
+            out.add(seg)
+            continue
+        }
+        val durMs = (seg.endMs - seg.startMs).coerceAtLeast(1L)
+        for (u in units) {
+            val uStart = seg.startMs + (durMs * u.startFrac).toLong()
+            val uEnd = (seg.startMs + (durMs * u.endFrac).toLong()).coerceAtLeast(uStart)
+            out.add(
+                LyricSegment(
+                    text = u.text,
+                    startMs = uStart,
+                    endMs = uEnd,
+                    ruby = null,
+                    isWhitespace = u.isWhitespace,
+                ),
+            )
+        }
+    }
+    return out
+}
+
 @Composable
 private fun KaraokeClassicLineBlock(
     line: LyricLine,
@@ -2038,6 +2287,17 @@ private fun KaraokeClassicLineBlock(
     val textMeasurer = rememberTextMeasurer()
     val lineHasRuby = showRuby && line.segments.any { it.hasRuby }
     val renderSegments = remember(line.segments) { splitWhitespaceForWrap(line.segments) }
+    val wrapSegments = remember(renderSegments, showRuby, line.hasWordTiming, overflowMode) {
+        if (overflowMode == KaraokeOverflowMode.WRAP || !line.hasWordTiming) {
+            expandWrapUnitsForKaraoke(
+                segments = renderSegments,
+                showRuby = showRuby,
+                lineHasWordTiming = line.hasWordTiming,
+            )
+        } else {
+            renderSegments
+        }
+    }
     val baseStrokeWidthPx = remember(density, borderWidthDp) {
         if (borderWidthDp <= 0.05f) 0f else with(density) { borderWidthDp.dp.toPx() }.coerceIn(0.5f, 40f)
     }
@@ -2259,7 +2519,7 @@ private fun KaraokeClassicLineBlock(
                 alignTop = lineHasRuby && rubyPosition == RubyPosition.UNDER,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                renderSegments.forEach { segment ->
+                wrapSegments.forEach { segment ->
                     if (segment.isWhitespace || isBreakSpaceText(segment.text)) {
                         Text(
                             text = segment.text,
@@ -2347,7 +2607,18 @@ private fun KaraokeCenteredLineContent(
 ) {
     val activeFillProgress = wipeProgress.coerceIn(0f, 1f)
     if (lineHasRuby) {
-        val renderSegments = remember(line.segments) { splitWhitespaceForWrap(line.segments) }
+        val renderSegments = remember(line.segments, showRuby, line.hasWordTiming, overflowMode) {
+            val ws = splitWhitespaceForWrap(line.segments)
+            if (overflowMode == KaraokeOverflowMode.WRAP || !line.hasWordTiming) {
+                expandWrapUnitsForKaraoke(
+                    segments = ws,
+                    showRuby = showRuby,
+                    lineHasWordTiming = line.hasWordTiming,
+                )
+            } else {
+                ws
+            }
+        }
         SpacePreferredWrapLayout(
             horizontalAlignment = Alignment.CenterHorizontally,
             rowSpacing = 4.dp,

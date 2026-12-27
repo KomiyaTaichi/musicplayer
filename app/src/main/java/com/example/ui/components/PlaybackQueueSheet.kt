@@ -806,23 +806,29 @@ private fun PlaybackQueueContent(
         val modeButton: @Composable (compact: Boolean) -> Unit = { compact ->
             Box {
                 if (compact) {
-                    Surface(
-                        onClick = { showModeMenu = true },
-                        shape = RoundedCornerShape(999.dp),
-                        color = accentColor.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)),
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(48.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = { showModeMenu = true })
                             .semantics { contentDescription = modeContentDesc }
                             .testTag("queue_playback_mode_button"),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = modeIcon,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(18.dp),
-                            )
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = accentColor.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)),
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = modeIcon,
+                                    contentDescription = null,
+                                    tint = accentColor,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                 } else {
@@ -874,104 +880,85 @@ private fun PlaybackQueueContent(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 2.dp),
+                .padding(start = 16.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
         ) {
             val isWideHeader = maxWidth >= 480.dp
-            val useIconOnlySecondaryActions = maxWidth < 330.dp
-            val useCompactMode = maxWidth < 380.dp || (showCloseButton && maxWidth < 430.dp)
-            val showQueueIcon = maxWidth >= 320.dp
-            val useCompactTitle = maxWidth < 300.dp
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(if (showQueueIcon) 6.dp else 2.dp),
+            val useIconOnlySecondaryActions = !isWideHeader
+            val useCompactMode = !isWideHeader
+            val showQueueIcon = maxWidth >= if (showCloseButton) 420.dp else 360.dp
+            val useCompactTitle = maxWidth < 340.dp
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (isWideHeader) 6.dp else 0.dp),
+            ) {
+                if (showQueueIcon) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier
+                            .padding(end = if (isWideHeader) 0.dp else 6.dp)
+                            .size(22.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 2.dp),
                 ) {
-                    if (showQueueIcon) {
+                    Text(
+                        text = stringResource(R.string.queue_title),
+                        style = if (useCompactTitle) {
+                            MaterialTheme.typography.titleMedium
+                        } else {
+                            MaterialTheme.typography.titleLarge
+                        },
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = when {
+                            isFiltering -> stringResource(
+                                R.string.queue_search_results_subtitle,
+                                displayedItems.size,
+                                localItems.size,
+                            )
+                            isOrderLockedByTrueRandom -> stringResource(
+                                R.string.queue_subtitle_true_random_locked,
+                                localItems.size,
+                            )
+                            else -> stringResource(R.string.queue_subtitle, localItems.size)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (hasRemovedItems) {
+                    restoreButton(useIconOnlySecondaryActions)
+                }
+                if (localItems.isNotEmpty()) {
+                    clearButton(useIconOnlySecondaryActions)
+                }
+                if (hasCurrentTrackInQueue) {
+                    locateButton()
+                }
+                searchButton()
+                modeButton(useCompactMode)
+                if (showCloseButton) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("queue_close_button"),
+                    ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                            contentDescription = null,
-                            tint = accentColor,
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.cd_queue_close),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(22.dp),
                         )
-                    }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 2.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.queue_title),
-                            style = if (useCompactTitle) {
-                                MaterialTheme.typography.titleMedium
-                            } else {
-                                MaterialTheme.typography.titleLarge
-                            },
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = when {
-                                isFiltering -> stringResource(
-                                    R.string.queue_search_results_subtitle,
-                                    displayedItems.size,
-                                    localItems.size,
-                                )
-                                isOrderLockedByTrueRandom -> stringResource(
-                                    R.string.queue_subtitle_true_random_locked,
-                                    localItems.size,
-                                )
-                                else -> stringResource(R.string.queue_subtitle, localItems.size)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (hasRemovedItems && isWideHeader) {
-                        restoreButton(false)
-                    }
-                    if (localItems.isNotEmpty() && isWideHeader) {
-                        clearButton(false)
-                    }
-                    if (hasCurrentTrackInQueue && isWideHeader) {
-                        locateButton()
-                    }
-                    searchButton()
-                    modeButton(useCompactMode)
-                    if (showCloseButton) {
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.testTag("queue_close_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.cd_queue_close),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                }
-                if ((hasRemovedItems || localItems.isNotEmpty()) && !isWideHeader) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (hasCurrentTrackInQueue) {
-                            locateButton()
-                        }
-                        if (hasRemovedItems) {
-                            restoreButton(useIconOnlySecondaryActions)
-                        }
-                        if (localItems.isNotEmpty()) {
-                            clearButton(useIconOnlySecondaryActions)
-                        }
                     }
                 }
             }

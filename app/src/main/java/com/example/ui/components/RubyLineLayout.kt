@@ -446,11 +446,13 @@ internal fun computeAdaptiveLyricFontSizeSp(
     rubySizeRatio: Float = 0.40f,
     hasExtraSecondaryLine: Boolean = false,
     maxPreferredRows: Int = 4,
+    fontScale: Float = 1f,
 ): Float {
     if (availableWidthDp <= 0f || line.segments.isEmpty()) {
         return requestedSp.coerceAtLeast(minSp)
     }
 
+    val safeFontScale = fontScale.coerceIn(0.8f, 2.0f)
     val effectiveWidth = (availableWidthDp * 0.94f).coerceAtLeast(48f)
     val lineHasRuby = showRuby && line.segments.any { it.hasRuby }
 
@@ -473,7 +475,7 @@ internal fun computeAdaptiveLyricFontSizeSp(
                 if (u.isWhitespace || isBreakSpaceText(u.text)) {
                     tokens.add(EmToken(textVisualWidthEm(u.text).coerceAtLeast(0.30f), isSpace = true))
                 } else {
-                    val atomEm = textVisualWidthEm(u.text) + 0.04f
+                    val atomEm = textVisualWidthEm(u.text) + 0.06f
                     tokens.add(EmToken(atomEm, isSpace = false))
                     if (atomEm > maxAtomEm) maxAtomEm = atomEm
                 }
@@ -484,6 +486,7 @@ internal fun computeAdaptiveLyricFontSizeSp(
     if (tokens.isEmpty()) return requestedSp.coerceAtLeast(minSp)
 
     fun estimateRowCount(sp: Float): Int {
+        val scaledSp = sp * safeFontScale
         var rows = 1
         var rowWidth = 0f
         var pendingSpace = 0f
@@ -492,7 +495,7 @@ internal fun computeAdaptiveLyricFontSizeSp(
             if (tokens[i].isSpace) {
                 var spW = 0f
                 while (i < tokens.size && tokens[i].isSpace) {
-                    spW += tokens[i].widthEm * sp
+                    spW += tokens[i].widthEm * scaledSp
                     i++
                 }
                 if (rowWidth > 0f) pendingSpace += spW
@@ -501,7 +504,7 @@ internal fun computeAdaptiveLyricFontSizeSp(
             var phraseWidth = 0f
             val start = i
             while (i < tokens.size && !tokens[i].isSpace) {
-                phraseWidth += tokens[i].widthEm * sp
+                phraseWidth += tokens[i].widthEm * scaledSp
                 i++
             }
             if (rowWidth > 0f && rowWidth + pendingSpace + phraseWidth <= effectiveWidth) {
@@ -517,7 +520,7 @@ internal fun computeAdaptiveLyricFontSizeSp(
                     rowWidth = phraseWidth
                 } else {
                     for (j in start until i) {
-                        val tokW = tokens[j].widthEm * sp
+                        val tokW = tokens[j].widthEm * scaledSp
                         if (rowWidth > 0f && rowWidth + tokW > effectiveWidth) {
                             rows++
                             rowWidth = tokW
@@ -536,23 +539,25 @@ internal fun computeAdaptiveLyricFontSizeSp(
     val secondaryMultiplier = if (hasExtraSecondaryLine) 0.56f else 0f
 
     fun fitsAt(sp: Float): Boolean {
-        if (maxAtomEm * sp > effectiveWidth) return false
+        val scaledSp = sp * safeFontScale
+        if (maxAtomEm * scaledSp > effectiveWidth) return false
         val rows = estimateRowCount(sp)
         if (rows > maxPreferredRows) return false
         if (availableHeightDp != null && availableHeightDp > 0f) {
-            val totalHeight = rows * sp * lineHeightEm +
-                sp * secondaryMultiplier +
+            val totalHeight = rows * scaledSp * lineHeightEm +
+                scaledSp * secondaryMultiplier +
                 (if (hasExtraSecondaryLine) 18f else 0f)
             if (totalHeight > availableHeightDp * 0.90f) return false
         }
         return true
     }
 
-    val hardMaxByAtom = if (maxAtomEm > 0f) effectiveWidth / maxAtomEm else requestedSp
-    val upper = minOf(requestedSp, hardMaxByAtom).coerceAtLeast(10f)
+    val minFloorSp = (10f / safeFontScale).coerceIn(8f, 10f)
+    val hardMaxByAtom = if (maxAtomEm > 0f) effectiveWidth / (maxAtomEm * safeFontScale) else requestedSp
+    val upper = minOf(requestedSp, hardMaxByAtom).coerceAtLeast(minFloorSp)
     if (fitsAt(upper)) return upper
 
-    val lower = minOf(minSp, upper).coerceAtLeast(10f)
+    val lower = minOf(minSp, upper).coerceAtLeast(minFloorSp)
     var lo = lower
     var hi = upper
     repeat(14) {

@@ -1954,7 +1954,8 @@ private fun MvLiveLyricStage(
         val stageMaxHeightDp = if (constraints.hasBoundedHeight) maxHeight.value else 360f
         val stageWidthPx = with(density) { maxWidth.toPx() }
         val singleLineHeightBudgetDp = (stageMaxHeightDp - 80f).coerceAtLeast(120f)
-        val previewHeightBudgetDp = (stageMaxHeightDp - 140f).coerceAtLeast(88f)
+        val previewHeightBudgetDp = (stageMaxHeightDp - 156f).coerceAtLeast(72f)
+        val interludeHorizontalPad = if (stageWidthDp < 520f) 4.dp else 16.dp
         val activeCount = if (activeGap != null) 0 else displayLines.size
         val dividerHeightDp = (stageMaxHeightDp * 0.38f).coerceIn(58f, 132f).dp
         val dividerWidthDp = (stageWidthDp * 0.56f).coerceIn(110f, 260f).dp
@@ -1990,9 +1991,12 @@ private fun MvLiveLyricStage(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 18.dp),
+                        .padding(
+                            horizontal = interludeHorizontalPad,
+                            vertical = if (stageMaxHeightDp < 320f) 10.dp else 18.dp,
+                        ),
                     horizontalAlignment = interludeAlign,
-                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (stageMaxHeightDp < 320f) 14.dp else 22.dp),
                 ) {
                     MvInterludeCountdown(
                         gap = gap,

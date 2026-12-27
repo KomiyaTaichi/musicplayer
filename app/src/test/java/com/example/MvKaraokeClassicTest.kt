@@ -1502,5 +1502,202 @@ class MvKaraokeClassicTest {
         assertTrue(card.credits.isNotEmpty())
         assertEquals((0 until 20).toSet(), result.coveredLineIndices)
     }
+
+    @Test
+    fun karaokeIntroCardLayoutMetrics_pairsShortCreditsAndScalesTallPortraitCards() {
+        val longCredits = listOf(
+            "词：阿信/蔡依林",
+            "曲：剃刀蒋/蔡依林",
+            "制作：五月天",
+            "编曲：赖暐哲/五月天",
+            "乐器演奏：五月天",
+            "钢琴/合成器演奏：赖暐哲",
+            "弦乐编写：赖暐哲",
+            "弦乐监制：蔡曜宇",
+            "弦乐 Strings：曜爆甘音乐工作室",
+            "第一小提琴 First Violin：蔡曜宇/陈泱瑾/骆思云/陈奕勇",
+            "第二小提琴 Second Violin：卢思蒨/朱奕宁/黄雨柔/黄瑾诤",
+            "中提琴 Viola：甘威鹏/牟启东/张仁豪",
+            "大提琴 Cello：刘涵 （隐分子）/叶欲新",
+            "弦乐录音师：林尚伯",
+            "弦乐录音室：强力录音室",
+            "和声编写：张胜凯",
+            "和声演唱：邹謦蓬",
+            "录/混音：黄士杰 @五月天录音室",
+            "制作助理：江昆余/詹宏业",
+        )
+        val longCard = com.example.ui.components.KaraokeIntroCardData(
+            title = "玫瑰少年",
+            artist = "五月天",
+            credits = longCredits,
+            displayStartMs = 0L,
+            displayEndMs = 5_000L,
+        )
+        val portraitMetrics = com.example.ui.components.computeKaraokeIntroCardLayoutMetrics(
+            data = longCard,
+            heroFontSp = 44f,
+            isCompactStage = false,
+            availableWidthDp = 320f,
+            availableHeightDp = 520f,
+            fontScale = 1f,
+        )
+        // Long bilingual violin rows must each occupy their own row instead of pairing with "·"
+        assertTrue(
+            "Expected long violin credits on separate rows, got ${portraitMetrics.creditRows}",
+            portraitMetrics.creditRows.none { row ->
+                row.size > 1 && row.any { it.contains("First Violin") || it.contains("Second Violin") }
+            },
+        )
+        // Short adjacent credits still pair cleanly to keep card balanced
+        assertTrue(
+            "Expected short credits to pair cleanly, got ${portraitMetrics.creditRows}",
+            portraitMetrics.creditRows.any { row -> row == listOf("词：阿信/蔡依林", "曲：剃刀蒋/蔡依林") },
+        )
+        // Tall portrait card scales down smoothly when height is tight while respecting readable floors
+        val tightPortraitMetrics = com.example.ui.components.computeKaraokeIntroCardLayoutMetrics(
+            data = longCard,
+            heroFontSp = 44f,
+            isCompactStage = false,
+            availableWidthDp = 320f,
+            availableHeightDp = 280f,
+            fontScale = 1f,
+        )
+        assertTrue("Expected fitScale < 1f for 19 credits on tight height", tightPortraitMetrics.fitScale < 1f)
+        assertTrue(tightPortraitMetrics.creditSp >= 9.5f)
+        assertTrue(tightPortraitMetrics.titleSp >= 18f)
+        assertTrue(tightPortraitMetrics.artistSp >= 12f)
+
+        // Short normal card keeps full unscaled sizes
+        val shortCard = com.example.ui.components.KaraokeIntroCardData(
+            title = "短歌",
+            artist = "歌手",
+            credits = listOf("词：甲", "曲：乙"),
+            displayStartMs = 0L,
+            displayEndMs = 5_000L,
+        )
+        val shortMetrics = com.example.ui.components.computeKaraokeIntroCardLayoutMetrics(
+            data = shortCard,
+            heroFontSp = 44f,
+            isCompactStage = false,
+            availableWidthDp = 320f,
+            availableHeightDp = 520f,
+            fontScale = 1f,
+        )
+        assertEquals(1.0f, shortMetrics.fitScale, 0.001f)
+        assertEquals(listOf(listOf("词：甲", "曲：乙")), shortMetrics.creditRows)
+    }
+
+    @Test
+    fun upcomingLinePreview_adaptiveFontSize_fitsLongNonSpaceCjkLineWithinBounds() {
+        val longLine = LyricLine(
+            index = 0,
+            startMs = 10_000L,
+            endMs = 15_000L,
+            segments = listOf(
+                LyricSegment(
+                    text = "这是一句非常长而且完全没有空格的中文歌词用来测试非卡拉OK模式倒计时预览是否能够正常换行缩放",
+                    startMs = 10_000L,
+                    endMs = 15_000L,
+                ),
+            ),
+            isWordTimed = false,
+        )
+        val requestedSp = 36f
+        val effectiveSp = com.example.ui.components.computeAdaptiveLyricFontSizeSp(
+            line = longLine,
+            requestedSp = requestedSp,
+            minSp = 13f,
+            availableWidthDp = 328f,
+            availableHeightDp = 220f,
+            showRuby = false,
+            rubySizeRatio = 0.39f,
+            hasExtraSecondaryLine = false,
+            maxPreferredRows = 3,
+        )
+        assertTrue("Expected adaptive font size to shrink below requestedSp, got $effectiveSp", effectiveSp < requestedSp)
+        assertTrue("Expected adaptive font size >= minSp, got $effectiveSp", effectiveSp >= 13f)
+    }
+
+    @Test
+    fun expandWrapUnitsForKaraoke_splitsNonWordTimedAndOversizedSegments() {
+        val lineTimedSegments = listOf(
+            LyricSegment(
+                text = "这一句是非逐字的长歌词没有空格",
+                startMs = 1_000L,
+                endMs = 5_000L,
+            ),
+        )
+        val expanded = com.example.ui.components.expandWrapUnitsForKaraoke(
+            segments = lineTimedSegments,
+            showRuby = true,
+            lineHasWordTiming = false,
+        )
+        assertEquals("这一句是非逐字的长歌词没有空格".length, expanded.size)
+        assertEquals(1_000L, expanded.first().startMs)
+        assertEquals(5_000L, expanded.last().endMs)
+
+        // Short word-timed segments stay untouched
+        val shortWordTimed = listOf(
+            LyricSegment("我們", 0L, 500L),
+            LyricSegment("一起", 500L, 1_000L),
+        )
+        assertEquals(
+            shortWordTimed,
+            com.example.ui.components.expandWrapUnitsForKaraoke(
+                segments = shortWordTimed,
+                showRuby = true,
+                lineHasWordTiming = true,
+            ),
+        )
+
+        // Ruby-annotated segment stays atomic even on non-word-timed lines
+        val withRuby = listOf(
+            LyricSegment("東京", 0L, 1_000L, ruby = "とうきょう"),
+            LyricSegment("の夜空はとても綺麗", 1_000L, 3_000L),
+        )
+        val expandedWithRuby = com.example.ui.components.expandWrapUnitsForKaraoke(
+            segments = withRuby,
+            showRuby = true,
+            lineHasWordTiming = false,
+        )
+        assertEquals("東京", expandedWithRuby.first().text)
+        assertEquals("とうきょう", expandedWithRuby.first().ruby)
+        assertTrue(expandedWithRuby.size > withRuby.size)
+    }
+
+    @Test
+    fun computeAdaptiveLyricFontSizeSp_accountsForSystemFontScale() {
+        val line = LyricLine(
+            index = 0,
+            startMs = 10_000L,
+            endMs = 14_000L,
+            segments = listOf(
+                LyricSegment("這是一句稍微長一點點需要配合系統字體縮放的歌詞", 10_000L, 14_000L),
+            ),
+            isWordTimed = false,
+        )
+        val normalSp = com.example.ui.components.computeAdaptiveLyricFontSizeSp(
+            line = line,
+            requestedSp = 32f,
+            minSp = 12f,
+            availableWidthDp = 320f,
+            availableHeightDp = 220f,
+            showRuby = false,
+            maxPreferredRows = 3,
+            fontScale = 1.0f,
+        )
+        val scaledSp = com.example.ui.components.computeAdaptiveLyricFontSizeSp(
+            line = line,
+            requestedSp = 32f,
+            minSp = 12f,
+            availableWidthDp = 320f,
+            availableHeightDp = 220f,
+            showRuby = false,
+            maxPreferredRows = 3,
+            fontScale = 1.4f,
+        )
+        assertTrue("Expected fontScale=1.4f ($scaledSp) < fontScale=1.0f ($normalSp)", scaledSp < normalSp)
+    }
 }
+
 

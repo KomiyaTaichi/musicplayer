@@ -699,6 +699,7 @@ fun MvKineticLyricLine(
         val kineticMarginDp = if (containerWidthDp > 0f) (containerWidthDp * 0.07f).coerceIn(20f, 54f) else 20f
         val textAreaWidthDp = if (containerWidthDp > 0f) (containerWidthDp - kineticMarginDp * 2f).coerceAtLeast(120f) else 0f
         val requestedScaledSp = (baseFontSizeSp * animatedScale).coerceIn(14f, 200f)
+        val densityForAdaptive = LocalDensity.current
         val effectiveBaseSp = remember(
             line,
             requestedScaledSp,
@@ -706,6 +707,7 @@ fun MvKineticLyricLine(
             availableHeightDp,
             showRuby,
             hasSecondaryLine,
+            densityForAdaptive.fontScale,
         ) {
             if (textAreaWidthDp > 0f) {
                 computeAdaptiveLyricFontSizeSp(
@@ -718,6 +720,7 @@ fun MvKineticLyricLine(
                     rubySizeRatio = 0.39f,
                     hasExtraSecondaryLine = hasSecondaryLine,
                     maxPreferredRows = if (availableHeightDp != null && availableHeightDp > 0f) 4 else 3,
+                    fontScale = densityForAdaptive.fontScale,
                 )
             } else {
                 requestedScaledSp.coerceAtMost(70f)
@@ -1278,8 +1281,10 @@ fun MvUpcomingLinePreview(
     )
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val density = LocalDensity.current
         val containerWidthDp = if (constraints.hasBoundedWidth) maxWidth.value else 0f
         val requestedSp = baseFontSizeSp.coerceIn(15f, 120f)
+        val adaptiveMinSp = if (availableHeightDp != null && availableHeightDp < 150f) 11f else 13f
         val effectiveSp = remember(
             line,
             requestedSp,
@@ -1287,18 +1292,21 @@ fun MvUpcomingLinePreview(
             availableHeightDp,
             showRuby,
             showTranslation,
+            adaptiveMinSp,
+            density.fontScale,
         ) {
             if (containerWidthDp > 0f) {
                 computeAdaptiveLyricFontSizeSp(
                     line = line,
                     requestedSp = requestedSp,
-                    minSp = 14f,
+                    minSp = adaptiveMinSp,
                     availableWidthDp = containerWidthDp,
                     availableHeightDp = availableHeightDp,
                     showRuby = showRuby,
                     rubySizeRatio = 0.39f,
                     hasExtraSecondaryLine = showTranslation && line.distinctTranslation != null,
                     maxPreferredRows = 3,
+                    fontScale = density.fontScale,
                 )
             } else {
                 requestedSp.coerceAtMost(34f)
@@ -1306,6 +1314,82 @@ fun MvUpcomingLinePreview(
         }
         val baseFontSize = effectiveSp.sp
         val rubyFontSize = (effectiveSp * 0.39f).coerceIn(9f, effectiveSp.coerceAtLeast(9f)).sp
+        val previewRubySpacing = LyricVisualStyle.computeScaledRubySpacingDp(
+            rubySpacingDp = rubySpacingDp,
+            effectiveFontSizeSp = effectiveSp,
+        ).dp
+        val previewBaseLineHeight = (baseFontSize.value * 1.20f).sp
+        val previewRubyLineHeight = (rubyFontSize.value * 1.42f).sp
+        val previewTextPlatformStyle = PlatformTextStyle(includeFontPadding = true)
+        val previewLineHeightStyle = LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.None,
+        )
+
+        @Composable
+        fun PreviewTokenAtom(
+            text: String,
+            ruby: String?,
+            hasRuby: Boolean,
+        ) {
+            val showTokenRuby = showRuby && hasRuby
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = if (lineHasRuby) Arrangement.spacedBy(previewRubySpacing) else Arrangement.Top,
+                modifier = Modifier.padding(horizontal = if (showTokenRuby) 2.dp else 0.25.dp),
+            ) {
+                val basePart: @Composable () -> Unit = {
+                    Text(
+                        text = text,
+                        style = TextStyle(
+                            fontFamily = FontFamily.Default,
+                            color = previewColor,
+                            fontSize = baseFontSize,
+                            lineHeight = previewBaseLineHeight,
+                            fontWeight = previewWeight,
+                            letterSpacing = if (showTokenRuby) 0.sp else 0.3.sp,
+                            shadow = previewShadow,
+                            platformStyle = previewTextPlatformStyle,
+                            lineHeightStyle = previewLineHeightStyle,
+                        ),
+                        maxLines = 2,
+                        softWrap = true,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val rubyPart: @Composable () -> Unit = {
+                    if (lineHasRuby) {
+                        val rubyStr = if (showTokenRuby) ruby.orEmpty() else " "
+                        Text(
+                            text = rubyStr,
+                            style = TextStyle(
+                                fontFamily = FontFamily.Default,
+                                color = if (showTokenRuby) previewColor else Color.Transparent,
+                                fontSize = rubyFontSize,
+                                lineHeight = previewRubyLineHeight,
+                                fontWeight = rubyWeight,
+                                letterSpacing = 0.sp,
+                                shadow = if (showTokenRuby) previewShadow else null,
+                                platformStyle = previewTextPlatformStyle,
+                                lineHeightStyle = previewLineHeightStyle,
+                            ),
+                            maxLines = 2,
+                            softWrap = true,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+                if (rubyPosition == RubyPosition.UNDER) {
+                    basePart()
+                    rubyPart()
+                } else {
+                    rubyPart()
+                    basePart()
+                }
+            }
+        }
 
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -1340,73 +1424,28 @@ fun MvUpcomingLinePreview(
                             color = Color.Transparent,
                             modifier = Modifier.breakSpace(true),
                         )
+                    } else if (showRuby && segment.hasRuby) {
+                        PreviewTokenAtom(
+                            text = segment.text,
+                            ruby = segment.ruby,
+                            hasRuby = true,
+                        )
                     } else {
-                        val previewRubySpacing = LyricVisualStyle.computeScaledRubySpacingDp(
-                            rubySpacingDp = rubySpacingDp,
-                            effectiveFontSizeSp = effectiveSp,
-                        ).dp
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = if (lineHasRuby) Arrangement.spacedBy(previewRubySpacing) else Arrangement.Top,
-                            modifier = Modifier.padding(horizontal = if (showRuby && segment.hasRuby) 2.dp else 0.5.dp),
-                        ) {
-                            val previewBaseLineHeight = (baseFontSize.value * 1.20f).sp
-                            val previewRubyLineHeight = (rubyFontSize.value * 1.42f).sp
-                            val previewTextPlatformStyle = PlatformTextStyle(includeFontPadding = true)
-                            val previewLineHeightStyle = LineHeightStyle(
-                                alignment = LineHeightStyle.Alignment.Center,
-                                trim = LineHeightStyle.Trim.None,
-                            )
-                            val basePart: @Composable () -> Unit = {
+                        val units = remember(segment.text) { splitIntoFloatUnits(segment.text) }
+                        units.forEach { unit ->
+                            if (unit.isWhitespace || isBreakSpaceText(unit.text)) {
                                 Text(
-                                    text = segment.text,
-                                    style = TextStyle(
-                                        fontFamily = FontFamily.Default,
-                                        color = previewColor,
-                                        fontSize = baseFontSize,
-                                        lineHeight = previewBaseLineHeight,
-                                        fontWeight = previewWeight,
-                                        letterSpacing = if (showRuby && segment.hasRuby) 0.sp else 0.3.sp,
-                                        shadow = previewShadow,
-                                        platformStyle = previewTextPlatformStyle,
-                                        lineHeightStyle = previewLineHeightStyle,
-                                    ),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Visible,
+                                    text = unit.text,
+                                    fontSize = baseFontSize,
+                                    color = Color.Transparent,
+                                    modifier = Modifier.breakSpace(true),
                                 )
-                            }
-                            val rubyPart: @Composable () -> Unit = {
-                                if (lineHasRuby) {
-                                    val rubyStr = if (showRuby && segment.hasRuby) segment.ruby.orEmpty() else " "
-                                    val keepRubySingleLine = rubyStr.length <= 10
-                                    Text(
-                                        text = rubyStr,
-                                        style = TextStyle(
-                                            fontFamily = FontFamily.Default,
-                                            color = if (showRuby && segment.hasRuby) previewColor else Color.Transparent,
-                                            fontSize = rubyFontSize,
-                                            lineHeight = previewRubyLineHeight,
-                                            fontWeight = rubyWeight,
-                                            letterSpacing = 0.sp,
-                                            shadow = if (showRuby && segment.hasRuby) previewShadow else null,
-                                            platformStyle = previewTextPlatformStyle,
-                                            lineHeightStyle = previewLineHeightStyle,
-                                        ),
-                                        maxLines = if (keepRubySingleLine) 1 else 2,
-                                        softWrap = !keepRubySingleLine,
-                                        overflow = TextOverflow.Visible,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp),
-                                    )
-                                }
-                            }
-                            if (rubyPosition == RubyPosition.UNDER) {
-                                basePart()
-                                rubyPart()
                             } else {
-                                rubyPart()
-                                basePart()
+                                PreviewTokenAtom(
+                                    text = unit.text,
+                                    ruby = null,
+                                    hasRuby = false,
+                                )
                             }
                         }
                     }
@@ -1415,7 +1454,13 @@ fun MvUpcomingLinePreview(
             val translation = line.distinctTranslation
             if (showTranslation && translation != null) {
                 Spacer(modifier = Modifier.height(6.dp))
-                val previewTransSp = (translationFontSizeSp * 0.62f).coerceIn(11f, 120f)
+                val shrinkRatio = (effectiveSp / requestedSp.coerceAtLeast(1f)).coerceIn(0.48f, 1f)
+                val maxAllowedTransSp = if (availableHeightDp != null && availableHeightDp < 240f) {
+                    (effectiveSp * 0.85f).coerceAtLeast(11f)
+                } else {
+                    120f
+                }
+                val previewTransSp = (translationFontSizeSp * 0.62f * shrinkRatio).coerceIn(11f, maxAllowedTransSp)
                 Text(
                     text = translation,
                     textAlign = previewTextAlign,
