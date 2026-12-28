@@ -488,7 +488,7 @@ fun DynamicLyricsView(
                             val handler = onTapLineOverride ?: onSeekToLine
                             handler(line.startMs)
                         }
-                        .padding(horizontal = if (compactMode) 2.dp else 8.dp, vertical = if (compactMode) 6.dp else 8.dp)
+                        .padding(horizontal = if (compactMode) 10.dp else 8.dp, vertical = if (compactMode) 10.dp else 8.dp)
                         .testTag(if (compactMode) "cover_lyric_line_$index" else "lyric_line_$index"),
                     horizontalAlignment = lineColumnAlign,
                 ) {
@@ -556,7 +556,7 @@ internal fun computeAnchorOffsetDp(
     val safeViewport = viewportHeightDp.coerceAtLeast(minTopDp)
     val requestedOffset = (safeViewport * positionFraction).coerceAtLeast(minTopDp)
     if (!compactMode) return requestedOffset
-    val minCompactTop = (safeViewport * 0.05f).coerceAtLeast(6f)
+    val minCompactTop = (safeViewport * 0.05f).coerceAtLeast(10f)
     val maxFitTop = (safeViewport * 0.90f - estimatedActiveLineHeightDp).coerceAtLeast(minCompactTop)
     return minOf(requestedOffset, maxFitTop).coerceAtLeast(minCompactTop)
 }

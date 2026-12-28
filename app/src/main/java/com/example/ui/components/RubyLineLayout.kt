@@ -1172,6 +1172,7 @@ fun RubyLyricLineContent(
                                 unplayedWakeProgress = 1f,
                                 sungColorMix = 1f,
                                 keepRubyWeightSteady = true,
+                                allowHeldScale = false,
                             )
                         }
                     }
@@ -1397,13 +1398,30 @@ private fun RubyAtom(
     unplayedWakeProgress: Float = if (isActiveLine) 1f else 0f,
     sungColorMix: Float = 1f,
     keepRubyWeightSteady: Boolean = false,
+    allowHeldScale: Boolean = true,
 ) {
     val density = LocalDensity.current
     val isDark = LocalIsDarkTheme.current
     val liftPx = calculateUnitLiftPx(isActiveLine, karaokeSweep, progress, maxLiftPx)
-    val wordScale = calculateHeldWordScale(isActiveLine, karaokeSweep, progress, unitDurationMs)
+    val rawWordScale = if (allowHeldScale) {
+        calculateHeldWordScale(isActiveLine, karaokeSweep, progress, unitDurationMs)
+    } else {
+        1f
+    }
     val hasRuby = showRubyText && !ruby.isNullOrBlank()
     val rubyText = ruby.orEmpty()
+    // Temper horizontal/vertical swell on multi-character words (or wide ruby annotations)
+    // so wide held phrases stay inside display bounds.
+    val effectiveCharCount = maxOf(
+        text.length.toFloat(),
+        if (hasRuby) rubyText.length * 0.5f else 0f,
+    )
+    val wordScale = if (rawWordScale > 1f && effectiveCharCount > 1f) {
+        val factor = (1f / kotlin.math.sqrt(effectiveCharCount)).coerceIn(0.35f, 1f)
+        1f + (rawWordScale - 1f) * factor
+    } else {
+        rawWordScale
+    }
 
     val sweepAccent = if (enhancedSweepContrast) palette.sweepAccentColor else palette.activeStart
     val undimmedActiveText = LyricStylePresets.resolveUnplayedBaseTextColor(isDark = isDark)
@@ -1433,7 +1451,11 @@ private fun RubyAtom(
     }
 
     val clampedProgress = progress.coerceIn(0f, 1f)
-    val heldGlowBoost = calculateHeldWordGlowBoost(isActiveLine, karaokeSweep, clampedProgress, unitDurationMs)
+    val heldGlowBoost = if (allowHeldScale) {
+        calculateHeldWordGlowBoost(isActiveLine, karaokeSweep, clampedProgress, unitDurationMs)
+    } else {
+        0f
+    }
     val hasSweepBlur = isActiveLine && karaokeSweep && clampedBlurDp > 0.05f && clampedProgress > 0f && clampedProgress < 1f
     val clampedWake = unplayedWakeProgress.coerceIn(0f, 1f)
     val clampedSungMix = sungColorMix.coerceIn(0f, 1f)
@@ -1557,7 +1579,7 @@ private fun RubyAtom(
         unsungBaseShadow?.blurRadius ?: 0f,
         unsungRubyShadow?.blurRadius ?: 0f,
     ) * 1.4f
-    val extraPadPx = maxOf(blurPx * 2.6f, shadowPadPx).coerceAtMost(64f)
+    val extraPadPx = maxOf(blurPx * 2.6f, shadowPadPx).coerceAtMost(96f)
 
     // Treat ruby and base text as a single unified horizontal wipe unit (identical to Karaoke).
     val sweepModifier = Modifier.drawWithContent {

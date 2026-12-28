@@ -1605,10 +1605,23 @@ private fun MvRubyAtom(
         0f
     }
 
-    val motion = if (!useWordTiming || isFadingOut) {
+    val rawMotion = if (!useWordTiming || isFadingOut) {
         AtomMotion()
     } else {
         computeAtomMotion(effectStyle, clampedProgress, unitDurationMs, maxRisePx, unitOrdinal)
+    }
+    val effectiveCharCount = maxOf(
+        text.length.toFloat(),
+        if (showRubyText && !ruby.isNullOrBlank()) ruby.orEmpty().length * 0.5f else 0f,
+    )
+    val motion = if (effectiveCharCount > 1f && (rawMotion.scaleX > 1f || rawMotion.scaleY > 1f)) {
+        val factor = (1f / kotlin.math.sqrt(effectiveCharCount)).coerceIn(0.4f, 1f)
+        rawMotion.copy(
+            scaleX = if (rawMotion.scaleX > 1f) 1f + (rawMotion.scaleX - 1f) * factor else rawMotion.scaleX,
+            scaleY = if (rawMotion.scaleY > 1f) 1f + (rawMotion.scaleY - 1f) * factor else rawMotion.scaleY,
+        )
+    } else {
+        rawMotion
     }
 
     // Dynamic rotating prism/aurora/elastic accent colors per character
