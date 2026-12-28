@@ -47,6 +47,7 @@ data class LyricLine(
     val segments: List<LyricSegment>,
     val translation: String? = null,
     val romanization: String? = null,
+    val romanizationSegments: List<LyricSegment> = emptyList(),
     val songPart: String? = null,
     val agentId: String? = null,
     val agentLabel: String? = null,
@@ -74,6 +75,9 @@ data class LyricLine(
 
     val hasWordTiming: Boolean
         get() = isWordTimed || (segments.size > 1 && segments.any { it.startMs != startMs || it.endMs != endMs })
+
+    val hasTimedRomanization: Boolean
+        get() = romanizationSegments.any { !it.isWhitespace && (it.startMs != startMs || it.endMs != endMs) }
 
     val durationMs: Long get() = (endMs - startMs).coerceAtLeast(1L)
 

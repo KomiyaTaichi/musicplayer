@@ -44,6 +44,7 @@ object TtmlParser {
         val transliterationTokensByKey: Map<String, List<RubyToken>> = emptyMap(),
         val bgTransliterationTokensByKey: Map<String, List<RubyToken>> = emptyMap(),
         val plainTransliterationByKey: Map<String, String> = emptyMap(),
+        val romanizationSegmentsByKey: Map<String, List<LyricSegment>> = emptyMap(),
     )
 
     private data class ExtractedMetadataBundle(
@@ -360,6 +361,7 @@ object TtmlParser {
         val transliterationTokensByKey = linkedMapOf<String, List<RubyToken>>()
         val bgTransliterationTokensByKey = linkedMapOf<String, List<RubyToken>>()
         val plainTransliterationByKey = linkedMapOf<String, String>()
+        val romanizationSegmentsByKey = linkedMapOf<String, List<LyricSegment>>()
 
         // 1. Parse <translations> (prefer Traditional Chinese -> Simplified Chinese -> any zh -> first available)
         val translationsNode = firstChildElementByLocalName(itunesElem, "translations")
@@ -434,6 +436,25 @@ object TtmlParser {
                                 plainTransliterationByKey[key] = plain
                             }
                         }
+                        if (mainTokens.isNotEmpty() && !romanizationSegmentsByKey.containsKey(key)) {
+                            val romaMainSegs = mutableListOf<LyricSegment>()
+                            val romaBgSegs = mutableListOf<LyricSegment>()
+                            parseInlineChildren(
+                                parent = textEl,
+                                parentBeginMs = 0L,
+                                parentEndMs = 0L,
+                                tickRate = tickRate,
+                                frameRate = frameRate,
+                                outMain = romaMainSegs,
+                                outBg = romaBgSegs,
+                                onTranslation = {},
+                                onRomanization = {},
+                            )
+                            val cleanedRomaSegs = trimEdgeWhitespace(romaMainSegs)
+                            if (cleanedRomaSegs.isNotEmpty()) {
+                                romanizationSegmentsByKey[key] = cleanedRomaSegs
+                            }
+                        }
                     } else {
                         if (mainTokens.isNotEmpty() && !transliterationTokensByKey.containsKey(key)) {
                             transliterationTokensByKey[key] = mainTokens
@@ -458,6 +479,7 @@ object TtmlParser {
             transliterationTokensByKey = transliterationTokensByKey,
             bgTransliterationTokensByKey = bgTransliterationTokensByKey,
             plainTransliterationByKey = plainTransliterationByKey,
+            romanizationSegmentsByKey = romanizationSegmentsByKey,
         )
     }
 
@@ -738,6 +760,10 @@ object TtmlParser {
 
         val finalRomanization = romanization?.trim()?.takeIf { it.isNotEmpty() }
             ?: itunesKey?.let { itunesBundle.plainTransliterationByKey[it] }
+        val finalRomanizationSegments = itunesKey?.let { itunesBundle.romanizationSegmentsByKey[it] }
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { fillMissingWordTimings(it, beginMs, safeEndMs) }
+            .orEmpty()
 
         return LyricLine(
             index = index,
@@ -746,6 +772,7 @@ object TtmlParser {
             segments = expandedMain,
             translation = finalTranslation,
             romanization = finalRomanization,
+            romanizationSegments = finalRomanizationSegments,
             songPart = songPart?.trim()?.takeIf { it.isNotEmpty() },
             agentId = agentId,
             agentLabel = agentLabel,

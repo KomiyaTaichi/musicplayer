@@ -1478,6 +1478,20 @@ class TtmlParserTest {
         assertEquals("雨(アメ)ぬれる 窓辺(マドベ)で", l1.rubyAnnotatedText)
         assertEquals("在雨水沾湿的窗边", l1.translation)
         assertEquals("ame nureru madobe de", l1.romanization)
+        assertTrue(l1.hasTimedRomanization)
+        assertEquals("ame nureru madobe de", l1.romanizationSegments.joinToString("") { it.text })
+        val ame = l1.romanizationSegments.first { it.text == "ame" }
+        assertEquals(23_701L, ame.startMs)
+        assertEquals(26_445L, ame.endMs)
+        val mado = l1.romanizationSegments.first { it.text == "mado" }
+        assertEquals(29_725L, mado.startMs)
+        assertEquals(30_949L, mado.endMs)
+        val be = l1.romanizationSegments.first { it.text == "be" }
+        assertEquals(30_949L, be.startMs)
+        assertEquals(31_933L, be.endMs)
+        val firstWs = l1.romanizationSegments.first { it.isWhitespace }
+        assertEquals(26_445L, firstWs.startMs)
+        assertEquals(26_445L, firstWs.endMs)
         val madobe = l1.segments.first { it.text == "窓辺" }
         assertEquals("マドベ", madobe.ruby)
         assertEquals(29_725L, madobe.startMs)
@@ -1492,6 +1506,8 @@ class TtmlParserTest {
         assertEquals(0, l8.rubyCount)
         assertEquals("なんでもない ひととき が", l8.plainText)
         assertEquals("nandemonai hitotoki ga", l8.romanization)
+        assertTrue(l8.hasTimedRomanization)
+        assertEquals("nandemonai hitotoki ga", l8.romanizationSegments.joinToString("") { it.text })
 
         val l9 = lines[2]
         assertEquals("今(イマ) では いとしい 瞬間(シュンカン)", l9.rubyAnnotatedText)
@@ -1500,5 +1516,7 @@ class TtmlParserTest {
         assertEquals(96_958L, shunkan.startMs)
         assertEquals(98_419L, shunkan.endMs)
         assertEquals("ima dewa itoshii shunkan", l9.romanization)
+        assertTrue(l9.hasTimedRomanization)
+        assertEquals("ima dewa itoshii shunkan", l9.romanizationSegments.joinToString("") { it.text })
     }
 }

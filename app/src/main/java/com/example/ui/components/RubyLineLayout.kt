@@ -1124,14 +1124,68 @@ fun RubyLyricLineContent(
         // Romanization (when toggled on)
         if (styleConfig.showRomanization && !line.romanization.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = line.romanization,
-                textAlign = textAlign,
-                color = palette.rubyColor.copy(alpha = if (isActive) 0.78f else 0.36f),
-                fontSize = (effectiveFontSizeSp * 0.50f).coerceIn(11f, 20f).sp,
-                fontWeight = FontWeight.Normal,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            val romaFontSp = (effectiveFontSizeSp * 0.50f).coerceIn(11f, 20f).sp
+            val useRomaSweep = isActive &&
+                styleConfig.karaokeSweepEnabled &&
+                line.romanizationSegments.isNotEmpty() &&
+                (line.hasTimedRomanization || line.isWordTimed)
+            if (useRomaSweep) {
+                SpacePreferredWrapLayout(
+                    horizontalAlignment = columnAlign,
+                    rowSpacing = 2.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = 0.88f },
+                ) {
+                    line.romanizationSegments.forEach { romaSeg ->
+                        if (romaSeg.isWhitespace || isBreakSpaceText(romaSeg.text)) {
+                            Text(
+                                text = romaSeg.text,
+                                fontSize = romaFontSp,
+                                color = Color.Transparent,
+                                modifier = Modifier.breakSpace(true),
+                            )
+                        } else {
+                            val segDur = romaSeg.durationMs.toFloat()
+                            val segProgress = ((positionMs - romaSeg.startMs).toFloat() / segDur).coerceIn(0f, 1f)
+                            RubyAtom(
+                                text = romaSeg.text,
+                                ruby = null,
+                                rubyPosition = effectiveRubyPosition,
+                                rubySpacing = 0.dp,
+                                progress = segProgress,
+                                unitDurationMs = romaSeg.durationMs,
+                                isActiveLine = true,
+                                isPastLine = false,
+                                showRubySlot = false,
+                                showRubyText = false,
+                                karaokeSweep = true,
+                                baseFontSize = romaFontSp,
+                                rubyFontSize = romaFontSp,
+                                fontWeight = FontWeight.Normal,
+                                glowIntensity = styleConfig.glowIntensity * 0.55f,
+                                sweepBlurDp = styleConfig.sweepBlurDp,
+                                sweepFeatherDp = styleConfig.sweepFeatherDp,
+                                maxLiftPx = 0f,
+                                palette = palette,
+                                enhancedSweepContrast = styleConfig.enhancedSweepContrast,
+                                unplayedWakeProgress = 1f,
+                                sungColorMix = 1f,
+                                keepRubyWeightSteady = true,
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = line.romanization,
+                    textAlign = textAlign,
+                    color = palette.rubyColor.copy(alpha = if (isActive) 0.78f else 0.36f),
+                    fontSize = romaFontSp,
+                    fontWeight = FontWeight.Normal,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
 
         // Translation line for lines without harmony vocals (omitted when identical to original text)
