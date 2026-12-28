@@ -1429,4 +1429,76 @@ class TtmlParserTest {
         assertEquals(null, doc.findActiveGap(14_500L))
         assertEquals(emptyList<Int>(), doc.findActiveLineIndices(15_000L))
     }
+
+    @Test
+    fun parseAppleMusicJapaneseRubyAndRomaji_preservesFullRubyAndRoutesRomajiToSubtitle() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:tts="http://www.w3.org/ns/ttml#styling"
+                itunes:timing="Word" xml:lang="ja">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"/>
+                  <iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal">
+                    <translations>
+                      <translation type="subtitle" xml:lang="zh-Hans">
+                        <text for="L1">在雨水沾湿的窗边</text>
+                        <text for="L8">平淡无奇的时刻</text>
+                        <text for="L9">如今 已是珍惜无比的瞬间</text>
+                      </translation>
+                    </translations>
+                    <transliterations>
+                      <transliteration xml:lang="ja-Latn">
+                        <text for="L1"><span begin="23.701" end="26.445" xmlns="http://www.w3.org/ns/ttml">ame</span> <span begin="26.445" end="26.853" xmlns="http://www.w3.org/ns/ttml">nu</span><span begin="26.853" end="27.517" xmlns="http://www.w3.org/ns/ttml">re</span><span begin="27.517" end="29.725" xmlns="http://www.w3.org/ns/ttml">ru</span> <span begin="29.725" end="30.949" xmlns="http://www.w3.org/ns/ttml">mado</span><span begin="30.949" end="31.933" xmlns="http://www.w3.org/ns/ttml">be</span> <span begin="31.933" end="34.133" xmlns="http://www.w3.org/ns/ttml">de</span></text>
+                        <text for="L8"><span begin="1:27.095" end="1:27.576" xmlns="http://www.w3.org/ns/ttml">na</span><span begin="1:27.576" end="1:28.136" xmlns="http://www.w3.org/ns/ttml">n</span><span begin="1:28.136" end="1:28.792" xmlns="http://www.w3.org/ns/ttml">de</span><span begin="1:28.792" end="1:29.056" xmlns="http://www.w3.org/ns/ttml">mo</span><span begin="1:29.056" end="1:29.504" xmlns="http://www.w3.org/ns/ttml">na</span><span begin="1:29.504" end="1:29.984" xmlns="http://www.w3.org/ns/ttml">i</span> <span begin="1:29.984" end="1:30.400" xmlns="http://www.w3.org/ns/ttml">hi</span><span begin="1:30.400" end="1:30.856" xmlns="http://www.w3.org/ns/ttml">to</span><span begin="1:30.856" end="1:31.104" xmlns="http://www.w3.org/ns/ttml">to</span><span begin="1:31.104" end="1:31.760" xmlns="http://www.w3.org/ns/ttml">ki</span> <span begin="1:31.760" end="1:32.416" xmlns="http://www.w3.org/ns/ttml">ga</span></text>
+                        <text for="L9"><span begin="1:32.816" end="1:33.376" xmlns="http://www.w3.org/ns/ttml">ima</span> <span begin="1:33.376" end="1:34.137" xmlns="http://www.w3.org/ns/ttml">de</span><span begin="1:34.137" end="1:35.360" xmlns="http://www.w3.org/ns/ttml">wa</span> <span begin="1:35.360" end="1:35.680" xmlns="http://www.w3.org/ns/ttml">i</span><span begin="1:35.680" end="1:36.120" xmlns="http://www.w3.org/ns/ttml">to</span><span begin="1:36.120" end="1:36.582" xmlns="http://www.w3.org/ns/ttml">shi</span><span begin="1:36.582" end="1:36.958" xmlns="http://www.w3.org/ns/ttml">i</span> <span begin="1:36.958" end="1:37.715" xmlns="http://www.w3.org/ns/ttml">shun</span><span begin="1:37.715" end="1:38.419" xmlns="http://www.w3.org/ns/ttml">kan</span></text>
+                      </transliteration>
+                    </transliterations>
+                  </iTunesMetadata>
+                </metadata>
+              </head>
+              <body>
+                <div itunes:songPart="Verse">
+                  <p begin="23.701" end="34.133" itunes:key="L1" ttm:agent="v1"><span tts:ruby="container"><span tts:ruby="base">雨</span><span tts:ruby="textContainer"><span tts:ruby="text" begin="23.701" end="26.445">アメ</span></span></span><span begin="26.445" end="26.853">ぬ</span><span begin="26.853" end="27.517">れ</span><span begin="27.517" end="29.725">る</span> <span tts:ruby="container"><span tts:ruby="base">窓辺</span><span tts:ruby="textContainer"><span tts:ruby="text" begin="29.725" end="30.949">マド</span><span tts:ruby="text" begin="30.949" end="31.933">ベ</span></span></span><span begin="31.933" end="34.133">で</span></p>
+                  <p begin="1:27.095" end="1:32.416" itunes:key="L8" ttm:agent="v1"><span begin="1:27.095" end="1:27.576">な</span><span begin="1:27.576" end="1:28.136">ん</span><span begin="1:28.136" end="1:28.792">で</span><span begin="1:28.792" end="1:29.056">も</span><span begin="1:29.056" end="1:29.504">な</span><span begin="1:29.504" end="1:29.984">い</span> <span begin="1:29.984" end="1:30.400">ひ</span><span begin="1:30.400" end="1:30.856">と</span><span begin="1:30.856" end="1:31.104">と</span><span begin="1:31.104" end="1:31.760">き</span> <span begin="1:31.760" end="1:32.416">が</span></p>
+                  <p begin="1:32.816" end="1:38.419" itunes:key="L9" ttm:agent="v1"><span tts:ruby="container"><span tts:ruby="base">今</span><span tts:ruby="textContainer"><span tts:ruby="text" begin="1:32.816" end="1:33.376">イマ</span></span></span> <span begin="1:33.376" end="1:34.137">で</span><span begin="1:34.137" end="1:35.360">は</span> <span begin="1:35.360" end="1:35.680">い</span><span begin="1:35.680" end="1:36.120">と</span><span begin="1:36.120" end="1:36.582">し</span><span begin="1:36.582" end="1:36.958">い</span> <span tts:ruby="container"><span tts:ruby="base">瞬間</span><span tts:ruby="textContainer"><span tts:ruby="text" begin="1:36.958" end="1:37.715">シュン</span><span tts:ruby="text" begin="1:37.715" end="1:38.419">カン</span></span></span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val lines = (result as TtmlParseResult.Success).document.lines
+        assertEquals(3, lines.size)
+
+        val l1 = lines[0]
+        assertEquals("雨(アメ)ぬれる 窓辺(マドベ)で", l1.rubyAnnotatedText)
+        assertEquals("在雨水沾湿的窗边", l1.translation)
+        assertEquals("ame nureru madobe de", l1.romanization)
+        val madobe = l1.segments.first { it.text == "窓辺" }
+        assertEquals("マドベ", madobe.ruby)
+        assertEquals(29_725L, madobe.startMs)
+        assertEquals(31_933L, madobe.endMs)
+        assertTrue(l1.segments.filter { !it.hasRuby }.all { it.ruby == null })
+        assertEquals(null, l1.segments.first { it.text == "ぬ" }.ruby)
+        assertEquals(null, l1.segments.first { it.text == "れ" }.ruby)
+        assertEquals(null, l1.segments.first { it.text == "る" }.ruby)
+        assertEquals(null, l1.segments.first { it.text == "で" }.ruby)
+
+        val l8 = lines[1]
+        assertEquals(0, l8.rubyCount)
+        assertEquals("なんでもない ひととき が", l8.plainText)
+        assertEquals("nandemonai hitotoki ga", l8.romanization)
+
+        val l9 = lines[2]
+        assertEquals("今(イマ) では いとしい 瞬間(シュンカン)", l9.rubyAnnotatedText)
+        val shunkan = l9.segments.first { it.text == "瞬間" }
+        assertEquals("シュンカン", shunkan.ruby)
+        assertEquals(96_958L, shunkan.startMs)
+        assertEquals(98_419L, shunkan.endMs)
+        assertEquals("ima dewa itoshii shunkan", l9.romanization)
+    }
 }

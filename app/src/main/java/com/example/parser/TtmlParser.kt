@@ -161,6 +161,9 @@ object TtmlParser {
         var copyright: String? = null
         var itunesBundle = ITunesMetadataBundle()
 
+        val body = firstChildElementByLocalName(root, "body")
+        val bodyHasInlineRuby = hasInlineRubyElements(body)
+
         if (metadataElem != null) {
             val children = metadataElem.childNodes
             for (i in 0 until children.length) {
@@ -194,7 +197,7 @@ object TtmlParser {
                         }
                     }
                     "itunesmetadata" -> {
-                        itunesBundle = parseITunesMetadata(child, tickRate, frameRate)
+                        itunesBundle = parseITunesMetadata(child, tickRate, frameRate, bodyHasInlineRuby)
                         val songWriters = firstChildElementByLocalName(child, "songwriters")
                         if (artist == null && songWriters != null) {
                             artist = firstChildElementByLocalName(songWriters, "songwriter")?.textContent?.trim()
@@ -222,7 +225,6 @@ object TtmlParser {
             }
         }
 
-        val body = firstChildElementByLocalName(root, "body")
         val dur = body?.let { TtmlTimeParser.parseToMillis(attrAny(it, "dur"), tickRate, frameRate) }
 
         return ExtractedMetadataBundle(
@@ -351,6 +353,7 @@ object TtmlParser {
         itunesElem: Element,
         tickRate: Double,
         frameRate: Double,
+        bodyHasInlineRuby: Boolean = false,
     ): ITunesMetadataBundle {
         val translationsByKey = linkedMapOf<String, String>()
         val bgTranslationsByKey = linkedMapOf<String, String>()
@@ -395,10 +398,11 @@ object TtmlParser {
             val translitElements = childElementsByLocalName(translitsNode, "transliteration")
             // Prefer first transliteration block, falling back to subsequent blocks per missing key
             for (translitEl in translitElements) {
-                for (textEl in childElementsByLocalName(translitEl, "text")) {
+                val translitLang = attrAny(translitEl, "lang")?.trim()?.lowercase().orEmpty()
+                val textEls = childElementsByLocalName(translitEl, "text")
+                val parsedEntries = textEls.mapNotNull { textEl ->
                     val key = attrAny(textEl, "for")?.trim().orEmpty()
-                    if (key.isEmpty()) continue
-
+                    if (key.isEmpty()) return@mapNotNull null
                     val mainTokens = mutableListOf<RubyToken>()
                     val bgTokens = mutableListOf<RubyToken>()
                     collectTransliterationTokens(
@@ -408,18 +412,41 @@ object TtmlParser {
                         outMain = mainTokens,
                         outBg = bgTokens,
                     )
+                    Triple(key, textEl, mainTokens to bgTokens)
+                }
 
-                    if (mainTokens.isNotEmpty() && !transliterationTokensByKey.containsKey(key)) {
-                        transliterationTokensByKey[key] = mainTokens
-                    } else if (mainTokens.isEmpty() && !plainTransliterationByKey.containsKey(key)) {
-                        val plain = extractPlainText(textEl)
-                        if (plain.isNotEmpty()) {
-                            plainTransliterationByKey[key] = plain
+                // Route pure Latin romaji blocks (e.g. Apple Music ja-Latn, or *-Latn alongside inline tts:ruby)
+                // to the romanization subtitle line instead of attaching romaji onto non-ruby kana as ruby.
+                val allBlockTokens = parsedEntries.flatMap { it.third.first + it.third.second }
+                val isJapaneseRomaji = translitLang == "ja-latn" || translitLang.startsWith("ja-latn-")
+                val treatAsPlainRomanization = allBlockTokens.isNotEmpty() &&
+                    isLatinScriptOnly(allBlockTokens) &&
+                    (isJapaneseRomaji || (bodyHasInlineRuby && translitLang.contains("latn")))
+
+                for ((key, textEl, tokenPair) in parsedEntries) {
+                    val (mainTokens, bgTokens) = tokenPair
+                    if (treatAsPlainRomanization) {
+                        if (!plainTransliterationByKey.containsKey(key)) {
+                            val plain = extractTranslationText(textEl).first
+                                .replace(MULTI_SPACE_REGEX, " ")
+                                .trim()
+                            if (plain.isNotEmpty()) {
+                                plainTransliterationByKey[key] = plain
+                            }
                         }
-                    }
+                    } else {
+                        if (mainTokens.isNotEmpty() && !transliterationTokensByKey.containsKey(key)) {
+                            transliterationTokensByKey[key] = mainTokens
+                        } else if (mainTokens.isEmpty() && !plainTransliterationByKey.containsKey(key)) {
+                            val plain = extractPlainText(textEl)
+                            if (plain.isNotEmpty()) {
+                                plainTransliterationByKey[key] = plain
+                            }
+                        }
 
-                    if (bgTokens.isNotEmpty() && !bgTransliterationTokensByKey.containsKey(key)) {
-                        bgTransliterationTokensByKey[key] = bgTokens
+                        if (bgTokens.isNotEmpty() && !bgTransliterationTokensByKey.containsKey(key)) {
+                            bgTransliterationTokensByKey[key] = bgTokens
+                        }
                     }
                 }
             }
@@ -485,6 +512,38 @@ object TtmlParser {
                 }
             }
         }
+    }
+
+    private fun isLatinScriptOnly(tokens: List<RubyToken>): Boolean {
+        var hasLetter = false
+        for (token in tokens) {
+            for (ch in token.text) {
+                if (!ch.isLetter()) continue
+                hasLetter = true
+                val isLatin = ch in 'A'..'Z' || ch in 'a'..'z' ||
+                    ch in '\u00C0'..'\u024F' || ch in '\u1E00'..'\u1EFF'
+                if (!isLatin) return false
+            }
+        }
+        return hasLetter
+    }
+
+    private fun hasInlineRubyElements(element: Element?): Boolean {
+        if (element == null) return false
+        val stack = ArrayDeque<Element>()
+        stack.addLast(element)
+        while (stack.isNotEmpty()) {
+            val cur = stack.removeLast()
+            if (localName(cur) == "ruby") return true
+            val rubyAttr = attrAny(cur, "ruby")?.trim()?.lowercase()
+            if (!rubyAttr.isNullOrEmpty() && rubyAttr != "none") return true
+            val children = cur.childNodes
+            for (i in 0 until children.length) {
+                val child = children.item(i) as? Element ?: continue
+                stack.addLast(child)
+            }
+        }
+        return false
     }
 
     private fun collectParagraphs(
@@ -1251,18 +1310,37 @@ object TtmlParser {
         }
 
         baseElements.forEachIndexed { idx, baseEl ->
-            val textEl = textElements.getOrNull(idx)
+            val pairedTexts = when {
+                idx < baseElements.lastIndex -> listOfNotNull(textElements.getOrNull(idx))
+                idx < textElements.size -> textElements.subList(idx, textElements.size)
+                else -> emptyList()
+            }
             val baseText = extractPlainText(baseEl)
-            val rubyText = textEl?.let { extractPlainText(it) }?.trim()?.takeIf { it.isNotEmpty() }
+            val rubyText = pairedTexts
+                .mapNotNull { extractPlainText(it).trim().takeIf { t -> t.isNotEmpty() } }
+                .joinToString("")
+                .takeIf { it.isNotEmpty() }
+            val textBegins = pairedTexts.mapNotNull {
+                TtmlTimeParser.parseToMillis(attrAny(it, "begin"), tickRate, frameRate)
+            }
+            val textEnds = pairedTexts.mapNotNull { el ->
+                val elBegin = TtmlTimeParser.parseToMillis(attrAny(el, "begin"), tickRate, frameRate)
+                    ?: textBegins.firstOrNull()
+                val elDur = TtmlTimeParser.parseToMillis(attrAny(el, "dur"), tickRate, frameRate)
+                TtmlTimeParser.parseToMillis(attrAny(el, "end"), tickRate, frameRate)
+                    ?: if (elBegin != null && elDur != null) elBegin + elDur else null
+            }
             val segBegin = TtmlTimeParser.parseToMillis(attrAny(baseEl, "begin"), tickRate, frameRate)
-                ?: textEl?.let { TtmlTimeParser.parseToMillis(attrAny(it, "begin"), tickRate, frameRate) }
+                ?: textBegins.minOrNull()
                 ?: containerBegin
             val segDur = TtmlTimeParser.parseToMillis(attrAny(baseEl, "dur"), tickRate, frameRate)
             val segEnd = TtmlTimeParser.parseToMillis(attrAny(baseEl, "end"), tickRate, frameRate)
                 ?: segDur?.let { segBegin + it }
-                ?: textEl?.let { TtmlTimeParser.parseToMillis(attrAny(it, "end"), tickRate, frameRate) }
+                ?: textEnds.maxOrNull()
                 ?: containerEnd
-            val pos = textEl?.let { attrAny(it, "rubyPosition") }?.let { parseRubyPosition(it) } ?: containerPos
+            val pos = pairedTexts.firstNotNullOfOrNull { attrAny(it, "rubyPosition") }
+                ?.let { parseRubyPosition(it) }
+                ?: containerPos
 
             if (baseText.isNotEmpty()) {
                 addTrimmedRubySegment(
