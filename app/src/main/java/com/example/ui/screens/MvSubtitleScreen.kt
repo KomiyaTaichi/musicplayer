@@ -859,7 +859,10 @@ fun MvSubtitleScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.displayCutout)
-                    .padding(horizontal = 28.dp, vertical = 10.dp)
+                    .padding(
+                        horizontal = if (useKaraokeFontSize && !isLandscapeStage) 12.dp else 28.dp,
+                        vertical = 10.dp,
+                    )
                     .smoothOrientationTransition(isLandscape = isLandscapeStage, slideOffset = 10.dp)
                     .graphicsLayer {
                         translationY = -liveLyricLiftDp.toPx()
@@ -2005,7 +2008,13 @@ private fun MvLiveLyricStage(
         val stageHeightPx = with(density) { maxHeight.toPx() }
         val singleLineHeightBudgetDp = (stageMaxHeightDp - 80f).coerceAtLeast(120f)
         val previewHeightBudgetDp = (stageMaxHeightDp - 156f).coerceAtLeast(72f)
-        val interludeHorizontalPad = if (stageWidthDp < 520f) 4.dp else 16.dp
+        val isPortraitStage = stackOverlapVertically || stageMaxHeightDp > stageWidthDp
+        val useWidePortraitLayout = showNextLinePreview && isPortraitStage
+        val interludeHorizontalPad = when {
+            useWidePortraitLayout -> 8.dp
+            stageWidthDp < 520f -> 4.dp
+            else -> 16.dp
+        }
         val activeCount = if (activeGap != null) 0 else displayLines.size
         val dividerHeightDp = (stageMaxHeightDp * 0.38f).coerceIn(58f, 132f).dp
         val dividerWidthDp = (stageWidthDp * 0.56f).coerceIn(110f, 260f).dp
@@ -2229,6 +2238,7 @@ private fun MvLiveLyricStage(
                     horizontalAlignment = slotHorizontalAlignment,
                     availableHeightDp = slotAvailableHeightDp,
                     forceWordTiming = docHasWordTiming,
+                    useWidePortraitLayout = useWidePortraitLayout,
                     onContentHeightChanged = { heightPx ->
                         if (slot.isActive && slot.slotCount == 1 && heightPx > 0) {
                             primarySlotContentHeightPx = heightPx
@@ -2246,9 +2256,13 @@ private fun MvLiveLyricStage(
 
         // Next-line preview anchored strictly beneath the centered main lyric (main lyric never shifts)
         if (showNextLinePreview) {
-            val nextPreviewGapDp = if (stageMaxHeightDp < 360f) 10f else 18f
-            val nextPreviewGapPx = with(density) { nextPreviewGapDp.dp.toPx() }
             val mainContentHeightDp = with(density) { primarySlotContentHeightPx.toDp().value }
+            val nextPreviewGapDp = when {
+                isPortraitStage -> (stageMaxHeightDp * 0.08f).coerceIn(44f, 68f)
+                stageMaxHeightDp < 360f -> 22f
+                else -> 32f
+            }
+            val nextPreviewGapPx = with(density) { nextPreviewGapDp.dp.toPx() }
             val availableBelowCenterDp = (stageMaxHeightDp - mainContentHeightDp) / 2f - nextPreviewGapDp - 12f
             val canShowNextPreview = nextPreviewEntry != null &&
                 activeGap == null &&
@@ -2300,6 +2314,7 @@ private fun MvLiveLyricStage(
                                 rubySpacingDp = mvRubySpacingDp,
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 availableHeightDp = availableBelowCenterDp.coerceAtLeast(48f),
+                                useWidePortraitLayout = useWidePortraitLayout,
                             )
                         } else {
                             Spacer(modifier = Modifier.height(1.dp))
@@ -2377,6 +2392,7 @@ private fun MvStageAnimatedLineSlot(
     horizontalAlignment: Alignment.Horizontal,
     availableHeightDp: Float,
     forceWordTiming: Boolean = false,
+    useWidePortraitLayout: Boolean = false,
     onContentHeightChanged: (Int) -> Unit = {},
     onExitFinished: (String) -> Unit,
 ) {
@@ -2428,7 +2444,7 @@ private fun MvStageAnimatedLineSlot(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 24.dp)
+            .padding(horizontal = if (useWidePortraitLayout) 4.dp else 16.dp, vertical = 24.dp)
             .onSizeChanged { size ->
                 onContentHeightChanged(size.height)
             }
@@ -2476,6 +2492,7 @@ private fun MvStageAnimatedLineSlot(
             horizontalAlignment = horizontalAlignment,
             availableHeightDp = availableHeightDp,
             forceWordTiming = forceWordTiming,
+            useWidePortraitLayout = useWidePortraitLayout,
             effectStyle = effectStyle,
             followCoverColor = followCoverColor,
         )

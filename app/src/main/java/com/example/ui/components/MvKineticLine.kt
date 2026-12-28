@@ -397,6 +397,7 @@ fun MvKineticLyricLine(
     horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
     availableHeightDp: Float? = null,
     forceWordTiming: Boolean = false,
+    useWidePortraitLayout: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -696,7 +697,15 @@ fun MvKineticLyricLine(
     ) {
         val containerWidthDp = if (constraints.hasBoundedWidth) maxWidth.value else 0f
         // Reserve generous horizontal headroom so bold zoom/slide animations NEVER overflow left or right edges
-        val kineticMarginDp = if (containerWidthDp > 0f) (containerWidthDp * 0.07f).coerceIn(20f, 54f) else 20f
+        val kineticMarginDp = if (containerWidthDp > 0f) {
+            if (useWidePortraitLayout) {
+                (containerWidthDp * 0.015f).coerceIn(4f, 12f)
+            } else {
+                (containerWidthDp * 0.07f).coerceIn(20f, 54f)
+            }
+        } else {
+            if (useWidePortraitLayout) 4f else 20f
+        }
         val textAreaWidthDp = if (containerWidthDp > 0f) (containerWidthDp - kineticMarginDp * 2f).coerceAtLeast(120f) else 0f
         val requestedScaledSp = (baseFontSizeSp * animatedScale).coerceIn(14f, 200f)
         val densityForAdaptive = LocalDensity.current
@@ -917,7 +926,13 @@ fun MvKineticLyricLine(
                             blurRadius = if (isDarkTheme) 12f else 6f,
                         ),
                     ),
-                    modifier = Modifier.padding(horizontal = if (horizontalAlignment == Alignment.CenterHorizontally) 20.dp else 4.dp),
+                    modifier = Modifier.padding(
+                        horizontal = if (horizontalAlignment == Alignment.CenterHorizontally) {
+                            if (useWidePortraitLayout) 6.dp else 20.dp
+                        } else {
+                            4.dp
+                        },
+                    ),
                 )
             }
 
@@ -1199,7 +1214,13 @@ fun MvKineticLyricLine(
                             blurRadius = if (isDarkTheme) 10f else 6f,
                         ),
                     ),
-                    modifier = Modifier.padding(horizontal = if (horizontalAlignment == Alignment.CenterHorizontally) 20.dp else 4.dp),
+                    modifier = Modifier.padding(
+                        horizontal = if (horizontalAlignment == Alignment.CenterHorizontally) {
+                            if (useWidePortraitLayout) 6.dp else 20.dp
+                        } else {
+                            4.dp
+                        },
+                    ),
                 )
             }
 
@@ -1222,7 +1243,13 @@ fun MvKineticLyricLine(
                             blurRadius = if (isDarkTheme) 12f else 6f,
                         ),
                     ),
-                    modifier = Modifier.padding(horizontal = if (horizontalAlignment == Alignment.CenterHorizontally) 20.dp else 4.dp),
+                    modifier = Modifier.padding(
+                        horizontal = if (horizontalAlignment == Alignment.CenterHorizontally) {
+                            if (useWidePortraitLayout) 6.dp else 20.dp
+                        } else {
+                            4.dp
+                        },
+                    ),
                 )
             }
         }
@@ -1248,6 +1275,7 @@ fun MvUpcomingLinePreview(
     rubySpacingDp: Float = 0f,
     horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
     availableHeightDp: Float? = null,
+    useWidePortraitLayout: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val lineHasRuby = remember(line, showRuby) {
@@ -1474,7 +1502,13 @@ fun MvUpcomingLinePreview(
                         letterSpacing = 0.4.sp,
                         shadow = previewShadow,
                     ),
-                    modifier = Modifier.padding(horizontal = if (horizontalAlignment == Alignment.CenterHorizontally) 20.dp else 4.dp),
+                    modifier = Modifier.padding(
+                        horizontal = if (horizontalAlignment == Alignment.CenterHorizontally) {
+                            if (useWidePortraitLayout) 6.dp else 20.dp
+                        } else {
+                            4.dp
+                        },
+                    ),
                 )
             }
         }

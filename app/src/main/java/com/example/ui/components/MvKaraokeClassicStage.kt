@@ -1649,8 +1649,18 @@ fun MvKaraokeClassicStage(
 
         // Static, un-lifted info card overlay shared by both word-timed and line-timed Karaoke lyrics
         val isNarrowStage = maxWidth < 520.dp
-        val introOuterHorizontalPad = if (isNarrowStage) 16.dp else 28.dp
-        val introInnerHorizontalPad = if (isNarrowStage) 4.dp else 20.dp
+        val isPortraitStage = maxHeight > maxWidth
+        val introOuterHorizontalPad = when {
+            isPortraitStage && isNarrowStage -> 16.dp
+            isPortraitStage -> 20.dp
+            isNarrowStage -> 16.dp
+            else -> 28.dp
+        }
+        val introInnerHorizontalPad = when {
+            isPortraitStage -> 0.dp
+            isNarrowStage -> 4.dp
+            else -> 20.dp
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1692,6 +1702,7 @@ fun MvKaraokeClassicStage(
                         heroFontSp = heroFontSp,
                         fontWeight = baseWeight,
                         isCompactStage = isCompactStage,
+                        isPortraitStage = isPortraitStage,
                         modifier = Modifier.onGloballyPositioned { childCoords ->
                             val stageCoords = staticStageCoords
                             if (stageCoords != null && stageCoords.isAttached && childCoords.isAttached) {
@@ -1855,11 +1866,11 @@ internal fun computeKaraokeIntroCardLayoutMetrics(
     val baseCreditGapDp = 4f
     val titleVersionGapDp = if (isCompactStage) 2f else 4f
 
-    val effectiveWidthDp = (safeWidthDp * 0.94f).coerceAtLeast(120f)
+    val effectiveWidthDp = (safeWidthDp * if (isNarrowWidth) 0.97f else 0.94f).coerceAtLeast(120f)
     val maxRowEmForPairing = effectiveWidthDp / (baseCreditSp * safeFontScale).coerceAtLeast(8f)
     val creditRows = packKaraokeIntroCreditRows(
         credits = data.credits,
-        maxRowEm = if (isNarrowWidth) maxRowEmForPairing * 0.90f else maxRowEmForPairing,
+        maxRowEm = if (isNarrowWidth) maxRowEmForPairing * 0.94f else maxRowEmForPairing,
     )
     val joinedCreditRows = creditRows.map { it.joinToString(separator = "  ·  ") }
 
@@ -1968,6 +1979,7 @@ private fun KaraokeIntroCard(
     heroFontSp: Float,
     fontWeight: FontWeight,
     isCompactStage: Boolean,
+    isPortraitStage: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -1979,7 +1991,8 @@ private fun KaraokeIntroCard(
             .fillMaxWidth()
             .testTag("mv_karaoke_intro_card"),
     ) {
-        val cardWidthDp = minOf(maxWidth.value, 760f)
+        val maxCardWidthDp = if (isPortraitStage) 960f else 760f
+        val cardWidthDp = minOf(maxWidth.value, maxCardWidthDp)
         val cardHeightDp = if (constraints.hasBoundedHeight) maxHeight.value else 0f
         val metrics = remember(
             data,
@@ -2007,7 +2020,7 @@ private fun KaraokeIntroCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(metrics.sectionGapDp.dp),
             modifier = Modifier
-                .widthIn(max = 760.dp)
+                .widthIn(max = maxCardWidthDp.dp)
                 .fillMaxWidth()
                 .verticalScroll(scrollState)
                 .padding(vertical = 2.dp),
