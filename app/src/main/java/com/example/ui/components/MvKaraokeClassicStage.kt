@@ -2871,10 +2871,16 @@ internal class FeatheredSweepCache {
     private val maskPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
     }
+    private val inverseMaskPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+    }
     private val layerPaint = android.graphics.Paint()
     private val matrix = android.graphics.Matrix()
+    private val inverseMatrix = android.graphics.Matrix()
     private var cachedFeatherPx = -1f
     private var cachedShader: android.graphics.LinearGradient? = null
+    private var cachedInverseFeatherPx = -1f
+    private var cachedInverseShader: android.graphics.LinearGradient? = null
 
     fun shaderFor(featherPx: Float, fadeStartX: Float): android.graphics.LinearGradient {
         val safeFeather = featherPx.coerceAtLeast(1f)
@@ -2898,7 +2904,30 @@ internal class FeatheredSweepCache {
         return shader
     }
 
+    fun inverseShaderFor(featherPx: Float, fadeStartX: Float): android.graphics.LinearGradient {
+        val safeFeather = featherPx.coerceAtLeast(1f)
+        var shader = cachedInverseShader
+        if (shader == null || abs(safeFeather - cachedInverseFeatherPx) > 0.5f) {
+            shader = android.graphics.LinearGradient(
+                0f,
+                0f,
+                safeFeather,
+                0f,
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.WHITE,
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+            cachedInverseShader = shader
+            cachedInverseFeatherPx = safeFeather
+            inverseMaskPaint.shader = shader
+        }
+        inverseMatrix.setTranslate(fadeStartX, 0f)
+        shader.setLocalMatrix(inverseMatrix)
+        return shader
+    }
+
     fun getMaskPaint(): android.graphics.Paint = maskPaint
+    fun getInverseMaskPaint(): android.graphics.Paint = inverseMaskPaint
     fun getLayerPaint(): android.graphics.Paint = layerPaint
 }
 
@@ -2931,6 +2960,39 @@ internal fun ContentDrawScope.drawClippedSweep(
             bottom = size.height + strokeBleedPx + extraPadPx + 2f,
         )
         this@drawClippedSweep.drawContent()
+        canvas.restore()
+    }
+}
+
+/**
+ * Complementary GPU scissor-clip for the unsung layer so it never sits underneath
+ * anti-aliased edges of the sung colored glyph (eliminating white outline halos).
+ */
+internal fun ContentDrawScope.drawUnsungClippedSweep(
+    progress: Float,
+    strokeBleedPx: Float,
+    extraPadPx: Float = 0f,
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    if (clamped <= 0.001f) {
+        drawContent()
+        return
+    }
+    if (clamped >= 0.999f) return
+    val clipRight = if (strokeBleedPx <= 0f) {
+        size.width * clamped
+    } else {
+        -strokeBleedPx + (size.width + strokeBleedPx * 2f) * clamped
+    }
+    drawIntoCanvas { canvas ->
+        canvas.save()
+        canvas.clipRect(
+            left = clipRight,
+            top = -strokeBleedPx - extraPadPx - 2f,
+            right = size.width + strokeBleedPx + extraPadPx,
+            bottom = size.height + strokeBleedPx + extraPadPx + 2f,
+        )
+        this@drawUnsungClippedSweep.drawContent()
         canvas.restore()
     }
 }
@@ -2983,6 +3045,58 @@ internal fun ContentDrawScope.drawFeatheredSweep(
         try {
             this@drawFeatheredSweep.drawContent()
             native.drawRect(left, top, right, bottom, cache.getMaskPaint())
+        } finally {
+            native.restoreToCount(saveId)
+        }
+    }
+}
+
+/**
+ * Complementary feathered mask for the unsung layer so the already-swept region has
+ * zero unsung glyph pixels underneath the sung glyph.
+ */
+internal fun ContentDrawScope.drawUnsungFeatheredSweep(
+    progress: Float,
+    strokeBleedPx: Float,
+    featherPx: Float,
+    extraPadPx: Float,
+    cache: FeatheredSweepCache,
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    if (clamped <= 0.001f) {
+        drawContent()
+        return
+    }
+    if (clamped >= 0.999f) return
+    if (featherPx <= 0.5f) {
+        drawUnsungClippedSweep(progress = clamped, strokeBleedPx = strokeBleedPx, extraPadPx = extraPadPx)
+        return
+    }
+    val visibleWidthPx = size.width + strokeBleedPx * 2f
+    val drawFeatherPx = computeEffectiveAtomFeatherPx(
+        requestedFeatherPx = featherPx,
+        visibleWidthPx = visibleWidthPx,
+    )
+    val (fadeStartX, _) = computeKaraokeFeatherRange(
+        progress = clamped,
+        widthPx = size.width,
+        bleedPx = strokeBleedPx,
+        featherPx = drawFeatherPx,
+    )
+    val layerBleed = strokeBleedPx + extraPadPx
+    val left = (fadeStartX - 1f).coerceAtLeast(-layerBleed)
+    val top = -layerBleed - 2f
+    val right = size.width + layerBleed
+    val bottom = size.height + layerBleed + 2f
+    if (right <= left) return
+
+    cache.inverseShaderFor(featherPx = drawFeatherPx, fadeStartX = fadeStartX)
+    drawIntoCanvas { canvas ->
+        val native = canvas.nativeCanvas
+        val saveId = native.saveLayer(left, top, right, bottom, cache.getLayerPaint())
+        try {
+            this@drawUnsungFeatheredSweep.drawContent()
+            native.drawRect(left, top, right, bottom, cache.getInverseMaskPaint())
         } finally {
             native.restoreToCount(saveId)
         }

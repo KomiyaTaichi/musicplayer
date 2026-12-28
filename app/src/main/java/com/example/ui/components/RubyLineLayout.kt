@@ -1381,9 +1381,14 @@ private fun RubyAtom(
     val clampedProgress = progress.coerceIn(0f, 1f)
     val heldGlowBoost = calculateHeldWordGlowBoost(isActiveLine, karaokeSweep, clampedProgress, unitDurationMs)
     val hasSweepBlur = isActiveLine && karaokeSweep && clampedBlurDp > 0.05f && clampedProgress > 0f && clampedProgress < 1f
-    val baseShadow = if (isActiveLine && (clampedProgress > 0f || !karaokeSweep) && (glowIntensity > 0.2f || heldGlowBoost > 0f || hasSweepBlur)) {
-        val effGlow = glowIntensity.coerceIn(0f, 2.0f).coerceAtLeast(if (heldGlowBoost > 0f) 0.7f else 0f)
-        val glowRadius = if (glowIntensity > 0.2f || heldGlowBoost > 0f) 16f * effGlow + 24f * heldGlowBoost else 0f
+    val clampedWake = unplayedWakeProgress.coerceIn(0f, 1f)
+    val clampedSungMix = sungColorMix.coerceIn(0f, 1f)
+    val awakeBaseColor = lerp(staticInactiveColor, undimmedActiveText, clampedWake)
+    val awakeRubyColor = lerp(staticInactiveRubyColor, undimmedRuby, clampedWake)
+    val effGlowBase = glowIntensity.coerceIn(0f, 2.0f)
+    val baseShadow = if (isActiveLine && (clampedProgress > 0f || !karaokeSweep) && (effGlowBase > 0.2f || heldGlowBoost > 0f || hasSweepBlur)) {
+        val effGlow = effGlowBase.coerceAtLeast(if (heldGlowBoost > 0f) 0.7f else 0f)
+        val glowRadius = if (effGlowBase > 0.2f || heldGlowBoost > 0f) 16f * effGlow + 24f * heldGlowBoost else 0f
         val sweepBlurRadius = if (hasSweepBlur) blurPx * 2.4f else 0f
         val finalRadius = maxOf(glowRadius, sweepBlurRadius)
         val finalColor = if (hasSweepBlur && sweepBlurRadius >= glowRadius) {
@@ -1399,7 +1404,16 @@ private fun RubyAtom(
     } else {
         null
     }
-    val effRubyGlow = glowIntensity.coerceIn(0f, 2.0f)
+    val unsungBaseShadow = if (isActiveLine && effGlowBase > 0.2f) {
+        Shadow(
+            color = awakeBaseColor.copy(alpha = (0.36f * effGlowBase).coerceIn(0f, 0.85f)),
+            offset = Offset.Zero,
+            blurRadius = 16f * effGlowBase,
+        )
+    } else {
+        null
+    }
+    val effRubyGlow = effGlowBase
     val rubyShadow = if (isActiveLine && (clampedProgress > 0f || !karaokeSweep) && (effRubyGlow > 0.25f || hasSweepBlur)) {
         val glowRadius = if (effRubyGlow > 0.25f) 10f * effRubyGlow else 0f
         val sweepBlurRadius = if (hasSweepBlur) blurPx * 1.6f else 0f
@@ -1417,13 +1431,18 @@ private fun RubyAtom(
     } else {
         null
     }
+    val unsungRubyShadow = if (isActiveLine && effRubyGlow > 0.25f) {
+        Shadow(
+            color = awakeRubyColor.copy(alpha = (0.28f * effRubyGlow).coerceIn(0f, 0.80f)),
+            offset = Offset.Zero,
+            blurRadius = 10f * effRubyGlow,
+        )
+    } else {
+        null
+    }
 
     // Use identical FontWeight across unsung and sung layers so both align pixel-for-pixel.
     val rubyWeight = if (isActiveLine || keepRubyWeightSteady) FontWeight.SemiBold else FontWeight.Normal
-    val clampedWake = unplayedWakeProgress.coerceIn(0f, 1f)
-    val clampedSungMix = sungColorMix.coerceIn(0f, 1f)
-    val awakeBaseColor = lerp(staticInactiveColor, undimmedActiveText, clampedWake)
-    val awakeRubyColor = lerp(staticInactiveRubyColor, undimmedRuby, clampedWake)
 
     @Composable
     fun AtomColumn(isSungLayer: Boolean) {
@@ -1439,8 +1458,8 @@ private fun RubyAtom(
             isActiveLine -> awakeRubyColor
             else -> awakeRubyColor
         }
-        val activeBaseShadow = if (isSungLayer) baseShadow else null
-        val activeRubyShadow = if (isSungLayer) rubyShadow else null
+        val activeBaseShadow = if (isSungLayer) baseShadow else unsungBaseShadow
+        val activeRubyShadow = if (isSungLayer) rubyShadow else unsungRubyShadow
 
         val rubyComposable: @Composable () -> Unit = {
             if (showRubySlot) {
@@ -1478,7 +1497,12 @@ private fun RubyAtom(
         }
     }
 
-    val shadowPadPx = maxOf(baseShadow?.blurRadius ?: 0f, rubyShadow?.blurRadius ?: 0f) * 1.4f
+    val shadowPadPx = maxOf(
+        baseShadow?.blurRadius ?: 0f,
+        rubyShadow?.blurRadius ?: 0f,
+        unsungBaseShadow?.blurRadius ?: 0f,
+        unsungRubyShadow?.blurRadius ?: 0f,
+    ) * 1.4f
     val extraPadPx = maxOf(blurPx * 2.6f, shadowPadPx).coerceAtMost(64f)
 
     // Treat ruby and base text as a single unified horizontal wipe unit (identical to Karaoke).
@@ -1491,6 +1515,24 @@ private fun RubyAtom(
             )
         } else {
             drawFeatheredSweep(
+                progress = clampedProgress,
+                strokeBleedPx = 0f,
+                featherPx = effectiveFeatherPx,
+                extraPadPx = extraPadPx,
+                cache = featherCache,
+            )
+        }
+    }
+
+    val unsungSweepModifier = Modifier.drawWithContent {
+        if (useFastClip || featherCache == null) {
+            drawUnsungClippedSweep(
+                progress = clampedProgress,
+                strokeBleedPx = 0f,
+                extraPadPx = extraPadPx,
+            )
+        } else {
+            drawUnsungFeatheredSweep(
                 progress = clampedProgress,
                 strokeBleedPx = 0f,
                 featherPx = effectiveFeatherPx,
@@ -1513,7 +1555,9 @@ private fun RubyAtom(
             !karaokeSweep || clampedProgress >= 1f -> AtomColumn(isSungLayer = true)
             clampedProgress <= 0f -> AtomColumn(isSungLayer = false)
             else -> {
-                AtomColumn(isSungLayer = false)
+                Box(modifier = unsungSweepModifier) {
+                    AtomColumn(isSungLayer = false)
+                }
                 Box(modifier = sweepModifier) {
                     AtomColumn(isSungLayer = true)
                 }
