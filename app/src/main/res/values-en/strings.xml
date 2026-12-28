@@ -245,6 +245,10 @@
     <string name="mv_karaoke_border_color_swatch_cd">Border color %1$s</string>
     <string name="mv_karaoke_rgb_toggle_cd">Toggle RGB fine-tuning</string>
     <string name="mv_karaoke_ruby_font_size">Ruby font size</string>
+    <string name="mv_karaoke_line_timed_follow_font_size">Line-timed lyrics follow font size</string>
+    <string name="mv_karaoke_line_timed_follow_font_size_on_desc">Follows Karaoke font size (countdown preview unchanged)</string>
+    <string name="mv_karaoke_line_timed_follow_font_size_off_desc">Adjusts line-timed lyric size separately (countdown preview unchanged)</string>
+    <string name="mv_karaoke_line_timed_font_size">Line-timed lyric font size</string>
     <string name="mv_karaoke_ruby_position">Ruby position</string>
     <string name="mv_karaoke_ruby_over">Above</string>
     <string name="mv_karaoke_ruby_under">Below</string>

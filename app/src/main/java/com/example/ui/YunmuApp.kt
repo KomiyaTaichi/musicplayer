@@ -177,6 +177,8 @@ fun YunmuApp(
     val mvGestureHintOpacityPercent by viewModel.mvGestureHintOpacityPercent.collectAsStateWithLifecycle()
     val mvGestureHintScale by viewModel.mvGestureHintScale.collectAsStateWithLifecycle()
     val karaokeFontSizeSp by viewModel.karaokeFontSizeSp.collectAsStateWithLifecycle()
+    val karaokeLineTimedFollowFontSize by viewModel.karaokeLineTimedFollowFontSize.collectAsStateWithLifecycle()
+    val karaokeLineTimedFontSizeSp by viewModel.karaokeLineTimedFontSizeSp.collectAsStateWithLifecycle()
     val karaokeTranslationFontSizeSp by viewModel.karaokeTranslationFontSizeSp.collectAsStateWithLifecycle()
     val karaokeRubyFontSizeSp by viewModel.karaokeRubyFontSizeSp.collectAsStateWithLifecycle()
     val karaokeFontWeight by viewModel.karaokeFontWeight.collectAsStateWithLifecycle()
@@ -986,6 +988,8 @@ fun YunmuApp(
                     globalMonetSource = monetColorSource,
                     coverColors = coverColors,
                     karaokeFontSizeSp = karaokeFontSizeSp,
+                    karaokeLineTimedFollowFontSize = karaokeLineTimedFollowFontSize,
+                    karaokeLineTimedFontSizeSp = karaokeLineTimedFontSizeSp,
                     karaokeTranslationFontSizeSp = karaokeTranslationFontSizeSp,
                     karaokeRubyFontSizeSp = karaokeRubyFontSizeSp,
                     karaokeFontWeight = karaokeFontWeight,
@@ -1037,6 +1041,8 @@ fun YunmuApp(
                     onSelectLyricEffectStyle = { viewModel.updateMvLyricEffectStyle(it.name) },
                     onToggleFollowCoverColor = viewModel::updateMvFollowCoverColor,
                     onUpdateKaraokeFontSizeSp = viewModel::updateKaraokeFontSizeSp,
+                    onUpdateKaraokeLineTimedFollowFontSize = viewModel::updateKaraokeLineTimedFollowFontSize,
+                    onUpdateKaraokeLineTimedFontSizeSp = viewModel::updateKaraokeLineTimedFontSizeSp,
                     onUpdateKaraokeTranslationFontSizeSp = viewModel::updateKaraokeTranslationFontSizeSp,
                     onUpdateKaraokeRubyFontSizeSp = viewModel::updateKaraokeRubyFontSizeSp,
                     onUpdateKaraokeFontWeight = viewModel::updateKaraokeFontWeight,

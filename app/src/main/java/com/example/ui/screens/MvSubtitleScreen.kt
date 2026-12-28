@@ -281,6 +281,8 @@ fun MvSubtitleScreen(
     globalMonetSource: MonetColorSource = MonetColorSource.WALLPAPER,
     coverColors: com.example.ui.theme.ExtractedCoverColors? = null,
     karaokeFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_FONT_SIZE_SP,
+    karaokeLineTimedFollowFontSize: Boolean = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_FOLLOW_FONT_SIZE,
+    karaokeLineTimedFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_FONT_SIZE_SP,
     karaokeTranslationFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_TRANSLATION_FONT_SIZE_SP,
     karaokeRubyFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_RUBY_FONT_SIZE_SP,
     karaokeFontWeight: Int = StylePreferencesRepository.DEFAULT_KARAOKE_FONT_WEIGHT,
@@ -332,6 +334,8 @@ fun MvSubtitleScreen(
     onSelectLyricEffectStyle: (MvLyricEffectStyle) -> Unit,
     onToggleFollowCoverColor: (Boolean) -> Unit,
     onUpdateKaraokeFontSizeSp: (Float) -> Unit = {},
+    onUpdateKaraokeLineTimedFollowFontSize: (Boolean) -> Unit = {},
+    onUpdateKaraokeLineTimedFontSizeSp: (Float) -> Unit = {},
     onUpdateKaraokeTranslationFontSizeSp: (Float) -> Unit = {},
     onUpdateKaraokeRubyFontSizeSp: (Float) -> Unit = {},
     onUpdateKaraokeFontWeight: (Int) -> Unit = {},
@@ -816,6 +820,11 @@ fun MvSubtitleScreen(
             label = "mv_live_lyric_lift",
         )
         val isKaraokeSelected = effectiveLyricEffectStyle == MvLyricEffectStyle.KARAOKE_CLASSIC
+        val resolvedKaraokeLineTimedFontSizeSp = if (karaokeLineTimedFollowFontSize) {
+            karaokeFontSizeSp
+        } else {
+            karaokeLineTimedFontSizeSp
+        }
         val defaultStageContent: @Composable (Boolean, TtmlDocument?, Boolean) -> Unit = { forceCenter, overrideDoc, useKaraokeFontSize ->
             MvLiveLyricStage(
                 document = overrideDoc ?: document,
@@ -825,8 +834,9 @@ fun MvSubtitleScreen(
                 showRuby = showRuby,
                 showTranslation = showTranslation,
                 showAgentLabel = showAgentLabel,
-                mvFontSizeSp = if (useKaraokeFontSize) karaokeFontSizeSp else mvFontSizeSp,
+                mvFontSizeSp = if (useKaraokeFontSize) resolvedKaraokeLineTimedFontSizeSp else mvFontSizeSp,
                 previewFontSizeSp = mvFontSizeSp,
+                showNextLinePreview = useKaraokeFontSize,
                 mvTranslationFontSizeSp = mvTranslationFontSizeSp,
                 mvFontWeight = mvFontWeight,
                 mvRubySpacingDp = mvRubySpacingDp,
@@ -1203,6 +1213,8 @@ fun MvSubtitleScreen(
                 isLandscapeStage = isLandscapeStage,
                 followCoverColor = followCoverColor,
                 karaokeFontSizeSp = karaokeFontSizeSp,
+                karaokeLineTimedFollowFontSize = karaokeLineTimedFollowFontSize,
+                karaokeLineTimedFontSizeSp = karaokeLineTimedFontSizeSp,
                 karaokeTranslationFontSizeSp = karaokeTranslationFontSizeSp,
                 karaokeRubyFontSizeSp = karaokeRubyFontSizeSp,
                 karaokeFontWeight = karaokeFontWeight,
@@ -1329,6 +1341,14 @@ fun MvSubtitleScreen(
                 },
                 onUpdateKaraokeFontSizeSp = {
                     onUpdateKaraokeFontSizeSp(it)
+                    interactionToken++
+                },
+                onUpdateKaraokeLineTimedFollowFontSize = {
+                    onUpdateKaraokeLineTimedFollowFontSize(it)
+                    interactionToken++
+                },
+                onUpdateKaraokeLineTimedFontSizeSp = {
+                    onUpdateKaraokeLineTimedFontSizeSp(it)
                     interactionToken++
                 },
                 onUpdateKaraokeTranslationFontSizeSp = {
@@ -1781,6 +1801,7 @@ private fun MvLiveLyricStage(
     showAgentLabel: Boolean,
     mvFontSizeSp: Float,
     previewFontSizeSp: Float = mvFontSizeSp,
+    showNextLinePreview: Boolean = false,
     mvTranslationFontSizeSp: Float,
     mvFontWeight: Int,
     mvRubySpacingDp: Float,
@@ -1952,6 +1973,28 @@ private fun MvLiveLyricStage(
         if (activeGap != null) lastGap = activeGap
     }
 
+    var primarySlotContentHeightPx by remember(alignedDocument) { mutableStateOf(0) }
+    val nextPreviewEntry = remember(alignedDocument, activeGap, displayLines, showNextLinePreview) {
+        if (!showNextLinePreview || activeGap != null || displayLines.size != 1) {
+            null
+        } else {
+            val current = displayLines[0]
+            val currentIdx = alignedDocument.lines.indexOfFirst {
+                it.index == current.index && it.startMs == current.startMs
+            }
+            if (currentIdx < 0) {
+                null
+            } else {
+                ((currentIdx + 1) until alignedDocument.lines.size)
+                    .firstNotNullOfOrNull { idx ->
+                        alignedDocument.lines[idx]
+                            .takeIf { !it.isCredit && it.plainText.isNotBlank() }
+                            ?.let { idx to it }
+                    }
+            }
+        }
+    }
+
     BoxWithConstraints(
         modifier = modifier,
         contentAlignment = Alignment.Center,
@@ -1959,6 +2002,7 @@ private fun MvLiveLyricStage(
         val stageWidthDp = if (constraints.hasBoundedWidth) maxWidth.value else 800f
         val stageMaxHeightDp = if (constraints.hasBoundedHeight) maxHeight.value else 360f
         val stageWidthPx = with(density) { maxWidth.toPx() }
+        val stageHeightPx = with(density) { maxHeight.toPx() }
         val singleLineHeightBudgetDp = (stageMaxHeightDp - 80f).coerceAtLeast(120f)
         val previewHeightBudgetDp = (stageMaxHeightDp - 156f).coerceAtLeast(72f)
         val interludeHorizontalPad = if (stageWidthDp < 520f) 4.dp else 16.dp
@@ -2185,6 +2229,11 @@ private fun MvLiveLyricStage(
                     horizontalAlignment = slotHorizontalAlignment,
                     availableHeightDp = slotAvailableHeightDp,
                     forceWordTiming = docHasWordTiming,
+                    onContentHeightChanged = { heightPx ->
+                        if (slot.isActive && slot.slotCount == 1 && heightPx > 0) {
+                            primarySlotContentHeightPx = heightPx
+                        }
+                    },
                     onExitFinished = { finishedKey ->
                         val current = stageSlots[finishedKey]
                         if (current != null && !current.isActive) {
@@ -2192,6 +2241,71 @@ private fun MvLiveLyricStage(
                         }
                     },
                 )
+            }
+        }
+
+        // Next-line preview anchored strictly beneath the centered main lyric (main lyric never shifts)
+        if (showNextLinePreview) {
+            val nextPreviewGapDp = if (stageMaxHeightDp < 360f) 10f else 18f
+            val nextPreviewGapPx = with(density) { nextPreviewGapDp.dp.toPx() }
+            val mainContentHeightDp = with(density) { primarySlotContentHeightPx.toDp().value }
+            val availableBelowCenterDp = (stageMaxHeightDp - mainContentHeightDp) / 2f - nextPreviewGapDp - 12f
+            val canShowNextPreview = nextPreviewEntry != null &&
+                activeGap == null &&
+                activeCount == 1 &&
+                primarySlotContentHeightPx > 0 &&
+                availableBelowCenterDp >= 36f
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = interludeHorizontalPad),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                AnimatedVisibility(
+                    visible = canShowNextPreview,
+                    enter = fadeIn(tween(340, easing = MvStageEase)) +
+                        slideInVertically(tween(380, easing = MvStageEase)) { (enterDriftPx * 0.25f).roundToInt() },
+                    exit = fadeOut(tween(240, easing = MvExitEase)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            translationY = (stageHeightPx + primarySlotContentHeightPx) / 2f + nextPreviewGapPx
+                        }
+                        .testTag("mv_karaoke_line_timed_next_preview"),
+                ) {
+                    AnimatedContent(
+                        targetState = nextPreviewEntry,
+                        transitionSpec = {
+                            (fadeIn(tween(300, easing = MvStageEase)) +
+                                slideInVertically(tween(320, easing = MvStageEase)) { (enterDriftPx * 0.2f).roundToInt() }) togetherWith
+                                (fadeOut(tween(200, easing = MvExitEase)) +
+                                    slideOutVertically(tween(200, easing = MvExitEase)) { -(exitDriftPx * 0.15f).roundToInt() })
+                        },
+                        contentKey = { entry -> entry?.let { "${it.second.index}_${it.second.startMs}" } ?: "none" },
+                        label = "mv_line_timed_next_preview_swap",
+                    ) { entry ->
+                        if (entry != null) {
+                            val (nextIdx, nextLine) = entry
+                            MvUpcomingLinePreview(
+                                line = nextLine,
+                                baseFontSizeSp = (previewHeroFontSp * 0.62f).coerceIn(18f, 120f),
+                                fontWeight = mvFontWeight,
+                                showRuby = showRuby,
+                                showTranslation = showTranslation,
+                                showAgentLabel = showAgentLabel && shouldShowAgentLabelAt(alignedDocument.lines, nextIdx),
+                                translationFontSizeSp = mvTranslationFontSizeSp,
+                                remainingSec = 3,
+                                isDarkTheme = isDarkTheme,
+                                rubyPosition = rubyPosition,
+                                rubySpacingDp = mvRubySpacingDp,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                availableHeightDp = availableBelowCenterDp.coerceAtLeast(48f),
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.height(1.dp))
+                        }
+                    }
+                }
             }
         }
 
@@ -2263,6 +2377,7 @@ private fun MvStageAnimatedLineSlot(
     horizontalAlignment: Alignment.Horizontal,
     availableHeightDp: Float,
     forceWordTiming: Boolean = false,
+    onContentHeightChanged: (Int) -> Unit = {},
     onExitFinished: (String) -> Unit,
 ) {
     // Initialize position & scale directly at target so new duet lines float in at their own slot
@@ -2314,6 +2429,9 @@ private fun MvStageAnimatedLineSlot(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 24.dp)
+            .onSizeChanged { size ->
+                onContentHeightChanged(size.height)
+            }
             .graphicsLayer {
                 clip = false
                 transformOrigin = slotTransformOrigin
@@ -2462,6 +2580,8 @@ private fun MvSettingsCard(
     isLandscapeStage: Boolean = true,
     followCoverColor: Boolean,
     karaokeFontSizeSp: Float,
+    karaokeLineTimedFollowFontSize: Boolean = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_FOLLOW_FONT_SIZE,
+    karaokeLineTimedFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_FONT_SIZE_SP,
     karaokeTranslationFontSizeSp: Float,
     karaokeRubyFontSizeSp: Float,
     karaokeFontWeight: Int,
@@ -2515,6 +2635,8 @@ private fun MvSettingsCard(
     onSelectLyricEffectStyle: (MvLyricEffectStyle) -> Unit,
     onToggleFollowCoverColor: (Boolean) -> Unit,
     onUpdateKaraokeFontSizeSp: (Float) -> Unit,
+    onUpdateKaraokeLineTimedFollowFontSize: (Boolean) -> Unit = {},
+    onUpdateKaraokeLineTimedFontSizeSp: (Float) -> Unit = {},
     onUpdateKaraokeTranslationFontSizeSp: (Float) -> Unit,
     onUpdateKaraokeRubyFontSizeSp: (Float) -> Unit,
     onUpdateKaraokeFontWeight: (Int) -> Unit,
@@ -3146,6 +3268,55 @@ private fun MvSettingsCard(
                                     )
                                 },
                             )
+
+                            // Line-timed Karaoke lyric font size: follow Karaoke or adjust separately
+                            MvSettingToggleRow(
+                                title = stringResource(R.string.mv_karaoke_line_timed_follow_font_size),
+                                subtitle = if (karaokeLineTimedFollowFontSize) {
+                                    stringResource(R.string.mv_karaoke_line_timed_follow_font_size_on_desc)
+                                } else {
+                                    stringResource(R.string.mv_karaoke_line_timed_follow_font_size_off_desc)
+                                },
+                                checked = karaokeLineTimedFollowFontSize,
+                                accentColor = accentColor,
+                                isDarkTheme = isDarkTheme,
+                                onCheckedChange = onUpdateKaraokeLineTimedFollowFontSize,
+                                testTag = "mv_karaoke_line_timed_follow_font_size_switch",
+                            )
+                            AnimatedVisibility(
+                                visible = !karaokeLineTimedFollowFontSize,
+                                enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                                    expandVertically(tween(240, easing = MvStageEase)),
+                                exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                                    shrinkVertically(tween(200, easing = MvStageEase)),
+                            ) {
+                                val clampedKaraokeLineTimedFont = karaokeLineTimedFontSizeSp.coerceIn(
+                                    StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
+                                    StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                                )
+                                MvNumericSliderRow(
+                                    title = stringResource(R.string.mv_karaoke_line_timed_font_size),
+                                    valueLabel = stringResource(R.string.mv_setting_font_size_value, clampedKaraokeLineTimedFont.roundToInt()),
+                                    sliderValue = clampedKaraokeLineTimedFont,
+                                    valueRange = StylePreferencesRepository.MIN_MV_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                                    inputInitialText = clampedKaraokeLineTimedFont.roundToInt().toString(),
+                                    inputUnit = "sp",
+                                    isInteger = true,
+                                    accentColor = accentColor,
+                                    isDarkTheme = isDarkTheme,
+                                    ink = ink,
+                                    sliderTestTag = "mv_karaoke_line_timed_font_size_slider",
+                                    onSliderValueChange = { onUpdateKaraokeLineTimedFontSizeSp(it.roundToInt().toFloat()) },
+                                    onManualConfirm = { entered ->
+                                        onUpdateKaraokeLineTimedFontSizeSp(
+                                            entered.roundToInt().toFloat().coerceIn(
+                                                StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
+                                                StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                                            ),
+                                        )
+                                    },
+                                )
+                            }
 
                             // Karaoke translation font size slider
                             val clampedKaraokeTransFont = karaokeTranslationFontSizeSp.coerceIn(

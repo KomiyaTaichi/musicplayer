@@ -135,6 +135,8 @@ class StylePreferencesRepository(private val context: Context) {
         val MV_FOLLOW_COVER_COLOR = booleanPreferencesKey("mv_follow_cover_color")
         val MV_ORIENTATION_MODE = stringPreferencesKey("mv_orientation_mode")
         val KARAOKE_FONT_SIZE_SP = floatPreferencesKey("karaoke_font_size_sp")
+        val KARAOKE_LINE_TIMED_FOLLOW_FONT_SIZE = booleanPreferencesKey("karaoke_line_timed_follow_font_size")
+        val KARAOKE_LINE_TIMED_FONT_SIZE_SP = floatPreferencesKey("karaoke_line_timed_font_size_sp")
         val KARAOKE_TRANSLATION_FONT_SIZE_SP = floatPreferencesKey("karaoke_translation_font_size_sp")
         val KARAOKE_RUBY_FONT_SIZE_SP = floatPreferencesKey("karaoke_ruby_font_size_sp")
         val KARAOKE_FONT_WEIGHT = intPreferencesKey("karaoke_font_weight")
@@ -846,6 +848,28 @@ class StylePreferencesRepository(private val context: Context) {
         }
     }
 
+    val karaokeLineTimedFollowFontSizeFlow: Flow<Boolean> = context.styleDataStore.data.map { prefs ->
+        prefs[Keys.KARAOKE_LINE_TIMED_FOLLOW_FONT_SIZE] ?: DEFAULT_KARAOKE_LINE_TIMED_FOLLOW_FONT_SIZE
+    }
+
+    suspend fun saveKaraokeLineTimedFollowFontSize(follow: Boolean) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_LINE_TIMED_FOLLOW_FONT_SIZE] = follow
+        }
+    }
+
+    val karaokeLineTimedFontSizeSpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.KARAOKE_LINE_TIMED_FONT_SIZE_SP] ?: DEFAULT_KARAOKE_LINE_TIMED_FONT_SIZE_SP)
+            .coerceIn(MIN_MV_FONT_SIZE_SP, MAX_MV_FONT_SIZE_SP)
+    }
+
+    suspend fun saveKaraokeLineTimedFontSizeSp(sizeSp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_LINE_TIMED_FONT_SIZE_SP] = sizeSp
+                .coerceIn(MIN_MV_FONT_SIZE_SP, MAX_MV_FONT_SIZE_SP)
+        }
+    }
+
     val karaokeTranslationFontSizeSpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
         (prefs[Keys.KARAOKE_TRANSLATION_FONT_SIZE_SP] ?: DEFAULT_KARAOKE_TRANSLATION_FONT_SIZE_SP)
             .coerceIn(MIN_MV_FONT_SIZE_SP, MAX_MV_FONT_SIZE_SP)
@@ -1253,6 +1277,8 @@ class StylePreferencesRepository(private val context: Context) {
         const val DEFAULT_MV_TRACK_INFO_SCALE = 1.0f
         const val DEFAULT_MV_LYRIC_EFFECT_STYLE = "LUMINOUS_UNFOLD"
         const val DEFAULT_KARAOKE_FONT_SIZE_SP = 52f
+        const val DEFAULT_KARAOKE_LINE_TIMED_FOLLOW_FONT_SIZE = true
+        const val DEFAULT_KARAOKE_LINE_TIMED_FONT_SIZE_SP = DEFAULT_MV_FONT_SIZE_SP
         const val DEFAULT_KARAOKE_TRANSLATION_FONT_SIZE_SP = 28f
         const val MIN_KARAOKE_RUBY_FONT_SIZE_SP = 10f
         const val MAX_KARAOKE_RUBY_FONT_SIZE_SP = 80f

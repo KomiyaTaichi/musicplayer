@@ -245,6 +245,10 @@
     <string name="mv_karaoke_border_color_swatch_cd">邊框顏色 %1$s</string>
     <string name="mv_karaoke_rgb_toggle_cd">展開或收合 RGB 微調</string>
     <string name="mv_karaoke_ruby_font_size">注音大小</string>
+    <string name="mv_karaoke_line_timed_follow_font_size">非逐字歌詞跟隨字體大小</string>
+    <string name="mv_karaoke_line_timed_follow_font_size_on_desc">跟隨卡拉OK字體大小（倒計時預覽不受影響）</string>
+    <string name="mv_karaoke_line_timed_follow_font_size_off_desc">單獨調整非逐字歌詞字體大小（倒計時預覽不受影響）</string>
+    <string name="mv_karaoke_line_timed_font_size">非逐字歌詞字體大小</string>
     <string name="mv_karaoke_ruby_position">注音位置</string>
     <string name="mv_karaoke_ruby_over">上方</string>
     <string name="mv_karaoke_ruby_under">下方</string>

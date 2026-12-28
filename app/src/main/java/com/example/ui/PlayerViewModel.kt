@@ -410,6 +410,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_FONT_SIZE_SP,
     )
 
+    val karaokeLineTimedFollowFontSize: StateFlow<Boolean> = styleRepository.karaokeLineTimedFollowFontSizeFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_FOLLOW_FONT_SIZE,
+    )
+
+    val karaokeLineTimedFontSizeSp: StateFlow<Float> = styleRepository.karaokeLineTimedFontSizeSpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_FONT_SIZE_SP,
+    )
+
     val karaokeTranslationFontSizeSp: StateFlow<Float> = styleRepository.karaokeTranslationFontSizeSpFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -1678,6 +1690,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateKaraokeFontSizeSp(sizeSp: Float) {
         viewModelScope.launch {
             styleRepository.saveKaraokeFontSizeSp(sizeSp)
+        }
+    }
+
+    fun updateKaraokeLineTimedFollowFontSize(follow: Boolean) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeLineTimedFollowFontSize(follow)
+        }
+    }
+
+    fun updateKaraokeLineTimedFontSizeSp(sizeSp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeLineTimedFontSizeSp(sizeSp)
         }
     }
 
