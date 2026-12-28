@@ -249,6 +249,14 @@
     <string name="mv_karaoke_line_timed_follow_font_size_on_desc">跟随卡拉OK字体大小（倒计时预览不受影响）</string>
     <string name="mv_karaoke_line_timed_follow_font_size_off_desc">单独调整非逐字歌词字体大小（倒计时预览不受影响）</string>
     <string name="mv_karaoke_line_timed_font_size">非逐字歌词字体大小</string>
+    <string name="mv_preview_section_title">预览歌词设置</string>
+    <string name="mv_karaoke_line_timed_preview_section_title">非逐字预览歌词设置</string>
+    <string name="mv_preview_font_size">预览歌词大小</string>
+    <string name="mv_preview_ruby_font_size">预览注音大小</string>
+    <string name="mv_preview_translation_font_size">预览翻译词大小</string>
+    <string name="mv_preview_gap_portrait">预览间距（纵向屏幕）</string>
+    <string name="mv_preview_gap_landscape">预览间距（横向屏幕）</string>
+    <string name="mv_preview_gap_value">%1$d dp</string>
     <string name="mv_karaoke_ruby_position">注音位置</string>
     <string name="mv_karaoke_ruby_over">上方</string>
     <string name="mv_karaoke_ruby_under">下方</string>

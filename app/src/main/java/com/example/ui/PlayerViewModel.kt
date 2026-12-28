@@ -422,6 +422,60 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_FONT_SIZE_SP,
     )
 
+    val mvPreviewFontSizeSp: StateFlow<Float> = styleRepository.mvPreviewFontSizeSpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_PREVIEW_FONT_SIZE_SP,
+    )
+
+    val mvPreviewRubyFontSizeSp: StateFlow<Float> = styleRepository.mvPreviewRubyFontSizeSpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_PREVIEW_RUBY_FONT_SIZE_SP,
+    )
+
+    val mvPreviewTranslationFontSizeSp: StateFlow<Float> = styleRepository.mvPreviewTranslationFontSizeSpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+    )
+
+    val mvPreviewGapPortraitDp: StateFlow<Float> = styleRepository.mvPreviewGapPortraitDpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_PREVIEW_GAP_PORTRAIT_DP,
+    )
+
+    val mvPreviewGapLandscapeDp: StateFlow<Float> = styleRepository.mvPreviewGapLandscapeDpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_MV_PREVIEW_GAP_LANDSCAPE_DP,
+    )
+
+    val karaokeLineTimedPreviewFontSizeSp: StateFlow<Float> = styleRepository.karaokeLineTimedPreviewFontSizeSpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_FONT_SIZE_SP,
+    )
+
+    val karaokeLineTimedPreviewTranslationFontSizeSp: StateFlow<Float> = styleRepository.karaokeLineTimedPreviewTranslationFontSizeSpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+    )
+
+    val karaokeLineTimedPreviewGapPortraitDp: StateFlow<Float> = styleRepository.karaokeLineTimedPreviewGapPortraitDpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_GAP_PORTRAIT_DP,
+    )
+
+    val karaokeLineTimedPreviewGapLandscapeDp: StateFlow<Float> = styleRepository.karaokeLineTimedPreviewGapLandscapeDpFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_GAP_LANDSCAPE_DP,
+    )
+
     val karaokeTranslationFontSizeSp: StateFlow<Float> = styleRepository.karaokeTranslationFontSizeSpFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -1702,6 +1756,60 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateKaraokeLineTimedFontSizeSp(sizeSp: Float) {
         viewModelScope.launch {
             styleRepository.saveKaraokeLineTimedFontSizeSp(sizeSp)
+        }
+    }
+
+    fun updateMvPreviewFontSizeSp(sizeSp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveMvPreviewFontSizeSp(sizeSp)
+        }
+    }
+
+    fun updateMvPreviewRubyFontSizeSp(sizeSp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveMvPreviewRubyFontSizeSp(sizeSp)
+        }
+    }
+
+    fun updateMvPreviewTranslationFontSizeSp(sizeSp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveMvPreviewTranslationFontSizeSp(sizeSp)
+        }
+    }
+
+    fun updateMvPreviewGapPortraitDp(gapDp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveMvPreviewGapPortraitDp(gapDp)
+        }
+    }
+
+    fun updateMvPreviewGapLandscapeDp(gapDp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveMvPreviewGapLandscapeDp(gapDp)
+        }
+    }
+
+    fun updateKaraokeLineTimedPreviewFontSizeSp(sizeSp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeLineTimedPreviewFontSizeSp(sizeSp)
+        }
+    }
+
+    fun updateKaraokeLineTimedPreviewTranslationFontSizeSp(sizeSp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeLineTimedPreviewTranslationFontSizeSp(sizeSp)
+        }
+    }
+
+    fun updateKaraokeLineTimedPreviewGapPortraitDp(gapDp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeLineTimedPreviewGapPortraitDp(gapDp)
+        }
+    }
+
+    fun updateKaraokeLineTimedPreviewGapLandscapeDp(gapDp: Float) {
+        viewModelScope.launch {
+            styleRepository.saveKaraokeLineTimedPreviewGapLandscapeDp(gapDp)
         }
     }
 

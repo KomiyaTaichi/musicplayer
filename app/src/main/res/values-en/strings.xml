@@ -249,6 +249,14 @@
     <string name="mv_karaoke_line_timed_follow_font_size_on_desc">Follows Karaoke font size (countdown preview unchanged)</string>
     <string name="mv_karaoke_line_timed_follow_font_size_off_desc">Adjusts line-timed lyric size separately (countdown preview unchanged)</string>
     <string name="mv_karaoke_line_timed_font_size">Line-timed lyric font size</string>
+    <string name="mv_preview_section_title">Preview lyric settings</string>
+    <string name="mv_karaoke_line_timed_preview_section_title">Line-timed preview lyric settings</string>
+    <string name="mv_preview_font_size">Preview lyric size</string>
+    <string name="mv_preview_ruby_font_size">Preview ruby size</string>
+    <string name="mv_preview_translation_font_size">Preview translation size</string>
+    <string name="mv_preview_gap_portrait">Preview spacing (portrait)</string>
+    <string name="mv_preview_gap_landscape">Preview spacing (landscape)</string>
+    <string name="mv_preview_gap_value">%1$d dp</string>
     <string name="mv_karaoke_ruby_position">Ruby position</string>
     <string name="mv_karaoke_ruby_over">Above</string>
     <string name="mv_karaoke_ruby_under">Below</string>

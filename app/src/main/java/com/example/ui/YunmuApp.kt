@@ -179,6 +179,15 @@ fun YunmuApp(
     val karaokeFontSizeSp by viewModel.karaokeFontSizeSp.collectAsStateWithLifecycle()
     val karaokeLineTimedFollowFontSize by viewModel.karaokeLineTimedFollowFontSize.collectAsStateWithLifecycle()
     val karaokeLineTimedFontSizeSp by viewModel.karaokeLineTimedFontSizeSp.collectAsStateWithLifecycle()
+    val mvPreviewFontSizeSp by viewModel.mvPreviewFontSizeSp.collectAsStateWithLifecycle()
+    val mvPreviewRubyFontSizeSp by viewModel.mvPreviewRubyFontSizeSp.collectAsStateWithLifecycle()
+    val mvPreviewTranslationFontSizeSp by viewModel.mvPreviewTranslationFontSizeSp.collectAsStateWithLifecycle()
+    val mvPreviewGapPortraitDp by viewModel.mvPreviewGapPortraitDp.collectAsStateWithLifecycle()
+    val mvPreviewGapLandscapeDp by viewModel.mvPreviewGapLandscapeDp.collectAsStateWithLifecycle()
+    val karaokeLineTimedPreviewFontSizeSp by viewModel.karaokeLineTimedPreviewFontSizeSp.collectAsStateWithLifecycle()
+    val karaokeLineTimedPreviewTranslationFontSizeSp by viewModel.karaokeLineTimedPreviewTranslationFontSizeSp.collectAsStateWithLifecycle()
+    val karaokeLineTimedPreviewGapPortraitDp by viewModel.karaokeLineTimedPreviewGapPortraitDp.collectAsStateWithLifecycle()
+    val karaokeLineTimedPreviewGapLandscapeDp by viewModel.karaokeLineTimedPreviewGapLandscapeDp.collectAsStateWithLifecycle()
     val karaokeTranslationFontSizeSp by viewModel.karaokeTranslationFontSizeSp.collectAsStateWithLifecycle()
     val karaokeRubyFontSizeSp by viewModel.karaokeRubyFontSizeSp.collectAsStateWithLifecycle()
     val karaokeFontWeight by viewModel.karaokeFontWeight.collectAsStateWithLifecycle()
@@ -990,6 +999,15 @@ fun YunmuApp(
                     karaokeFontSizeSp = karaokeFontSizeSp,
                     karaokeLineTimedFollowFontSize = karaokeLineTimedFollowFontSize,
                     karaokeLineTimedFontSizeSp = karaokeLineTimedFontSizeSp,
+                    mvPreviewFontSizeSp = mvPreviewFontSizeSp,
+                    mvPreviewRubyFontSizeSp = mvPreviewRubyFontSizeSp,
+                    mvPreviewTranslationFontSizeSp = mvPreviewTranslationFontSizeSp,
+                    mvPreviewGapPortraitDp = mvPreviewGapPortraitDp,
+                    mvPreviewGapLandscapeDp = mvPreviewGapLandscapeDp,
+                    karaokeLineTimedPreviewFontSizeSp = karaokeLineTimedPreviewFontSizeSp,
+                    karaokeLineTimedPreviewTranslationFontSizeSp = karaokeLineTimedPreviewTranslationFontSizeSp,
+                    karaokeLineTimedPreviewGapPortraitDp = karaokeLineTimedPreviewGapPortraitDp,
+                    karaokeLineTimedPreviewGapLandscapeDp = karaokeLineTimedPreviewGapLandscapeDp,
                     karaokeTranslationFontSizeSp = karaokeTranslationFontSizeSp,
                     karaokeRubyFontSizeSp = karaokeRubyFontSizeSp,
                     karaokeFontWeight = karaokeFontWeight,
@@ -1043,6 +1061,15 @@ fun YunmuApp(
                     onUpdateKaraokeFontSizeSp = viewModel::updateKaraokeFontSizeSp,
                     onUpdateKaraokeLineTimedFollowFontSize = viewModel::updateKaraokeLineTimedFollowFontSize,
                     onUpdateKaraokeLineTimedFontSizeSp = viewModel::updateKaraokeLineTimedFontSizeSp,
+                    onUpdateMvPreviewFontSizeSp = viewModel::updateMvPreviewFontSizeSp,
+                    onUpdateMvPreviewRubyFontSizeSp = viewModel::updateMvPreviewRubyFontSizeSp,
+                    onUpdateMvPreviewTranslationFontSizeSp = viewModel::updateMvPreviewTranslationFontSizeSp,
+                    onUpdateMvPreviewGapPortraitDp = viewModel::updateMvPreviewGapPortraitDp,
+                    onUpdateMvPreviewGapLandscapeDp = viewModel::updateMvPreviewGapLandscapeDp,
+                    onUpdateKaraokeLineTimedPreviewFontSizeSp = viewModel::updateKaraokeLineTimedPreviewFontSizeSp,
+                    onUpdateKaraokeLineTimedPreviewTranslationFontSizeSp = viewModel::updateKaraokeLineTimedPreviewTranslationFontSizeSp,
+                    onUpdateKaraokeLineTimedPreviewGapPortraitDp = viewModel::updateKaraokeLineTimedPreviewGapPortraitDp,
+                    onUpdateKaraokeLineTimedPreviewGapLandscapeDp = viewModel::updateKaraokeLineTimedPreviewGapLandscapeDp,
                     onUpdateKaraokeTranslationFontSizeSp = viewModel::updateKaraokeTranslationFontSizeSp,
                     onUpdateKaraokeRubyFontSizeSp = viewModel::updateKaraokeRubyFontSizeSp,
                     onUpdateKaraokeFontWeight = viewModel::updateKaraokeFontWeight,

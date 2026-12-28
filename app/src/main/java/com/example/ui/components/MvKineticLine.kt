@@ -1270,6 +1270,8 @@ fun MvUpcomingLinePreview(
     remainingSec: Int,
     showAgentLabel: Boolean = true,
     translationFontSizeSp: Float = 24f,
+    rubyFontSizeSpOverride: Float? = null,
+    useDirectTranslationFontSize: Boolean = false,
     isDarkTheme: Boolean = true,
     rubyPosition: RubyPosition = RubyPosition.OVER,
     rubySpacingDp: Float = 0f,
@@ -1311,8 +1313,13 @@ fun MvUpcomingLinePreview(
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val density = LocalDensity.current
         val containerWidthDp = if (constraints.hasBoundedWidth) maxWidth.value else 0f
-        val requestedSp = baseFontSizeSp.coerceIn(15f, 120f)
-        val adaptiveMinSp = if (availableHeightDp != null && availableHeightDp < 150f) 11f else 13f
+        val requestedSp = baseFontSizeSp.coerceIn(10f, 120f)
+        val effectiveRubyRatio = if (rubyFontSizeSpOverride != null) {
+            (rubyFontSizeSpOverride / requestedSp.coerceAtLeast(1f)).coerceIn(0.2f, 1.2f)
+        } else {
+            0.39f
+        }
+        val adaptiveMinSp = minOf(requestedSp, if (availableHeightDp != null && availableHeightDp < 150f) 10f else 12f)
         val effectiveSp = remember(
             line,
             requestedSp,
@@ -1320,6 +1327,7 @@ fun MvUpcomingLinePreview(
             availableHeightDp,
             showRuby,
             showTranslation,
+            effectiveRubyRatio,
             adaptiveMinSp,
             density.fontScale,
         ) {
@@ -1331,7 +1339,7 @@ fun MvUpcomingLinePreview(
                     availableWidthDp = containerWidthDp,
                     availableHeightDp = availableHeightDp,
                     showRuby = showRuby,
-                    rubySizeRatio = 0.39f,
+                    rubySizeRatio = effectiveRubyRatio,
                     hasExtraSecondaryLine = showTranslation && line.distinctTranslation != null,
                     maxPreferredRows = 3,
                     fontScale = density.fontScale,
@@ -1340,8 +1348,13 @@ fun MvUpcomingLinePreview(
                 requestedSp.coerceAtMost(34f)
             }
         }
+        val shrinkRatio = (effectiveSp / requestedSp.coerceAtLeast(1f)).coerceIn(0.48f, 1f)
         val baseFontSize = effectiveSp.sp
-        val rubyFontSize = (effectiveSp * 0.39f).coerceIn(9f, effectiveSp.coerceAtLeast(9f)).sp
+        val rubyFontSize = if (rubyFontSizeSpOverride != null) {
+            (rubyFontSizeSpOverride * shrinkRatio).coerceIn(6f, 40f).sp
+        } else {
+            (effectiveSp * 0.39f).coerceIn(9f, effectiveSp.coerceAtLeast(9f)).sp
+        }
         val previewRubySpacing = LyricVisualStyle.computeScaledRubySpacingDp(
             rubySpacingDp = rubySpacingDp,
             effectiveFontSizeSp = effectiveSp,
@@ -1482,13 +1495,24 @@ fun MvUpcomingLinePreview(
             val translation = line.distinctTranslation
             if (showTranslation && translation != null) {
                 Spacer(modifier = Modifier.height(6.dp))
-                val shrinkRatio = (effectiveSp / requestedSp.coerceAtLeast(1f)).coerceIn(0.48f, 1f)
-                val maxAllowedTransSp = if (availableHeightDp != null && availableHeightDp < 240f) {
-                    (effectiveSp * 0.85f).coerceAtLeast(11f)
+                val maxAllowedTransSp = if (useDirectTranslationFontSize) {
+                    if (availableHeightDp != null && availableHeightDp < 160f) {
+                        (effectiveSp * 1.15f).coerceAtLeast(11f)
+                    } else {
+                        60f
+                    }
                 } else {
-                    120f
+                    if (availableHeightDp != null && availableHeightDp < 240f) {
+                        (effectiveSp * 0.85f).coerceAtLeast(11f)
+                    } else {
+                        120f
+                    }
                 }
-                val previewTransSp = (translationFontSizeSp * 0.62f * shrinkRatio).coerceIn(11f, maxAllowedTransSp)
+                val previewTransSp = if (useDirectTranslationFontSize) {
+                    (translationFontSizeSp * shrinkRatio).coerceIn(8f, maxAllowedTransSp)
+                } else {
+                    (translationFontSizeSp * 0.62f * shrinkRatio).coerceIn(11f, maxAllowedTransSp)
+                }
                 Text(
                     text = translation,
                     textAlign = previewTextAlign,

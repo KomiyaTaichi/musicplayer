@@ -126,6 +126,11 @@ class StylePreferencesRepository(private val context: Context) {
         val MV_TRANSLATION_FONT_SIZE_SP = floatPreferencesKey("mv_translation_font_size_sp")
         val MV_FONT_WEIGHT = intPreferencesKey("mv_font_weight")
         val MV_RUBY_SPACING_DP = floatPreferencesKey("mv_ruby_spacing_dp")
+        val MV_PREVIEW_FONT_SIZE_SP = floatPreferencesKey("mv_preview_font_size_sp")
+        val MV_PREVIEW_RUBY_FONT_SIZE_SP = floatPreferencesKey("mv_preview_ruby_font_size_sp")
+        val MV_PREVIEW_TRANSLATION_FONT_SIZE_SP = floatPreferencesKey("mv_preview_translation_font_size_sp")
+        val MV_PREVIEW_GAP_PORTRAIT_DP = floatPreferencesKey("mv_preview_gap_portrait_dp")
+        val MV_PREVIEW_GAP_LANDSCAPE_DP = floatPreferencesKey("mv_preview_gap_landscape_dp")
         val MV_BACKGROUND_STYLE = stringPreferencesKey("mv_background_style")
         val MV_USE_COVER_BG = booleanPreferencesKey("mv_use_cover_bg")
         val MV_BG_DIM_PERCENT = intPreferencesKey("mv_bg_dim_percent")
@@ -137,6 +142,10 @@ class StylePreferencesRepository(private val context: Context) {
         val KARAOKE_FONT_SIZE_SP = floatPreferencesKey("karaoke_font_size_sp")
         val KARAOKE_LINE_TIMED_FOLLOW_FONT_SIZE = booleanPreferencesKey("karaoke_line_timed_follow_font_size")
         val KARAOKE_LINE_TIMED_FONT_SIZE_SP = floatPreferencesKey("karaoke_line_timed_font_size_sp")
+        val KARAOKE_LINE_TIMED_PREVIEW_FONT_SIZE_SP = floatPreferencesKey("karaoke_line_timed_preview_font_size_sp")
+        val KARAOKE_LINE_TIMED_PREVIEW_TRANSLATION_FONT_SIZE_SP = floatPreferencesKey("karaoke_line_timed_preview_translation_font_size_sp")
+        val KARAOKE_LINE_TIMED_PREVIEW_GAP_PORTRAIT_DP = floatPreferencesKey("karaoke_line_timed_preview_gap_portrait_dp")
+        val KARAOKE_LINE_TIMED_PREVIEW_GAP_LANDSCAPE_DP = floatPreferencesKey("karaoke_line_timed_preview_gap_landscape_dp")
         val KARAOKE_TRANSLATION_FONT_SIZE_SP = floatPreferencesKey("karaoke_translation_font_size_sp")
         val KARAOKE_RUBY_FONT_SIZE_SP = floatPreferencesKey("karaoke_ruby_font_size_sp")
         val KARAOKE_FONT_WEIGHT = intPreferencesKey("karaoke_font_weight")
@@ -870,6 +879,114 @@ class StylePreferencesRepository(private val context: Context) {
         }
     }
 
+    val mvPreviewFontSizeSpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_PREVIEW_FONT_SIZE_SP] ?: DEFAULT_MV_PREVIEW_FONT_SIZE_SP)
+            .coerceIn(MIN_MV_PREVIEW_FONT_SIZE_SP, MAX_MV_PREVIEW_FONT_SIZE_SP)
+    }
+
+    suspend fun saveMvPreviewFontSizeSp(sizeSp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_PREVIEW_FONT_SIZE_SP] = sizeSp
+                .coerceIn(MIN_MV_PREVIEW_FONT_SIZE_SP, MAX_MV_PREVIEW_FONT_SIZE_SP)
+        }
+    }
+
+    val mvPreviewRubyFontSizeSpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_PREVIEW_RUBY_FONT_SIZE_SP] ?: DEFAULT_MV_PREVIEW_RUBY_FONT_SIZE_SP)
+            .coerceIn(MIN_MV_PREVIEW_RUBY_FONT_SIZE_SP, MAX_MV_PREVIEW_RUBY_FONT_SIZE_SP)
+    }
+
+    suspend fun saveMvPreviewRubyFontSizeSp(sizeSp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_PREVIEW_RUBY_FONT_SIZE_SP] = sizeSp
+                .coerceIn(MIN_MV_PREVIEW_RUBY_FONT_SIZE_SP, MAX_MV_PREVIEW_RUBY_FONT_SIZE_SP)
+        }
+    }
+
+    val mvPreviewTranslationFontSizeSpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_PREVIEW_TRANSLATION_FONT_SIZE_SP] ?: DEFAULT_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP)
+            .coerceIn(MIN_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP, MAX_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP)
+    }
+
+    suspend fun saveMvPreviewTranslationFontSizeSp(sizeSp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_PREVIEW_TRANSLATION_FONT_SIZE_SP] = sizeSp
+                .coerceIn(MIN_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP, MAX_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP)
+        }
+    }
+
+    val mvPreviewGapPortraitDpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_PREVIEW_GAP_PORTRAIT_DP] ?: DEFAULT_MV_PREVIEW_GAP_PORTRAIT_DP)
+            .coerceIn(MIN_MV_PREVIEW_GAP_DP, MAX_MV_PREVIEW_GAP_DP)
+    }
+
+    suspend fun saveMvPreviewGapPortraitDp(gapDp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_PREVIEW_GAP_PORTRAIT_DP] = gapDp
+                .coerceIn(MIN_MV_PREVIEW_GAP_DP, MAX_MV_PREVIEW_GAP_DP)
+        }
+    }
+
+    val mvPreviewGapLandscapeDpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.MV_PREVIEW_GAP_LANDSCAPE_DP] ?: DEFAULT_MV_PREVIEW_GAP_LANDSCAPE_DP)
+            .coerceIn(MIN_MV_PREVIEW_GAP_DP, MAX_MV_PREVIEW_GAP_DP)
+    }
+
+    suspend fun saveMvPreviewGapLandscapeDp(gapDp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.MV_PREVIEW_GAP_LANDSCAPE_DP] = gapDp
+                .coerceIn(MIN_MV_PREVIEW_GAP_DP, MAX_MV_PREVIEW_GAP_DP)
+        }
+    }
+
+    val karaokeLineTimedPreviewFontSizeSpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.KARAOKE_LINE_TIMED_PREVIEW_FONT_SIZE_SP] ?: DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_FONT_SIZE_SP)
+            .coerceIn(MIN_MV_PREVIEW_FONT_SIZE_SP, MAX_MV_PREVIEW_FONT_SIZE_SP)
+    }
+
+    suspend fun saveKaraokeLineTimedPreviewFontSizeSp(sizeSp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_LINE_TIMED_PREVIEW_FONT_SIZE_SP] = sizeSp
+                .coerceIn(MIN_MV_PREVIEW_FONT_SIZE_SP, MAX_MV_PREVIEW_FONT_SIZE_SP)
+        }
+    }
+
+    val karaokeLineTimedPreviewTranslationFontSizeSpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.KARAOKE_LINE_TIMED_PREVIEW_TRANSLATION_FONT_SIZE_SP] ?: DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_TRANSLATION_FONT_SIZE_SP)
+            .coerceIn(MIN_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP, MAX_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP)
+    }
+
+    suspend fun saveKaraokeLineTimedPreviewTranslationFontSizeSp(sizeSp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_LINE_TIMED_PREVIEW_TRANSLATION_FONT_SIZE_SP] = sizeSp
+                .coerceIn(MIN_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP, MAX_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP)
+        }
+    }
+
+    val karaokeLineTimedPreviewGapPortraitDpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.KARAOKE_LINE_TIMED_PREVIEW_GAP_PORTRAIT_DP] ?: DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_GAP_PORTRAIT_DP)
+            .coerceIn(MIN_MV_PREVIEW_GAP_DP, MAX_MV_PREVIEW_GAP_DP)
+    }
+
+    suspend fun saveKaraokeLineTimedPreviewGapPortraitDp(gapDp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_LINE_TIMED_PREVIEW_GAP_PORTRAIT_DP] = gapDp
+                .coerceIn(MIN_MV_PREVIEW_GAP_DP, MAX_MV_PREVIEW_GAP_DP)
+        }
+    }
+
+    val karaokeLineTimedPreviewGapLandscapeDpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
+        (prefs[Keys.KARAOKE_LINE_TIMED_PREVIEW_GAP_LANDSCAPE_DP] ?: DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_GAP_LANDSCAPE_DP)
+            .coerceIn(MIN_MV_PREVIEW_GAP_DP, MAX_MV_PREVIEW_GAP_DP)
+    }
+
+    suspend fun saveKaraokeLineTimedPreviewGapLandscapeDp(gapDp: Float) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.KARAOKE_LINE_TIMED_PREVIEW_GAP_LANDSCAPE_DP] = gapDp
+                .coerceIn(MIN_MV_PREVIEW_GAP_DP, MAX_MV_PREVIEW_GAP_DP)
+        }
+    }
+
     val karaokeTranslationFontSizeSpFlow: Flow<Float> = context.styleDataStore.data.map { prefs ->
         (prefs[Keys.KARAOKE_TRANSLATION_FONT_SIZE_SP] ?: DEFAULT_KARAOKE_TRANSLATION_FONT_SIZE_SP)
             .coerceIn(MIN_MV_FONT_SIZE_SP, MAX_MV_FONT_SIZE_SP)
@@ -1268,6 +1385,19 @@ class StylePreferencesRepository(private val context: Context) {
         const val MAX_MV_FONT_WEIGHT = 900
         const val DEFAULT_MV_FONT_WEIGHT = 600
         const val DEFAULT_MV_RUBY_SPACING_DP = 0f
+        const val MIN_MV_PREVIEW_FONT_SIZE_SP = 10f
+        const val MAX_MV_PREVIEW_FONT_SIZE_SP = 80f
+        const val DEFAULT_MV_PREVIEW_FONT_SIZE_SP = 26f
+        const val MIN_MV_PREVIEW_RUBY_FONT_SIZE_SP = 6f
+        const val MAX_MV_PREVIEW_RUBY_FONT_SIZE_SP = 40f
+        const val DEFAULT_MV_PREVIEW_RUBY_FONT_SIZE_SP = 11f
+        const val MIN_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP = 8f
+        const val MAX_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP = 60f
+        const val DEFAULT_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP = 15f
+        const val MIN_MV_PREVIEW_GAP_DP = 0f
+        const val MAX_MV_PREVIEW_GAP_DP = 200f
+        const val DEFAULT_MV_PREVIEW_GAP_PORTRAIT_DP = 56f
+        const val DEFAULT_MV_PREVIEW_GAP_LANDSCAPE_DP = 32f
         const val DEFAULT_MV_BACKGROUND_STYLE = "AURORA_RIBBONS"
         const val MIN_MV_BG_DIM_PERCENT = 0
         const val MAX_MV_BG_DIM_PERCENT = 100
@@ -1279,6 +1409,10 @@ class StylePreferencesRepository(private val context: Context) {
         const val DEFAULT_KARAOKE_FONT_SIZE_SP = 52f
         const val DEFAULT_KARAOKE_LINE_TIMED_FOLLOW_FONT_SIZE = true
         const val DEFAULT_KARAOKE_LINE_TIMED_FONT_SIZE_SP = DEFAULT_MV_FONT_SIZE_SP
+        const val DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_FONT_SIZE_SP = 26f
+        const val DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_TRANSLATION_FONT_SIZE_SP = 15f
+        const val DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_GAP_PORTRAIT_DP = 56f
+        const val DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_GAP_LANDSCAPE_DP = 32f
         const val DEFAULT_KARAOKE_TRANSLATION_FONT_SIZE_SP = 28f
         const val MIN_KARAOKE_RUBY_FONT_SIZE_SP = 10f
         const val MAX_KARAOKE_RUBY_FONT_SIZE_SP = 80f

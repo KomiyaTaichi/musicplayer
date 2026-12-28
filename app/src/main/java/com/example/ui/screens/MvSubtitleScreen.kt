@@ -283,6 +283,15 @@ fun MvSubtitleScreen(
     karaokeFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_FONT_SIZE_SP,
     karaokeLineTimedFollowFontSize: Boolean = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_FOLLOW_FONT_SIZE,
     karaokeLineTimedFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_FONT_SIZE_SP,
+    mvPreviewFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_PREVIEW_FONT_SIZE_SP,
+    mvPreviewRubyFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_PREVIEW_RUBY_FONT_SIZE_SP,
+    mvPreviewTranslationFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+    mvPreviewGapPortraitDp: Float = StylePreferencesRepository.DEFAULT_MV_PREVIEW_GAP_PORTRAIT_DP,
+    mvPreviewGapLandscapeDp: Float = StylePreferencesRepository.DEFAULT_MV_PREVIEW_GAP_LANDSCAPE_DP,
+    karaokeLineTimedPreviewFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_FONT_SIZE_SP,
+    karaokeLineTimedPreviewTranslationFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+    karaokeLineTimedPreviewGapPortraitDp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_GAP_PORTRAIT_DP,
+    karaokeLineTimedPreviewGapLandscapeDp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_GAP_LANDSCAPE_DP,
     karaokeTranslationFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_TRANSLATION_FONT_SIZE_SP,
     karaokeRubyFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_RUBY_FONT_SIZE_SP,
     karaokeFontWeight: Int = StylePreferencesRepository.DEFAULT_KARAOKE_FONT_WEIGHT,
@@ -336,6 +345,15 @@ fun MvSubtitleScreen(
     onUpdateKaraokeFontSizeSp: (Float) -> Unit = {},
     onUpdateKaraokeLineTimedFollowFontSize: (Boolean) -> Unit = {},
     onUpdateKaraokeLineTimedFontSizeSp: (Float) -> Unit = {},
+    onUpdateMvPreviewFontSizeSp: (Float) -> Unit = {},
+    onUpdateMvPreviewRubyFontSizeSp: (Float) -> Unit = {},
+    onUpdateMvPreviewTranslationFontSizeSp: (Float) -> Unit = {},
+    onUpdateMvPreviewGapPortraitDp: (Float) -> Unit = {},
+    onUpdateMvPreviewGapLandscapeDp: (Float) -> Unit = {},
+    onUpdateKaraokeLineTimedPreviewFontSizeSp: (Float) -> Unit = {},
+    onUpdateKaraokeLineTimedPreviewTranslationFontSizeSp: (Float) -> Unit = {},
+    onUpdateKaraokeLineTimedPreviewGapPortraitDp: (Float) -> Unit = {},
+    onUpdateKaraokeLineTimedPreviewGapLandscapeDp: (Float) -> Unit = {},
     onUpdateKaraokeTranslationFontSizeSp: (Float) -> Unit = {},
     onUpdateKaraokeRubyFontSizeSp: (Float) -> Unit = {},
     onUpdateKaraokeFontWeight: (Int) -> Unit = {},
@@ -835,8 +853,13 @@ fun MvSubtitleScreen(
                 showTranslation = showTranslation,
                 showAgentLabel = showAgentLabel,
                 mvFontSizeSp = if (useKaraokeFontSize) resolvedKaraokeLineTimedFontSizeSp else mvFontSizeSp,
-                previewFontSizeSp = mvFontSizeSp,
-                showNextLinePreview = useKaraokeFontSize,
+                previewFontSizeSp = if (useKaraokeFontSize) karaokeLineTimedPreviewFontSizeSp else mvPreviewFontSizeSp,
+                previewRubyFontSizeSpOverride = if (useKaraokeFontSize) null else mvPreviewRubyFontSizeSp,
+                previewTranslationFontSizeSp = if (useKaraokeFontSize) karaokeLineTimedPreviewTranslationFontSizeSp else mvPreviewTranslationFontSizeSp,
+                previewGapPortraitDp = if (useKaraokeFontSize) karaokeLineTimedPreviewGapPortraitDp else mvPreviewGapPortraitDp,
+                previewGapLandscapeDp = if (useKaraokeFontSize) karaokeLineTimedPreviewGapLandscapeDp else mvPreviewGapLandscapeDp,
+                showNextLinePreview = true,
+                useWideKaraokePortraitLayout = useKaraokeFontSize && !isLandscapeStage,
                 mvTranslationFontSizeSp = mvTranslationFontSizeSp,
                 mvFontWeight = mvFontWeight,
                 mvRubySpacingDp = mvRubySpacingDp,
@@ -1218,6 +1241,15 @@ fun MvSubtitleScreen(
                 karaokeFontSizeSp = karaokeFontSizeSp,
                 karaokeLineTimedFollowFontSize = karaokeLineTimedFollowFontSize,
                 karaokeLineTimedFontSizeSp = karaokeLineTimedFontSizeSp,
+                mvPreviewFontSizeSp = mvPreviewFontSizeSp,
+                mvPreviewRubyFontSizeSp = mvPreviewRubyFontSizeSp,
+                mvPreviewTranslationFontSizeSp = mvPreviewTranslationFontSizeSp,
+                mvPreviewGapPortraitDp = mvPreviewGapPortraitDp,
+                mvPreviewGapLandscapeDp = mvPreviewGapLandscapeDp,
+                karaokeLineTimedPreviewFontSizeSp = karaokeLineTimedPreviewFontSizeSp,
+                karaokeLineTimedPreviewTranslationFontSizeSp = karaokeLineTimedPreviewTranslationFontSizeSp,
+                karaokeLineTimedPreviewGapPortraitDp = karaokeLineTimedPreviewGapPortraitDp,
+                karaokeLineTimedPreviewGapLandscapeDp = karaokeLineTimedPreviewGapLandscapeDp,
                 karaokeTranslationFontSizeSp = karaokeTranslationFontSizeSp,
                 karaokeRubyFontSizeSp = karaokeRubyFontSizeSp,
                 karaokeFontWeight = karaokeFontWeight,
@@ -1352,6 +1384,42 @@ fun MvSubtitleScreen(
                 },
                 onUpdateKaraokeLineTimedFontSizeSp = {
                     onUpdateKaraokeLineTimedFontSizeSp(it)
+                    interactionToken++
+                },
+                onUpdateMvPreviewFontSizeSp = {
+                    onUpdateMvPreviewFontSizeSp(it)
+                    interactionToken++
+                },
+                onUpdateMvPreviewRubyFontSizeSp = {
+                    onUpdateMvPreviewRubyFontSizeSp(it)
+                    interactionToken++
+                },
+                onUpdateMvPreviewTranslationFontSizeSp = {
+                    onUpdateMvPreviewTranslationFontSizeSp(it)
+                    interactionToken++
+                },
+                onUpdateMvPreviewGapPortraitDp = {
+                    onUpdateMvPreviewGapPortraitDp(it)
+                    interactionToken++
+                },
+                onUpdateMvPreviewGapLandscapeDp = {
+                    onUpdateMvPreviewGapLandscapeDp(it)
+                    interactionToken++
+                },
+                onUpdateKaraokeLineTimedPreviewFontSizeSp = {
+                    onUpdateKaraokeLineTimedPreviewFontSizeSp(it)
+                    interactionToken++
+                },
+                onUpdateKaraokeLineTimedPreviewTranslationFontSizeSp = {
+                    onUpdateKaraokeLineTimedPreviewTranslationFontSizeSp(it)
+                    interactionToken++
+                },
+                onUpdateKaraokeLineTimedPreviewGapPortraitDp = {
+                    onUpdateKaraokeLineTimedPreviewGapPortraitDp(it)
+                    interactionToken++
+                },
+                onUpdateKaraokeLineTimedPreviewGapLandscapeDp = {
+                    onUpdateKaraokeLineTimedPreviewGapLandscapeDp(it)
                     interactionToken++
                 },
                 onUpdateKaraokeTranslationFontSizeSp = {
@@ -1803,8 +1871,13 @@ private fun MvLiveLyricStage(
     showTranslation: Boolean,
     showAgentLabel: Boolean,
     mvFontSizeSp: Float,
-    previewFontSizeSp: Float = mvFontSizeSp,
+    previewFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_PREVIEW_FONT_SIZE_SP,
+    previewRubyFontSizeSpOverride: Float? = null,
+    previewTranslationFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+    previewGapPortraitDp: Float = StylePreferencesRepository.DEFAULT_MV_PREVIEW_GAP_PORTRAIT_DP,
+    previewGapLandscapeDp: Float = StylePreferencesRepository.DEFAULT_MV_PREVIEW_GAP_LANDSCAPE_DP,
     showNextLinePreview: Boolean = false,
+    useWideKaraokePortraitLayout: Boolean = false,
     mvTranslationFontSizeSp: Float,
     mvFontWeight: Int,
     mvRubySpacingDp: Float,
@@ -1965,9 +2038,17 @@ private fun MvLiveLyricStage(
         StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
         StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
     )
-    val previewHeroFontSp = previewFontSizeSp.coerceIn(
-        StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
-        StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+    val resolvedPreviewFontSizeSp = previewFontSizeSp.coerceIn(
+        StylePreferencesRepository.MIN_MV_PREVIEW_FONT_SIZE_SP,
+        StylePreferencesRepository.MAX_MV_PREVIEW_FONT_SIZE_SP,
+    )
+    val resolvedPreviewRubyFontSizeSpOverride = previewRubyFontSizeSpOverride?.coerceIn(
+        StylePreferencesRepository.MIN_MV_PREVIEW_RUBY_FONT_SIZE_SP,
+        StylePreferencesRepository.MAX_MV_PREVIEW_RUBY_FONT_SIZE_SP,
+    )
+    val resolvedPreviewTranslationFontSizeSp = previewTranslationFontSizeSp.coerceIn(
+        StylePreferencesRepository.MIN_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+        StylePreferencesRepository.MAX_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP,
     )
 
     // Keep track of last non-null gap so the interlude card fades out gracefully instead of disappearing instantly
@@ -2009,7 +2090,7 @@ private fun MvLiveLyricStage(
         val singleLineHeightBudgetDp = (stageMaxHeightDp - 80f).coerceAtLeast(120f)
         val previewHeightBudgetDp = (stageMaxHeightDp - 156f).coerceAtLeast(72f)
         val isPortraitStage = stackOverlapVertically || stageMaxHeightDp > stageWidthDp
-        val useWidePortraitLayout = showNextLinePreview && isPortraitStage
+        val useWidePortraitLayout = useWideKaraokePortraitLayout && isPortraitStage
         val interludeHorizontalPad = when {
             useWidePortraitLayout -> 8.dp
             stageWidthDp < 520f -> 4.dp
@@ -2066,18 +2147,21 @@ private fun MvLiveLyricStage(
                     if (nextLine != null) {
                         MvUpcomingLinePreview(
                             line = nextLine,
-                            baseFontSizeSp = (previewHeroFontSp * 0.62f).coerceIn(18f, 120f),
+                            baseFontSizeSp = resolvedPreviewFontSizeSp,
                             fontWeight = mvFontWeight,
                             showRuby = showRuby,
                             showTranslation = showTranslation,
                             showAgentLabel = showAgentLabel && shouldShowAgentLabelAt(alignedDocument.lines, gap.nextLineIndex),
-                            translationFontSizeSp = mvTranslationFontSizeSp,
+                            translationFontSizeSp = resolvedPreviewTranslationFontSizeSp,
+                            rubyFontSizeSpOverride = resolvedPreviewRubyFontSizeSpOverride,
+                            useDirectTranslationFontSize = true,
                             remainingSec = gap.remainingSeconds(livePos),
                             isDarkTheme = isDarkTheme,
                             rubyPosition = rubyPosition,
                             rubySpacingDp = mvRubySpacingDp,
                             horizontalAlignment = interludeAlign,
                             availableHeightDp = previewHeightBudgetDp,
+                            useWidePortraitLayout = useWidePortraitLayout,
                         )
                     }
                 }
@@ -2257,18 +2341,24 @@ private fun MvLiveLyricStage(
         // Next-line preview anchored strictly beneath the centered main lyric (main lyric never shifts)
         if (showNextLinePreview) {
             val mainContentHeightDp = with(density) { primarySlotContentHeightPx.toDp().value }
-            val nextPreviewGapDp = when {
-                isPortraitStage -> (stageMaxHeightDp * 0.08f).coerceIn(44f, 68f)
-                stageMaxHeightDp < 360f -> 22f
-                else -> 32f
+            val nextPreviewGapDp = if (isPortraitStage) {
+                previewGapPortraitDp.coerceIn(
+                    StylePreferencesRepository.MIN_MV_PREVIEW_GAP_DP,
+                    StylePreferencesRepository.MAX_MV_PREVIEW_GAP_DP,
+                )
+            } else {
+                previewGapLandscapeDp.coerceIn(
+                    StylePreferencesRepository.MIN_MV_PREVIEW_GAP_DP,
+                    StylePreferencesRepository.MAX_MV_PREVIEW_GAP_DP,
+                )
             }
             val nextPreviewGapPx = with(density) { nextPreviewGapDp.dp.toPx() }
-            val availableBelowCenterDp = (stageMaxHeightDp - mainContentHeightDp) / 2f - nextPreviewGapDp - 12f
+            val availableBelowCenterDp = (stageMaxHeightDp - mainContentHeightDp) / 2f - nextPreviewGapDp - 8f
             val canShowNextPreview = nextPreviewEntry != null &&
                 activeGap == null &&
                 activeCount == 1 &&
                 primarySlotContentHeightPx > 0 &&
-                availableBelowCenterDp >= 36f
+                availableBelowCenterDp >= 24f
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -2302,18 +2392,20 @@ private fun MvLiveLyricStage(
                             val (nextIdx, nextLine) = entry
                             MvUpcomingLinePreview(
                                 line = nextLine,
-                                baseFontSizeSp = (previewHeroFontSp * 0.62f).coerceIn(18f, 120f),
+                                baseFontSizeSp = resolvedPreviewFontSizeSp,
                                 fontWeight = mvFontWeight,
                                 showRuby = showRuby,
                                 showTranslation = showTranslation,
                                 showAgentLabel = showAgentLabel && shouldShowAgentLabelAt(alignedDocument.lines, nextIdx),
-                                translationFontSizeSp = mvTranslationFontSizeSp,
+                                translationFontSizeSp = resolvedPreviewTranslationFontSizeSp,
+                                rubyFontSizeSpOverride = resolvedPreviewRubyFontSizeSpOverride,
+                                useDirectTranslationFontSize = true,
                                 remainingSec = 3,
                                 isDarkTheme = isDarkTheme,
                                 rubyPosition = rubyPosition,
                                 rubySpacingDp = mvRubySpacingDp,
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                availableHeightDp = availableBelowCenterDp.coerceAtLeast(48f),
+                                availableHeightDp = availableBelowCenterDp.coerceAtLeast(36f),
                                 useWidePortraitLayout = useWidePortraitLayout,
                             )
                         } else {
@@ -2599,6 +2691,15 @@ private fun MvSettingsCard(
     karaokeFontSizeSp: Float,
     karaokeLineTimedFollowFontSize: Boolean = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_FOLLOW_FONT_SIZE,
     karaokeLineTimedFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_FONT_SIZE_SP,
+    mvPreviewFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_PREVIEW_FONT_SIZE_SP,
+    mvPreviewRubyFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_PREVIEW_RUBY_FONT_SIZE_SP,
+    mvPreviewTranslationFontSizeSp: Float = StylePreferencesRepository.DEFAULT_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+    mvPreviewGapPortraitDp: Float = StylePreferencesRepository.DEFAULT_MV_PREVIEW_GAP_PORTRAIT_DP,
+    mvPreviewGapLandscapeDp: Float = StylePreferencesRepository.DEFAULT_MV_PREVIEW_GAP_LANDSCAPE_DP,
+    karaokeLineTimedPreviewFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_FONT_SIZE_SP,
+    karaokeLineTimedPreviewTranslationFontSizeSp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+    karaokeLineTimedPreviewGapPortraitDp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_GAP_PORTRAIT_DP,
+    karaokeLineTimedPreviewGapLandscapeDp: Float = StylePreferencesRepository.DEFAULT_KARAOKE_LINE_TIMED_PREVIEW_GAP_LANDSCAPE_DP,
     karaokeTranslationFontSizeSp: Float,
     karaokeRubyFontSizeSp: Float,
     karaokeFontWeight: Int,
@@ -2654,6 +2755,15 @@ private fun MvSettingsCard(
     onUpdateKaraokeFontSizeSp: (Float) -> Unit,
     onUpdateKaraokeLineTimedFollowFontSize: (Boolean) -> Unit = {},
     onUpdateKaraokeLineTimedFontSizeSp: (Float) -> Unit = {},
+    onUpdateMvPreviewFontSizeSp: (Float) -> Unit = {},
+    onUpdateMvPreviewRubyFontSizeSp: (Float) -> Unit = {},
+    onUpdateMvPreviewTranslationFontSizeSp: (Float) -> Unit = {},
+    onUpdateMvPreviewGapPortraitDp: (Float) -> Unit = {},
+    onUpdateMvPreviewGapLandscapeDp: (Float) -> Unit = {},
+    onUpdateKaraokeLineTimedPreviewFontSizeSp: (Float) -> Unit = {},
+    onUpdateKaraokeLineTimedPreviewTranslationFontSizeSp: (Float) -> Unit = {},
+    onUpdateKaraokeLineTimedPreviewGapPortraitDp: (Float) -> Unit = {},
+    onUpdateKaraokeLineTimedPreviewGapLandscapeDp: (Float) -> Unit = {},
     onUpdateKaraokeTranslationFontSizeSp: (Float) -> Unit,
     onUpdateKaraokeRubyFontSizeSp: (Float) -> Unit,
     onUpdateKaraokeFontWeight: (Int) -> Unit,
@@ -3329,6 +3439,124 @@ private fun MvSettingsCard(
                                             entered.roundToInt().toFloat().coerceIn(
                                                 StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
                                                 StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+                                            ),
+                                        )
+                                    },
+                                )
+                            }
+
+                            // Line-timed Karaoke preview lyric settings (applies to next-line & countdown previews)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp, bottom = 2.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.mv_karaoke_line_timed_preview_section_title),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = accentColor,
+                                    modifier = Modifier.padding(bottom = 2.dp),
+                                )
+                                val clampedKltPreviewFont = karaokeLineTimedPreviewFontSizeSp.coerceIn(
+                                    StylePreferencesRepository.MIN_MV_PREVIEW_FONT_SIZE_SP,
+                                    StylePreferencesRepository.MAX_MV_PREVIEW_FONT_SIZE_SP,
+                                )
+                                MvNumericSliderRow(
+                                    title = stringResource(R.string.mv_preview_font_size),
+                                    valueLabel = stringResource(R.string.mv_setting_font_size_value, clampedKltPreviewFont.roundToInt()),
+                                    sliderValue = clampedKltPreviewFont,
+                                    valueRange = StylePreferencesRepository.MIN_MV_PREVIEW_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_PREVIEW_FONT_SIZE_SP,
+                                    inputInitialText = clampedKltPreviewFont.roundToInt().toString(),
+                                    inputUnit = "sp",
+                                    isInteger = true,
+                                    accentColor = accentColor,
+                                    isDarkTheme = isDarkTheme,
+                                    ink = ink,
+                                    sliderTestTag = "mv_karaoke_line_timed_preview_font_size_slider",
+                                    onSliderValueChange = { onUpdateKaraokeLineTimedPreviewFontSizeSp(it.roundToInt().toFloat()) },
+                                    onManualConfirm = { entered ->
+                                        onUpdateKaraokeLineTimedPreviewFontSizeSp(
+                                            entered.roundToInt().toFloat().coerceIn(
+                                                StylePreferencesRepository.MIN_MV_PREVIEW_FONT_SIZE_SP,
+                                                StylePreferencesRepository.MAX_MV_PREVIEW_FONT_SIZE_SP,
+                                            ),
+                                        )
+                                    },
+                                )
+                                val clampedKltPreviewTrans = karaokeLineTimedPreviewTranslationFontSizeSp.coerceIn(
+                                    StylePreferencesRepository.MIN_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+                                    StylePreferencesRepository.MAX_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+                                )
+                                MvNumericSliderRow(
+                                    title = stringResource(R.string.mv_preview_translation_font_size),
+                                    valueLabel = stringResource(R.string.mv_setting_font_size_value, clampedKltPreviewTrans.roundToInt()),
+                                    sliderValue = clampedKltPreviewTrans,
+                                    valueRange = StylePreferencesRepository.MIN_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+                                    inputInitialText = clampedKltPreviewTrans.roundToInt().toString(),
+                                    inputUnit = "sp",
+                                    isInteger = true,
+                                    accentColor = accentColor,
+                                    isDarkTheme = isDarkTheme,
+                                    ink = ink,
+                                    sliderTestTag = "mv_karaoke_line_timed_preview_translation_font_size_slider",
+                                    onSliderValueChange = { onUpdateKaraokeLineTimedPreviewTranslationFontSizeSp(it.roundToInt().toFloat()) },
+                                    onManualConfirm = { entered ->
+                                        onUpdateKaraokeLineTimedPreviewTranslationFontSizeSp(
+                                            entered.roundToInt().toFloat().coerceIn(
+                                                StylePreferencesRepository.MIN_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+                                                StylePreferencesRepository.MAX_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+                                            ),
+                                        )
+                                    },
+                                )
+                                val clampedKltPreviewGapPortrait = karaokeLineTimedPreviewGapPortraitDp.coerceIn(
+                                    StylePreferencesRepository.MIN_MV_PREVIEW_GAP_DP,
+                                    StylePreferencesRepository.MAX_MV_PREVIEW_GAP_DP,
+                                )
+                                MvNumericSliderRow(
+                                    title = stringResource(R.string.mv_preview_gap_portrait),
+                                    valueLabel = stringResource(R.string.mv_preview_gap_value, clampedKltPreviewGapPortrait.roundToInt()),
+                                    sliderValue = clampedKltPreviewGapPortrait,
+                                    valueRange = StylePreferencesRepository.MIN_MV_PREVIEW_GAP_DP..StylePreferencesRepository.MAX_MV_PREVIEW_GAP_DP,
+                                    inputInitialText = clampedKltPreviewGapPortrait.roundToInt().toString(),
+                                    inputUnit = "dp",
+                                    isInteger = true,
+                                    accentColor = accentColor,
+                                    isDarkTheme = isDarkTheme,
+                                    ink = ink,
+                                    sliderTestTag = "mv_karaoke_line_timed_preview_gap_portrait_slider",
+                                    onSliderValueChange = { onUpdateKaraokeLineTimedPreviewGapPortraitDp(it.roundToInt().toFloat()) },
+                                    onManualConfirm = { entered ->
+                                        onUpdateKaraokeLineTimedPreviewGapPortraitDp(
+                                            entered.roundToInt().toFloat().coerceIn(
+                                                StylePreferencesRepository.MIN_MV_PREVIEW_GAP_DP,
+                                                StylePreferencesRepository.MAX_MV_PREVIEW_GAP_DP,
+                                            ),
+                                        )
+                                    },
+                                )
+                                val clampedKltPreviewGapLandscape = karaokeLineTimedPreviewGapLandscapeDp.coerceIn(
+                                    StylePreferencesRepository.MIN_MV_PREVIEW_GAP_DP,
+                                    StylePreferencesRepository.MAX_MV_PREVIEW_GAP_DP,
+                                )
+                                MvNumericSliderRow(
+                                    title = stringResource(R.string.mv_preview_gap_landscape),
+                                    valueLabel = stringResource(R.string.mv_preview_gap_value, clampedKltPreviewGapLandscape.roundToInt()),
+                                    sliderValue = clampedKltPreviewGapLandscape,
+                                    valueRange = StylePreferencesRepository.MIN_MV_PREVIEW_GAP_DP..StylePreferencesRepository.MAX_MV_PREVIEW_GAP_DP,
+                                    inputInitialText = clampedKltPreviewGapLandscape.roundToInt().toString(),
+                                    inputUnit = "dp",
+                                    isInteger = true,
+                                    accentColor = accentColor,
+                                    isDarkTheme = isDarkTheme,
+                                    ink = ink,
+                                    sliderTestTag = "mv_karaoke_line_timed_preview_gap_landscape_slider",
+                                    onSliderValueChange = { onUpdateKaraokeLineTimedPreviewGapLandscapeDp(it.roundToInt().toFloat()) },
+                                    onManualConfirm = { entered ->
+                                        onUpdateKaraokeLineTimedPreviewGapLandscapeDp(
+                                            entered.roundToInt().toFloat().coerceIn(
+                                                StylePreferencesRepository.MIN_MV_PREVIEW_GAP_DP,
+                                                StylePreferencesRepository.MAX_MV_PREVIEW_GAP_DP,
                                             ),
                                         )
                                     },
@@ -4194,6 +4422,158 @@ private fun MvSettingsCard(
                     .padding(top = 2.dp, bottom = 4.dp)
                     .graphicsLayer { alpha = stdAlpha },
             )
+
+            HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+
+            // Non-Karaoke MV preview lyric settings (applies to next-line & countdown previews)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 4.dp)
+                    .graphicsLayer { alpha = stdAlpha },
+            ) {
+                Text(
+                    text = stringResource(R.string.mv_preview_section_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = accentColor,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                )
+                val clampedMvPreviewFont = mvPreviewFontSizeSp.coerceIn(
+                    StylePreferencesRepository.MIN_MV_PREVIEW_FONT_SIZE_SP,
+                    StylePreferencesRepository.MAX_MV_PREVIEW_FONT_SIZE_SP,
+                )
+                MvNumericSliderRow(
+                    title = stringResource(R.string.mv_preview_font_size),
+                    valueLabel = stringResource(R.string.mv_setting_font_size_value, clampedMvPreviewFont.roundToInt()),
+                    sliderValue = clampedMvPreviewFont,
+                    valueRange = StylePreferencesRepository.MIN_MV_PREVIEW_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_PREVIEW_FONT_SIZE_SP,
+                    inputInitialText = clampedMvPreviewFont.roundToInt().toString(),
+                    inputUnit = "sp",
+                    isInteger = true,
+                    enabled = stdEnabled,
+                    accentColor = accentColor,
+                    isDarkTheme = isDarkTheme,
+                    ink = ink,
+                    sliderTestTag = "mv_preview_font_size_slider",
+                    onSliderValueChange = { onUpdateMvPreviewFontSizeSp(it.roundToInt().toFloat()) },
+                    onManualConfirm = { entered ->
+                        onUpdateMvPreviewFontSizeSp(
+                            entered.roundToInt().toFloat().coerceIn(
+                                StylePreferencesRepository.MIN_MV_PREVIEW_FONT_SIZE_SP,
+                                StylePreferencesRepository.MAX_MV_PREVIEW_FONT_SIZE_SP,
+                            ),
+                        )
+                    },
+                )
+                val clampedMvPreviewRuby = mvPreviewRubyFontSizeSp.coerceIn(
+                    StylePreferencesRepository.MIN_MV_PREVIEW_RUBY_FONT_SIZE_SP,
+                    StylePreferencesRepository.MAX_MV_PREVIEW_RUBY_FONT_SIZE_SP,
+                )
+                MvNumericSliderRow(
+                    title = stringResource(R.string.mv_preview_ruby_font_size),
+                    valueLabel = stringResource(R.string.mv_setting_font_size_value, clampedMvPreviewRuby.roundToInt()),
+                    sliderValue = clampedMvPreviewRuby,
+                    valueRange = StylePreferencesRepository.MIN_MV_PREVIEW_RUBY_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_PREVIEW_RUBY_FONT_SIZE_SP,
+                    inputInitialText = clampedMvPreviewRuby.roundToInt().toString(),
+                    inputUnit = "sp",
+                    isInteger = true,
+                    enabled = stdEnabled,
+                    accentColor = accentColor,
+                    isDarkTheme = isDarkTheme,
+                    ink = ink,
+                    sliderTestTag = "mv_preview_ruby_font_size_slider",
+                    onSliderValueChange = { onUpdateMvPreviewRubyFontSizeSp(it.roundToInt().toFloat()) },
+                    onManualConfirm = { entered ->
+                        onUpdateMvPreviewRubyFontSizeSp(
+                            entered.roundToInt().toFloat().coerceIn(
+                                StylePreferencesRepository.MIN_MV_PREVIEW_RUBY_FONT_SIZE_SP,
+                                StylePreferencesRepository.MAX_MV_PREVIEW_RUBY_FONT_SIZE_SP,
+                            ),
+                        )
+                    },
+                )
+                val clampedMvPreviewTrans = mvPreviewTranslationFontSizeSp.coerceIn(
+                    StylePreferencesRepository.MIN_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+                    StylePreferencesRepository.MAX_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+                )
+                MvNumericSliderRow(
+                    title = stringResource(R.string.mv_preview_translation_font_size),
+                    valueLabel = stringResource(R.string.mv_setting_font_size_value, clampedMvPreviewTrans.roundToInt()),
+                    sliderValue = clampedMvPreviewTrans,
+                    valueRange = StylePreferencesRepository.MIN_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP..StylePreferencesRepository.MAX_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+                    inputInitialText = clampedMvPreviewTrans.roundToInt().toString(),
+                    inputUnit = "sp",
+                    isInteger = true,
+                    enabled = stdEnabled,
+                    accentColor = accentColor,
+                    isDarkTheme = isDarkTheme,
+                    ink = ink,
+                    sliderTestTag = "mv_preview_translation_font_size_slider",
+                    onSliderValueChange = { onUpdateMvPreviewTranslationFontSizeSp(it.roundToInt().toFloat()) },
+                    onManualConfirm = { entered ->
+                        onUpdateMvPreviewTranslationFontSizeSp(
+                            entered.roundToInt().toFloat().coerceIn(
+                                StylePreferencesRepository.MIN_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+                                StylePreferencesRepository.MAX_MV_PREVIEW_TRANSLATION_FONT_SIZE_SP,
+                            ),
+                        )
+                    },
+                )
+                val clampedMvPreviewGapPortrait = mvPreviewGapPortraitDp.coerceIn(
+                    StylePreferencesRepository.MIN_MV_PREVIEW_GAP_DP,
+                    StylePreferencesRepository.MAX_MV_PREVIEW_GAP_DP,
+                )
+                MvNumericSliderRow(
+                    title = stringResource(R.string.mv_preview_gap_portrait),
+                    valueLabel = stringResource(R.string.mv_preview_gap_value, clampedMvPreviewGapPortrait.roundToInt()),
+                    sliderValue = clampedMvPreviewGapPortrait,
+                    valueRange = StylePreferencesRepository.MIN_MV_PREVIEW_GAP_DP..StylePreferencesRepository.MAX_MV_PREVIEW_GAP_DP,
+                    inputInitialText = clampedMvPreviewGapPortrait.roundToInt().toString(),
+                    inputUnit = "dp",
+                    isInteger = true,
+                    enabled = stdEnabled,
+                    accentColor = accentColor,
+                    isDarkTheme = isDarkTheme,
+                    ink = ink,
+                    sliderTestTag = "mv_preview_gap_portrait_slider",
+                    onSliderValueChange = { onUpdateMvPreviewGapPortraitDp(it.roundToInt().toFloat()) },
+                    onManualConfirm = { entered ->
+                        onUpdateMvPreviewGapPortraitDp(
+                            entered.roundToInt().toFloat().coerceIn(
+                                StylePreferencesRepository.MIN_MV_PREVIEW_GAP_DP,
+                                StylePreferencesRepository.MAX_MV_PREVIEW_GAP_DP,
+                            ),
+                        )
+                    },
+                )
+                val clampedMvPreviewGapLandscape = mvPreviewGapLandscapeDp.coerceIn(
+                    StylePreferencesRepository.MIN_MV_PREVIEW_GAP_DP,
+                    StylePreferencesRepository.MAX_MV_PREVIEW_GAP_DP,
+                )
+                MvNumericSliderRow(
+                    title = stringResource(R.string.mv_preview_gap_landscape),
+                    valueLabel = stringResource(R.string.mv_preview_gap_value, clampedMvPreviewGapLandscape.roundToInt()),
+                    sliderValue = clampedMvPreviewGapLandscape,
+                    valueRange = StylePreferencesRepository.MIN_MV_PREVIEW_GAP_DP..StylePreferencesRepository.MAX_MV_PREVIEW_GAP_DP,
+                    inputInitialText = clampedMvPreviewGapLandscape.roundToInt().toString(),
+                    inputUnit = "dp",
+                    isInteger = true,
+                    enabled = stdEnabled,
+                    accentColor = accentColor,
+                    isDarkTheme = isDarkTheme,
+                    ink = ink,
+                    sliderTestTag = "mv_preview_gap_landscape_slider",
+                    onSliderValueChange = { onUpdateMvPreviewGapLandscapeDp(it.roundToInt().toFloat()) },
+                    onManualConfirm = { entered ->
+                        onUpdateMvPreviewGapLandscapeDp(
+                            entered.roundToInt().toFloat().coerceIn(
+                                StylePreferencesRepository.MIN_MV_PREVIEW_GAP_DP,
+                                StylePreferencesRepository.MAX_MV_PREVIEW_GAP_DP,
+                            ),
+                        )
+                    },
+                )
+            }
 
             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
 
