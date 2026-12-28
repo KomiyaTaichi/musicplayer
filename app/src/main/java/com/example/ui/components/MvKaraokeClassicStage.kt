@@ -1244,39 +1244,25 @@ fun MvKaraokeClassicStage(
             rawSystemColor
         }
     }
-    val defaultBlueSolidColor = remember(isDarkTheme, karaokeEnhancedColorContrast) {
+    val playerSolidColor = remember(palette, karaokeEnhancedColorContrast) {
         if (karaokeEnhancedColorContrast) {
-            CoverPaletteExtractor.ensureVibrantSweepColor(
-                baseColor = KTV_CLASSIC_SOLID_BLUE,
-                isDark = isDarkTheme,
-            )
+            palette.sweepAccentColor
         } else {
-            KTV_CLASSIC_SOLID_BLUE
+            palette.activeStart
         }
     }
     val fillColor = remember(
         karaokeColorSource,
         karaokeCustomColorArgb,
-        globalMonetEnabled,
-        globalMonetSource,
         coverSolidColor,
         systemSolidColor,
-        defaultBlueSolidColor,
+        playerSolidColor,
     ) {
         when (karaokeColorSource) {
             KaraokeColorSource.COVER -> coverSolidColor
             KaraokeColorSource.SYSTEM -> systemSolidColor
             KaraokeColorSource.CUSTOM -> Color(karaokeCustomColorArgb or 0xFF000000.toInt())
-            KaraokeColorSource.FOLLOW_GLOBAL -> {
-                if (globalMonetEnabled) {
-                    when (globalMonetSource) {
-                        MonetColorSource.WALLPAPER -> systemSolidColor
-                        MonetColorSource.COVER -> coverSolidColor
-                    }
-                } else {
-                    defaultBlueSolidColor
-                }
-            }
+            KaraokeColorSource.FOLLOW_GLOBAL -> playerSolidColor
         }
     }
     val countdownFillColor = remember(
