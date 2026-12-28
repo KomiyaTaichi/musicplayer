@@ -816,7 +816,7 @@ fun MvSubtitleScreen(
             label = "mv_live_lyric_lift",
         )
         val isKaraokeSelected = effectiveLyricEffectStyle == MvLyricEffectStyle.KARAOKE_CLASSIC
-        val defaultStageContent: @Composable (Boolean, TtmlDocument?) -> Unit = { forceCenter, overrideDoc ->
+        val defaultStageContent: @Composable (Boolean, TtmlDocument?, Boolean) -> Unit = { forceCenter, overrideDoc, useKaraokeFontSize ->
             MvLiveLyricStage(
                 document = overrideDoc ?: document,
                 positionMsFlow = positionMsFlow,
@@ -825,7 +825,8 @@ fun MvSubtitleScreen(
                 showRuby = showRuby,
                 showTranslation = showTranslation,
                 showAgentLabel = showAgentLabel,
-                mvFontSizeSp = mvFontSizeSp,
+                mvFontSizeSp = if (useKaraokeFontSize) karaokeFontSizeSp else mvFontSizeSp,
+                previewFontSizeSp = mvFontSizeSp,
                 mvTranslationFontSizeSp = mvTranslationFontSizeSp,
                 mvFontWeight = mvFontWeight,
                 mvRubySpacingDp = mvRubySpacingDp,
@@ -938,7 +939,7 @@ fun MvSubtitleScreen(
                     isPlaying = isPlaying,
                     trackTitle = track.title,
                     trackArtist = track.artist,
-                    lineTimedFallbackWithDocument = { filteredDoc -> defaultStageContent(true, filteredDoc) },
+                    lineTimedFallbackWithDocument = { filteredDoc -> defaultStageContent(true, filteredDoc, true) },
                     onOccupiedBoundsChanged = { rects -> karaokeOccupiedBounds = rects },
                     modifier = Modifier
                         .fillMaxSize()
@@ -947,7 +948,7 @@ fun MvSubtitleScreen(
                 )
             }
         } else {
-            defaultStageContent(isKaraokeSelected, null)
+            defaultStageContent(isKaraokeSelected, null, false)
         }
 
         val infoScale = trackInfoScale.coerceIn(
@@ -1779,6 +1780,7 @@ private fun MvLiveLyricStage(
     showTranslation: Boolean,
     showAgentLabel: Boolean,
     mvFontSizeSp: Float,
+    previewFontSizeSp: Float = mvFontSizeSp,
     mvTranslationFontSizeSp: Float,
     mvFontWeight: Int,
     mvRubySpacingDp: Float,
@@ -1939,6 +1941,10 @@ private fun MvLiveLyricStage(
         StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
         StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
     )
+    val previewHeroFontSp = previewFontSizeSp.coerceIn(
+        StylePreferencesRepository.MIN_MV_FONT_SIZE_SP,
+        StylePreferencesRepository.MAX_MV_FONT_SIZE_SP,
+    )
 
     // Keep track of last non-null gap so the interlude card fades out gracefully instead of disappearing instantly
     var lastGap by remember { mutableStateOf<LyricGap?>(null) }
@@ -2007,7 +2013,7 @@ private fun MvLiveLyricStage(
                     if (nextLine != null) {
                         MvUpcomingLinePreview(
                             line = nextLine,
-                            baseFontSizeSp = (heroFontSp * 0.62f).coerceIn(18f, 120f),
+                            baseFontSizeSp = (previewHeroFontSp * 0.62f).coerceIn(18f, 120f),
                             fontWeight = mvFontWeight,
                             showRuby = showRuby,
                             showTranslation = showTranslation,
