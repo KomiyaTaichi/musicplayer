@@ -1356,7 +1356,11 @@ private fun RubyAtom(
     val inactiveBaseColor = LyricStylePresets.resolveInactiveBaseTextColor(palette = palette, isDark = isDark)
     val staticInactiveColor = if (isPastLine) inactiveBaseColor.copy(alpha = 0.72f) else inactiveBaseColor
     val undimmedRuby = LyricStylePresets.resolveUnplayedRubyColor(isDark = isDark)
-    val staticInactiveRubyColor = if (isPastLine) inactiveBaseColor.copy(alpha = 0.45f) else inactiveBaseColor.copy(alpha = 0.48f)
+    val staticInactiveRubyColor = if (isDark) {
+        if (isPastLine) inactiveBaseColor.copy(alpha = 0.45f) else inactiveBaseColor.copy(alpha = 0.48f)
+    } else {
+        staticInactiveColor
+    }
 
     val clampedBlurDp = sweepBlurDp.coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
     val clampedFeatherDp = sweepFeatherDp.coerceIn(LyricVisualStyle.MIN_SWEEP_FEATHER_DP, LyricVisualStyle.MAX_SWEEP_FEATHER_DP)

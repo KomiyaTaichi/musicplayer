@@ -475,7 +475,7 @@ class PlayerFeaturesTest {
             com.example.model.LyricStylePresets.resolveUnplayedBaseTextColor(isDark = false),
         )
         assertEquals(
-            lightInactive.copy(alpha = 0.48f),
+            lightInactive,
             com.example.model.LyricStylePresets.resolveUnplayedRubyColor(isDark = false),
         )
     }

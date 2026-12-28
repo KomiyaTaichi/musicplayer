@@ -211,9 +211,9 @@ object LyricStylePresets {
 
     /**
      * Resolves the unplayed ruby annotation color on the active line.
-     * In dark mode this stays unchanged; in light mode it matches non-current ruby lines.
+     * In dark mode this stays unchanged; in light mode it matches the unplayed lyric text color.
      */
     fun resolveUnplayedRubyColor(isDark: Boolean): Color {
-        return if (isDark) Color.White.copy(alpha = 0.92f) else LightInactiveLyricColor.copy(alpha = 0.48f)
+        return if (isDark) Color.White.copy(alpha = 0.92f) else LightInactiveLyricColor
     }
 }
