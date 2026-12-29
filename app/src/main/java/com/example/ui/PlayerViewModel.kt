@@ -2796,12 +2796,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             track.artist.equals("Unknown Artist", ignoreCase = true)
         val isPlaceholderAlbum = track.album.isBlank() ||
             track.album.equals("Local Import", ignoreCase = true) ||
-            track.album.equals("Local Folder", ignoreCase = true)
+            track.album.equals("Local Folder", ignoreCase = true) ||
+            track.album.equals("System Library", ignoreCase = true)
 
         val newTitle = if (track.title.isBlank()) {
             extracted.title?.takeIf { it.isNotBlank() } ?: track.title
         } else {
-            extracted.title?.takeIf { it.isNotBlank() && track.artist.equals("Local Folder", ignoreCase = true) }
+            extracted.title?.takeIf { it.isNotBlank() && isPlaceholderArtist }
                 ?: track.title
         }
         val newArtist = if (isPlaceholderArtist) {

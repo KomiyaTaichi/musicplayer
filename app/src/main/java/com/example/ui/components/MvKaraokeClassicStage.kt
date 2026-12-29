@@ -375,6 +375,10 @@ private val KTV_TIEIN_DISPLAY_REGEX = Regex(
         "片頭曲|片头曲|片尾曲|挿入歌|插入歌|插曲|推廣曲|推广曲|概念曲|宣傳曲|宣传曲|印象曲|角色曲|\\bOST\\b|" +
         "(?:[」』》\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}]\\s*|\\s)(?:OP|ED)\\d*(?:\\s*テーマ|\\s*主題歌|\\s*主题曲|\\s*曲)?(?:\\s|$|[/・、,]|版|Ver\\.?))",
 )
+private val KTV_VERSION_NOTE_REGEX = Regex(
+    "^(?:(?:TV|Anime|Game|Movie|Drama|OVA|Short|Full|Original|Live|Album|Single|Opening|Ending)[\\s-]+)*(?:OP|ED)\\d*(?:[\\s-]*(?:Version|Ver\\.?|Size|Edit|Cut|Mix|Short|Full|Length|版))?$",
+    RegexOption.IGNORE_CASE,
+)
 
 private val KTV_CREDIT_AT_AFFILIATION_REGEX = Regex(
     "(?<=[^\\s:/／、,，&＆+＋・(（])\\s*@(?!\\S*\\.[A-Za-z]{2,}\\b)[^\\s/／、,，&＆+＋・(（)）]+",
@@ -439,7 +443,7 @@ private fun buildKaraokeInfoCard(
         val versionParts = mutableListOf<String>()
         val tieInParts = mutableListOf<String>()
         for (part in rawNote.split(" · ").map { it.trim() }.filter { it.isNotEmpty() }) {
-            if (KTV_TIEIN_DISPLAY_REGEX.containsMatchIn(part)) {
+            if (!KTV_VERSION_NOTE_REGEX.matches(part) && KTV_TIEIN_DISPLAY_REGEX.containsMatchIn(part)) {
                 tieInParts.add(part)
             } else {
                 versionParts.add(part)
@@ -514,7 +518,10 @@ private fun buildKaraokeInfoCard(
             if (KTV_CORE_CREDIT_PATTERNS.any { it.containsMatchIn(txt) }) continue
             if (isNonCoreCreditLabel(txt)) continue
             if (KTV_VOCALIST_CREDIT_REGEX.matches(txt)) continue
-            if (KTV_TIEIN_DISPLAY_REGEX.containsMatchIn(txt) && txt !in result) {
+            if (KTV_TIEIN_DISPLAY_REGEX.containsMatchIn(txt) &&
+                !KTV_VERSION_NOTE_REGEX.matches(txt) &&
+                txt !in result
+            ) {
                 result.add(txt)
             }
         }

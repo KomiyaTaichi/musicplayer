@@ -1957,6 +1957,79 @@ class MvKaraokeClassicTest {
         assertEquals(37_280L, card.displayStartMs)
         assertEquals(41_280L, card.displayEndMs)
     }
+
+    @Test
+    fun introCard_treatsTvOpVersionAsVersionNoteNotTieIn() {
+        val rawTtml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:tts="http://www.w3.org/ns/ttml#styling" xmlns:amll="http://www.example.com/ns/amll" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="organization" xml:id="v1"><ttm:name type="full">青鸟飞鱼</ttm:name></ttm:agent>
+                  <ttm:agent type="other" xml:id="v2"/>
+                  <iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal"></iTunesMetadata>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:00.277" end="1:28.684">
+                  <p begin="0:00.277" end="0:01.309" itunes:key="L1" ttm:agent="v2"><span begin="0:00.277" end="0:01.309">勇闯天下 - 青鸟飞鱼</span></p>
+                  <p begin="0:01.309" end="0:02.127" itunes:key="L2" ttm:agent="v2"><span begin="0:01.309" end="0:02.127">词：卢永强</span></p>
+                  <p begin="0:02.127" end="0:03.133" itunes:key="L3" ttm:agent="v2"><span begin="0:02.127" end="0:03.133">曲：陈孟奇</span></p>
+                  <p begin="0:11.596" end="0:14.642" itunes:key="L4" ttm:agent="v1"><span begin="0:11.596" end="0:11.696">风</span><span begin="0:11.696" end="0:11.890">儿</span><span begin="0:11.890" end="0:12.300">吹</span> <span begin="0:12.300" end="0:12.603">雨</span><span begin="0:12.603" end="0:12.908">儿</span><span begin="0:12.908" end="0:13.303">打</span> <span begin="0:13.303" end="0:13.509">才</span><span begin="0:13.509" end="0:13.712">见</span><span begin="0:13.712" end="0:14.120">潇</span><span begin="0:14.120" end="0:14.642">洒</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val doc = (com.example.parser.LyricFormatParser.parse(rawTtml) as com.example.model.TtmlParseResult.Success).document
+        assertTrue(doc.lines.take(3).all { it.isCredit })
+        assertFalse(doc.lines[3].isCredit)
+        val singable = filterKaraokeSingableLines(doc.lines)
+        assertEquals(listOf(3), singable.map { it.index })
+
+        val card = checkNotNull(
+            computeKaraokeInfoCardsWithCoverage(
+                allLines = doc.lines,
+                singableLines = singable,
+                trackTitle = "勇闯天下 (TV OP Version)",
+                trackArtist = "",
+                metadataTitle = doc.metadata.title,
+                metadataArtist = doc.metadata.artist,
+            ).cards.singleOrNull(),
+        )
+        assertEquals("勇闯天下", card.title)
+        assertEquals("TV OP Version", card.versionNote)
+        assertEquals("青鸟飞鱼", card.artist)
+        assertEquals("", card.tieInNote)
+        assertEquals(listOf("词：卢永强", "曲：陈孟奇"), card.credits)
+        assertEquals(0L, card.displayStartMs)
+        assertEquals(5_000L, card.displayEndMs)
+
+        // Related OP/ED version labels stay in versionNote
+        for (variant in listOf("TV ED Version", "TV OP Ver.", "TV OP1 Size", "TV-OP Version", "Anime OP Ver.", "TV OP")) {
+            val variantCard = checkNotNull(
+                computeKaraokeIntroCardData(
+                    allLines = doc.lines,
+                    singableLines = singable,
+                    trackTitle = "勇闯天下 ($variant)",
+                    trackArtist = "青鸟飞鱼",
+                ),
+            )
+            assertEquals("Expected versionNote for $variant", variant, variantCard.versionNote)
+            assertEquals("Expected empty tieInNote for $variant", "", variantCard.tieInNote)
+        }
+
+        // Real tie-in notes still classify as tieInNote even alongside a TV OP Version note
+        val bothCard = checkNotNull(
+            computeKaraokeIntroCardData(
+                allLines = doc.lines,
+                singableLines = singable,
+                trackTitle = "勇闯天下 (《某动画》主题曲) (TV OP Version)",
+                trackArtist = "青鸟飞鱼",
+            ),
+        )
+        assertEquals("TV OP Version", bothCard.versionNote)
+        assertEquals("《某动画》主题曲", bothCard.tieInNote)
+    }
 }
 
 
