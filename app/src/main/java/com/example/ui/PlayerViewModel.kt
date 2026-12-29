@@ -813,7 +813,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     _currentTrackId.value = track.id
                     playbackController.remapCurrentMediaId(track.id)
                     playbackController.updateCurrentCover(track)
-                    parseAndPublishTtml(track.ttmlXml, track.durationMs)
+                    if (!track.ttmlXml.isNullOrBlank() || _currentDocument.value == null) {
+                        parseAndPublishTtml(track.ttmlXml, track.durationMs, trackKey)
+                    }
                     lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
                     return@collect
                 }
@@ -846,7 +848,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     loadedTrackCanonicalPath = newPath
                     _currentTrackId.value = track.id
                     val playbackTrack = effectiveTrackForPlayback(track)
-                    parseAndPublishTtml(playbackTrack.ttmlXml, playbackTrack.durationMs)
+                    parseAndPublishTtml(playbackTrack.ttmlXml, playbackTrack.durationMs, trackKey)
                     playbackController.loadTrack(
                         track = playbackTrack,
                         autoPlay = false,
@@ -860,7 +862,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     loadedTrackMetaKey = metaKey
                     loadedTrackDurationMs = track.durationMs
                     loadedTrackCanonicalPath = newPath
-                    parseAndPublishTtml(track.ttmlXml, track.durationMs)
+                    parseAndPublishTtml(track.ttmlXml, track.durationMs, trackKey)
                     playbackController.updateCurrentCover(track)
                     lyriconBridge.syncSong(track, _currentDocument.value, styleConfig.value)
                 } else {
@@ -1973,10 +1975,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         TrackDeduplicator.deduplicateAndMerge(currentList)
                     }
                     if (dedup.updatedTracks.isNotEmpty() || dedup.idsToDelete.isNotEmpty()) {
-                        trackRepository.applyMerge(dedup.updatedTracks, dedup.idsToDelete)
-                        if (dedup.idsToDelete.isNotEmpty()) {
-                            allRemovedIds.addAll(dedup.idsToDelete)
-                            remapCurrentTrackAfterMerge(dedup, currentList)
+                        val latestList = rawTracks.value
+                        val safeDedup = if (latestList !== currentList) {
+                            withContext(Dispatchers.Default) {
+                                TrackDeduplicator.deduplicateAndMerge(latestList)
+                            }
+                        } else dedup
+                        if (safeDedup.updatedTracks.isNotEmpty() || safeDedup.idsToDelete.isNotEmpty()) {
+                            if (safeDedup.idsToDelete.isNotEmpty()) {
+                                allRemovedIds.addAll(safeDedup.idsToDelete)
+                                remapCurrentTrackAfterMerge(safeDedup, latestList)
+                            }
+                            trackRepository.applyMerge(safeDedup.updatedTracks, safeDedup.idsToDelete)
                         }
                     }
                 }
@@ -2020,6 +2030,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         handleTracksRemoved(missingSingleIds)
                         allRemovedIds.addAll(missingSingleIds)
                     }
+                }
+
+                val incompleteTargets = rawTracks.value.filter { needsFolderMetadataBackfill(it) }
+                if (incompleteTargets.isNotEmpty()) {
+                    backfillIncompleteFolderTracks(incompleteTargets, force = true)
                 }
 
                 val remainingCount = (initialIds + allAddedIds - allRemovedIds).size
@@ -2066,7 +2081,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             foundAudio = 0,
             addedTracks = 0,
         )
-        val existingSnapshot = rawTracks.value
         val removedSnapshot = withContext(Dispatchers.IO) { trackRepository.getRemovedTrackItems() }
         val removedLookup = withContext(Dispatchers.Default) { buildRemovedLookup(removedSnapshot) }
 
@@ -2093,6 +2107,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val filteredScanned = withContext(Dispatchers.Default) {
             liveScanned.filterNot { candidate -> removedLookup.matches(candidate) }
         }
+        // Re-read rawTracks AFTER slow MediaStore I/O so concurrent lyric/tag enrichments are never overwritten.
+        val existingSnapshot = rawTracks.value
 
         val scanPlan = withContext(Dispatchers.Default) {
             val staleIds = if (scanResult.querySucceeded) {
@@ -2168,10 +2184,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         if (scanPlan.toUpsert.isNotEmpty() || scanPlan.idsToDelete.isNotEmpty()) {
-            trackRepository.applyMerge(scanPlan.toUpsert, scanPlan.idsToDelete)
             if (scanPlan.mergeResult.idsToDelete.isNotEmpty()) {
                 remapCurrentTrackAfterMerge(scanPlan.mergeResult, scanPlan.survivingPlusScanned)
             }
+            // Preserve any lyrics/metadata updated while scanPlan was being computed on Dispatchers.Default.
+            val latestById = rawTracks.value.associateBy { it.id }
+            val safeUpserts = scanPlan.toUpsert.map { planned ->
+                val latest = latestById[planned.id] ?: return@map planned
+                if (latest == planned) planned else TrackDeduplicator.mergePair(planned, latest)
+            }
+            trackRepository.applyMerge(safeUpserts, scanPlan.idsToDelete)
             if (scanPlan.staleIds.isNotEmpty()) {
                 handleTracksRemoved(scanPlan.staleIds)
             }
@@ -2209,6 +2231,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
         if (scanPlan.newTracks.isNotEmpty()) {
             scheduleSiblingLyricBackfill(scanPlan.newTracks)
+        }
+        val wavBackfillTargets = (scanPlan.newTracks + rawTracks.value)
+            .distinctBy { it.id }
+            .filter { needsFolderMetadataBackfill(it) }
+        if (wavBackfillTargets.isNotEmpty()) {
+            backfillIncompleteFolderTracks(wavBackfillTargets, force = false)
         }
         return ScanSummary(
             addedIds = scanPlan.newTracks.mapTo(HashSet()) { it.id },
@@ -2340,11 +2368,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     val toUpsert = (genuinelyNew + mergeResult.updatedTracks).distinctBy { it.id }
 
                     if (toUpsert.isNotEmpty() || mergeResult.idsToDelete.isNotEmpty()) {
-                        trackRepository.applyMerge(toUpsert, mergeResult.idsToDelete)
                         if (mergeResult.idsToDelete.isNotEmpty()) {
                             removedIds.addAll(mergeResult.idsToDelete)
                             remapCurrentTrackAfterMerge(mergeResult, existingSnapshot + notRemovedBatch)
                         }
+                        val latestById = rawTracks.value.associateBy { it.id }
+                        val safeUpserts = toUpsert.map { planned ->
+                            val latest = latestById[planned.id] ?: return@map planned
+                            if (latest == planned) planned else TrackDeduplicator.mergePair(planned, latest)
+                        }
+                        trackRepository.applyMerge(safeUpserts, mergeResult.idsToDelete)
                     }
                     preparedBatch.forEach { it.audioUri?.let(existingUris::add) }
                     // Never change or auto-select the current track when a scan finishes
@@ -2661,13 +2694,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
         val currentId = _currentTrackId.value ?: return
         val winnerId = idRemap[currentId] ?: return
+        val oldTrack = oldTrackById[currentId]
         val winner = mergeResult.mergedTracks.firstOrNull { it.id == winnerId } ?: return
         val winnerKey = "${winner.id}|${winner.ttmlXml.hashCode()}"
         _currentTrackId.value = winner.id
         loadedTrackKey = winnerKey
+        loadedTrackMetaKey = buildTrackMetaKey(winner)
+        loadedTrackDurationMs = winner.durationMs
         loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(winner)
         playbackController.remapCurrentMediaId(winner.id)
-        if (_currentDocument.value == null && !winner.ttmlXml.isNullOrBlank()) {
+        if (!winner.ttmlXml.isNullOrBlank() &&
+            (_currentDocument.value == null || winner.ttmlXml != oldTrack?.ttmlXml)
+        ) {
             parseAndPublishTtml(winner.ttmlXml, winner.durationMs, winnerKey)
             lyriconBridge.syncSong(winner, _currentDocument.value, styleConfig.value)
         }
@@ -2722,9 +2760,52 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _toastMessage.tryEmit(s(R.string.vm_lyricon_test_sent))
     }
 
+    private fun isWavTrack(track: TrackItem): Boolean {
+        if (track.audioFormat.equals("WAV", ignoreCase = true)) return true
+        val path = track.filePath
+        if (path.endsWith(".wav", ignoreCase = true)) return true
+        val rawUri = track.audioUri?.substringBefore('?')?.substringBefore('#').orEmpty()
+        if (rawUri.endsWith(".wav", ignoreCase = true)) return true
+        val decodedUri = runCatching { Uri.decode(rawUri) }.getOrDefault(rawUri)
+        return decodedUri.endsWith(".wav", ignoreCase = true)
+    }
+
+    private fun isPlaceholderArtistValue(value: String): Boolean {
+        return value.isBlank() ||
+            value.equals("Local Folder", ignoreCase = true) ||
+            value.equals("Unknown Artist", ignoreCase = true) ||
+            value.equals("<unknown>", ignoreCase = true)
+    }
+
+    private fun isPlaceholderAlbumValue(value: String): Boolean {
+        return value.isBlank() ||
+            value.equals("Local Import", ignoreCase = true) ||
+            value.equals("Local Folder", ignoreCase = true) ||
+            value.equals("System Library", ignoreCase = true) ||
+            value.equals("<unknown>", ignoreCase = true)
+    }
+
+    private fun isFilenameLikeTitle(track: TrackItem): Boolean {
+        if (track.title.isBlank()) return true
+        if (track.title.equals("Local Audio", ignoreCase = true)) return true
+        if (track.title.startsWith("Audio ", ignoreCase = true)) return true
+        val fileBaseName = track.filePath.substringAfterLast('/').substringBeforeLast('.').takeIf { it.isNotBlank() }
+        return fileBaseName != null && track.title.equals(fileBaseName, ignoreCase = true)
+    }
+
     private fun needsFolderMetadataBackfill(track: TrackItem): Boolean {
         if (track.audioUri.isNullOrBlank()) return false
-        if (TrackDeduplicator.isMediaStoreTrack(track)) return false
+        if (TrackDeduplicator.isMediaStoreTrack(track)) {
+            if (!isWavTrack(track)) return false
+            return isPlaceholderArtistValue(track.artist) ||
+                isPlaceholderAlbumValue(track.album) ||
+                isFilenameLikeTitle(track) ||
+                track.durationMs <= 0L ||
+                track.durationMs == 180_000L ||
+                track.coverUri.isNullOrBlank() ||
+                track.sampleRateHz <= 0 ||
+                track.bitDepth <= 0
+        }
         return track.artist == "Local Folder" ||
             track.artist.isBlank() ||
             track.durationMs <= 0L ||
@@ -2732,6 +2813,34 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             track.coverUri.isNullOrBlank() ||
             track.audioFormat.isBlank() ||
             track.filePath.isBlank()
+    }
+
+    private fun mergeEnrichedPreservingLatest(
+        original: TrackItem,
+        enriched: TrackItem,
+        latest: TrackItem,
+    ): TrackItem {
+        if (latest == original) return enriched
+        val keepLatestLyrics = !latest.ttmlXml.isNullOrBlank() && latest.ttmlXml != original.ttmlXml
+        return latest.copy(
+            title = if (latest.title == original.title) enriched.title else latest.title,
+            artist = if (latest.artist == original.artist) enriched.artist else latest.artist,
+            album = if (latest.album == original.album) enriched.album else latest.album,
+            albumArtist = if (latest.albumArtist == original.albumArtist) enriched.albumArtist else latest.albumArtist,
+            durationMs = if (latest.durationMs == original.durationMs) enriched.durationMs else latest.durationMs,
+            coverUri = if (latest.coverUri == original.coverUri) enriched.coverUri else latest.coverUri,
+            ttmlXml = if (keepLatestLyrics) latest.ttmlXml else (enriched.ttmlXml ?: latest.ttmlXml),
+            lyricsSource = if (keepLatestLyrics) latest.lyricsSource else (enriched.lyricsSource.ifBlank { latest.lyricsSource }),
+            filePath = latest.filePath.ifBlank { enriched.filePath },
+            audioFormat = latest.audioFormat.ifBlank { enriched.audioFormat },
+            bitrateKbps = if (latest.bitrateKbps > 0) latest.bitrateKbps else enriched.bitrateKbps,
+            sampleRateHz = if (latest.sampleRateHz > 0) latest.sampleRateHz else enriched.sampleRateHz,
+            bitDepth = if (latest.bitDepth > 0) latest.bitDepth else enriched.bitDepth,
+            trackNumber = if (latest.trackNumber > 0) latest.trackNumber else enriched.trackNumber,
+            discNumber = if (latest.discNumber > 0) latest.discNumber else enriched.discNumber,
+            replayGainDb = latest.replayGainDb ?: enriched.replayGainDb,
+            replayGainPeak = latest.replayGainPeak ?: enriched.replayGainPeak,
+        )
     }
 
     private fun backfillIncompleteFolderTracks(sourceTracks: List<TrackItem>, force: Boolean) {
@@ -2754,15 +2863,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                                 semaphore.withPermit {
                                     attemptedBackfillIds.add(track.id)
                                     val enriched = buildEnrichedTrack(app, track)
-                                    if (enriched != track) enriched else null
+                                    if (enriched != track) track to enriched else null
                                 }
                             }
                         }.awaitAll().filterNotNull()
                     }
                 }
                 if (updatedBatch.isNotEmpty()) {
-                    val activeIds = rawTracks.value.mapTo(HashSet()) { it.id }
-                    val safeBatch = updatedBatch.filter { it.id in activeIds }
+                    val activeById = rawTracks.value.associateBy { it.id }
+                    val safeBatch = updatedBatch.mapNotNull { (original, enriched) ->
+                        val latest = activeById[original.id] ?: return@mapNotNull null
+                        val merged = mergeEnrichedPreservingLatest(original, enriched, latest)
+                        if (merged != latest) merged else null
+                    }
                     if (safeBatch.isNotEmpty()) {
                         trackRepository.addTracks(safeBatch)
                         val activeId = _currentTrackId.value
@@ -2791,32 +2904,33 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val displayNameHint = track.filePath.substringAfterLast('/').takeIf { it.isNotBlank() }
         val extracted = EmbeddedMediaMetadataExtractor.extract(app, uri, track.id, displayNameHint = displayNameHint)
 
-        val isPlaceholderArtist = track.artist.isBlank() ||
-            track.artist.equals("Local Folder", ignoreCase = true) ||
-            track.artist.equals("Unknown Artist", ignoreCase = true)
-        val isPlaceholderAlbum = track.album.isBlank() ||
-            track.album.equals("Local Import", ignoreCase = true) ||
-            track.album.equals("Local Folder", ignoreCase = true) ||
-            track.album.equals("System Library", ignoreCase = true)
+        val isPlaceholderArtist = isPlaceholderArtistValue(track.artist)
+        val isPlaceholderAlbum = isPlaceholderAlbumValue(track.album)
+        val isWav = isWavTrack(track)
 
-        val newTitle = if (track.title.isBlank()) {
+        val newTitle = if (track.title.isBlank() || isPlaceholderArtist || (isWav && isFilenameLikeTitle(track))) {
             extracted.title?.takeIf { it.isNotBlank() } ?: track.title
         } else {
-            extracted.title?.takeIf { it.isNotBlank() && isPlaceholderArtist }
-                ?: track.title
+            track.title
         }
         val newArtist = if (isPlaceholderArtist) {
             extracted.artist?.takeIf { it.isNotBlank() } ?: track.artist
         } else track.artist
         val newAlbumArtist = track.albumArtist.takeIf { it.isNotBlank() }
             ?: extracted.albumArtist.orEmpty()
-        val newAlbum = if (isPlaceholderAlbum || track.artist.equals("Local Folder", ignoreCase = true)) {
+        val newAlbum = if (isPlaceholderAlbum || isPlaceholderArtist) {
             extracted.album?.takeIf { it.isNotBlank() } ?: track.album
         } else track.album
         val newDuration = if ((track.durationMs <= 0L || track.durationMs == 180_000L) && extracted.durationMs > 0L) {
             extracted.durationMs
         } else track.durationMs
-        val newCover = track.coverUri?.takeIf { it.isNotBlank() } ?: extracted.coverUri
+        val newCover = if (track.coverUri.isNullOrBlank() ||
+            (isPlaceholderAlbum && track.coverUri.startsWith("content://media/", ignoreCase = true))
+        ) {
+            extracted.coverUri ?: track.coverUri
+        } else {
+            track.coverUri
+        }
         val embeddedValid = extracted.embeddedLyrics?.takeIf { raw ->
             LyricFormatParser.parse(raw, newDuration) is TtmlParseResult.Success
         }
@@ -2929,19 +3043,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 buildEnrichedTrack(app, track)
             }
             if (enriched == track) return@launch
-            trackRepository.addTrack(enriched)
-            if (enriched.coverUri != track.coverUri && enriched.coverUri != null) {
-                playbackController.updateCurrentCover(enriched)
+            val latest = rawTracks.value.firstOrNull { it.id == track.id } ?: return@launch
+            val merged = mergeEnrichedPreservingLatest(track, enriched, latest)
+            if (merged == latest) return@launch
+            trackRepository.addTrack(merged)
+            if (merged.coverUri != latest.coverUri && merged.coverUri != null) {
+                playbackController.updateCurrentCover(merged)
             }
-            val newLyrics = enriched.ttmlXml
-            if (newLyrics != track.ttmlXml && !newLyrics.isNullOrBlank()) {
-                val parsed = LyricFormatParser.parse(newLyrics, enriched.durationMs)
-                if (parsed is TtmlParseResult.Success && _currentTrackId.value == track.id) {
-                    loadedTrackKey = "${track.id}|${newLyrics.hashCode()}"
+            val newLyrics = merged.ttmlXml
+            if (newLyrics != latest.ttmlXml && !newLyrics.isNullOrBlank()) {
+                val parsed = LyricFormatParser.parse(newLyrics, merged.durationMs)
+                if (parsed is TtmlParseResult.Success && _currentTrackId.value == merged.id) {
+                    loadedTrackKey = "${merged.id}|${newLyrics.hashCode()}"
                     if (_currentDocument.value != parsed.document) {
                         _currentDocument.value = parsed.document
                     }
-                    lyriconBridge.syncSong(enriched, parsed.document, styleConfig.value)
+                    lyriconBridge.syncSong(merged, parsed.document, styleConfig.value)
                 }
             }
         }
@@ -2960,13 +3077,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 EmbeddedMediaMetadataExtractor.extractReplayGain(app, Uri.parse(uriStr))
             }
             if (info.gainDb == null && info.peak == null) return@launch
-            val updated = track.copy(
-                replayGainDb = info.gainDb ?: track.replayGainDb,
-                replayGainPeak = info.peak ?: track.replayGainPeak,
+            val latest = rawTracks.value.firstOrNull { it.id == track.id } ?: return@launch
+            val updated = latest.copy(
+                replayGainDb = info.gainDb ?: latest.replayGainDb,
+                replayGainPeak = info.peak ?: latest.replayGainPeak,
             )
-            if (updated == track) return@launch
+            if (updated == latest) return@launch
             trackRepository.addTrack(updated)
-            if (_currentTrackId.value == track.id) {
+            if (_currentTrackId.value == updated.id) {
                 playbackController.updateCurrentCover(updated)
             }
         }

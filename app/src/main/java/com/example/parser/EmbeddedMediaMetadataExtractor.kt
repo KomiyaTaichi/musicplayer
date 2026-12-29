@@ -1124,7 +1124,8 @@ object EmbeddedMediaMetadataExtractor {
                 }
                 break
             }
-            if (!isPrintableFourCc(data, p)) break
+            val isId3Chunk = isWavId3ChunkId(data, p)
+            if (!isId3Chunk && !isPrintableFourCc(data, p)) break
             val chunkId = String(data, p, 4, Charsets.ISO_8859_1)
             val rawChunkSize = littleEndianInt(data, p + 4).toLong() and 0xFFFFFFFFL
             val chunkSize = if (isRf64 && chunkId == "data" && rawChunkSize == 0xFFFFFFFFL && rf64DataSize > 0L) {
@@ -1139,7 +1140,7 @@ object EmbeddedMediaMetadataExtractor {
                 chunkId == "ds64" && isRf64 && chunkSize >= 16L && payloadStart + 16L <= fileSize -> {
                     rf64DataSize = littleEndianLong(data, payloadStart.toInt() + 8)
                 }
-                chunkId.equals("id3 ", ignoreCase = true) && chunkSize >= 10L -> {
+                isId3Chunk && chunkSize >= 10L -> {
                     val avail = minOf(chunkSize, fileSize - payloadStart, MAX_SCAN_BYTES.toLong()).toInt()
                     if (avail >= 10) {
                         val parsed = parseId3v2(data.copyOfRange(payloadStart.toInt(), payloadStart.toInt() + avail))
@@ -1159,8 +1160,11 @@ object EmbeddedMediaMetadataExtractor {
             var nextPos = payloadStart + chunkSize + (chunkSize and 1L)
             if ((chunkSize and 1L) == 1L && nextPos + 4L <= fileSize &&
                 !isPrintableFourCc(data, nextPos.toInt()) &&
+                !isWavId3ChunkId(data, nextPos.toInt()) &&
                 !isRawTrailingId3Header(data, nextPos.toInt()) &&
-                (isPrintableFourCc(data, (nextPos - 1L).toInt()) || isRawTrailingId3Header(data, (nextPos - 1L).toInt()))
+                (isPrintableFourCc(data, (nextPos - 1L).toInt()) ||
+                    isWavId3ChunkId(data, (nextPos - 1L).toInt()) ||
+                    isRawTrailingId3Header(data, (nextPos - 1L).toInt()))
             ) {
                 nextPos -= 1L
             }
@@ -1189,12 +1193,11 @@ object EmbeddedMediaMetadataExtractor {
         var id3Result: TagParseResult? = null
         var infoTags: RiffInfoTags? = null
         val hdr = ByteArray(10)
-        val hdrBuf = ByteBuffer.wrap(hdr)
 
         while (pos + 8L <= fileSize) {
-            hdrBuf.clear()
-            hdrBuf.limit(8)
-            if (ch.read(hdrBuf, pos) < 8) break
+            val hdrRead = readChannelBytes(ch, pos, 8) ?: break
+            if (hdrRead.size < 8) break
+            System.arraycopy(hdrRead, 0, hdr, 0, 8)
 
             if (pos + 10L <= fileSize && hdr[0] == 'I'.code.toByte() && hdr[1] == 'D'.code.toByte() && hdr[2] == '3'.code.toByte()) {
                 val tail = readChannelBytes(ch, pos, 10)
@@ -1218,7 +1221,8 @@ object EmbeddedMediaMetadataExtractor {
                 }
             }
 
-            if (!isPrintableFourCc(hdr, 0)) break
+            val isId3Chunk = isWavId3ChunkId(hdr, 0)
+            if (!isId3Chunk && !isPrintableFourCc(hdr, 0)) break
             val chunkId = String(hdr, 0, 4, Charsets.ISO_8859_1)
             val rawChunkSize = littleEndianInt(hdr, 4).toLong() and 0xFFFFFFFFL
             val chunkSize = if (isRf64 && chunkId == "data" && rawChunkSize == 0xFFFFFFFFL && rf64DataSize > 0L) {
@@ -1261,7 +1265,7 @@ object EmbeddedMediaMetadataExtractor {
                 chunkId == "data" -> {
                     dataSizeBytes = chunkSize
                 }
-                chunkId.equals("id3 ", ignoreCase = true) && chunkSize >= 10L -> {
+                isId3Chunk && chunkSize >= 10L -> {
                     val avail = minOf(chunkSize, fileSize - payloadStart)
                     if (!includeCover && avail > 256 * 1024L) {
                         parseId3v2FromChannel(ch, fileSize, startOffset = payloadStart, endLimit = payloadStart + avail)?.let {
@@ -1294,12 +1298,14 @@ object EmbeddedMediaMetadataExtractor {
                 val alignedPeek = readChannelBytes(ch, nextPos, 4)
                 val alignedValid = alignedPeek != null && (
                     isPrintableFourCc(alignedPeek, 0) ||
+                        isWavId3ChunkId(alignedPeek, 0) ||
                         (alignedPeek[0] == 'I'.code.toByte() && alignedPeek[1] == 'D'.code.toByte() && alignedPeek[2] == '3'.code.toByte())
                     )
                 if (!alignedValid) {
                     val unpaddedPeek = readChannelBytes(ch, nextPos - 1L, 4)
                     val unpaddedValid = unpaddedPeek != null && (
                         isPrintableFourCc(unpaddedPeek, 0) ||
+                            isWavId3ChunkId(unpaddedPeek, 0) ||
                             (unpaddedPeek[0] == 'I'.code.toByte() && unpaddedPeek[1] == 'D'.code.toByte() && unpaddedPeek[2] == '3'.code.toByte())
                         )
                     if (unpaddedValid) {
@@ -1461,6 +1467,18 @@ object EmbeddedMediaMetadataExtractor {
             if (c !in 0x20..0x7E) return false
         }
         return true
+    }
+
+    private fun isWavId3ChunkId(data: ByteArray, offset: Int): Boolean {
+        if (offset < 0 || offset + 4 > data.size) return false
+        val c0 = data[offset].toInt() and 0xFF
+        val c1 = data[offset + 1].toInt() and 0xFF
+        val c2 = data[offset + 2].toInt() and 0xFF
+        val c3 = data[offset + 3].toInt() and 0xFF
+        return (c0 == 'i'.code || c0 == 'I'.code) &&
+            (c1 == 'd'.code || c1 == 'D'.code) &&
+            c2 == '3'.code &&
+            (c3 == ' '.code || c3 == 0)
     }
 
     private fun isRawTrailingId3Header(data: ByteArray, offset: Int): Boolean {

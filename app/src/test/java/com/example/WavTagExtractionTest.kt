@@ -223,6 +223,42 @@ class WavTagExtractionTest {
         }
     }
 
+    @Test
+    fun parseWav_readsNullTerminatedId3ChunkId() {
+        val id3 = buildId3v24(
+            frames = listOf(
+                buildTextFrameV24("TIT2", "Null Id3 Title"),
+                buildTextFrameV24("TPE1", "Null Id3 Artist"),
+                buildTextFrameV24("TALB", "Null Id3 Album"),
+            ),
+        )
+        val wav = buildWav(
+            chunks = listOf(
+                "fmt " to buildPcmFmt(sampleRate = 44_100, bitDepth = 16, channels = 2),
+                "data" to ByteArray(64),
+                "id3\u0000" to id3,
+            ),
+        )
+
+        val parsed = EmbeddedMediaMetadataExtractor.parseWav(wav)
+        assertEquals("Null Id3 Title", parsed.title)
+        assertEquals("Null Id3 Artist", parsed.artist)
+        assertEquals("Null Id3 Album", parsed.album)
+
+        val file: File = tempFolder.newFile("null_id3_chunk.wav")
+        file.writeBytes(wav)
+        RandomAccessFile(file, "r").use { raf ->
+            val chParsed = EmbeddedMediaMetadataExtractor.parseWavFromChannel(
+                ch = raf.channel,
+                fileSize = file.length(),
+                includeCover = true,
+            )
+            assertEquals("Null Id3 Title", chParsed.title)
+            assertEquals("Null Id3 Artist", chParsed.artist)
+            assertEquals("Null Id3 Album", chParsed.album)
+        }
+    }
+
     private fun buildWav(
         signature: String = "RIFF",
         chunks: List<Pair<String, ByteArray>>,

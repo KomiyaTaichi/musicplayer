@@ -153,10 +153,11 @@ class PlaybackSessionHost private constructor(appContext: Context) {
             list.firstOrNull { it.id == id }
                 ?: lastResolvedCurrentTrack?.let { prev ->
                     val prevPath = TrackDeduplicator.canonicalPathOf(prev)
-                    if (prevPath != null) {
-                        list.firstOrNull { TrackDeduplicator.canonicalPathOf(it) == prevPath }
-                    } else {
-                        null
+                    val prevUri = prev.audioUri?.takeIf { it.isNotBlank() }
+                    when {
+                        prevPath != null -> list.firstOrNull { TrackDeduplicator.canonicalPathOf(it) == prevPath }
+                        prevUri != null -> list.firstOrNull { it.audioUri == prevUri }
+                        else -> null
                     }
                 }
                 ?: lastResolvedCurrentTrack?.takeIf { it.id == id }
