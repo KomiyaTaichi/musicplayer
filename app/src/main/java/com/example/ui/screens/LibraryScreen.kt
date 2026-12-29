@@ -15,6 +15,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -102,6 +103,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.AlbumGroup
+import com.example.model.AlbumSortOption
+import com.example.model.ArtistSortOption
 import com.example.model.FolderGroup
 import com.example.model.LibraryCatalog
 import com.example.model.LibraryDetailTarget
@@ -112,6 +115,7 @@ import com.example.model.LibrarySortOption
 import com.example.model.LyricStyleConfig
 import com.example.model.SortDirection
 import com.example.model.TrackItem
+import com.example.model.TrackSorter
 import com.example.parser.LyricFormatParser
 import com.example.parser.SameFolderTtmlFinder
 import com.example.parser.TtmlTimeParser
@@ -174,6 +178,10 @@ fun LibraryScreen(
     scanProgress: FolderScanProgress = FolderScanProgress(),
     sortOption: LibrarySortOption = LibrarySortOption(),
     onUpdateSortOption: (LibrarySortOption) -> Unit = {},
+    artistSortOption: ArtistSortOption = ArtistSortOption(),
+    onUpdateArtistSortOption: (ArtistSortOption) -> Unit = {},
+    albumSortOption: AlbumSortOption = AlbumSortOption(),
+    onUpdateAlbumSortOption: (AlbumSortOption) -> Unit = {},
     onScanSystemMediaStore: () -> Unit = {},
     onRefreshLibrary: () -> Unit = {},
     onSelectTrack: (TrackItem) -> Unit,
@@ -293,16 +301,18 @@ fun LibraryScreen(
                 it.filePath.contains(trimmedQuery, ignoreCase = true)
         }
     }
-    val filteredArtists = remember(artists, trimmedQuery) {
-        if (trimmedQuery.isEmpty()) artists
+    val filteredArtists = remember(artists, trimmedQuery, artistSortOption) {
+        val base = if (trimmedQuery.isEmpty()) artists
         else artists.filter { it.name.contains(trimmedQuery, ignoreCase = true) }
+        TrackSorter.sortArtists(base, artistSortOption)
     }
-    val filteredAlbums = remember(albums, trimmedQuery) {
-        if (trimmedQuery.isEmpty()) albums
+    val filteredAlbums = remember(albums, trimmedQuery, albumSortOption) {
+        val base = if (trimmedQuery.isEmpty()) albums
         else albums.filter {
             it.name.contains(trimmedQuery, ignoreCase = true) ||
                 it.albumArtist.contains(trimmedQuery, ignoreCase = true)
         }
+        TrackSorter.sortAlbums(base, albumSortOption)
     }
     val filteredFolders = remember(folders, trimmedQuery) {
         if (trimmedQuery.isEmpty()) folders
@@ -334,7 +344,7 @@ fun LibraryScreen(
     val locateArtistInList: (String) -> Unit = { targetArtist ->
         val idx = filteredArtists.indexOfFirst { it.name.equals(targetArtist, ignoreCase = true) }
         if (idx >= 0) {
-            scope.launch { artistsListState.animateScrollToItem(idx) }
+            scope.launch { artistsListState.animateScrollToItem(idx + 1) }
         } else {
             onShowMessage(context.getString(R.string.library_artist_not_in_search, targetArtist))
         }
@@ -809,13 +819,13 @@ fun LibraryScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(58.dp)
-                            .clip(RoundedCornerShape(13.dp)),
+                            .size(80.dp)
+                            .clip(RoundedCornerShape(14.dp)),
                     ) {
                         TrackCoverImage(
                             track = track,
                             contentDescription = stringResource(R.string.common_cover_of, track.title),
-                            thumbnailSizeDp = 64.dp,
+                            thumbnailSizeDp = 80.dp,
                         )
                         if (isSelected && isPlaying) {
                             Box(
@@ -828,57 +838,58 @@ fun LibraryScreen(
                                     imageVector = Icons.Rounded.GraphicEq,
                                     contentDescription = stringResource(R.string.common_playing),
                                     tint = accent,
-                                    modifier = Modifier.size(26.dp),
+                                    modifier = Modifier.size(30.dp),
                                 )
                             }
                         }
                     }
 
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = track.title,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier.basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                initialDelayMillis = 1200,
+                                repeatDelayMillis = 1500,
+                            ),
                         )
                         val displayArtist = remember(track.artist) { LibraryCatalog.normalizeArtistName(track.artist) }
                         val displayAlbum = remember(track.album) { LibraryCatalog.normalizeAlbumName(track.album) }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            ClickableArtistText(
-                                rawArtist = displayArtist,
-                                onArtistClick = openArtistDetail,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .weight(1f, fill = false)
-                                    .padding(vertical = 1.dp)
-                                    .testTag("track_artist_link_${track.id}"),
-                            )
-                            Text(
-                                text = "·",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                            )
-                            Text(
-                                text = displayAlbum,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f, fill = false)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable {
-                                        openAlbumDetail(displayAlbum, LibraryCatalog.resolveTrackAlbumArtist(track))
-                                    }
-                                    .padding(vertical = 1.dp)
-                                    .testTag("track_album_link_${track.id}"),
-                            )
-                        }
+                        ClickableArtistText(
+                            rawArtist = displayArtist,
+                            onArtistClick = openArtistDetail,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            marquee = true,
+                            modifier = Modifier
+                                .padding(vertical = 1.dp)
+                                .testTag("track_artist_link_${track.id}"),
+                        )
+                        Text(
+                            text = displayAlbum,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    openAlbumDetail(displayAlbum, LibraryCatalog.resolveTrackAlbumArtist(track))
+                                }
+                                .padding(vertical = 1.dp)
+                                .basicMarquee(
+                                    iterations = Int.MAX_VALUE,
+                                    initialDelayMillis = 1200,
+                                    repeatDelayMillis = 1500,
+                                )
+                                .testTag("track_album_link_${track.id}"),
+                        )
                         val audioQuality = rememberAudioQuality(track)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -953,6 +964,8 @@ fun LibraryScreen(
                             artists = filteredArtists,
                             listState = artistsListState,
                             onOpenArtist = openArtistDetail,
+                            sortOption = artistSortOption,
+                            onUpdateSortOption = onUpdateArtistSortOption,
                         )
                     }
                     2 -> {
@@ -961,6 +974,8 @@ fun LibraryScreen(
                             gridState = albumsGridState,
                             onOpenAlbum = openAlbumDetail,
                             onOpenArtist = openArtistDetail,
+                            sortOption = albumSortOption,
+                            onUpdateSortOption = onUpdateAlbumSortOption,
                         )
                     }
                     3 -> {
@@ -1037,7 +1052,7 @@ fun LibraryScreen(
                                 val idx = filteredAlbums.indexOfFirst { it.name.equals(albumName, ignoreCase = true) }
                                 if (idx >= 0) {
                                     scope.launch {
-                                        albumsGridState.animateScrollToItem(idx)
+                                        albumsGridState.animateScrollToItem(idx + 1)
                                     }
                                 } else {
                                     onShowMessage(context.getString(R.string.library_current_album_not_in_search))

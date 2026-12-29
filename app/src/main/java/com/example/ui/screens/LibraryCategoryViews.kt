@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -83,7 +85,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AlbumGroup
+import com.example.model.AlbumSortField
+import com.example.model.AlbumSortOption
 import com.example.model.ArtistGroup
+import com.example.model.ArtistSortField
+import com.example.model.ArtistSortOption
 import com.example.model.FolderGroup
 import com.example.model.LibraryCatalog
 import com.example.model.LibrarySortField
@@ -164,6 +170,8 @@ internal fun ArtistsCategoryList(
     artists: List<ArtistGroup>,
     listState: LazyListState,
     onOpenArtist: (String) -> Unit,
+    sortOption: ArtistSortOption = ArtistSortOption(),
+    onUpdateSortOption: (ArtistSortOption) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (artists.isEmpty()) {
@@ -184,6 +192,35 @@ internal fun ArtistsCategoryList(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 148.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        item(key = "artists_sort_header") {
+            val fieldLabel = when (sortOption.field) {
+                ArtistSortField.NAME -> stringResource(R.string.sort_name)
+                ArtistSortField.TRACK_COUNT -> stringResource(R.string.sort_track_count)
+                ArtistSortField.ALBUM_COUNT -> stringResource(R.string.sort_album_count)
+                ArtistSortField.TOTAL_DURATION -> stringResource(R.string.sort_duration)
+                ArtistSortField.LATEST_IMPORTED -> stringResource(R.string.sort_imported)
+            }
+            CategorySortBar(
+                countLabel = stringResource(R.string.library_artists_header, artists.size),
+                fieldLabel = fieldLabel,
+                direction = sortOption.direction,
+                options = listOf(
+                    ArtistSortField.NAME to R.string.sort_name,
+                    ArtistSortField.TRACK_COUNT to R.string.sort_track_count,
+                    ArtistSortField.ALBUM_COUNT to R.string.sort_album_count,
+                    ArtistSortField.TOTAL_DURATION to R.string.sort_duration,
+                    ArtistSortField.LATEST_IMPORTED to R.string.sort_imported,
+                ),
+                onSelectField = { field -> onUpdateSortOption(sortOption.copy(field = field)) },
+                onToggleDirection = {
+                    val nextDir = if (sortOption.direction == SortDirection.ASC) SortDirection.DESC else SortDirection.ASC
+                    onUpdateSortOption(sortOption.copy(direction = nextDir))
+                },
+                fieldButtonTag = "artists_sort_field_button",
+                directionButtonTag = "artists_sort_direction_button",
+                optionTagPrefix = "artists_sort_field_",
+            )
+        }
         items(items = artists, key = { it.name }) { artist ->
             val accent = artist.coverTrack?.let { Color(it.accentHex) } ?: MaterialTheme.colorScheme.primary
             Row(
@@ -258,7 +295,14 @@ internal fun ArtistsCategoryList(
         endPadding = 3.dp,
         testTag = "artists_fast_scrollbar",
         labelProvider = { idx, _ ->
-            artists.getOrNull(idx)?.name?.trim()?.firstOrNull()?.uppercase()
+            val total = artists.size
+            if (total <= 0) return@LazyListFastScrollbar null
+            val artistIdx = (idx - 1).coerceIn(0, total - 1)
+            if (sortOption.field == ArtistSortField.NAME) {
+                artists[artistIdx].name.trim().firstOrNull()?.uppercase()
+            } else {
+                "${artistIdx + 1} / $total"
+            }
         },
     )
     }
@@ -270,6 +314,8 @@ internal fun AlbumsCategoryGrid(
     gridState: LazyGridState,
     onOpenAlbum: (String, String?) -> Unit,
     onOpenArtist: (String) -> Unit,
+    sortOption: AlbumSortOption = AlbumSortOption(),
+    onUpdateSortOption: (AlbumSortOption) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (albums.isEmpty()) {
@@ -292,6 +338,35 @@ internal fun AlbumsCategoryGrid(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item(key = "albums_sort_header", span = { GridItemSpan(maxLineSpan) }) {
+            val fieldLabel = when (sortOption.field) {
+                AlbumSortField.NAME -> stringResource(R.string.sort_name)
+                AlbumSortField.ARTIST -> stringResource(R.string.sort_artist)
+                AlbumSortField.TRACK_COUNT -> stringResource(R.string.sort_track_count)
+                AlbumSortField.TOTAL_DURATION -> stringResource(R.string.sort_duration)
+                AlbumSortField.LATEST_IMPORTED -> stringResource(R.string.sort_imported)
+            }
+            CategorySortBar(
+                countLabel = stringResource(R.string.library_albums_header, albums.size),
+                fieldLabel = fieldLabel,
+                direction = sortOption.direction,
+                options = listOf(
+                    AlbumSortField.NAME to R.string.sort_name,
+                    AlbumSortField.ARTIST to R.string.sort_artist,
+                    AlbumSortField.TRACK_COUNT to R.string.sort_track_count,
+                    AlbumSortField.TOTAL_DURATION to R.string.sort_duration,
+                    AlbumSortField.LATEST_IMPORTED to R.string.sort_imported,
+                ),
+                onSelectField = { field -> onUpdateSortOption(sortOption.copy(field = field)) },
+                onToggleDirection = {
+                    val nextDir = if (sortOption.direction == SortDirection.ASC) SortDirection.DESC else SortDirection.ASC
+                    onUpdateSortOption(sortOption.copy(direction = nextDir))
+                },
+                fieldButtonTag = "albums_sort_field_button",
+                directionButtonTag = "albums_sort_direction_button",
+                optionTagPrefix = "albums_sort_field_",
+            )
+        }
         items(items = albums, key = { it.key }) { album ->
             AlbumCard(
                 album = album,
@@ -310,9 +385,92 @@ internal fun AlbumsCategoryGrid(
         endPadding = 3.dp,
         testTag = "albums_fast_scrollbar",
         labelProvider = { idx, _ ->
-            albums.getOrNull(idx)?.name?.trim()?.firstOrNull()?.uppercase()
+            val total = albums.size
+            if (total <= 0) return@LazyGridFastScrollbar null
+            val albumIdx = (idx - 1).coerceIn(0, total - 1)
+            when (sortOption.field) {
+                AlbumSortField.NAME -> albums[albumIdx].name.trim().firstOrNull()?.uppercase()
+                AlbumSortField.ARTIST -> albums[albumIdx].albumArtist.trim().firstOrNull()?.uppercase()
+                else -> "${albumIdx + 1} / $total"
+            }
         },
     )
+    }
+}
+
+@Composable
+private fun <T : Enum<T>> CategorySortBar(
+    countLabel: String,
+    fieldLabel: String,
+    direction: SortDirection,
+    options: List<Pair<T, Int>>,
+    onSelectField: (T) -> Unit,
+    onToggleDirection: () -> Unit,
+    fieldButtonTag: String,
+    directionButtonTag: String,
+    optionTagPrefix: String,
+) {
+    var showSortMenu by remember { mutableStateOf(false) }
+    val dirLabel = if (direction == SortDirection.ASC) {
+        stringResource(R.string.sort_asc)
+    } else {
+        stringResource(R.string.sort_desc)
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = countLabel,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Box {
+                TextButton(
+                    onClick = { showSortMenu = true },
+                    modifier = Modifier.testTag(fieldButtonTag),
+                ) {
+                    Text("${stringResource(R.string.sort_label)}: $fieldLabel")
+                }
+                DropdownMenu(
+                    expanded = showSortMenu,
+                    onDismissRequest = { showSortMenu = false },
+                ) {
+                    options.forEach { (field, resId) ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(resId)) },
+                            onClick = {
+                                showSortMenu = false
+                                onSelectField(field)
+                            },
+                            modifier = Modifier.testTag("$optionTagPrefix${field.name.lowercase()}"),
+                        )
+                    }
+                }
+            }
+
+            IconButton(
+                onClick = onToggleDirection,
+                modifier = Modifier.testTag(directionButtonTag),
+            ) {
+                Icon(
+                    imageVector = if (direction == SortDirection.ASC) {
+                        Icons.Rounded.ArrowUpward
+                    } else {
+                        Icons.Rounded.ArrowDownward
+                    },
+                    contentDescription = dirLabel,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
     }
 }
 
@@ -1238,11 +1396,13 @@ internal fun FolderDetailScreen(
                     indexNumber = null,
                     isSelected = track.id == currentTrackId,
                     isPlaying = isPlaying,
-                    subtitleText = "$normalizedArtist · $normalizedAlbum",
-                    onSubtitleClick = {
+                    subtitleText = normalizedArtist,
+                    onSubtitleClick = null,
+                    onArtistLinkClick = onOpenArtist,
+                    secondarySubtitleText = normalizedAlbum,
+                    onSecondarySubtitleClick = {
                         onOpenAlbum(normalizedAlbum, LibraryCatalog.resolveTrackAlbumArtist(track))
                     },
-                    onArtistLinkClick = null,
                     onClick = { onSelectTrack(track) },
                     styleConfig = styleConfig,
                     onViewDetails = { detailTrackForDialog = track },
@@ -1405,6 +1565,8 @@ private fun DetailTrackRow(
     subtitleText: String?,
     onSubtitleClick: (() -> Unit)?,
     onArtistLinkClick: ((String) -> Unit)? = null,
+    secondarySubtitleText: String? = null,
+    onSecondarySubtitleClick: (() -> Unit)? = null,
     onClick: () -> Unit,
     styleConfig: LyricStyleConfig = LyricStyleConfig(),
     onViewDetails: () -> Unit = {},
@@ -1473,15 +1635,18 @@ private fun DetailTrackRow(
                 }
             }
         } else {
+            val hasThreeLines = !secondarySubtitleText.isNullOrBlank()
+            val coverSize = if (hasThreeLines) 66.dp else 54.dp
+            val coverCorner = if (hasThreeLines) 13.dp else 11.dp
             Box(
                 modifier = Modifier
-                    .size(50.dp)
-                    .clip(RoundedCornerShape(11.dp)),
+                    .size(coverSize)
+                    .clip(RoundedCornerShape(coverCorner)),
             ) {
                 TrackCoverImage(
                     track = track,
                     contentDescription = stringResource(R.string.common_cover_of, track.title),
-                    thumbnailSizeDp = 56.dp,
+                    thumbnailSizeDp = if (hasThreeLines) 68.dp else 56.dp,
                 )
                 if (isSelected && isPlaying) {
                     Box(
@@ -1494,7 +1659,7 @@ private fun DetailTrackRow(
                             imageVector = Icons.Rounded.GraphicEq,
                             contentDescription = stringResource(R.string.common_playing),
                             tint = accent,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(if (hasThreeLines) 26.dp else 22.dp),
                         )
                     }
                 }
@@ -1512,7 +1677,13 @@ private fun DetailTrackRow(
                 ),
                 color = if (isSelected) accent else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier.basicMarquee(
+                    iterations = Int.MAX_VALUE,
+                    initialDelayMillis = 1200,
+                    repeatDelayMillis = 1500,
+                ),
             )
             if (!subtitleText.isNullOrBlank()) {
                 if (onArtistLinkClick != null) {
@@ -1521,7 +1692,8 @@ private fun DetailTrackRow(
                         onArtistClick = onArtistLinkClick,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 2.dp),
+                        marquee = true,
+                        modifier = Modifier.padding(vertical = 1.dp),
                     )
                 } else {
                     Text(
@@ -1529,17 +1701,52 @@ private fun DetailTrackRow(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = if (onSubtitleClick != null) {
-                            Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(onClick = onSubtitleClick)
-                                .padding(vertical = 2.dp)
-                        } else {
-                            Modifier
-                        },
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                        modifier = Modifier
+                            .then(
+                                if (onSubtitleClick != null) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onSubtitleClick)
+                                        .padding(vertical = 1.dp)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                initialDelayMillis = 1200,
+                                repeatDelayMillis = 1500,
+                            ),
                     )
                 }
+            }
+            if (!secondarySubtitleText.isNullOrBlank()) {
+                Text(
+                    text = secondarySubtitleText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier
+                        .then(
+                            if (onSecondarySubtitleClick != null) {
+                                Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(onClick = onSecondarySubtitleClick)
+                                    .padding(vertical = 1.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            initialDelayMillis = 1200,
+                            repeatDelayMillis = 1500,
+                        ),
+                )
             }
         }
 

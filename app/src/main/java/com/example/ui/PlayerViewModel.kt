@@ -28,6 +28,8 @@ import com.example.data.StylePreferencesRepository
 import com.example.data.TrackRepository
 import com.example.lyricon.LyriconBridge
 import com.example.model.AlbumGroup
+import com.example.model.AlbumSortOption
+import com.example.model.ArtistSortOption
 import com.example.model.AudioDecoderMode
 import com.example.model.LibraryCatalog
 import com.example.model.LibraryGroups
@@ -120,6 +122,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val rawTracks: StateFlow<List<TrackItem>> = sessionHost.rawTracks
 
     val sortOption: StateFlow<LibrarySortOption> = sessionHost.sortOption
+
+    val artistSortOption: StateFlow<ArtistSortOption> = styleRepository.artistSortOptionFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = ArtistSortOption(),
+    )
+
+    val albumSortOption: StateFlow<AlbumSortOption> = styleRepository.albumSortOptionFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = AlbumSortOption(),
+    )
 
     val tracks: StateFlow<List<TrackItem>> = sessionHost.tracks
 
@@ -1112,22 +1126,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _restoreSuccessSummary.value = null
     }
 
-    private fun handleDecoderFallbackSucceeded(mediaId: String, decoderMode: String) {
-        val target = rawTracks.value.firstOrNull { it.id == mediaId }
-            ?: currentTrack.value?.takeIf { it.id == mediaId }
-            ?: return
-        val fingerprint = target.computeDecoderFingerprint()
-        viewModelScope.launch {
-            trackRepository.updatePreferredDecoder(target.id, decoderMode, fingerprint)
-            val modeLabel = if (decoderMode == AudioDecoderMode.SOFTWARE.name) {
-                s(R.string.decoder_mode_software_short)
-            } else {
-                s(R.string.decoder_mode_hardware_short)
-            }
-            _toastMessage.tryEmit(s(R.string.decoder_remembered_for_track, target.title, modeLabel))
-        }
-    }
-
     private fun effectiveTrackForPlayback(track: TrackItem): TrackItem =
         sessionHost.effectiveTrackForPlayback(track)
 
@@ -1275,6 +1273,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun updateSortOption(option: LibrarySortOption) {
         viewModelScope.launch {
             styleRepository.saveSortOption(option)
+        }
+    }
+
+    fun updateArtistSortOption(option: ArtistSortOption) {
+        viewModelScope.launch {
+            styleRepository.saveArtistSortOption(option)
+        }
+    }
+
+    fun updateAlbumSortOption(option: AlbumSortOption) {
+        viewModelScope.launch {
+            styleRepository.saveAlbumSortOption(option)
         }
     }
 
@@ -2177,6 +2187,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         if (scanPlan == null) {
+            val wavBackfillTargets = rawTracks.value.filter { needsFolderMetadataBackfill(it) }
+            if (wavBackfillTargets.isNotEmpty()) {
+                backfillIncompleteFolderTracks(wavBackfillTargets, force = false)
+            }
             if (!silentIfNoNew) {
                 _toastMessage.tryEmit(s(R.string.vm_media_scan_no_new, liveScanned.size))
             }
@@ -2191,7 +2205,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val latestById = rawTracks.value.associateBy { it.id }
             val safeUpserts = scanPlan.toUpsert.map { planned ->
                 val latest = latestById[planned.id] ?: return@map planned
-                if (latest == planned) planned else TrackDeduplicator.mergePair(planned, latest)
+                if (latest == planned) planned else TrackDeduplicator.mergePair(latest, planned)
             }
             trackRepository.applyMerge(safeUpserts, scanPlan.idsToDelete)
             if (scanPlan.staleIds.isNotEmpty()) {
@@ -2375,7 +2389,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         val latestById = rawTracks.value.associateBy { it.id }
                         val safeUpserts = toUpsert.map { planned ->
                             val latest = latestById[planned.id] ?: return@map planned
-                            if (latest == planned) planned else TrackDeduplicator.mergePair(planned, latest)
+                            if (latest == planned) planned else TrackDeduplicator.mergePair(latest, planned)
                         }
                         trackRepository.applyMerge(safeUpserts, mergeResult.idsToDelete)
                     }
@@ -2785,26 +2799,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             value.equals("<unknown>", ignoreCase = true)
     }
 
-    private fun isFilenameLikeTitle(track: TrackItem): Boolean {
-        if (track.title.isBlank()) return true
-        if (track.title.equals("Local Audio", ignoreCase = true)) return true
-        if (track.title.startsWith("Audio ", ignoreCase = true)) return true
-        val fileBaseName = track.filePath.substringAfterLast('/').substringBeforeLast('.').takeIf { it.isNotBlank() }
-        return fileBaseName != null && track.title.equals(fileBaseName, ignoreCase = true)
-    }
-
     private fun needsFolderMetadataBackfill(track: TrackItem): Boolean {
         if (track.audioUri.isNullOrBlank()) return false
         if (TrackDeduplicator.isMediaStoreTrack(track)) {
-            if (!isWavTrack(track)) return false
-            return isPlaceholderArtistValue(track.artist) ||
-                isPlaceholderAlbumValue(track.album) ||
-                isFilenameLikeTitle(track) ||
-                track.durationMs <= 0L ||
-                track.durationMs == 180_000L ||
-                track.coverUri.isNullOrBlank() ||
-                track.sampleRateHz <= 0 ||
-                track.bitDepth <= 0
+            return isWavTrack(track)
         }
         return track.artist == "Local Folder" ||
             track.artist.isBlank() ||
@@ -2908,24 +2906,33 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val isPlaceholderAlbum = isPlaceholderAlbumValue(track.album)
         val isWav = isWavTrack(track)
 
-        val newTitle = if (track.title.isBlank() || isPlaceholderArtist || (isWav && isFilenameLikeTitle(track))) {
+        val newTitle = if (isWav) {
+            extracted.title?.takeIf { it.isNotBlank() } ?: track.title
+        } else if (track.title.isBlank() || isPlaceholderArtist) {
             extracted.title?.takeIf { it.isNotBlank() } ?: track.title
         } else {
             track.title
         }
-        val newArtist = if (isPlaceholderArtist) {
+        val newArtist = if (isWav) {
+            extracted.artist?.takeIf { it.isNotBlank() } ?: track.artist
+        } else if (isPlaceholderArtist) {
             extracted.artist?.takeIf { it.isNotBlank() } ?: track.artist
         } else track.artist
-        val newAlbumArtist = track.albumArtist.takeIf { it.isNotBlank() }
-            ?: extracted.albumArtist.orEmpty()
-        val newAlbum = if (isPlaceholderAlbum || isPlaceholderArtist) {
+        val newAlbumArtist = if (isWav) {
+            extracted.albumArtist?.takeIf { it.isNotBlank() } ?: track.albumArtist
+        } else {
+            track.albumArtist.takeIf { it.isNotBlank() } ?: extracted.albumArtist.orEmpty()
+        }
+        val newAlbum = if (isWav) {
+            extracted.album?.takeIf { it.isNotBlank() } ?: track.album
+        } else if (isPlaceholderAlbum || isPlaceholderArtist) {
             extracted.album?.takeIf { it.isNotBlank() } ?: track.album
         } else track.album
         val newDuration = if ((track.durationMs <= 0L || track.durationMs == 180_000L) && extracted.durationMs > 0L) {
             extracted.durationMs
         } else track.durationMs
         val newCover = if (track.coverUri.isNullOrBlank() ||
-            (isPlaceholderAlbum && track.coverUri.startsWith("content://media/", ignoreCase = true))
+            ((isWav || isPlaceholderAlbum) && track.coverUri.startsWith("content://media/", ignoreCase = true))
         ) {
             extracted.coverUri ?: track.coverUri
         } else {
@@ -2956,8 +2963,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val newBitrate = if (track.bitrateKbps > 0) track.bitrateKbps else extracted.bitrateKbps
         val newSampleRate = if (track.sampleRateHz > 0) track.sampleRateHz else extracted.sampleRateHz
         val newBitDepth = if (track.bitDepth > 0) track.bitDepth else extracted.bitDepth
-        val newTrackNumber = if (track.trackNumber > 0) track.trackNumber else extracted.trackNumber
-        val newDiscNumber = if (track.discNumber > 0) track.discNumber else extracted.discNumber
+        val newTrackNumber = if (isWav && extracted.trackNumber > 0) {
+            extracted.trackNumber
+        } else if (track.trackNumber > 0) {
+            track.trackNumber
+        } else {
+            extracted.trackNumber
+        }
+        val newDiscNumber = if (isWav && extracted.discNumber > 0) {
+            extracted.discNumber
+        } else if (track.discNumber > 0) {
+            track.discNumber
+        } else {
+            extracted.discNumber
+        }
         val newReplayGainDb = track.replayGainDb ?: extracted.replayGainDb
         val newReplayGainPeak = track.replayGainPeak ?: extracted.replayGainPeak
 

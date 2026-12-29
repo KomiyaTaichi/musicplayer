@@ -210,24 +210,6 @@ class LyriconBridge(private val context: Context) {
         }.getOrDefault(false)
     }
 
-    private fun restoreSongAfterGap(
-        target: LyriconProvider,
-        song: Song?,
-        positionMs: Long,
-        config: LyricStyleConfig,
-    ) {
-        val restored = restoreSongAfterGapOnPlayer(
-            player = target.player,
-            song = song,
-            positionMs = positionMs,
-            displayTranslation = config.lyriconPushTranslation,
-            displayRoma = config.showRomanization,
-        )
-        if (restored && song != null) {
-            needsSongPush = false
-        }
-    }
-
     fun syncSong(
         track: TrackItem?,
         document: TtmlDocument?,

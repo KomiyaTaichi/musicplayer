@@ -279,6 +279,34 @@ data class LibrarySortOption(
     val direction: SortDirection = SortDirection.DESC,
 )
 
+enum class ArtistSortField {
+    NAME,
+    TRACK_COUNT,
+    ALBUM_COUNT,
+    TOTAL_DURATION,
+    LATEST_IMPORTED,
+}
+
+@Immutable
+data class ArtistSortOption(
+    val field: ArtistSortField = ArtistSortField.NAME,
+    val direction: SortDirection = SortDirection.ASC,
+)
+
+enum class AlbumSortField {
+    NAME,
+    ARTIST,
+    TRACK_COUNT,
+    TOTAL_DURATION,
+    LATEST_IMPORTED,
+}
+
+@Immutable
+data class AlbumSortOption(
+    val field: AlbumSortField = AlbumSortField.NAME,
+    val direction: SortDirection = SortDirection.ASC,
+)
+
 enum class PlaybackMode {
     SINGLE_LOOP,
     SEQUENTIAL,

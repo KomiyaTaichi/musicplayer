@@ -163,12 +163,42 @@ object EmbeddedMediaMetadataExtractor {
             if (bitDepth <= 0 && specs.bitDepth > 0) bitDepth = specs.bitDepth
         }
 
-        val finalTitle = title?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: tagResult.title
-        val finalArtist = artist?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: tagResult.artist
-        val finalAlbumArtist = albumArtist?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: tagResult.albumArtist
-        val finalAlbum = album?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: tagResult.album
-        val finalTrackNumber = if (trackNumber > 0) trackNumber else tagResult.trackNumber
-        val finalDiscNumber = if (discNumber > 0) discNumber else tagResult.discNumber
+        val isWavContainer = audioFormat.equals("WAV", ignoreCase = true) ||
+            displayNameHint?.endsWith(".wav", ignoreCase = true) == true
+        val finalTitle = if (isWavContainer) {
+            tagResult.title?.takeIf { it.isNotBlank() }
+                ?: title?.takeIf { it.isNotBlank() && it != "<unknown>" }
+        } else {
+            title?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: tagResult.title
+        }
+        val finalArtist = if (isWavContainer) {
+            tagResult.artist?.takeIf { it.isNotBlank() }
+                ?: artist?.takeIf { it.isNotBlank() && it != "<unknown>" }
+        } else {
+            artist?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: tagResult.artist
+        }
+        val finalAlbumArtist = if (isWavContainer) {
+            tagResult.albumArtist?.takeIf { it.isNotBlank() }
+                ?: albumArtist?.takeIf { it.isNotBlank() && it != "<unknown>" }
+        } else {
+            albumArtist?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: tagResult.albumArtist
+        }
+        val finalAlbum = if (isWavContainer) {
+            tagResult.album?.takeIf { it.isNotBlank() }
+                ?: album?.takeIf { it.isNotBlank() && it != "<unknown>" }
+        } else {
+            album?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: tagResult.album
+        }
+        val finalTrackNumber = if (isWavContainer) {
+            if (tagResult.trackNumber > 0) tagResult.trackNumber else trackNumber
+        } else {
+            if (trackNumber > 0) trackNumber else tagResult.trackNumber
+        }
+        val finalDiscNumber = if (isWavContainer) {
+            if (tagResult.discNumber > 0) tagResult.discNumber else discNumber
+        } else {
+            if (discNumber > 0) discNumber else tagResult.discNumber
+        }
         val finalDuration = if (!mmrHasDuration && tagResult.durationMs > 0L) tagResult.durationMs else duration
 
         return ExtractedAudioMetadata(
@@ -375,7 +405,7 @@ object EmbeddedMediaMetadataExtractor {
                 FileInputStream(pfd.fileDescriptor).channel.use { ch ->
                     val fileSize = ch.size()
                     if (fileSize < 4L) return@use null
-                    val sigBuf = ByteBuffer.allocate(12.coerceAtMost(fileSize.toInt()))
+                    val sigBuf = ByteBuffer.allocate(minOf(12L, fileSize).toInt())
                     if (ch.read(sigBuf, 0L) < 4) return@use null
                     val sig = sigBuf.array()
                     val sigLen = sigBuf.position()
@@ -619,20 +649,24 @@ object EmbeddedMediaMetadataExtractor {
         var album: String? = null
         var trackNumber = 0
         var discNumber = 0
-        val fh = ByteArray(10)
-        val fhBuf = ByteBuffer.wrap(fh)
-
         while (pos + 10L <= tagEnd) {
-            fhBuf.clear()
-            if (ch.read(fhBuf, pos) < 10) break
+            val fh = readChannelBytes(ch, pos, 10) ?: break
+            if (fh.size < 10) break
             val frameId = String(fh, 0, 4, Charsets.ISO_8859_1)
             if (frameId.all { it == '\u0000' }) break
             val frameSize = if (majorVersion == 4) {
                 val syncSize = syncSafeInt(fh, 4)
                 val rawSize = bigEndianInt(fh, 4)
-                if (syncSize > 0 && pos + 10L + syncSize <= tagEnd) syncSize
+                val syncNext = pos + 10L + syncSize
+                val isValidSync = syncSize > 0 && syncNext <= tagEnd && (
+                    syncNext == tagEnd || (
+                        syncNext + 4L <= tagEnd &&
+                            readChannelBytes(ch, syncNext, 4)?.let { looksLikeFrameId(it, 0) } == true
+                        )
+                    )
+                if (isValidSync) syncSize
                 else if (rawSize > 0 && pos + 10L + rawSize <= safeEnd) rawSize
-                else break
+                else syncSize
             } else {
                 bigEndianInt(fh, 4)
             }
@@ -857,6 +891,7 @@ object EmbeddedMediaMetadataExtractor {
     internal fun parseId3v2(data: ByteArray): TagParseResult {
         if (data.size < 10) return TagParseResult()
         val majorVersion = data[3].toInt() and 0xFF
+        if (majorVersion == 2) return parseId3v22(data)
         if (majorVersion !in 3..4) return TagParseResult()
 
         val flags = data[5].toInt() and 0xFF
@@ -1004,6 +1039,104 @@ object EmbeddedMediaMetadataExtractor {
         )
     }
 
+    private fun parseId3v22(data: ByteArray): TagParseResult {
+        if (data.size < 10) return TagParseResult()
+        val flags = data[5].toInt() and 0xFF
+        val tagSize = syncSafeInt(data, 6)
+        val rawTagEnd = (10 + tagSize).coerceAtMost(data.size)
+        val globalUnsync = (flags and 0x80) != 0
+        val effectiveData = if (globalUnsync) {
+            data.copyOfRange(0, 10) + removeUnsynchronisation(data, 10, rawTagEnd)
+        } else {
+            data
+        }
+        val tagEnd = if (globalUnsync) effectiveData.size else rawTagEnd
+
+        var pos = 10
+        val lyricsCandidates = mutableListOf<EmbeddedLyricEntry>()
+        val rgCollector = ReplayGainCollector()
+        var title: String? = null
+        var artist: String? = null
+        var albumArtist: String? = null
+        var album: String? = null
+        var trackNumber = 0
+        var discNumber = 0
+        var coverBytes: ByteArray? = null
+
+        while (pos + 6 <= tagEnd) {
+            val frameId = String(effectiveData, pos, 3, Charsets.ISO_8859_1)
+            if (frameId.all { it == '\u0000' }) break
+            val frameSize = ((effectiveData[pos + 3].toInt() and 0xFF) shl 16) or
+                ((effectiveData[pos + 4].toInt() and 0xFF) shl 8) or
+                (effectiveData[pos + 5].toInt() and 0xFF)
+            if (frameSize <= 0 || pos + 6 + frameSize > effectiveData.size) break
+            val payloadStart = pos + 6
+            val payloadEnd = payloadStart + frameSize
+            pos = payloadEnd
+
+            when (frameId) {
+                "TT2" -> if (title == null) title = parseTextFrame(effectiveData, payloadStart, payloadEnd)
+                "TP1" -> if (artist == null) artist = parseTextFrame(effectiveData, payloadStart, payloadEnd)
+                "TP2" -> if (albumArtist == null) albumArtist = parseTextFrame(effectiveData, payloadStart, payloadEnd)
+                "TAL" -> if (album == null) album = parseTextFrame(effectiveData, payloadStart, payloadEnd)
+                "TRK" -> if (trackNumber <= 0) {
+                    parseTextFrame(effectiveData, payloadStart, payloadEnd)?.let {
+                        trackNumber = LibraryCatalog.parseTagNumber(it)
+                    }
+                }
+                "TPA" -> if (discNumber <= 0) {
+                    parseTextFrame(effectiveData, payloadStart, payloadEnd)?.let {
+                        discNumber = LibraryCatalog.parseTagNumber(it)
+                    }
+                }
+                "ULT" -> {
+                    parseUsltFrame(effectiveData, payloadStart, payloadEnd)?.let {
+                        lyricsCandidates.add(EmbeddedLyricEntry(content = it, tagLabel = "ULT"))
+                    }
+                }
+                "TXX" -> {
+                    val pair = parseTxxxFrame(effectiveData, payloadStart, payloadEnd)
+                    if (pair != null) {
+                        val desc = pair.first.trim()
+                        val descUpper = desc.uppercase()
+                        if (descUpper.contains("TTML") || descUpper.contains("LYRIC") ||
+                            descUpper.contains("ELRC") || descUpper.contains("LRC")
+                        ) {
+                            val label = if (desc.isNotEmpty()) "TXX:$desc" else "TXX"
+                            lyricsCandidates.add(EmbeddedLyricEntry(content = pair.second, tagLabel = label))
+                        } else if (descUpper.startsWith("REPLAYGAIN_") || descUpper == "R128_TRACK_GAIN") {
+                            rgCollector.record(descUpper, pair.second)
+                        }
+                    }
+                }
+                "PIC" -> {
+                    if (coverBytes == null && payloadEnd - payloadStart > 6) {
+                        val encoding = effectiveData[payloadStart].toInt() and 0xFF
+                        val descStart = payloadStart + 5 // encoding(1) + imageFormat(3) + pictureType(1)
+                        val imgStart = skipNullTerminated(effectiveData, descStart, payloadEnd, encoding)
+                        if (imgStart != null && imgStart < payloadEnd) {
+                            coverBytes = effectiveData.copyOfRange(imgStart, payloadEnd)
+                        }
+                    }
+                }
+            }
+        }
+
+        val allLyrics = buildSortedLyricEntries(lyricsCandidates)
+        return TagParseResult(
+            title = title,
+            artist = artist,
+            albumArtist = albumArtist,
+            album = album,
+            trackNumber = trackNumber,
+            discNumber = discNumber,
+            lyrics = allLyrics.firstOrNull()?.content,
+            allLyrics = allLyrics,
+            coverBytes = coverBytes,
+            replayGain = rgCollector.build(),
+        )
+    }
+
     private fun parseTextFrame(data: ByteArray, start: Int, end: Int): String? {
         if (end - start < 2) return null
         val encoding = data[start].toInt() and 0xFF
@@ -1125,7 +1258,20 @@ object EmbeddedMediaMetadataExtractor {
                 break
             }
             val isId3Chunk = isWavId3ChunkId(data, p)
-            if (!isId3Chunk && !isPrintableFourCc(data, p)) break
+            if (!isId3Chunk && !isPrintableFourCc(data, p)) {
+                if (data[p] == 0.toByte()) {
+                    var skipped = 0
+                    val maxSkip = minOf(16L, fileSize - pos).toInt()
+                    while (skipped < maxSkip && data[p + skipped] == 0.toByte()) {
+                        skipped++
+                    }
+                    if (skipped > 0 && skipped < maxSkip) {
+                        pos += skipped.toLong()
+                        continue
+                    }
+                }
+                break
+            }
             val chunkId = String(data, p, 4, Charsets.ISO_8859_1)
             val rawChunkSize = littleEndianInt(data, p + 4).toLong() and 0xFFFFFFFFL
             val chunkSize = if (isRf64 && chunkId == "data" && rawChunkSize == 0xFFFFFFFFL && rf64DataSize > 0L) {
@@ -1204,25 +1350,29 @@ object EmbeddedMediaMetadataExtractor {
                 if (tail != null && isRawTrailingId3Header(tail, 0)) {
                     val rawLen = 10L + syncSafeInt(tail, 6).toLong()
                     val avail = minOf(rawLen, fileSize - pos)
-                    if (!includeCover && avail > 256 * 1024L) {
-                        parseId3v2FromChannel(ch, fileSize, startOffset = pos, endLimit = pos + avail)?.let {
-                            id3Result = mergeId3Results(id3Result, it, includeCover = false)
-                        }
-                    } else if (avail in 10L..MAX_SCAN_BYTES.toLong()) {
-                        readChannelBytes(ch, pos, avail.toInt())?.let { bytes ->
-                            id3Result = mergeId3Results(id3Result, parseId3v2(bytes), includeCover)
-                        }
-                    } else if (avail > MAX_SCAN_BYTES.toLong()) {
-                        parseId3v2FromChannel(ch, fileSize, startOffset = pos, endLimit = pos + avail)?.let {
-                            id3Result = mergeId3Results(id3Result, it, includeCover = false)
-                        }
+                    readId3FromChannel(ch, fileSize, pos, avail, includeCover)?.let {
+                        id3Result = mergeId3Results(id3Result, it, includeCover)
                     }
                     break
                 }
             }
 
             val isId3Chunk = isWavId3ChunkId(hdr, 0)
-            if (!isId3Chunk && !isPrintableFourCc(hdr, 0)) break
+            if (!isId3Chunk && !isPrintableFourCc(hdr, 0)) {
+                if (hdr[0] == 0.toByte()) {
+                    var skipped = 0
+                    val probeLen = minOf(16L, fileSize - pos).toInt()
+                    val padBuf = readChannelBytes(ch, pos, probeLen) ?: break
+                    while (skipped < padBuf.size && padBuf[skipped] == 0.toByte()) {
+                        skipped++
+                    }
+                    if (skipped > 0 && skipped < padBuf.size) {
+                        pos += skipped.toLong()
+                        continue
+                    }
+                }
+                break
+            }
             val chunkId = String(hdr, 0, 4, Charsets.ISO_8859_1)
             val rawChunkSize = littleEndianInt(hdr, 4).toLong() and 0xFFFFFFFFL
             val chunkSize = if (isRf64 && chunkId == "data" && rawChunkSize == 0xFFFFFFFFL && rf64DataSize > 0L) {
@@ -1267,18 +1417,8 @@ object EmbeddedMediaMetadataExtractor {
                 }
                 isId3Chunk && chunkSize >= 10L -> {
                     val avail = minOf(chunkSize, fileSize - payloadStart)
-                    if (!includeCover && avail > 256 * 1024L) {
-                        parseId3v2FromChannel(ch, fileSize, startOffset = payloadStart, endLimit = payloadStart + avail)?.let {
-                            id3Result = mergeId3Results(id3Result, it, includeCover = false)
-                        }
-                    } else if (avail in 10L..MAX_SCAN_BYTES.toLong()) {
-                        readChannelBytes(ch, payloadStart, avail.toInt())?.let { bytes ->
-                            id3Result = mergeId3Results(id3Result, parseId3v2(bytes), includeCover)
-                        }
-                    } else if (avail > MAX_SCAN_BYTES.toLong()) {
-                        parseId3v2FromChannel(ch, fileSize, startOffset = payloadStart, endLimit = payloadStart + avail)?.let {
-                            id3Result = mergeId3Results(id3Result, it, includeCover = false)
-                        }
+                    readId3FromChannel(ch, fileSize, payloadStart, avail, includeCover)?.let {
+                        id3Result = mergeId3Results(id3Result, it, includeCover)
                     }
                 }
                 chunkId == "LIST" && chunkSize in 12L..(1024L * 1024L) && payloadStart + chunkSize <= fileSize -> {
@@ -1337,6 +1477,30 @@ object EmbeddedMediaMetadataExtractor {
             headerSpecs = specs,
             readOk = true,
         )
+    }
+
+    private fun readId3FromChannel(
+        ch: FileChannel,
+        fileSize: Long,
+        offset: Long,
+        avail: Long,
+        includeCover: Boolean,
+    ): TagParseResult? {
+        if (avail < 10L) return null
+        val rawParsed: TagParseResult? = if (!includeCover && avail > 256 * 1024L) {
+            parseId3v2FromChannel(ch, fileSize, startOffset = offset, endLimit = offset + avail)
+                ?: if (avail <= MAX_SCAN_BYTES.toLong()) {
+                    readChannelBytes(ch, offset, avail.toInt())?.let { parseId3v2(it) }
+                } else {
+                    null
+                }
+        } else if (avail <= MAX_SCAN_BYTES.toLong()) {
+            readChannelBytes(ch, offset, avail.toInt())?.let { parseId3v2(it) }
+        } else {
+            parseId3v2FromChannel(ch, fileSize, startOffset = offset, endLimit = offset + avail)
+        }
+        val parsed = rawParsed ?: return null
+        return if (includeCover) parsed else parsed.copy(coverBytes = null)
     }
 
     private fun parseRiffListInfo(data: ByteArray, start: Int, end: Int): RiffInfoTags {
@@ -1491,7 +1655,7 @@ object EmbeddedMediaMetadataExtractor {
         }
         val major = data[offset + 3].toInt() and 0xFF
         val rev = data[offset + 4].toInt() and 0xFF
-        if (major !in 3..4 || rev != 0) return false
+        if (major !in 2..4 || rev != 0) return false
         for (i in 6..9) {
             if ((data[offset + i].toInt() and 0x80) != 0) return false
         }
@@ -1531,66 +1695,6 @@ object EmbeddedMediaMetadataExtractor {
             coverBytes = coverBytes,
             replayGain = rgCollector.build(),
         )
-    }
-
-    /**
-     * Seeks through FLAC metadata blocks via [FileChannel] skipping oversized `PICTURE` blocks
-     * so `VORBIS_COMMENT` tags (e.g. `TTMLLYRIC`) remain readable even when cover art > 16 MB.
-     */
-    private fun parseFlacFromFileDescriptor(context: Context, uri: Uri): TagParseResult? {
-        return runCatching {
-            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                FileInputStream(pfd.fileDescriptor).channel.use { ch ->
-                    val fileSize = ch.size()
-                    if (fileSize < 8L) return@use null
-                    val sigBuf = ByteBuffer.allocate(4)
-                    if (ch.read(sigBuf, 0L) < 4) return@use null
-                    if (!sigBuf.array().startsWithAscii("fLaC")) return@use null
-
-                    val lyricsCandidates = mutableListOf<EmbeddedLyricEntry>()
-                    val rgCollector = ReplayGainCollector()
-                    val hdrBuf = ByteBuffer.allocate(4)
-                    var pos = 4L
-
-                    while (pos + 4L <= fileSize) {
-                        hdrBuf.clear()
-                        if (ch.read(hdrBuf, pos) < 4) break
-                        val h = hdrBuf.array()
-                        val headerByte = h[0].toInt() and 0xFF
-                        val isLast = (headerByte and 0x80) != 0
-                        val blockType = headerByte and 0x7F
-                        val length = ((h[1].toInt() and 0xFF) shl 16) or
-                            ((h[2].toInt() and 0xFF) shl 8) or
-                            (h[3].toInt() and 0xFF)
-                        val blockStart = pos + 4L
-                        val blockEnd = blockStart + length.toLong()
-                        if (length < 0 || blockEnd > fileSize) break
-
-                        if (blockType == 4 && length <= 8 * 1024 * 1024) {
-                            val blockBuf = ByteBuffer.allocate(length)
-                            var readTotal = 0
-                            while (readTotal < length) {
-                                val r = ch.read(blockBuf, blockStart + readTotal)
-                                if (r <= 0) break
-                                readTotal += r
-                            }
-                            if (readTotal == length) {
-                                parseVorbisComments(blockBuf.array(), 0, length, lyricsCandidates, rgCollector)
-                            }
-                        }
-                        if (isLast) break
-                        pos = blockEnd
-                    }
-
-                    val allLyrics = buildSortedLyricEntries(lyricsCandidates)
-                    TagParseResult(
-                        lyrics = allLyrics.firstOrNull()?.content,
-                        allLyrics = allLyrics,
-                        replayGain = rgCollector.build(),
-                    )
-                }
-            }
-        }.getOrNull()
     }
 
     private fun parseVorbisComments(
@@ -1736,60 +1840,6 @@ object EmbeddedMediaMetadataExtractor {
             coverBytes = coverBytes,
             replayGain = rgCollector.build(),
         )
-    }
-
-    /**
-     * Seeks through top-level MP4 boxes via [FileChannel] to locate a trailing `moov` atom
-     * (common in non-faststart M4A/ALAC files larger than [MAX_SCAN_BYTES]).
-     */
-    private fun parseMp4FromFileDescriptor(context: Context, uri: Uri): TagParseResult? {
-        return runCatching {
-            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                FileInputStream(pfd.fileDescriptor).channel.use { ch ->
-                    val fileSize = ch.size()
-                    val headerBuf = ByteBuffer.allocate(16).order(ByteOrder.BIG_ENDIAN)
-                    var pos = 0L
-                    while (pos + 8L <= fileSize) {
-                        headerBuf.clear()
-                        headerBuf.limit(8)
-                        if (ch.read(headerBuf, pos) < 8) break
-                        headerBuf.flip()
-                        var size = headerBuf.int.toLong() and 0xFFFFFFFFL
-                        val typeBytes = ByteArray(4)
-                        headerBuf.get(typeBytes)
-                        val type = String(typeBytes, Charsets.ISO_8859_1)
-                        var headerLen = 8L
-                        if (size == 1L) {
-                            if (pos + 16L > fileSize) break
-                            headerBuf.clear()
-                            headerBuf.limit(8)
-                            if (ch.read(headerBuf, pos + 8L) < 8) break
-                            headerBuf.flip()
-                            size = headerBuf.long
-                            headerLen = 16L
-                        } else if (size == 0L) {
-                            size = fileSize - pos
-                        }
-                        if (size < headerLen || pos + size > fileSize) break
-                        if (type == "moov" && size <= MAX_SCAN_BYTES) {
-                            val moovBuf = ByteBuffer.allocate(size.toInt())
-                            var readTotal = 0
-                            while (readTotal < size.toInt()) {
-                                val r = ch.read(moovBuf, pos + readTotal)
-                                if (r <= 0) break
-                                readTotal += r
-                            }
-                            if (readTotal == size.toInt()) {
-                                return@use parseMp4Atoms(moovBuf.array())
-                            }
-                            return@use null
-                        }
-                        pos += size
-                    }
-                    null
-                }
-            }
-        }.getOrNull()
     }
 
     private fun extractMp4DataText(data: ByteArray, start: Int, end: Int): String? {

@@ -128,6 +128,8 @@ fun YunmuApp(
     val removedTracks by viewModel.removedTracks.collectAsStateWithLifecycle()
     val hasUnseenTrash by viewModel.hasUnseenTrash.collectAsStateWithLifecycle()
     val sortOption by viewModel.sortOption.collectAsStateWithLifecycle()
+    val artistSortOption by viewModel.artistSortOption.collectAsStateWithLifecycle()
+    val albumSortOption by viewModel.albumSortOption.collectAsStateWithLifecycle()
     val playbackMode by viewModel.playbackMode.collectAsStateWithLifecycle()
     val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()
     val document by viewModel.currentDocument.collectAsStateWithLifecycle()
@@ -725,6 +727,10 @@ fun YunmuApp(
                                     authorizedFolderUris = authorizedFolderUris,
                                     sortOption = sortOption,
                                     onUpdateSortOption = viewModel::updateSortOption,
+                                    artistSortOption = artistSortOption,
+                                    onUpdateArtistSortOption = viewModel::updateArtistSortOption,
+                                    albumSortOption = albumSortOption,
+                                    onUpdateAlbumSortOption = viewModel::updateAlbumSortOption,
                                     onScanSystemMediaStore = triggerMediaStoreScan,
                                     onRefreshLibrary = triggerLibraryRefresh,
                                     onSelectTrack = { track ->
@@ -1493,6 +1499,10 @@ private fun LibraryScreenHost(
     authorizedFolderUris: Set<String>,
     sortOption: com.example.model.LibrarySortOption,
     onUpdateSortOption: (com.example.model.LibrarySortOption) -> Unit,
+    artistSortOption: com.example.model.ArtistSortOption,
+    onUpdateArtistSortOption: (com.example.model.ArtistSortOption) -> Unit,
+    albumSortOption: com.example.model.AlbumSortOption,
+    onUpdateAlbumSortOption: (com.example.model.AlbumSortOption) -> Unit,
     onScanSystemMediaStore: () -> Unit,
     onRefreshLibrary: () -> Unit,
     onSelectTrack: (com.example.model.TrackItem) -> Unit,
@@ -1548,6 +1558,10 @@ private fun LibraryScreenHost(
         scanProgress = scanProgress,
         sortOption = sortOption,
         onUpdateSortOption = onUpdateSortOption,
+        artistSortOption = artistSortOption,
+        onUpdateArtistSortOption = onUpdateArtistSortOption,
+        albumSortOption = albumSortOption,
+        onUpdateAlbumSortOption = onUpdateAlbumSortOption,
         onScanSystemMediaStore = onScanSystemMediaStore,
         onRefreshLibrary = onRefreshLibrary,
         onSelectTrack = onSelectTrack,

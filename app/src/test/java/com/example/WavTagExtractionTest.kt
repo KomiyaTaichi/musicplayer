@@ -259,6 +259,222 @@ class WavTagExtractionTest {
         }
     }
 
+    @Test
+    fun parseWav_skipsStrayZeroPaddingBytesBetweenDataAndId3Chunk() {
+        val id3 = buildId3v24(
+            frames = listOf(
+                buildTextFrameV24("TIT2", "Zero Pad Title"),
+                buildTextFrameV24("TPE1", "Zero Pad Artist"),
+                buildTextFrameV24("TALB", "Zero Pad Album"),
+            ),
+        )
+        val baseWav = buildWav(
+            chunks = listOf(
+                "fmt " to buildPcmFmt(sampleRate = 44_100, bitDepth = 16, channels = 2),
+                "data" to ByteArray(64),
+            ),
+        )
+        val id3Chunk = ByteArrayOutputStream().apply {
+            write("id3 ".toByteArray(Charsets.ISO_8859_1))
+            writeLeInt(this, id3.size)
+            write(id3)
+        }.toByteArray()
+        val wav = baseWav + byteArrayOf(0, 0, 0, 0) + id3Chunk
+
+        val parsed = EmbeddedMediaMetadataExtractor.parseWav(wav)
+        assertEquals("Zero Pad Title", parsed.title)
+        assertEquals("Zero Pad Artist", parsed.artist)
+        assertEquals("Zero Pad Album", parsed.album)
+
+        val file: File = tempFolder.newFile("zero_pad.wav")
+        file.writeBytes(wav)
+        RandomAccessFile(file, "r").use { raf ->
+            val chParsed = EmbeddedMediaMetadataExtractor.parseWavFromChannel(
+                ch = raf.channel,
+                fileSize = file.length(),
+                includeCover = true,
+            )
+            assertEquals("Zero Pad Title", chParsed.title)
+            assertEquals("Zero Pad Artist", chParsed.artist)
+            assertEquals("Zero Pad Album", chParsed.album)
+        }
+    }
+
+    @Test
+    fun parseWavFromChannel_fallsBackOnLargeGlobalUnsyncId3v23WithoutCover() {
+        val id3 = buildId3v23UnsyncWithPadding(
+            frames = listOf(
+                "TIT2" to "Unsync Big Title",
+                "TPE1" to "Unsync Big Artist",
+                "TALB" to "Unsync Big Album",
+            ),
+            paddingBytes = 300 * 1024,
+        )
+        val wav = buildWav(
+            chunks = listOf(
+                "fmt " to buildPcmFmt(sampleRate = 48_000, bitDepth = 24, channels = 2),
+                "data" to ByteArray(288),
+                "id3 " to id3,
+            ),
+        )
+
+        val file: File = tempFolder.newFile("unsync_big.wav")
+        file.writeBytes(wav)
+        RandomAccessFile(file, "r").use { raf ->
+            val chParsed = EmbeddedMediaMetadataExtractor.parseWavFromChannel(
+                ch = raf.channel,
+                fileSize = file.length(),
+                includeCover = false,
+            )
+            assertEquals("Unsync Big Title", chParsed.title)
+            assertEquals("Unsync Big Artist", chParsed.artist)
+            assertEquals("Unsync Big Album", chParsed.album)
+            assertNull(chParsed.coverBytes)
+        }
+    }
+
+    @Test
+    fun parseWav_readsId3v22ChunkAndRawTail() {
+        val cover = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())
+        val id3v22 = buildId3v22(
+            frames = listOf(
+                buildTextFrameV22("TT2", "Legacy Title"),
+                buildTextFrameV22("TP1", "Legacy Artist"),
+                buildTextFrameV22("TP2", "Legacy Album Artist"),
+                buildTextFrameV22("TAL", "Legacy Album"),
+                buildTextFrameV22("TRK", "2/9"),
+                buildTextFrameV22("TPA", "1/2"),
+                buildPicFrameV22("JPG", cover),
+            ),
+        )
+        val wavChunk = buildWav(
+            chunks = listOf(
+                "fmt " to buildPcmFmt(sampleRate = 44_100, bitDepth = 16, channels = 2),
+                "data" to ByteArray(64),
+                "id3 " to id3v22,
+            ),
+        )
+        val parsedChunk = EmbeddedMediaMetadataExtractor.parseWav(wavChunk, includeCover = true)
+        assertEquals("Legacy Title", parsedChunk.title)
+        assertEquals("Legacy Artist", parsedChunk.artist)
+        assertEquals("Legacy Album Artist", parsedChunk.albumArtist)
+        assertEquals("Legacy Album", parsedChunk.album)
+        assertEquals(2, parsedChunk.trackNumber)
+        assertEquals(1, parsedChunk.discNumber)
+        assertArrayEquals(cover, parsedChunk.coverBytes)
+
+        val wavRawTail = buildWav(
+            chunks = listOf(
+                "fmt " to buildPcmFmt(sampleRate = 44_100, bitDepth = 16, channels = 2),
+                "data" to ByteArray(64),
+            ),
+        ) + id3v22
+        val parsedTail = EmbeddedMediaMetadataExtractor.parseWav(wavRawTail, includeCover = true)
+        assertEquals("Legacy Title", parsedTail.title)
+        assertEquals("Legacy Artist", parsedTail.artist)
+        assertArrayEquals(cover, parsedTail.coverBytes)
+
+        val file: File = tempFolder.newFile("id3v22.wav")
+        file.writeBytes(wavRawTail)
+        RandomAccessFile(file, "r").use { raf ->
+            val chParsed = EmbeddedMediaMetadataExtractor.parseWavFromChannel(
+                ch = raf.channel,
+                fileSize = file.length(),
+                includeCover = true,
+            )
+            assertEquals("Legacy Title", chParsed.title)
+            assertEquals("Legacy Artist", chParsed.artist)
+            assertArrayEquals(cover, chParsed.coverBytes)
+        }
+    }
+
+    private fun buildId3v23UnsyncWithPadding(
+        frames: List<Pair<String, String>>,
+        paddingBytes: Int,
+    ): ByteArray {
+        val rawBody = ByteArrayOutputStream().apply {
+            frames.forEach { (id, value) ->
+                val payload = ByteArrayOutputStream().apply {
+                    write(1) // UTF-16 with BOM (contains 0xFF 0xFE bytes)
+                    write(0xFF)
+                    write(0xFE)
+                    write(value.toByteArray(Charsets.UTF_16LE))
+                }.toByteArray()
+                write(id.toByteArray(Charsets.ISO_8859_1))
+                writeBeInt(this, payload.size)
+                write(0)
+                write(0)
+                write(payload)
+            }
+            write(ByteArray(paddingBytes))
+        }.toByteArray()
+        val unsyncedBody = ByteArrayOutputStream().apply {
+            for (i in rawBody.indices) {
+                val b = rawBody[i].toInt() and 0xFF
+                write(b)
+                if (b == 0xFF && i + 1 < rawBody.size) {
+                    val next = rawBody[i + 1].toInt() and 0xFF
+                    if (next == 0x00 || (next and 0xE0) == 0xE0) {
+                        write(0x00)
+                    }
+                }
+            }
+        }.toByteArray()
+        return ByteArrayOutputStream().apply {
+            write("ID3".toByteArray(Charsets.ISO_8859_1))
+            write(3)
+            write(0)
+            write(0x80) // global unsynchronisation flag
+            writeSyncSafe(this, unsyncedBody.size)
+            write(unsyncedBody)
+        }.toByteArray()
+    }
+
+    private fun buildId3v22(frames: List<ByteArray>): ByteArray {
+        val body = ByteArrayOutputStream().apply {
+            frames.forEach { write(it) }
+        }.toByteArray()
+        return ByteArrayOutputStream().apply {
+            write("ID3".toByteArray(Charsets.ISO_8859_1))
+            write(2)
+            write(0)
+            write(0)
+            writeSyncSafe(this, body.size)
+            write(body)
+        }.toByteArray()
+    }
+
+    private fun buildFrameV22(id: String, payload: ByteArray): ByteArray {
+        return ByteArrayOutputStream().apply {
+            write(id.toByteArray(Charsets.ISO_8859_1))
+            write((payload.size ushr 16) and 0xFF)
+            write((payload.size ushr 8) and 0xFF)
+            write(payload.size and 0xFF)
+            write(payload)
+        }.toByteArray()
+    }
+
+    private fun buildTextFrameV22(id: String, value: String): ByteArray {
+        val payload = ByteArrayOutputStream().apply {
+            write(1) // UTF-16 with BOM
+            write(0xFF)
+            write(0xFE)
+            write(value.toByteArray(Charsets.UTF_16LE))
+        }.toByteArray()
+        return buildFrameV22(id, payload)
+    }
+
+    private fun buildPicFrameV22(format: String, imageBytes: ByteArray): ByteArray {
+        val payload = ByteArrayOutputStream().apply {
+            write(0) // ISO-8859-1 description
+            write(format.toByteArray(Charsets.ISO_8859_1))
+            write(3) // front cover
+            write(0) // empty description terminator
+            write(imageBytes)
+        }.toByteArray()
+        return buildFrameV22("PIC", payload)
+    }
+
     private fun buildWav(
         signature: String = "RIFF",
         chunks: List<Pair<String, ByteArray>>,

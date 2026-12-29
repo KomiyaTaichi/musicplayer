@@ -117,9 +117,13 @@ android {
       excludes += listOf(
         "/META-INF/{AL2.0,LGPL2.1}",
         "/META-INF/LICENSE*",
+        "/META-INF/**/LICENSE*",
         "/META-INF/NOTICE*",
+        "/META-INF/**/NOTICE*",
         "/META-INF/DEPENDENCIES",
+        "/META-INF/**/DEPENDENCIES",
         "/META-INF/*.version",
+        "okhttp3/internal/publicsuffix/NOTICE",
         "DebugProbesKt.bin",
       )
     }
@@ -152,7 +156,7 @@ dependencies {
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.graphics)
-  implementation(libs.androidx.compose.ui.tooling.preview)
+  // implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.datastore.preferences)
   implementation(libs.androidx.lifecycle.runtime.compose)

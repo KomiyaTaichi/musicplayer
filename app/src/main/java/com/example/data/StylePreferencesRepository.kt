@@ -13,6 +13,10 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AudioDecoderMode
 import com.example.model.LibrarySortField
+import com.example.model.AlbumSortField
+import com.example.model.AlbumSortOption
+import com.example.model.ArtistSortField
+import com.example.model.ArtistSortOption
 import com.example.model.LibrarySortOption
 import com.example.model.LyricAlignment
 import com.example.model.LyricPresetId
@@ -93,6 +97,10 @@ class StylePreferencesRepository(private val context: Context) {
         val AUTHORIZED_FOLDER_URIS = stringSetPreferencesKey("authorized_folder_uris")
         val SORT_FIELD = stringPreferencesKey("library_sort_field")
         val SORT_DIRECTION = stringPreferencesKey("library_sort_direction")
+        val ARTIST_SORT_FIELD = stringPreferencesKey("library_artist_sort_field")
+        val ARTIST_SORT_DIRECTION = stringPreferencesKey("library_artist_sort_direction")
+        val ALBUM_SORT_FIELD = stringPreferencesKey("library_album_sort_field")
+        val ALBUM_SORT_DIRECTION = stringPreferencesKey("library_album_sort_direction")
         val PLAYBACK_MODE = stringPreferencesKey("playback_mode")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val PURE_BLACK_BG = booleanPreferencesKey("pure_black_bg")
@@ -418,6 +426,40 @@ class StylePreferencesRepository(private val context: Context) {
         context.styleDataStore.edit { prefs ->
             prefs[Keys.SORT_FIELD] = option.field.name
             prefs[Keys.SORT_DIRECTION] = option.direction.name
+        }
+    }
+
+    val artistSortOptionFlow: Flow<ArtistSortOption> = context.styleDataStore.data.map { prefs ->
+        val field = runCatching {
+            ArtistSortField.valueOf(prefs[Keys.ARTIST_SORT_FIELD] ?: ArtistSortField.NAME.name)
+        }.getOrDefault(ArtistSortField.NAME)
+        val direction = runCatching {
+            SortDirection.valueOf(prefs[Keys.ARTIST_SORT_DIRECTION] ?: SortDirection.ASC.name)
+        }.getOrDefault(SortDirection.ASC)
+        ArtistSortOption(field = field, direction = direction)
+    }
+
+    suspend fun saveArtistSortOption(option: ArtistSortOption) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.ARTIST_SORT_FIELD] = option.field.name
+            prefs[Keys.ARTIST_SORT_DIRECTION] = option.direction.name
+        }
+    }
+
+    val albumSortOptionFlow: Flow<AlbumSortOption> = context.styleDataStore.data.map { prefs ->
+        val field = runCatching {
+            AlbumSortField.valueOf(prefs[Keys.ALBUM_SORT_FIELD] ?: AlbumSortField.NAME.name)
+        }.getOrDefault(AlbumSortField.NAME)
+        val direction = runCatching {
+            SortDirection.valueOf(prefs[Keys.ALBUM_SORT_DIRECTION] ?: SortDirection.ASC.name)
+        }.getOrDefault(SortDirection.ASC)
+        AlbumSortOption(field = field, direction = direction)
+    }
+
+    suspend fun saveAlbumSortOption(option: AlbumSortOption) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.ALBUM_SORT_FIELD] = option.field.name
+            prefs[Keys.ALBUM_SORT_DIRECTION] = option.direction.name
         }
     }
 
