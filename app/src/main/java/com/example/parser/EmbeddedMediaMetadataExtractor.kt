@@ -426,6 +426,105 @@ object EmbeddedMediaMetadataExtractor {
         }
     }
 
+    data class CoverRefreshResult(
+        val coverUri: String?,
+        val changed: Boolean,
+    )
+
+    private fun detectCoverExtension(bytes: ByteArray): String {
+        return if (bytes.size >= 4 &&
+            bytes[0] == 0x89.toByte() &&
+            bytes[1] == 'P'.code.toByte() &&
+            bytes[2] == 'N'.code.toByte() &&
+            bytes[3] == 'G'.code.toByte()
+        ) "png" else "jpg"
+    }
+
+    /**
+     * Reads raw embedded artwork bytes directly from the audio container, preferring
+     * seekable header/tag parsing and falling back to [MediaMetadataRetriever].
+     */
+    fun readEmbeddedCoverBytes(context: Context, uri: Uri): ByteArray? {
+        val fromTags = runCatching {
+            readContainerTagsFast(context, uri, includeCover = true).coverBytes
+        }.getOrNull()
+        if (fromTags != null && fromTags.isNotEmpty()) return fromTags
+
+        val retriever = MediaMetadataRetriever()
+        return try {
+            runCatching {
+                retriever.setDataSource(context, uri)
+                retriever.embeddedPicture
+            }.getOrNull()?.takeIf { it.isNotEmpty() }
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    /**
+     * Directly reads embedded artwork bytes from [uri] (bypassing MediaStore's albumart
+     * thumbnail cache and file timestamp checks) and compares them against any locally cached
+     * cover file. Rewrites the cache file and returns a cache-busted URI whenever:
+     * - [currentCoverUri] is blank or points to MediaStore's `albumart` cache, OR
+     * - the extracted cover bytes or image extension differ from the cached file on disk.
+     */
+    fun refreshEmbeddedCoverIfChanged(
+        context: Context,
+        uri: Uri,
+        trackId: String,
+        currentCoverUri: String?,
+        version: Long,
+        forceRebuild: Boolean = false,
+    ): CoverRefreshResult {
+        val bytes = readEmbeddedCoverBytes(context, uri)
+            ?: run {
+                if (forceRebuild) {
+                    val dir = File(context.filesDir, "covers")
+                    val safeOrigKey = "orig_${trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_")}"
+                    verifiedFooterKeys.remove(safeOrigKey)
+                    for (origExt in listOf("png", "jpg")) {
+                        val origFile = File(dir, "$safeOrigKey.$origExt")
+                        if (origFile.exists()) {
+                            runCatching { origFile.delete() }
+                            evictCoverFromCoil(context, origFile)
+                        }
+                    }
+                    evictCoverUriFromCoil(context, currentCoverUri)
+                }
+                return CoverRefreshResult(currentCoverUri, changed = false)
+            }
+
+        val ext = detectCoverExtension(bytes)
+        val dir = File(context.filesDir, "covers").apply { mkdirs() }
+        val targetFile = File(dir, "$trackId.$ext")
+        val baseCurrent = currentCoverUri?.substringBefore('?')
+        val expectedBaseUri = Uri.fromFile(targetFile).toString()
+
+        if (!forceRebuild && baseCurrent == expectedBaseUri && targetFile.isFile && targetFile.length() == bytes.size.toLong()) {
+            val existingBytes = runCatching { targetFile.readBytes() }.getOrNull()
+            if (existingBytes != null && existingBytes.contentEquals(bytes)) {
+                return CoverRefreshResult(currentCoverUri, changed = false)
+            }
+        }
+
+        val savedBase = saveCoverToFiles(context, trackId, bytes)
+            ?: return CoverRefreshResult(currentCoverUri, changed = false)
+
+        val safeOrigKey = "orig_${trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_")}"
+        verifiedFooterKeys.remove(safeOrigKey)
+        for (origExt in listOf("png", "jpg")) {
+            val origFile = File(dir, "$safeOrigKey.$origExt")
+            if (origFile.exists()) {
+                runCatching { origFile.delete() }
+                evictCoverFromCoil(context, origFile)
+            }
+        }
+
+        evictCoverUriFromCoil(context, currentCoverUri)
+        val bustedUri = if (version > 0L) "$savedBase?v=$version" else savedBase
+        return CoverRefreshResult(bustedUri, changed = true)
+    }
+
     internal data class FastTagReadResult(
         val title: String? = null,
         val artist: String? = null,
@@ -1987,12 +2086,7 @@ object EmbeddedMediaMetadataExtractor {
     private fun saveCoverToFiles(context: Context, trackId: String, bytes: ByteArray): String? {
         if (bytes.isEmpty()) return null
         val dir = File(context.filesDir, "covers").apply { mkdirs() }
-        val ext = if (bytes.size >= 4 &&
-            bytes[0] == 0x89.toByte() &&
-            bytes[1] == 'P'.code.toByte() &&
-            bytes[2] == 'N'.code.toByte() &&
-            bytes[3] == 'G'.code.toByte()
-        ) "png" else "jpg"
+        val ext = detectCoverExtension(bytes)
         val otherExt = if (ext == "png") "jpg" else "png"
         val outFile = File(dir, "$trackId.$ext")
         val staleOtherFile = File(dir, "$trackId.$otherExt")

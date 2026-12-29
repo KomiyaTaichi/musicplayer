@@ -160,17 +160,62 @@ class AudioPlaybackController(
         loadedMediaId = newId
     }
 
-    fun updateCurrentCover(track: TrackItem) {
+    fun updateCurrentCover(track: TrackItem, force: Boolean = false) {
+        reloadCurrentTrack(
+            track = track,
+            reloadMediaSource = false,
+            forceMetadataRefresh = force,
+        )
+    }
+
+    /**
+     * Reloads the active track inside ExoPlayer/MediaSession when its tags, artwork,
+     * duration, or underlying file change, preserving the current playback position
+     * and play/pause state.
+     */
+    fun reloadCurrentTrack(
+        track: TrackItem,
+        reloadMediaSource: Boolean,
+        forceMetadataRefresh: Boolean = false,
+    ) {
         val ctrl = controller ?: return
         if (loadedMediaId != track.id) return
+        val audioUri = track.audioUri?.takeIf { it.isNotBlank() } ?: return
         val newMetaKey = metadataKey(track)
-        if (newMetaKey == lastMetadataKey) return
-        val currentItem = ctrl.currentMediaItem ?: return
+        if (!reloadMediaSource && !forceMetadataRefresh && newMetaKey == lastMetadataKey) return
+
         lastMetadataKey = newMetaKey
-        val updated = currentItem.buildUpon()
-            .setMediaMetadata(buildMetadata(track))
-            .build()
-        ctrl.replaceMediaItem(ctrl.currentMediaItemIndex, updated)
+        val metadata = buildMetadata(track)
+        if (reloadMediaSource) {
+            val wasPlaying = ctrl.isPlaying
+            val currentPos = ctrl.currentPosition.coerceAtLeast(0L)
+            val safeDuration = track.durationMs.coerceAtLeast(1000L)
+            val safePos = if (track.durationMs > 0L) {
+                currentPos.coerceIn(0L, track.durationMs)
+            } else {
+                currentPos
+            }
+            _durationMs.value = safeDuration
+            _positionMs.value = safePos
+            val mediaItem = MediaItem.Builder()
+                .setMediaId(track.id)
+                .setUri(Uri.parse(audioUri))
+                .setMediaMetadata(metadata)
+                .build()
+            ctrl.setMediaItem(mediaItem, safePos)
+            ctrl.prepare()
+            ctrl.playWhenReady = wasPlaying
+            if (wasPlaying) {
+                ctrl.play()
+                startTicker()
+            }
+        } else {
+            val currentItem = ctrl.currentMediaItem ?: return
+            val updated = currentItem.buildUpon()
+                .setMediaMetadata(metadata)
+                .build()
+            ctrl.replaceMediaItem(ctrl.currentMediaItemIndex, updated)
+        }
     }
 
     private fun loadTrackInternal(

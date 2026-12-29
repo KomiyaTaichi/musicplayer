@@ -90,6 +90,24 @@ object CoverPaletteExtractor {
         cache.clear()
     }
 
+    fun removeCacheForUri(coverUri: String?) {
+        val raw = coverUri?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        val base = raw.substringBefore('?')
+        val prefix = "$base?"
+        synchronized(cache) {
+            cache.remove(raw)
+            if (base != raw) {
+                cache.remove(base)
+            }
+            val iterator = cache.keys.iterator()
+            while (iterator.hasNext()) {
+                if (iterator.next().startsWith(prefix)) {
+                    iterator.remove()
+                }
+            }
+        }
+    }
+
     suspend fun extractFromCoverUri(context: Context, coverUri: String?): ExtractedCoverColors? {
         if (coverUri.isNullOrBlank()) return null
         cache[coverUri]?.let { return it }
