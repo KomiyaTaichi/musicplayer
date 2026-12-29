@@ -73,6 +73,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 val LocalLoadOriginalCover = compositionLocalOf { false }
+val LocalCoverRefreshVersion = compositionLocalOf { 0 }
 
 private data class CoverRenderKey(
     val trackId: String,
@@ -81,6 +82,7 @@ private data class CoverRenderKey(
     val accentHex: Long,
     val secondaryAccentHex: Long,
     val title: String,
+    val refreshVersion: Int = 0,
 )
 
 @Composable
@@ -96,20 +98,21 @@ fun TrackCoverImage(
     val context = LocalContext.current
     val density = LocalDensity.current
     val loadOriginal = LocalLoadOriginalCover.current && allowOriginalSize
+    val refreshVersion = LocalCoverRefreshVersion.current
     val maxDecodePx = if (allowOriginalSize) 1024 else 512
     val decodeSizePx = remember(density, thumbnailSizeDp, maxDecodePx) {
         with(density) { thumbnailSizeDp.roundToPx() }.coerceIn(64, maxDecodePx)
     }
 
     val stableTrackKey = if (track.coverUri.isNullOrBlank()) track.id else track.coverUri
-    var resolvedCoverUri by remember(stableTrackKey, track.audioUri, loadOriginal) {
+    var resolvedCoverUri by remember(stableTrackKey, track.audioUri, loadOriginal, refreshVersion) {
         mutableStateOf(track.coverUri)
     }
-    var failedOrigUri by remember(stableTrackKey, track.audioUri, loadOriginal) {
+    var failedOrigUri by remember(stableTrackKey, track.audioUri, loadOriginal, refreshVersion) {
         mutableStateOf<String?>(null)
     }
 
-    LaunchedEffect(stableTrackKey, track.audioUri, loadOriginal) {
+    LaunchedEffect(stableTrackKey, track.audioUri, loadOriginal, refreshVersion) {
         if (loadOriginal &&
             !track.audioUri.isNullOrBlank() &&
             track.coverUri?.startsWith("content://media/external/audio/albumart") == true
@@ -138,6 +141,7 @@ fun TrackCoverImage(
         track.accentHex,
         track.secondaryAccentHex,
         track.title,
+        refreshVersion,
     ) {
         CoverRenderKey(
             trackId = renderTrackKey,
@@ -146,6 +150,7 @@ fun TrackCoverImage(
             accentHex = track.accentHex,
             secondaryAccentHex = track.secondaryAccentHex,
             title = track.title,
+            refreshVersion = refreshVersion,
         )
     }
 
@@ -207,15 +212,16 @@ fun MvFullscreenCoverBackdrop(
 ) {
     val context = LocalContext.current
     val loadOriginal = LocalLoadOriginalCover.current
+    val refreshVersion = LocalCoverRefreshVersion.current
     val stableTrackKey = if (track.coverUri.isNullOrBlank()) track.id else track.coverUri
-    var resolvedCoverUri by remember(stableTrackKey, track.audioUri, loadOriginal) {
+    var resolvedCoverUri by remember(stableTrackKey, track.audioUri, loadOriginal, refreshVersion) {
         mutableStateOf(track.coverUri)
     }
-    var failedOrigUri by remember(stableTrackKey, track.audioUri, loadOriginal) {
+    var failedOrigUri by remember(stableTrackKey, track.audioUri, loadOriginal, refreshVersion) {
         mutableStateOf<String?>(null)
     }
 
-    LaunchedEffect(stableTrackKey, track.audioUri, loadOriginal) {
+    LaunchedEffect(stableTrackKey, track.audioUri, loadOriginal, refreshVersion) {
         if (loadOriginal &&
             !track.audioUri.isNullOrBlank() &&
             track.coverUri?.startsWith("content://media/external/audio/albumart") == true
@@ -254,13 +260,13 @@ fun MvFullscreenCoverBackdrop(
             ),
     ) {
         Crossfade(
-            targetState = activeCoverUri,
+            targetState = activeCoverUri to refreshVersion,
             animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
             label = "mv_cover_backdrop_crossfade",
             modifier = Modifier.fillMaxSize(),
-        ) { uri ->
+        ) { (uri, targetRefreshVersion) ->
             if (!uri.isNullOrBlank()) {
-                val imageRequest = remember(context, uri, decodeDimPx) {
+                val imageRequest = remember(context, uri, decodeDimPx, targetRefreshVersion) {
                     ImageRequest.Builder(context)
                         .data(uri)
                         .crossfade(false)
@@ -330,7 +336,7 @@ private fun CoverImageContent(
 ) {
     val context = LocalContext.current
     if (!target.coverUri.isNullOrBlank()) {
-        val imageRequest = remember(context, target.coverUri, target.loadOriginal, decodeSizePx, crossfadeMs) {
+        val imageRequest = remember(context, target.coverUri, target.loadOriginal, decodeSizePx, crossfadeMs, target.refreshVersion) {
             ImageRequest.Builder(context)
                 .data(target.coverUri)
                 .apply {

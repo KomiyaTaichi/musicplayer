@@ -50,6 +50,7 @@ import com.example.parser.MediaStoreAudioScanner
 import com.example.parser.SameFolderTtmlFinder
 import com.example.playback.AudioPlaybackController
 import com.example.playback.PlaybackQueueController
+import com.example.ui.theme.CoverPaletteExtractor
 import com.example.util.TrackLiveSyncHelper
 import com.example.util.TrackSourceSignature
 import java.io.File
@@ -693,6 +694,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _folderScanProgress = MutableStateFlow(FolderScanProgress())
     val folderScanProgress: StateFlow<FolderScanProgress> = _folderScanProgress.asStateFlow()
+
+    private val _coverRefreshVersion = MutableStateFlow(0)
+    val coverRefreshVersion: StateFlow<Int> = _coverRefreshVersion.asStateFlow()
 
     private var loadedTrackKey: String?
         get() = sessionHost.loadedTrackKey
@@ -1950,9 +1954,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private data class ModifiedTrackRef(
+        val beforeTrack: TrackItem,
+        val modifiedHintMs: Long = 0L,
+        val sizeHintBytes: Long = 0L,
+    )
+
     private data class ScanSummary(
         val addedIds: Set<String> = emptySet(),
         val removedIds: Set<String> = emptySet(),
+        val modifiedBeforeUpdate: List<ModifiedTrackRef> = emptyList(),
     )
 
     private data class MediaStoreScanPlan(
@@ -1960,8 +1971,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val survivingPlusScanned: List<TrackItem>,
         val newTracks: List<TrackItem>,
         val toUpsert: List<TrackItem>,
+        val refreshedIds: Set<String>,
         val staleIds: List<String>,
         val idsToDelete: List<String>,
+        val modifiedBeforeUpdate: List<ModifiedTrackRef>,
     )
 
     fun refreshLibrary(canReadMediaStore: Boolean) {
@@ -1974,9 +1987,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     foundAudio = 0,
                     addedTracks = 0,
                 )
+                val app = getApplication<Application>()
                 val initialIds = rawTracks.value.mapTo(HashSet()) { it.id }
                 val allAddedIds = HashSet<String>()
                 val allRemovedIds = HashSet<String>()
+                val modifiedBeforeById = LinkedHashMap<String, ModifiedTrackRef>()
 
                 // 1. Clean up any lingering duplicates in DB first
                 val currentList = rawTracks.value
@@ -2011,6 +2026,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     )
                     allAddedIds.addAll(msSummary.addedIds)
                     allRemovedIds.addAll(msSummary.removedIds)
+                    msSummary.modifiedBeforeUpdate.forEach { modifiedBeforeById.putIfAbsent(it.beforeTrack.id, it) }
                 }
 
                 // 3. Re-scan any authorized SAF folders (pruning files removed from disk)
@@ -2020,10 +2036,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     val folderSummary = executeFolderScan(folders, forceTtmlRescan = true)
                     allAddedIds.addAll(folderSummary.addedIds)
                     allRemovedIds.addAll(folderSummary.removedIds)
+                    folderSummary.modifiedBeforeUpdate.forEach { modifiedBeforeById.putIfAbsent(it.beforeTrack.id, it) }
                 }
 
                 // 4. Prune manually imported single-file tracks whose underlying file was deleted
-                val app = getApplication<Application>()
                 val singleFileCandidates = rawTracks.value.filter { track ->
                     track.id !in allRemovedIds &&
                         !TrackDeduplicator.isMediaStoreTrack(track) &&
@@ -2040,6 +2056,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         handleTracksRemoved(missingSingleIds)
                         allRemovedIds.addAll(missingSingleIds)
                     }
+                }
+
+                // 5. Re-extract covers/metadata for tracks modified on disk or in MediaStore (preserving custom covers)
+                refreshModifiedTracksCovers(
+                    app = app,
+                    modifiedBeforeById = modifiedBeforeById,
+                    excludedIds = allAddedIds + allRemovedIds,
+                )
+
+                // 6. Clear cached original-resolution covers, Coil caches, and palette cache so UI reloads fresh artwork
+                withContext(Dispatchers.IO) {
+                    EmbeddedMediaMetadataExtractor.invalidateCoverCaches(app)
+                }
+                CoverPaletteExtractor.clearCache()
+                _coverRefreshVersion.value += 1
+
+                currentTrack.value?.let { active ->
+                    playbackController.updateCurrentCover(active)
                 }
 
                 val incompleteTargets = rawTracks.value.filter { needsFolderMetadataBackfill(it) }
@@ -2168,10 +2202,40 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 null
             } else {
                 val survivingIds = existingById.keys
-                val survivingPlusScanned = survivingExisting + filteredScanned
+                val modifiedBeforeUpdate = mutableListOf<ModifiedTrackRef>()
+                val updatedById = HashMap<String, TrackItem>()
+                val unmatchedFresh = mutableListOf<TrackItem>()
+
+                for (fresh in filteredScanned) {
+                    val existing = existingById[fresh.id]
+                        ?: fresh.audioUri?.takeIf { it.isNotBlank() }?.let { existingByUri[it] }
+                        ?: TrackDeduplicator.canonicalPathOf(fresh)?.let { existingByPath[it] }
+                    if (existing == null) {
+                        unmatchedFresh.add(fresh)
+                    } else if (!isMediaStoreRowUnchanged(existing, fresh)) {
+                        val preUpdate = updatedById[existing.id] ?: existing
+                        val merged = TrackLiveSyncHelper.mergeMediaStoreLibraryUpdate(preUpdate, fresh)
+                        if (merged != null) {
+                            updatedById[existing.id] = merged
+                            if (modifiedBeforeUpdate.none { it.beforeTrack.id == existing.id }) {
+                                modifiedBeforeUpdate.add(
+                                    ModifiedTrackRef(
+                                        beforeTrack = existing,
+                                        modifiedHintMs = maxOf(existing.modifiedAtMs, fresh.modifiedAtMs),
+                                        sizeHintBytes = maxOf(existing.fileSizeBytes, fresh.fileSizeBytes),
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val effectiveExisting = survivingExisting.map { updatedById[it.id] ?: it }
+                val survivingPlusScanned = effectiveExisting + unmatchedFresh
                 val mergeResult = TrackDeduplicator.deduplicateAndMerge(survivingPlusScanned)
                 val newTracks = mergeResult.mergedTracks.filter { it.id !in survivingIds }
-                val toUpsert = (newTracks + mergeResult.updatedTracks)
+                val refreshedExisting = mergeResult.mergedTracks.filter { it.id in updatedById.keys }
+                val toUpsert = (newTracks + refreshedExisting + mergeResult.updatedTracks)
                     .distinctBy { it.id }
                     .filterNot { it.id in staleIdSet }
                 val idsToDelete = (mergeResult.idsToDelete + staleIds).distinct()
@@ -2180,8 +2244,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     survivingPlusScanned = survivingPlusScanned,
                     newTracks = newTracks,
                     toUpsert = toUpsert,
+                    refreshedIds = updatedById.keys,
                     staleIds = staleIds,
                     idsToDelete = idsToDelete,
+                    modifiedBeforeUpdate = modifiedBeforeUpdate,
                 )
             }
         }
@@ -2205,7 +2271,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val latestById = rawTracks.value.associateBy { it.id }
             val safeUpserts = scanPlan.toUpsert.map { planned ->
                 val latest = latestById[planned.id] ?: return@map planned
-                if (latest == planned) planned else TrackDeduplicator.mergePair(latest, planned)
+                when {
+                    latest == planned -> planned
+                    planned.id in scanPlan.refreshedIds ->
+                        TrackLiveSyncHelper.mergeMediaStoreLibraryUpdate(latest, planned) ?: latest
+                    else -> TrackDeduplicator.mergePair(latest, planned)
+                }
             }
             trackRepository.applyMerge(safeUpserts, scanPlan.idsToDelete)
             if (scanPlan.staleIds.isNotEmpty()) {
@@ -2255,6 +2326,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         return ScanSummary(
             addedIds = scanPlan.newTracks.mapTo(HashSet()) { it.id },
             removedIds = scanPlan.idsToDelete.toHashSet(),
+            modifiedBeforeUpdate = scanPlan.modifiedBeforeUpdate,
         )
     }
 
@@ -2264,8 +2336,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         var totalAdded = 0
         val addedIds = HashSet<String>()
         val removedIds = HashSet<String>()
+        val modifiedBeforeUpdate = mutableListOf<ModifiedTrackRef>()
         val scannedAudioUris = HashSet<String>()
         val scannedLyricByUri = HashMap<String, String>()
+        val scannedEntryByUri = HashMap<String, com.example.parser.ScannedAudioEntry>()
         val existingUris = rawTracks.value.mapNotNullTo(HashSet()) { it.audioUri }
         val removedSnapshot = withContext(Dispatchers.IO) { trackRepository.getRemovedTrackItems() }
         val removedLookup = withContext(Dispatchers.Default) { buildRemovedLookup(removedSnapshot) }
@@ -2297,6 +2371,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 totalFound += entries.size
                 for (entry in entries) {
                     scannedAudioUris.add(entry.audioUri)
+                    scannedEntryByUri[entry.audioUri] = entry
                     entry.matchedLyricUri?.let { scannedLyricByUri[entry.audioUri] = it }
                 }
 
@@ -2416,6 +2491,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 if (trackUri !in scannedAudioUris) continue
                 alreadyIndexedExcludeIds.add(track.id)
                 if (track.id in addedIds) continue
+                scannedEntryByUri[trackUri]?.let { entry ->
+                    val modChanged = entry.lastModifiedMs > 0L && track.modifiedAtMs > 0L &&
+                        kotlin.math.abs(entry.lastModifiedMs - track.modifiedAtMs) > 1_000L
+                    val sizeChanged = entry.sizeBytes > 0L && track.fileSizeBytes > 0L &&
+                        entry.sizeBytes != track.fileSizeBytes
+                    if (modChanged || sizeChanged) {
+                        modifiedBeforeUpdate.add(
+                            ModifiedTrackRef(
+                                beforeTrack = track,
+                                modifiedHintMs = entry.lastModifiedMs,
+                                sizeHintBytes = entry.sizeBytes,
+                            )
+                        )
+                    }
+                }
                 val hasEmbeddedTtml = LyricFormatParser.hasEmbeddedTtml(track.ttmlXml, track.lyricsSource)
                 if (hasEmbeddedTtml) continue
                 val hasCurrentTtml = LyricFormatParser.isTtmlContent(track.ttmlXml)
@@ -2479,7 +2569,145 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         } finally {
             _folderScanProgress.value = FolderScanProgress(isScanning = false)
         }
-        return ScanSummary(addedIds = addedIds, removedIds = removedIds)
+        return ScanSummary(
+            addedIds = addedIds,
+            removedIds = removedIds,
+            modifiedBeforeUpdate = modifiedBeforeUpdate,
+        )
+    }
+
+    private fun isAutoCoverUri(coverUri: String?, coversDirPath: String): Boolean {
+        if (coverUri.isNullOrBlank()) return true
+        if (coverUri.startsWith("content://media/external/audio/albumart", ignoreCase = true)) return true
+        val base = coverUri.substringBefore('?')
+        if (base.startsWith("file://", ignoreCase = true)) {
+            val path = runCatching { Uri.parse(base).path }.getOrNull().orEmpty()
+            return path.startsWith(coversDirPath)
+        }
+        return false
+    }
+
+    private suspend fun refreshModifiedTracksCovers(
+        app: Application,
+        modifiedBeforeById: Map<String, ModifiedTrackRef>,
+        excludedIds: Set<String>,
+    ) {
+        val coversDirPath = File(app.filesDir, "covers").absolutePath
+        val currentSnapshot = rawTracks.value
+        val activeId = _currentTrackId.value
+        val targets = LinkedHashMap<String, ModifiedTrackRef>()
+
+        // 1. Always include tracks reported as modified by MediaStore / SAF scans (with pre-update baseline)
+        for ((id, ref) in modifiedBeforeById) {
+            if (id in excludedIds || ref.beforeTrack.isDemo) continue
+            val current = currentSnapshot.firstOrNull { it.id == id }
+            targets[id] = ref.copy(
+                modifiedHintMs = maxOf(ref.modifiedHintMs, ref.beforeTrack.modifiedAtMs, current?.modifiedAtMs ?: 0L),
+                sizeHintBytes = maxOf(ref.sizeHintBytes, ref.beforeTrack.fileSizeBytes, current?.fileSizeBytes ?: 0L),
+            )
+        }
+
+        // 2. Also detect audio files modified directly on disk even before MediaStore bumps DATE_MODIFIED
+        withContext(Dispatchers.IO) {
+            for (track in currentSnapshot) {
+                if (track.id in excludedIds || track.id in targets || track.isDemo) continue
+                val path = track.filePath.takeIf { it.isNotBlank() }
+                    ?: TrackDeduplicator.canonicalPathOf(track)
+                if (!path.isNullOrBlank()) {
+                    val file = File(path)
+                    if (file.isFile) {
+                        val fileMod = file.lastModified().coerceAtLeast(0L)
+                        val fileSize = file.length().coerceAtLeast(0L)
+                        val modChanged = fileMod > 0L && track.modifiedAtMs > 0L &&
+                            kotlin.math.abs(fileMod - track.modifiedAtMs) > 1_000L
+                        val sizeChanged = fileSize > 0L && track.fileSizeBytes > 0L &&
+                            fileSize != track.fileSizeBytes
+                        if (modChanged || sizeChanged) {
+                            targets[track.id] = ModifiedTrackRef(track, fileMod, fileSize)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Always include the currently playing track on manual reload so its cover updates immediately
+        if (activeId != null && activeId !in excludedIds && activeId !in targets) {
+            currentSnapshot.firstOrNull { it.id == activeId && !it.isDemo }?.let { active ->
+                targets[active.id] = ModifiedTrackRef(active, active.modifiedAtMs, active.fileSizeBytes)
+            }
+        }
+
+        if (targets.isEmpty()) return
+
+        targets.keys.forEach { attemptedBackfillIds.remove(it) }
+
+        val folderUris = authorizedFolderUris.value
+        val semaphore = Semaphore(4)
+        val refreshedPairs = withContext(Dispatchers.IO) {
+            coroutineScope {
+                targets.values.map { ref ->
+                    async {
+                        semaphore.withPermit {
+                            val baselineTrack = ref.beforeTrack
+                            val fileStats = baselineTrack.filePath.takeIf { it.isNotBlank() }?.let { path ->
+                                val f = File(path)
+                                if (f.isFile) f.lastModified().coerceAtLeast(0L) to f.length().coerceAtLeast(0L) else null
+                            }
+                            val resolvedMod = maxOf(ref.modifiedHintMs, fileStats?.first ?: 0L)
+                            val resolvedSize = maxOf(ref.sizeHintBytes, fileStats?.second ?: 0L)
+                            val result = TrackLiveSyncHelper.refreshTrackFromSource(
+                                context = app,
+                                track = baselineTrack,
+                                authorizedFolderUris = folderUris,
+                                refreshMetadata = true,
+                                refreshLyric = false,
+                                checkSafLyrics = false,
+                                audioModifiedMsHint = resolvedMod,
+                                audioSizeBytesHint = resolvedSize,
+                            ) ?: return@withPermit null
+                            val updated = result.updatedTrack
+                            val preserveCustomCover = !isAutoCoverUri(baselineTrack.coverUri, coversDirPath)
+                            val finalTrack = if (preserveCustomCover && updated.coverUri != baselineTrack.coverUri) {
+                                updated.copy(coverUri = baselineTrack.coverUri)
+                            } else {
+                                updated
+                            }
+                            if (finalTrack.coverUri != baselineTrack.coverUri || result.metadataChanged) {
+                                EmbeddedMediaMetadataExtractor.evictCoverUriFromCoil(app, baselineTrack.coverUri)
+                                EmbeddedMediaMetadataExtractor.evictCoverUriFromCoil(app, finalTrack.coverUri)
+                                baselineTrack to finalTrack
+                            } else {
+                                null
+                            }
+                        }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+        }
+
+        if (refreshedPairs.isNotEmpty()) {
+            val latestById = rawTracks.value.associateBy { it.id }
+            val safeRefreshed = refreshedPairs.mapNotNull { (baseline, refreshed) ->
+                val latest = latestById[baseline.id] ?: return@mapNotNull null
+                // Preserve any newer lyrics or playback preferences updated concurrently (e.g. step 3 SAF scan)
+                val keepLatestLyrics = !latest.ttmlXml.isNullOrBlank() && latest.ttmlXml != baseline.ttmlXml
+                refreshed.copy(
+                    ttmlXml = if (keepLatestLyrics) latest.ttmlXml else refreshed.ttmlXml,
+                    lyricsSource = if (keepLatestLyrics) latest.lyricsSource else refreshed.lyricsSource,
+                    preferredDecoder = latest.preferredDecoder,
+                    decoderFingerprint = latest.decoderFingerprint,
+                )
+            }
+            if (safeRefreshed.isNotEmpty()) {
+                trackRepository.applyMerge(safeRefreshed, emptyList())
+                val activeRefreshed = safeRefreshed.firstOrNull { it.id == activeId }
+                if (activeRefreshed != null) {
+                    loadedTrackMetaKey = buildTrackMetaKey(activeRefreshed)
+                    playbackController.updateCurrentCover(activeRefreshed)
+                    lyriconBridge.syncSong(activeRefreshed, _currentDocument.value, styleConfig.value)
+                }
+            }
+        }
     }
 
     fun clearAuthorizedFolders() {
@@ -3488,7 +3716,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             existing.bitrateKbps == fresh.bitrateKbps &&
             existing.trackNumber == fresh.trackNumber &&
             existing.discNumber == fresh.discNumber &&
-            (!existing.coverUri.isNullOrBlank() || fresh.coverUri.isNullOrBlank())
+            (!existing.coverUri.isNullOrBlank() || fresh.coverUri.isNullOrBlank()) &&
+            !(
+                !fresh.coverUri.isNullOrBlank() &&
+                    existing.coverUri?.startsWith("content://media/", ignoreCase = true) == true &&
+                    existing.coverUri != fresh.coverUri
+                )
     }
 
     override fun onCleared() {

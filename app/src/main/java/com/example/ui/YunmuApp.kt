@@ -98,6 +98,7 @@ import com.example.model.LibraryNavRequest
 import com.example.model.LyricStylePresets
 import com.example.ui.components.AmbientAuraBackground
 import com.example.ui.components.CoverPaneBounds
+import com.example.ui.components.LocalCoverRefreshVersion
 import com.example.ui.components.LocalLoadOriginalCover
 import com.example.ui.components.LyricStyleSheet
 import com.example.ui.components.MvBackgroundStyle
@@ -152,6 +153,7 @@ fun YunmuApp(
     val mvShowTranslation by viewModel.mvShowTranslation.collectAsStateWithLifecycle()
     val mvShowAgentLabel by viewModel.mvShowAgentLabel.collectAsStateWithLifecycle()
     val mvOrientationMode by viewModel.mvOrientationMode.collectAsStateWithLifecycle()
+    val coverRefreshVersion by viewModel.coverRefreshVersion.collectAsStateWithLifecycle()
     val mvDynamicBackground by viewModel.mvDynamicBackground.collectAsStateWithLifecycle()
     val mvBackgroundStyleId by viewModel.mvBackgroundStyle.collectAsStateWithLifecycle()
     val mvUseCoverAsBg by viewModel.mvUseCoverAsBg.collectAsStateWithLifecycle()
@@ -468,7 +470,7 @@ fun YunmuApp(
         }
     }
 
-    val coverColors = rememberCoverColors(currentTrack?.coverUri)
+    val coverColors = rememberCoverColors(currentTrack?.coverUri, coverRefreshVersion)
     val palette = remember(styleConfig.preset, coverColors, isDarkTheme) {
         LyricStylePresets.resolve(styleConfig.preset, coverColors, isDark = isDarkTheme)
     }
@@ -549,7 +551,10 @@ fun YunmuApp(
         // Position ticks are collected locally inside NowPlayingScreen / LyriconHubPreviewHost
         // so Library and the root scaffold never recompose every 32ms during playback.
 
-        CompositionLocalProvider(LocalLoadOriginalCover provides styleConfig.loadOriginalCover) {
+        CompositionLocalProvider(
+            LocalLoadOriginalCover provides styleConfig.loadOriginalCover,
+            LocalCoverRefreshVersion provides coverRefreshVersion,
+        ) {
             Box(modifier = Modifier.fillMaxSize()) {
             AmbientAuraBackground(
                 primaryAccent = auraPrimary,

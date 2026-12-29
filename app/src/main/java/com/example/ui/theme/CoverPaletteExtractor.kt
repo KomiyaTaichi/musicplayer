@@ -86,6 +86,10 @@ object CoverPaletteExtractor {
         return null
     }
 
+    fun clearCache() {
+        cache.clear()
+    }
+
     suspend fun extractFromCoverUri(context: Context, coverUri: String?): ExtractedCoverColors? {
         if (coverUri.isNullOrBlank()) return null
         cache[coverUri]?.let { return it }
@@ -785,13 +789,13 @@ object CoverPaletteExtractor {
 }
 
 @Composable
-fun rememberCoverColors(coverUri: String?): ExtractedCoverColors? {
+fun rememberCoverColors(coverUri: String?, refreshVersion: Int = 0): ExtractedCoverColors? {
     val context = LocalContext.current
     var colors by remember {
         mutableStateOf(CoverPaletteExtractor.peekFallbackCached(coverUri))
     }
 
-    LaunchedEffect(coverUri) {
+    LaunchedEffect(coverUri, refreshVersion) {
         if (coverUri.isNullOrBlank()) {
             colors = null
             return@LaunchedEffect

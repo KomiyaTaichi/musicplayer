@@ -251,11 +251,26 @@ object EmbeddedMediaMetadataExtractor {
      * Extracts and caches raw embedded cover artwork bytes without downsampling or re-encoding,
      * used when the user enables original-resolution cover loading on MediaStore tracks.
      */
-    fun extractOriginalCover(context: Context, uri: Uri, trackId: String): String? {
+    fun extractOriginalCover(
+        context: Context,
+        uri: Uri,
+        trackId: String,
+        forceRefresh: Boolean = false,
+    ): String? {
         val dir = File(context.filesDir, "covers").apply { mkdirs() }
         val safeKey = "orig_${trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_")}"
         val lock = coverWriteLocks.getOrPut(safeKey) { Any() }
         synchronized(lock) {
+            if (forceRefresh) {
+                verifiedFooterKeys.remove(safeKey)
+                for (ext in listOf("png", "jpg")) {
+                    val cached = File(dir, "$safeKey.$ext")
+                    if (cached.exists()) {
+                        runCatching { cached.delete() }
+                        evictCoverFromCoil(context, cached)
+                    }
+                }
+            }
             var suspectCached: File? = null
             for (ext in listOf("png", "jpg")) {
                 val cached = File(dir, "$safeKey.$ext")
@@ -371,6 +386,43 @@ object EmbeddedMediaMetadataExtractor {
             val loader = Coil.imageLoader(context)
             loader.memoryCache?.remove(MemoryCache.Key(uriStr))
             loader.diskCache?.remove(uriStr)
+        }
+    }
+
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    fun evictCoverUriFromCoil(context: Context, coverUri: String?) {
+        val raw = coverUri?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        runCatching {
+            val loader = Coil.imageLoader(context)
+            loader.memoryCache?.remove(MemoryCache.Key(raw))
+            loader.diskCache?.remove(raw)
+            val base = raw.substringBefore('?')
+            if (base != raw) {
+                loader.memoryCache?.remove(MemoryCache.Key(base))
+                loader.diskCache?.remove(base)
+            }
+        }
+    }
+
+    /**
+     * Clears cached original-resolution cover files and Coil's image caches so a manual
+     * library reload always displays freshly updated artwork from disk or MediaStore.
+     */
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    fun invalidateCoverCaches(context: Context) {
+        runCatching {
+            verifiedFooterKeys.clear()
+            val dir = File(context.filesDir, "covers")
+            if (dir.isDirectory) {
+                dir.listFiles()?.forEach { file ->
+                    if (file.isFile && file.name.startsWith("orig_")) {
+                        runCatching { file.delete() }
+                    }
+                }
+            }
+            val loader = Coil.imageLoader(context)
+            loader.memoryCache?.clear()
+            loader.diskCache?.clear()
         }
     }
 
@@ -1941,7 +1993,9 @@ object EmbeddedMediaMetadataExtractor {
             bytes[2] == 'N'.code.toByte() &&
             bytes[3] == 'G'.code.toByte()
         ) "png" else "jpg"
+        val otherExt = if (ext == "png") "jpg" else "png"
         val outFile = File(dir, "$trackId.$ext")
+        val staleOtherFile = File(dir, "$trackId.$otherExt")
         var tempFile: File? = null
         return try {
             tempFile = File.createTempFile("tmp_${trackId}_", ".$ext", dir)
@@ -1959,6 +2013,11 @@ object EmbeddedMediaMetadataExtractor {
                     tempFile.delete()
                 }
             }
+            if (staleOtherFile.exists()) {
+                runCatching { staleOtherFile.delete() }
+                evictCoverFromCoil(context, staleOtherFile)
+            }
+            evictCoverFromCoil(context, outFile)
             Uri.fromFile(outFile).toString()
         } catch (_: Throwable) {
             null
