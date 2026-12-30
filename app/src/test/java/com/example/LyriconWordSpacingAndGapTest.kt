@@ -237,5 +237,69 @@ class LyriconWordSpacingAndGapTest {
             assertTrue(l2Words[i - 1].begin <= l2Words[i].begin)
         }
     }
+
+    @Test
+    fun firstLineSyncHelpers_forceSeekOnSongPushAndPreserveLineEndings() {
+        // Duration must cover the final lyric timestamp even when metadata duration is still 0
+        val line = io.github.proify.lyricon.lyric.model.RichLyricLine(
+            begin = 0L,
+            end = 185_000L,
+            duration = 185_000L,
+            isAlignedRight = false,
+            metadata = null,
+            text = "First line",
+            words = emptyList(),
+            secondary = null,
+            secondaryWords = emptyList(),
+            translation = null,
+            translationWords = emptyList(),
+            roma = null,
+        )
+        assertEquals(185_000L, LyriconBridge.resolveSongDurationMs(trackDurationMs = 0L, richLines = listOf(line)))
+        assertEquals(200_000L, LyriconBridge.resolveSongDurationMs(trackDurationMs = 200_000L, richLines = listOf(line)))
+        assertEquals(1L, LyriconBridge.resolveSongDurationMs(trackDurationMs = 0L, richLines = emptyList()))
+
+        // Force seek must trigger on song push, pending track-switch seek, OR first real lyric line
+        assertTrue(
+            LyriconBridge.shouldForceSeekOnPlaybackPush(
+                songPushed = true,
+                resumed = false,
+                exitedGap = false,
+                offsetChanged = false,
+                pendingForceSeek = false,
+                isFirstRealLineForTrack = false,
+            )
+        )
+        assertTrue(
+            LyriconBridge.shouldForceSeekOnPlaybackPush(
+                songPushed = false,
+                resumed = false,
+                exitedGap = false,
+                offsetChanged = false,
+                pendingForceSeek = true,
+                isFirstRealLineForTrack = false,
+            )
+        )
+        assertTrue(
+            LyriconBridge.shouldForceSeekOnPlaybackPush(
+                songPushed = false,
+                resumed = false,
+                exitedGap = false,
+                offsetChanged = false,
+                pendingForceSeek = false,
+                isFirstRealLineForTrack = true,
+            )
+        )
+        org.junit.Assert.assertFalse(
+            LyriconBridge.shouldForceSeekOnPlaybackPush(
+                songPushed = false,
+                resumed = false,
+                exitedGap = false,
+                offsetChanged = false,
+                pendingForceSeek = false,
+                isFirstRealLineForTrack = false,
+            )
+        )
+    }
 }
 
