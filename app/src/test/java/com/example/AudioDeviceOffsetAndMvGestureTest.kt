@@ -6,10 +6,14 @@ import com.example.model.AudioDeviceOffsetRules
 import com.example.model.AudioOutputCategory
 import com.example.model.LyricVisualStyle
 import com.example.ui.components.MV_MIN_WINDOW_BRIGHTNESS
+import com.example.ui.components.MvDoubleTapZone
 import com.example.ui.components.MvVerticalDragZone
 import com.example.ui.components.computeMvVerticalAdjustValue
+import com.example.ui.components.isMvDoubleTapCandidate
 import com.example.ui.components.resolveMvTopReservedPx
 import com.example.ui.components.resolveMvVerticalDragZone
+import com.example.ui.components.shouldIgnoreMvGestureAtTop
+import com.example.ui.components.shouldTreatMvGestureAsTap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -159,6 +163,129 @@ class AudioDeviceOffsetAndMvGestureTest {
                 extraPaddingPx = 24f,
             ),
             0.001f,
+        )
+    }
+
+    @Test
+    fun shouldIgnoreAndTapRules_blockTopPullDownAndDrags() {
+        val cutoutTopPx = 84f
+        val touchSlop = 24f
+
+        // Pull-down starting inside cutout/status-bar area must always be ignored even if released below it.
+        assertTrue(shouldIgnoreMvGestureAtTop(downY = 20f, topReservedPx = cutoutTopPx))
+        assertEquals(
+            false,
+            shouldTreatMvGestureAsTap(
+                downY = 20f,
+                upY = 360f,
+                topReservedPx = cutoutTopPx,
+                totalDx = 0f,
+                totalDy = 340f,
+                touchSlop = touchSlop,
+                wasConsumed = false,
+                multiTouchSeen = false,
+            ),
+        )
+        // Even a stationary tap inside the cutout/top strip must not toggle controls.
+        assertEquals(
+            false,
+            shouldTreatMvGestureAsTap(
+                downY = 40f,
+                upY = 40f,
+                topReservedPx = cutoutTopPx,
+                totalDx = 0f,
+                totalDy = 0f,
+                touchSlop = touchSlop,
+                wasConsumed = false,
+                multiTouchSeen = false,
+            ),
+        )
+        // Fast downward flick starting just below cutout must not be treated as a tap.
+        assertEquals(
+            false,
+            shouldTreatMvGestureAsTap(
+                downY = 100f,
+                upY = 180f,
+                topReservedPx = cutoutTopPx,
+                totalDx = 2f,
+                totalDy = 80f,
+                touchSlop = touchSlop,
+                wasConsumed = false,
+                multiTouchSeen = false,
+            ),
+        )
+        // Consumed or multi-touch events must not toggle controls.
+        assertEquals(
+            false,
+            shouldTreatMvGestureAsTap(
+                downY = 400f,
+                upY = 402f,
+                topReservedPx = cutoutTopPx,
+                totalDx = 0f,
+                totalDy = 2f,
+                touchSlop = touchSlop,
+                wasConsumed = true,
+                multiTouchSeen = false,
+            ),
+        )
+        assertEquals(
+            false,
+            shouldTreatMvGestureAsTap(
+                downY = 400f,
+                upY = 402f,
+                topReservedPx = cutoutTopPx,
+                totalDx = 0f,
+                totalDy = 2f,
+                touchSlop = touchSlop,
+                wasConsumed = false,
+                multiTouchSeen = true,
+            ),
+        )
+        // Clean tap below top reserved zone succeeds.
+        assertTrue(
+            shouldTreatMvGestureAsTap(
+                downY = 400f,
+                upY = 406f,
+                topReservedPx = cutoutTopPx,
+                totalDx = 4f,
+                totalDy = 6f,
+                touchSlop = touchSlop,
+                wasConsumed = false,
+                multiTouchSeen = false,
+            ),
+        )
+    }
+
+    @Test
+    fun isMvDoubleTapCandidate_requiresSameZoneWithinTimeout() {
+        assertTrue(
+            isMvDoubleTapCandidate(
+                elapsedMs = 180L,
+                minTimeMs = 40L,
+                timeoutMs = 300L,
+                previousZone = MvDoubleTapZone.CENTER_PLAY_PAUSE,
+                currentZone = MvDoubleTapZone.CENTER_PLAY_PAUSE,
+            ),
+        )
+        assertEquals(
+            false,
+            isMvDoubleTapCandidate(
+                elapsedMs = 180L,
+                minTimeMs = 40L,
+                timeoutMs = 300L,
+                previousZone = MvDoubleTapZone.LEFT_PREVIOUS,
+                currentZone = MvDoubleTapZone.RIGHT_NEXT,
+            ),
+        )
+        assertEquals(
+            false,
+            isMvDoubleTapCandidate(
+                elapsedMs = 360L,
+                minTimeMs = 40L,
+                timeoutMs = 300L,
+                previousZone = MvDoubleTapZone.RIGHT_NEXT,
+                currentZone = MvDoubleTapZone.RIGHT_NEXT,
+            ),
         )
     }
 }

@@ -131,6 +131,37 @@ internal fun resolveMvTopReservedPx(
     return maxOf(fallbackMarginPx, statusBarTopPx + extraPaddingPx)
 }
 
+internal fun shouldIgnoreMvGestureAtTop(
+    downY: Float,
+    topReservedPx: Float,
+): Boolean = downY < topReservedPx
+
+internal fun shouldTreatMvGestureAsTap(
+    downY: Float,
+    upY: Float,
+    topReservedPx: Float,
+    totalDx: Float,
+    totalDy: Float,
+    touchSlop: Float,
+    wasConsumed: Boolean,
+    multiTouchSeen: Boolean,
+): Boolean {
+    if (wasConsumed || multiTouchSeen) return false
+    if (downY < topReservedPx || upY < topReservedPx) return false
+    return abs(totalDx) < touchSlop && abs(totalDy) < touchSlop
+}
+
+internal fun isMvDoubleTapCandidate(
+    elapsedMs: Long,
+    minTimeMs: Long,
+    timeoutMs: Long,
+    previousZone: MvDoubleTapZone?,
+    currentZone: MvDoubleTapZone,
+): Boolean {
+    if (previousZone == null || previousZone != currentZone) return false
+    return elapsedMs in minTimeMs..timeoutMs
+}
+
 /**
  * Maps a vertical swipe distance (px) onto a clamped scalar value.
  * Dragging upward ([totalDeltaY] < 0) increases the value; dragging downward decreases it.

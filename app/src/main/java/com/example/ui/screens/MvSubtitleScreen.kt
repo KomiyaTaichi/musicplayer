@@ -43,7 +43,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -186,7 +185,10 @@ import com.example.ui.components.TrackCoverImage
 import com.example.ui.components.ValueEditBadge
 import com.example.ui.components.MV_MIN_WINDOW_BRIGHTNESS
 import com.example.ui.components.MV_TOP_SYSTEM_GESTURE_MARGIN_DP
+import com.example.ui.components.isMvDoubleTapCandidate
 import com.example.ui.components.resolveMvTopReservedPx
+import com.example.ui.components.shouldIgnoreMvGestureAtTop
+import com.example.ui.components.shouldTreatMvGestureAsTap
 import com.example.ui.components.MvVerticalAdjustFeedback
 import com.example.ui.components.MvVerticalAdjustKind
 import com.example.ui.components.MvVerticalDragZone
@@ -207,6 +209,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -701,12 +704,15 @@ fun MvSubtitleScreen(
             .fillMaxSize()
             .background(stageBgColor)
             .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = { offset ->
+                coroutineScope {
+                    val gestureScope = this
+                    var pendingSingleTapJob: Job? = null
+                    var lastTapUpMs = 0L
+                    var lastTapZone: MvDoubleTapZone? = null
+
+                    val handleSingleTap: () -> Unit = {
                         if (latestShowSettingsPanel) {
                             showSettingsPanel = false
-                        } else if (offset.y < computeTopReservedPx(size.width, size.height)) {
-                            return@detectTapGestures
                         } else if (!latestControlsAlwaysVisible || !latestTrackInfoAlwaysVisible) {
                             val anyAutoVisible = (!latestControlsAlwaysVisible && latestControlsVisible) ||
                                 (!latestTrackInfoAlwaysVisible && latestTrackInfoVisible)
@@ -719,17 +725,10 @@ fun MvSubtitleScreen(
                                 interactionToken++
                             }
                         }
-                    },
-                    onDoubleTap = { offset ->
-                        if (offset.y < computeTopReservedPx(size.width, size.height) ||
-                            latestShowSettingsPanel ||
-                            latestShowModeMenu ||
-                            latestIsQueueOpen ||
-                            latestTrack == null
-                        ) {
-                            return@detectTapGestures
-                        }
-                        when (resolveMvDoubleTapZone(offset.x, size.width.toFloat())) {
+                    }
+
+                    val handleDoubleTap: (MvDoubleTapZone) -> Unit = { zone ->
+                        when (zone) {
                             MvDoubleTapZone.LEFT_PREVIOUS -> {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 latestOnPrevious()
@@ -757,57 +756,150 @@ fun MvSubtitleScreen(
                                 gestureFeedback = MvGestureActionFeedback(nextToken, nextKind)
                             }
                         }
-                    },
-                )
-            }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    // Leave the top strip completely untouched so OS notification shade / control center pull-down works.
-                    if (down.position.y < computeTopReservedPx(size.width, size.height)) return@awaitEachGesture
-                    if (latestShowSettingsPanel || latestShowModeMenu || latestIsQueueOpen) return@awaitEachGesture
+                    }
 
-                    val pointerId = down.id
-                    val startPos = down.position
-                    val touchSlop = viewConfiguration.touchSlop
-                    var activeAxis = 0 // 0=none, 1=horizontal seek, 2=left brightness, 3=right volume
-                    var totalDx = 0f
-                    var totalDy = 0f
-                    var lastPos = startPos
-                    var dragOriginY = startPos.y
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = true)
+                        val topReservedPx = computeTopReservedPx(size.width, size.height)
+                        // Leave the top cutout / status-bar strip completely untouched so OS notification shade
+                        // pull-downs never trigger taps, double-taps, seek, brightness, or volume gestures.
+                        if (shouldIgnoreMvGestureAtTop(down.position.y, topReservedPx)) {
+                            pendingSingleTapJob?.cancel()
+                            pendingSingleTapJob = null
+                            lastTapUpMs = 0L
+                            lastTapZone = null
+                            return@awaitEachGesture
+                        }
 
-                    while (activeAxis == 0) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == pointerId } ?: return@awaitEachGesture
-                        if (change.isConsumed || !change.pressed) return@awaitEachGesture
+                        val pointerId = down.id
+                        val startPos = down.position
+                        val touchSlop = viewConfiguration.touchSlop
+                        var activeAxis = 0 // 0=none, 1=horizontal seek, 2=left brightness, 3=right volume
+                        var totalDx = 0f
+                        var totalDy = 0f
+                        var lastPos = startPos
+                        var dragOriginY = startPos.y
+                        var multiTouchSeen = false
+                        var releasedChange: androidx.compose.ui.input.pointer.PointerInputChange? = null
 
-                        val step = change.position - lastPos
-                        lastPos = change.position
-                        totalDx += step.x
-                        totalDy += step.y
+                        while (activeAxis == 0) {
+                            val event = awaitPointerEvent()
+                            if (event.changes.count { it.pressed } > 1) {
+                                multiTouchSeen = true
+                                pendingSingleTapJob?.cancel()
+                                pendingSingleTapJob = null
+                                lastTapUpMs = 0L
+                                lastTapZone = null
+                                return@awaitEachGesture
+                            }
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: return@awaitEachGesture
+                            if (change.isConsumed) {
+                                pendingSingleTapJob?.cancel()
+                                pendingSingleTapJob = null
+                                lastTapUpMs = 0L
+                                lastTapZone = null
+                                return@awaitEachGesture
+                            }
 
-                        val absX = abs(totalDx)
-                        val absY = abs(totalDy)
-                        if (absX >= touchSlop || absY >= touchSlop) {
-                            if (absX >= absY) {
-                                if (latestTrack == null || latestDurationMs <= 0L) return@awaitEachGesture
-                                activeAxis = 1
-                                val currentPos = latestPositionMsFlow.value.coerceIn(0L, latestDurationMs)
-                                horizontalSeekStartMs = currentPos
-                                horizontalSeekDragPx = 0f
-                                horizontalSeekTargetMs = currentPos
-                                horizontalSeekDeltaMs = 0L
-                                isHorizontalSeeking = true
+                            val step = change.position - lastPos
+                            lastPos = change.position
+                            totalDx += step.x
+                            totalDy += step.y
+
+                            if (!change.pressed) {
+                                releasedChange = change
+                                break
+                            }
+
+                            val absX = abs(totalDx)
+                            val absY = abs(totalDy)
+                            if (absX >= touchSlop || absY >= touchSlop) {
+                                pendingSingleTapJob?.cancel()
+                                pendingSingleTapJob = null
+                                lastTapUpMs = 0L
+                                lastTapZone = null
+                                if (latestShowSettingsPanel || latestShowModeMenu || latestIsQueueOpen) {
+                                    return@awaitEachGesture
+                                }
+                                if (absX >= absY) {
+                                    if (latestTrack == null || latestDurationMs <= 0L) return@awaitEachGesture
+                                    activeAxis = 1
+                                    val currentPos = latestPositionMsFlow.value.coerceIn(0L, latestDurationMs)
+                                    horizontalSeekStartMs = currentPos
+                                    horizontalSeekDragPx = 0f
+                                    horizontalSeekTargetMs = currentPos
+                                    horizontalSeekDeltaMs = 0L
+                                    isHorizontalSeeking = true
+                                } else {
+                                    dragOriginY = change.position.y
+                                    activeAxis = when (resolveMvVerticalDragZone(startPos.x, size.width.toFloat())) {
+                                        MvVerticalDragZone.LEFT_BRIGHTNESS -> 2
+                                        MvVerticalDragZone.RIGHT_VOLUME -> 3
+                                    }
+                                }
+                                change.consume()
+                            }
+                        }
+
+                        if (activeAxis == 0) {
+                            val up = releasedChange ?: return@awaitEachGesture
+                            if (!shouldTreatMvGestureAsTap(
+                                    downY = startPos.y,
+                                    upY = up.position.y,
+                                    topReservedPx = topReservedPx,
+                                    totalDx = totalDx,
+                                    totalDy = totalDy,
+                                    touchSlop = touchSlop,
+                                    wasConsumed = up.isConsumed,
+                                    multiTouchSeen = multiTouchSeen,
+                                )
+                            ) {
+                                return@awaitEachGesture
+                            }
+                            if (latestShowSettingsPanel) {
+                                pendingSingleTapJob?.cancel()
+                                pendingSingleTapJob = null
+                                lastTapUpMs = 0L
+                                lastTapZone = null
+                                showSettingsPanel = false
+                                return@awaitEachGesture
+                            }
+                            if (latestShowModeMenu || latestIsQueueOpen) {
+                                return@awaitEachGesture
+                            }
+                            if (latestTrack == null) {
+                                handleSingleTap()
+                                return@awaitEachGesture
+                            }
+                            val tapZone = resolveMvDoubleTapZone(up.position.x, size.width.toFloat())
+                            val elapsedMs = down.uptimeMillis - lastTapUpMs
+                            if (pendingSingleTapJob?.isActive == true &&
+                                isMvDoubleTapCandidate(
+                                    elapsedMs = elapsedMs,
+                                    minTimeMs = viewConfiguration.doubleTapMinTimeMillis,
+                                    timeoutMs = viewConfiguration.doubleTapTimeoutMillis,
+                                    previousZone = lastTapZone,
+                                    currentZone = tapZone,
+                                )
+                            ) {
+                                pendingSingleTapJob?.cancel()
+                                pendingSingleTapJob = null
+                                lastTapUpMs = 0L
+                                lastTapZone = null
+                                handleDoubleTap(tapZone)
                             } else {
-                                dragOriginY = change.position.y
-                                activeAxis = when (resolveMvVerticalDragZone(startPos.x, size.width.toFloat())) {
-                                    MvVerticalDragZone.LEFT_BRIGHTNESS -> 2
-                                    MvVerticalDragZone.RIGHT_VOLUME -> 3
+                                pendingSingleTapJob?.cancel()
+                                lastTapUpMs = up.uptimeMillis
+                                lastTapZone = tapZone
+                                pendingSingleTapJob = gestureScope.launch {
+                                    delay(viewConfiguration.doubleTapTimeoutMillis)
+                                    lastTapUpMs = 0L
+                                    lastTapZone = null
+                                    handleSingleTap()
                                 }
                             }
-                            change.consume()
+                            return@awaitEachGesture
                         }
-                    }
 
                     val minTravelPx = 180f * latestDensity
                     val maxTravelPx = 340f * latestDensity
@@ -958,6 +1050,7 @@ fun MvSubtitleScreen(
                         } else if (activeAxis == 2 || activeAxis == 3) {
                             isVerticalDragging = false
                         }
+                    }
                     }
                 }
             }
