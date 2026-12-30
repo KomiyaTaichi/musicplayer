@@ -252,6 +252,7 @@ internal class DampedOrientationStateMachine(
  */
 class DampedOrientationController(
     private val activity: Activity,
+    private val onRequestAnimatedRotation: ((apply: () -> Unit) -> Unit)? = null,
 ) : SensorEventListener {
 
     private val sensorManager = activity.getSystemService(SensorManager::class.java)
@@ -381,8 +382,40 @@ class DampedOrientationController(
     }
 
     private fun applyActivityOrientation(target: Int, forceApply: Boolean) {
-        if (forceApply || activity.requestedOrientation != target) {
+        val current = activity.requestedOrientation
+        if (!forceApply && current == target) return
+        val shouldAnimate = !forceApply &&
+            isStarted &&
+            !isInMultiWindow &&
+            onRequestAnimatedRotation != null &&
+            target != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED &&
+            willActuallyChangeDisplayOrientation(target)
+        if (shouldAnimate) {
+            onRequestAnimatedRotation.invoke {
+                if (activity.requestedOrientation != target) {
+                    activity.requestedOrientation = target
+                }
+            }
+        } else if (forceApply || current != target) {
             activity.requestedOrientation = target
+        }
+    }
+
+    private fun willActuallyChangeDisplayOrientation(target: Int): Boolean {
+        val rotation = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
+        val (actualTarget, _) = DampedOrientationStateMachine.resolveCurrentTarget(
+            displayRotation = rotation,
+            configOrientation = activity.resources.configuration.orientation,
+        )
+        return when (target) {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+            ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT,
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+            ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
+            -> target != actualTarget.activityInfoOrientation
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE -> !actualTarget.isLandscape
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED -> false
+            else -> true
         }
     }
 

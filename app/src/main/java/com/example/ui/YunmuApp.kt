@@ -106,6 +106,8 @@ import com.example.ui.components.MvLyricEffectStyle
 import com.example.ui.components.PlaybackQueueSheet
 import com.example.ui.components.QueueSheetPresentation
 import com.example.ui.components.TtmlInspectorDialog
+import com.example.ui.components.LocalOrientationTransitionController
+import com.example.ui.components.orientationTransitionLayer
 import com.example.ui.components.smoothOrientationTransition
 import com.example.ui.screens.LibraryDetailScrollSnapshots
 import com.example.ui.screens.LibraryScreen
@@ -590,7 +592,12 @@ fun YunmuApp(
                 pureBlack = pureBlackBg,
             )
 
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val orientationTransition = LocalOrientationTransitionController.current
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .orientationTransitionLayer(orientationTransition),
+        ) {
             val useRail = maxWidth >= 700.dp
             val isLandscapeViewport = maxWidth >= maxHeight
 
@@ -632,9 +639,8 @@ fun YunmuApp(
                 bottomBar = {
                     AnimatedVisibility(
                         visible = !useRail,
-                        enter = fadeIn(tween(240, easing = FastOutSlowInEasing)) +
-                            slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 3 },
-                        exit = fadeOut(tween(110, easing = FastOutSlowInEasing)),
+                        enter = fadeIn(tween(260, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(140, easing = FastOutSlowInEasing)),
                     ) {
                         YunmuNavigationBar(
                             current = destination,
@@ -652,9 +658,8 @@ fun YunmuApp(
                 ) {
                     AnimatedVisibility(
                         visible = useRail,
-                        enter = fadeIn(tween(240, easing = FastOutSlowInEasing)) +
-                            slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 3 },
-                        exit = fadeOut(tween(110, easing = FastOutSlowInEasing)),
+                        enter = fadeIn(tween(260, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(140, easing = FastOutSlowInEasing)),
                     ) {
                         YunmuNavigationRail(
                             current = destination,
@@ -695,7 +700,7 @@ fun YunmuApp(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .smoothOrientationTransition(isLandscape = isLandscapeViewport, slideOffset = 12.dp)
+                            .smoothOrientationTransition(isLandscape = isLandscapeViewport, slideOffset = 0.dp)
                             .then(
                                 if (useRail) {
                                     Modifier.windowInsetsPadding(
