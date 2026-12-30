@@ -300,8 +300,15 @@ class PlaybackSessionHost private constructor(appContext: Context) {
 
         // Push live playback & Lyricon updates independently of Activity/ViewModel lifetime
         scope.launch {
-            combine(
+            val effectivePlayingFlow = combine(
                 playbackController.isPlaying,
+                playbackController.isBufferingToPlay,
+            ) { playing, bufferingToPlay ->
+                playing || bufferingToPlay
+            }.distinctUntilChanged()
+
+            combine(
+                effectivePlayingFlow,
                 playbackController.positionMs,
                 currentDocument,
                 styleConfig,
@@ -317,10 +324,11 @@ class PlaybackSessionHost private constructor(appContext: Context) {
                 val activeLine = if (activeGap == null && idx >= 0) doc?.lines?.getOrNull(idx) else null
                 PlaybackSyncSnapshot(playing, pos, adjusted, effectiveOffset, activeLine, activeGap, cfg)
             }.collect { snap ->
+                val activeTrack = currentTrack.value
                 if (snap.isPlaying && snap.config.lyriconEnabled) {
                     val hasDocLines = currentDocument.value?.lines?.isNotEmpty() == true
                     if (!lyriconBridge.hasSyncedSong() || (!lyriconBridge.hasSyncedLyrics() && hasDocLines)) {
-                        currentTrack.value?.let { track ->
+                        activeTrack?.let { track ->
                             lyriconBridge.syncSong(track, currentDocument.value, snap.config)
                         }
                     }
@@ -332,8 +340,9 @@ class PlaybackSessionHost private constructor(appContext: Context) {
                     activeGap = snap.activeGap,
                     config = snap.config,
                     effectiveOffsetMs = snap.effectiveOffsetMs,
+                    trackTitle = activeTrack?.title.orEmpty(),
                 )
-                if (snap.isPlaying) {
+                if (playbackController.isPlaying.value) {
                     val now = System.currentTimeMillis()
                     if (now - lastPeriodicSaveMs >= 2000L) {
                         lastPeriodicSaveMs = now

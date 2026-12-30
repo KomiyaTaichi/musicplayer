@@ -2,6 +2,7 @@ package com.example.lyricon
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import com.example.R
 import com.example.data.AppLanguageManager
 import com.example.model.LyricGap
@@ -38,6 +39,8 @@ class LyriconBridge(private val context: Context) {
     @Volatile
     private var lastSyncedTrackId: String? = null
     @Volatile
+    private var lastTrackTitle: String = ""
+    @Volatile
     private var lastSong: Song? = null
     @Volatile
     private var hasLyricsInLastSong: Boolean = false
@@ -49,6 +52,10 @@ class LyriconBridge(private val context: Context) {
     private var hasSentPausedState: Boolean = false
     @Volatile
     private var lastPositionSentMs: Long = -1L
+    @Volatile
+    private var lastKeepaliveWallMs: Long = 0L
+    @Volatile
+    private var lastRegisterRetryWallMs: Long = 0L
     @Volatile
     private var lastEffectiveOffsetMs: Long = Long.MIN_VALUE
     @Volatile
@@ -106,6 +113,8 @@ class LyriconBridge(private val context: Context) {
                             statusDetail = s(R.string.lyricon_status_connected),
                         )
                     }
+                    needsSongPush = lastSong != null
+                    pendingForceSeek = true
                     pushSnapshotToRemote(provider)
                 }
 
@@ -117,10 +126,16 @@ class LyriconBridge(private val context: Context) {
                             statusDetail = s(R.string.lyricon_status_reconnected),
                         )
                     }
+                    needsSongPush = lastSong != null
+                    pendingForceSeek = true
                     pushSnapshotToRemote(provider)
                 }
 
                 override fun onDisconnected(provider: LyriconProvider) {
+                    if (lastSong != null) {
+                        needsSongPush = true
+                        pendingForceSeek = true
+                    }
                     _status.update {
                         it.copy(
                             connectionState = if (isLyriconInstalled()) {
@@ -134,6 +149,10 @@ class LyriconBridge(private val context: Context) {
                 }
 
                 override fun onConnectTimeout(provider: LyriconProvider) {
+                    if (lastSong != null) {
+                        needsSongPush = true
+                        pendingForceSeek = true
+                    }
                     _status.update {
                         it.copy(
                             connectionState = if (isLyriconInstalled()) {
@@ -182,14 +201,19 @@ class LyriconBridge(private val context: Context) {
                 setDisplayTranslation(cfg.lyriconPushTranslation)
                 setDisplayRoma(cfg.showRomanization)
                 if (lastPlaying) {
+                    val targetPos = lastPositionSentMs.coerceAtLeast(0L)
+                    seekTo(targetPos)
+                    setPosition(targetPos)
                     lastSong?.let { song ->
                         val sent = setSong(song)
                         needsSongPush = !sent
                     }
                     setPlaybackState(true)
-                    if (lastPositionSentMs >= 0L) {
-                        seekTo(lastPositionSentMs)
-                        setPosition(lastPositionSentMs)
+                    seekTo(targetPos)
+                    setPosition(targetPos)
+                    if (!needsSongPush) {
+                        pendingForceSeek = false
+                        lastKeepaliveWallMs = SystemClock.elapsedRealtime()
                     }
                     hasSentPausedState = false
                 } else {
@@ -199,6 +223,13 @@ class LyriconBridge(private val context: Context) {
                 }
             }
         }
+    }
+
+    private fun tryReRegisterIfDisconnected(target: LyriconProvider) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastRegisterRetryWallMs < REGISTER_RETRY_INTERVAL_MS) return
+        lastRegisterRetryWallMs = now
+        runCatching { target.register() }
     }
 
     private fun pushSongToRemote(target: LyriconProvider, song: Song, config: LyricStyleConfig): Boolean {
@@ -239,13 +270,18 @@ class LyriconBridge(private val context: Context) {
             append('|').append(document?.rawXml?.length ?: 0)
             append('|').append(document?.rawXml?.hashCode() ?: 0)
         }
-        val trackChanged = lastSyncedTrackId != null && lastSyncedTrackId != track.id
+        val trackChanged = lastSyncedTrackId != track.id
         if (lastSyncedSongKey == syncKey && !forceImmediatePush) return
         val hadLyricsPreviously = hasLyricsInLastSong
         lastSyncedSongKey = syncKey
         lastSyncedTrackId = track.id
+        lastTrackTitle = track.title.ifBlank { document?.metadata?.title.orEmpty() }
 
-        val richLines = buildRichLyricLinesWithCountdowns(document, config)
+        val richLines = buildRichLyricLinesWithCountdowns(
+            document = document,
+            config = config,
+            songTitle = lastTrackTitle,
+        )
         val songDurationMs = resolveSongDurationMs(track.durationMs, richLines)
 
         val song = Song(
@@ -269,9 +305,10 @@ class LyriconBridge(private val context: Context) {
             wasInCountdownGap = false
             lastCountdownSecond = -1
             lastPositionSentMs = -1L
+            lastKeepaliveWallMs = 0L
             _status.update {
                 it.copy(
-                    lastPushedText = "",
+                    lastPushedText = if (richLines.isNotEmpty()) lastTrackTitle else "",
                     lastPushedTranslation = "",
                 )
             }
@@ -290,8 +327,12 @@ class LyriconBridge(private val context: Context) {
                     lastPositionSentMs.coerceAtLeast(0L)
                 }
                 if (trackChanged || forceImmediatePush) {
-                    // Clear any lingering line/text override from the previous track before binding the new song.
-                    runCatching { targetProvider.player.sendText(null) }
+                    // Reset host timeline to the new track's start BEFORE binding setSong(songB),
+                    // preventing Lyricon from briefly rendering songB at songA's timestamp (last line).
+                    runCatching {
+                        targetProvider.player.seekTo(targetPos)
+                        targetProvider.player.setPosition(targetPos)
+                    }
                 }
                 val sent = pushSongToRemote(targetProvider, song, config)
                 if (sent) {
@@ -311,11 +352,14 @@ class LyriconBridge(private val context: Context) {
                         }
                     }
                     lastPositionSentMs = targetPos
+                    lastKeepaliveWallMs = SystemClock.elapsedRealtime()
                     // Keep pendingForceSeek armed on track switches until the first live playback tick
                     // locks the host timeline to the new track's real playback position.
                     if (!trackChanged && !forceImmediatePush && lastPlaying) {
                         pendingForceSeek = false
                     }
+                } else {
+                    tryReRegisterIfDisconnected(targetProvider)
                 }
             }
         }
@@ -328,22 +372,27 @@ class LyriconBridge(private val context: Context) {
         activeGap: LyricGap? = null,
         config: LyricStyleConfig,
         effectiveOffsetMs: Long = 0L,
+        trackTitle: String = lastTrackTitle,
     ) {
         val wasPlaying = lastPlaying
         val offsetChanged = lastEffectiveOffsetMs != Long.MIN_VALUE && lastEffectiveOffsetMs != effectiveOffsetMs
         lastEffectiveOffsetMs = effectiveOffsetMs
         lastConfig = config
         lastPlaying = isPlaying
+        if (trackTitle.isNotBlank()) {
+            lastTrackTitle = trackTitle
+        }
         if (!config.lyriconEnabled) return
 
-        val previewText = if (activeGap != null) {
-            formatCountdownLabel(activeGap.remainingSeconds(positionMs))
-        } else if (config.lyriconPushRuby && (activeLine?.rubyCount ?: 0) > 0) {
-            activeLine?.rubyAnnotatedText.orEmpty()
-        } else {
-            activeLine?.plainText.orEmpty()
+        val isIntroGap = activeGap != null && activeGap.startMs == 0L && activeGap.nextLineIndex == 0
+        val useTitlePlaceholder = lastTrackTitle.isNotBlank() && (isIntroGap || (activeGap == null && activeLine == null))
+        val previewText = when {
+            useTitlePlaceholder -> lastTrackTitle
+            activeGap != null -> formatCountdownLabel(activeGap.remainingSeconds(positionMs))
+            config.lyriconPushRuby && (activeLine?.rubyCount ?: 0) > 0 -> activeLine?.rubyAnnotatedText.orEmpty()
+            else -> activeLine?.plainText.orEmpty()
         }
-        val previewTranslation = if (activeGap == null && config.lyriconPushTranslation) {
+        val previewTranslation = if (activeGap == null && !useTitlePlaceholder && config.lyriconPushTranslation) {
             activeLine?.distinctTranslation.orEmpty()
         } else {
             ""
@@ -377,13 +426,21 @@ class LyriconBridge(private val context: Context) {
 
         val resumed = !wasPlaying || hasSentPausedState
         hasSentPausedState = false
+        val nowWallMs = SystemClock.elapsedRealtime()
+        val keepaliveDue = nowWallMs - lastKeepaliveWallMs >= KEEPALIVE_INTERVAL_MS
 
-        // Keep Lyricon continuously in SONG mode: 5s+ countdowns are already embedded as
-        // timeline RichLyricLine entries so we NEVER call sendText(...) during playback.
-        // That prevents status bar lyrics from disappearing or getting stuck after a countdown.
+        // Keep Lyricon continuously in SONG mode: intro title and 5s+ interlude countdowns are
+        // embedded directly as timeline RichLyricLine entries so we never call sendText(...)
+        // during playback.
         if (activeGap != null) {
             val remainingSec = activeGap.remainingSeconds(positionMs)
-            val countdownChanged = !wasInCountdownGap || remainingSec != lastCountdownSecond || resumed || offsetChanged
+            val labelText = if (isIntroGap && lastTrackTitle.isNotBlank()) {
+                lastTrackTitle
+            } else {
+                formatCountdownLabel(remainingSec)
+            }
+            val labelChanged = labelText != _status.value.lastPushedText
+            val countdownChanged = !wasInCountdownGap || remainingSec != lastCountdownSecond || resumed || offsetChanged || labelChanged
             wasInCountdownGap = true
             lastCountdownSecond = remainingSec
             val currentProvider = provider
@@ -395,11 +452,17 @@ class LyriconBridge(private val context: Context) {
                 pendingForceSeek = pendingForceSeek,
                 isFirstRealLineForTrack = false,
             )
-            if (currentProvider != null && (forceSeekGap || kotlin.math.abs(positionMs - lastPositionSentMs) >= 120L)) {
-                lastPositionSentMs = positionMs
+            if (currentProvider != null && (forceSeekGap || keepaliveDue || kotlin.math.abs(positionMs - lastPositionSentMs) >= POSITION_PUSH_DELTA_MS)) {
                 var pushedSongNow = false
-                if (needsSongPush || resumed) {
+                if (needsSongPush) {
+                    runCatching {
+                        currentProvider.player.seekTo(positionMs)
+                        currentProvider.player.setPosition(positionMs)
+                    }
                     pushedSongNow = lastSong?.let { pushSongToRemote(currentProvider, it, config) } == true
+                    if (!pushedSongNow) {
+                        tryReRegisterIfDisconnected(currentProvider)
+                    }
                 }
                 val doSeek = shouldForceSeekOnPlaybackPush(
                     songPushed = pushedSongNow,
@@ -418,15 +481,18 @@ class LyriconBridge(private val context: Context) {
                         setPosition(positionMs)
                     }
                 }
-                if (doSeek && !needsSongPush) {
-                    pendingForceSeek = false
+                if (!needsSongPush) {
+                    lastPositionSentMs = positionMs
+                    lastKeepaliveWallMs = nowWallMs
+                    if (doSeek) {
+                        pendingForceSeek = false
+                    }
                 }
             }
             if (countdownChanged) {
-                val countdownText = formatCountdownLabel(remainingSec)
                 _status.update {
                     it.copy(
-                        lastPushedText = countdownText,
+                        lastPushedText = labelText,
                         lastPushedTranslation = "",
                         lastPushTimestampMs = System.currentTimeMillis(),
                         pushCount = it.pushCount + 1,
@@ -443,7 +509,7 @@ class LyriconBridge(private val context: Context) {
             lastCountdownSecond = -1
         }
 
-        val isFirstRealLineForTrack = previewText.isNotEmpty() && !hasPushedRealLyricLineForTrack
+        val isFirstRealLineForTrack = previewText.isNotEmpty() && !useTitlePlaceholder && !hasPushedRealLyricLineForTrack
         val textChanged = previewText != _status.value.lastPushedText
         val shouldSeekNow = shouldForceSeekOnPlaybackPush(
             songPushed = needsSongPush,
@@ -453,15 +519,21 @@ class LyriconBridge(private val context: Context) {
             pendingForceSeek = pendingForceSeek,
             isFirstRealLineForTrack = isFirstRealLineForTrack,
         )
-        val shouldPush = shouldSeekNow || kotlin.math.abs(positionMs - lastPositionSentMs) >= 120L || textChanged
+        val shouldPush = shouldSeekNow || keepaliveDue || kotlin.math.abs(positionMs - lastPositionSentMs) >= POSITION_PUSH_DELTA_MS || textChanged
 
         if (shouldPush) {
-            lastPositionSentMs = positionMs
             val currentProvider = provider
             if (currentProvider != null) {
                 var pushedSongNow = false
-                if (needsSongPush || resumed) {
+                if (needsSongPush) {
+                    runCatching {
+                        currentProvider.player.seekTo(positionMs)
+                        currentProvider.player.setPosition(positionMs)
+                    }
                     pushedSongNow = lastSong?.let { pushSongToRemote(currentProvider, it, config) } == true
+                    if (!pushedSongNow) {
+                        tryReRegisterIfDisconnected(currentProvider)
+                    }
                 }
                 val doSeek = shouldForceSeekOnPlaybackPush(
                     songPushed = pushedSongNow,
@@ -480,11 +552,15 @@ class LyriconBridge(private val context: Context) {
                         setPosition(positionMs)
                     }
                 }
-                if (doSeek && !needsSongPush) {
-                    pendingForceSeek = false
-                }
-                if (isFirstRealLineForTrack && !needsSongPush) {
-                    hasPushedRealLyricLineForTrack = true
+                if (!needsSongPush) {
+                    lastPositionSentMs = positionMs
+                    lastKeepaliveWallMs = nowWallMs
+                    if (doSeek) {
+                        pendingForceSeek = false
+                    }
+                    if (isFirstRealLineForTrack) {
+                        hasPushedRealLyricLineForTrack = true
+                    }
                 }
             }
             _status.update { current ->
@@ -513,6 +589,8 @@ class LyriconBridge(private val context: Context) {
         hasLyricsInLastSong = false
         lastSyncedSongKey = null
         lastSyncedTrackId = null
+        lastTrackTitle = ""
+        lastKeepaliveWallMs = 0L
         needsSongPush = false
         pendingForceSeek = false
         hasPushedRealLyricLineForTrack = false
@@ -534,7 +612,10 @@ class LyriconBridge(private val context: Context) {
 
     fun onSeek(positionMs: Long) {
         lastPositionSentMs = positionMs
-        if (!lastPlaying) return
+        if (!lastPlaying) {
+            pendingForceSeek = true
+            return
+        }
         runCatching {
             provider?.player?.seekTo(positionMs)
             provider?.player?.setPosition(positionMs)
@@ -574,6 +655,8 @@ class LyriconBridge(private val context: Context) {
         hasLyricsInLastSong = false
         lastSyncedSongKey = null
         lastSyncedTrackId = null
+        lastTrackTitle = ""
+        lastKeepaliveWallMs = 0L
         needsSongPush = false
         pendingForceSeek = false
         hasPushedRealLyricLineForTrack = false
@@ -596,6 +679,10 @@ class LyriconBridge(private val context: Context) {
     }
 
     companion object {
+        private const val POSITION_PUSH_DELTA_MS = 60L
+        private const val KEEPALIVE_INTERVAL_MS = 1_000L
+        private const val REGISTER_RETRY_INTERVAL_MS = 1_500L
+
         internal fun formatCountdownLabel(remainingSeconds: Int): String = "••• ${remainingSeconds}s"
 
         internal fun resolveSongDurationMs(
@@ -622,6 +709,7 @@ class LyriconBridge(private val context: Context) {
             document: TtmlDocument?,
             config: LyricStyleConfig,
             minGapMs: Long = TtmlDocument.DEFAULT_COUNTDOWN_GAP_MS,
+            songTitle: String = "",
         ): List<RichLyricLine> {
             val lines = document?.lines ?: return emptyList()
             if (lines.isEmpty()) return emptyList()
@@ -655,10 +743,31 @@ class LyriconBridge(private val context: Context) {
                 }
             }
 
-            // Intro countdown (0 .. first line)
+            // Intro placeholder (0 .. first line): show the song title whenever any intro precedes
+            // the first lyric so Lyricon never falls into a dead gap or flashes the last line.
             val first = lines.first()
-            if (first.startMs >= minGapMs) {
-                appendCountdownLines(0L, first.startMs, first.isRightAligned)
+            val cleanTitle = songTitle.trim()
+            if (first.startMs > 0L) {
+                if (cleanTitle.isNotEmpty()) {
+                    result.add(
+                        RichLyricLine(
+                            begin = 0L,
+                            end = first.startMs,
+                            duration = first.startMs.coerceAtLeast(1L),
+                            isAlignedRight = first.isRightAligned,
+                            metadata = null,
+                            text = cleanTitle,
+                            words = emptyList(),
+                            secondary = null,
+                            secondaryWords = emptyList(),
+                            translation = null,
+                            translationWords = emptyList(),
+                            roma = null,
+                        )
+                    )
+                } else if (first.startMs >= minGapMs) {
+                    appendCountdownLines(0L, first.startMs, first.isRightAligned)
+                }
             }
 
             val docHasWordTiming = lines.any { it.hasWordTiming }
@@ -697,7 +806,7 @@ class LyriconBridge(private val context: Context) {
                         roma = romaText,
                     )
                 )
-                prevMaxEnd = maxOf(prevMaxEnd, line.endMs)
+                prevMaxEnd = maxOf(prevMaxEnd, line.effectiveEndMs)
             }
             return result
         }

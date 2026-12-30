@@ -824,6 +824,7 @@ fun YunmuApp(
                             }
                             AppDestination.LYRICON -> {
                                 LyriconHubPreviewHost(
+                                    trackTitle = currentTrack?.title.orEmpty(),
                                     document = document,
                                     positionMsFlow = viewModel.positionMs,
                                     styleConfig = styleConfig,
@@ -1409,6 +1410,7 @@ private fun YunmuNavigationRail(
 
 @Composable
 private fun LyriconHubPreviewHost(
+    trackTitle: String,
     document: com.example.model.TtmlDocument?,
     positionMsFlow: kotlinx.coroutines.flow.StateFlow<Long>,
     styleConfig: com.example.model.LyricStyleConfig,
@@ -1487,12 +1489,15 @@ private fun LyriconHubPreviewHost(
         val idx = doc.findActiveLineIndex(adjustedPreviewPos)
         if (idx >= 0) doc.lines.getOrNull(idx) else null
     }
+    val firstLineStartMs = remember(document) { document?.lines?.firstOrNull()?.startMs ?: 0L }
+    val isBeforeFirstLyric = document != null && firstLineStartMs > 0L && adjustedPreviewPos < firstLineStartMs
     val previewLineText = when {
+        isBeforeFirstLyric && trackTitle.isNotBlank() -> trackTitle
         activeGap != null -> com.example.lyricon.LyriconBridge.formatCountdownLabel(activeGap.remainingSeconds(adjustedPreviewPos))
         styleConfig.lyriconPushRuby && (activeLine?.rubyCount ?: 0) > 0 -> activeLine?.rubyAnnotatedText.orEmpty()
         else -> activeLine?.plainText.orEmpty()
     }
-    val previewTranslation = if (activeGap != null) "" else activeLine?.distinctTranslation.orEmpty()
+    val previewTranslation = if (activeGap != null || isBeforeFirstLyric) "" else activeLine?.distinctTranslation.orEmpty()
 
     LyriconHubScreen(
         styleConfig = styleConfig,

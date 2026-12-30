@@ -44,6 +44,9 @@ class AudioPlaybackController(
     private val _isPlaying = MutableStateFlow(false)
     val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
 
+    private val _isBufferingToPlay = MutableStateFlow(false)
+    val isBufferingToPlay: StateFlow<Boolean> = _isBufferingToPlay.asStateFlow()
+
     private val _positionMs = MutableStateFlow(0L)
     val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
 
@@ -69,6 +72,7 @@ class AudioPlaybackController(
             loadedMediaId = null
             lastMetadataKey = null
             _isPlaying.value = false
+            _isBufferingToPlay.value = false
             _positionMs.value = 0L
             onPlayerClosed()
         }
@@ -85,6 +89,7 @@ class AudioPlaybackController(
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _isPlaying.value = isPlaying
+            updateBufferingToPlay(controller)
             if (isPlaying) {
                 startTicker()
             } else {
@@ -93,8 +98,13 @@ class AudioPlaybackController(
             }
         }
 
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            updateBufferingToPlay(controller)
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             val ctrl = controller ?: return
+            updateBufferingToPlay(ctrl)
             if (playbackState == Player.STATE_READY) {
                 val dur = ctrl.duration
                 if (dur > 0 && dur != C.TIME_UNSET) {
@@ -103,6 +113,7 @@ class AudioPlaybackController(
             } else if (playbackState == Player.STATE_ENDED) {
                 stopTicker()
                 _isPlaying.value = false
+                _isBufferingToPlay.value = false
                 onTrackEnded()
             }
         }
@@ -110,8 +121,15 @@ class AudioPlaybackController(
         override fun onPlayerError(error: PlaybackException) {
             stopTicker()
             _isPlaying.value = false
+            _isBufferingToPlay.value = false
             Log.w("AudioPlaybackController", "Playback error (${error.errorCodeName}): ${error.message}", error)
         }
+    }
+
+    private fun updateBufferingToPlay(ctrl: MediaController?) {
+        _isBufferingToPlay.value = ctrl != null &&
+            ctrl.playWhenReady &&
+            ctrl.playbackState == Player.STATE_BUFFERING
     }
 
     init {
@@ -125,6 +143,7 @@ class AudioPlaybackController(
                     controller = ctrl
                     ctrl.addListener(listener)
                     _isPlaying.value = ctrl.isPlaying
+                    updateBufferingToPlay(ctrl)
                     _positionMs.value = ctrl.currentPosition.coerceAtLeast(0L)
                     val dur = ctrl.duration
                     if (dur > 0 && dur != C.TIME_UNSET) {
@@ -268,6 +287,7 @@ class AudioPlaybackController(
         ctrl.setMediaItem(mediaItem, safeStartPos)
         ctrl.prepare()
         ctrl.playWhenReady = autoPlay
+        _isBufferingToPlay.value = autoPlay
         if (autoPlay) {
             ctrl.play()
             startTicker()
@@ -321,6 +341,7 @@ class AudioPlaybackController(
         ctrl.playWhenReady = false
         ctrl.pause()
         _isPlaying.value = false
+        _isBufferingToPlay.value = false
     }
 
     fun togglePlayPause() {
@@ -349,6 +370,7 @@ class AudioPlaybackController(
         controller?.stop()
         controller?.clearMediaItems()
         _isPlaying.value = false
+        _isBufferingToPlay.value = false
         _positionMs.value = 0L
         _durationMs.value = 0L
     }

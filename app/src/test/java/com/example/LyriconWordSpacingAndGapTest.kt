@@ -301,5 +301,70 @@ class LyriconWordSpacingAndGapTest {
             )
         )
     }
-}
 
+    @Test
+    fun buildRichLyricLines_usesSongTitlePlaceholderForAnyIntroAndPreservesInterludeCountdown() {
+        val shortIntroXml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml">
+              <body>
+                <div>
+                  <p begin="0:01.800" end="0:04.000">First line</p>
+                  <p begin="0:10.000" end="0:12.000">After 6s gap</p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val shortDoc = (TtmlParser.parse(shortIntroXml) as TtmlParseResult.Success).document
+        val shortRich = LyriconBridge.buildRichLyricLinesWithCountdowns(
+            document = shortDoc,
+            config = com.example.model.LyricStyleConfig(lyriconWordByWord = false),
+            songTitle = "My Song",
+        )
+        assertEquals("My Song", shortRich.first().text)
+        assertEquals(0L, shortRich.first().begin)
+        assertEquals(1_800L, shortRich.first().end)
+        assertTrue(shortRich.any { it.text == "••• 6s" && it.begin == 4_000L })
+
+        val longIntroXml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml">
+              <body>
+                <div>
+                  <p begin="0:06.500" end="0:09.000">First line</p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val longDoc = (TtmlParser.parse(longIntroXml) as TtmlParseResult.Success).document
+        val longRich = LyriconBridge.buildRichLyricLinesWithCountdowns(
+            document = longDoc,
+            config = com.example.model.LyricStyleConfig(lyriconWordByWord = false),
+            songTitle = "Opening Title",
+        )
+        assertEquals(2, longRich.size)
+        assertEquals("Opening Title", longRich[0].text)
+        assertEquals(0L, longRich[0].begin)
+        assertEquals(6_500L, longRich[0].end)
+        assertEquals("First line", longRich[1].text)
+
+        val zeroStartXml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml">
+              <body>
+                <div>
+                  <p begin="0:00.000" end="0:03.000">Immediate line</p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+        val zeroDoc = (TtmlParser.parse(zeroStartXml) as TtmlParseResult.Success).document
+        val zeroRich = LyriconBridge.buildRichLyricLinesWithCountdowns(
+            document = zeroDoc,
+            config = com.example.model.LyricStyleConfig(lyriconWordByWord = false),
+            songTitle = "No Placeholder Needed",
+        )
+        assertEquals(1, zeroRich.size)
+        assertEquals("Immediate line", zeroRich[0].text)
+    }
+}
