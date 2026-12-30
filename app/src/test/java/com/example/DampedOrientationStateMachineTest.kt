@@ -83,14 +83,14 @@ class DampedOrientationStateMachineTest {
         val sm = DampedOrientationStateMachine()
         val (lx, ly, lz) = gravityForAngles(inPlaneAngleDeg = 270.0, tiltFromFlatDeg = 80.0)
 
-        // Short 400ms tilt must NOT trigger yet
-        assertNull(feedSteady(sm, lx, ly, lz, startMs = 0L, durationMs = 400L))
+        // Short 150ms tilt must NOT trigger yet
+        assertNull(feedSteady(sm, lx, ly, lz, startMs = 0L, durationMs = 150L))
 
-        // Holding past 650ms triggers LANDSCAPE
-        val switched = feedSteady(sm, lx, ly, lz, startMs = 450L, durationMs = 400L)
+        // Holding past 220ms triggers LANDSCAPE
+        val switched = feedSteady(sm, lx, ly, lz, startMs = 160L, durationMs = 200L)
         assertEquals(ScreenTargetOrientation.LANDSCAPE, switched)
 
-        // Immediately flipping back inside cooldown window (950ms) must be ignored
+        // Immediately flipping back inside cooldown window (420ms) must be ignored
         val (px, py, pz) = gravityForAngles(inPlaneAngleDeg = 0.0, tiltFromFlatDeg = 80.0)
         assertNull(
             feedSteady(
@@ -98,8 +98,8 @@ class DampedOrientationStateMachineTest {
                 px,
                 py,
                 pz,
-                startMs = 900L,
-                durationMs = 500L,
+                startMs = 300L,
+                durationMs = 200L,
                 currentTarget = ScreenTargetOrientation.LANDSCAPE,
             )
         )
@@ -110,8 +110,8 @@ class DampedOrientationStateMachineTest {
             px,
             py,
             pz,
-            startMs = 2_000L,
-            durationMs = 1_200L,
+            startMs = 1_000L,
+            durationMs = 600L,
             currentTarget = ScreenTargetOrientation.LANDSCAPE,
         )
         assertEquals(ScreenTargetOrientation.PORTRAIT, back)
@@ -120,7 +120,7 @@ class DampedOrientationStateMachineTest {
     @Test
     fun upsideDownRequiresStricterConeAndLongerHold_andSystemModeExcludesUpsideDown() {
         val sm = DampedOrientationStateMachine()
-        // 160 deg (20 deg away from upside-down) is outside the +/-15 deg cone
+        // 160 deg (20 deg away from upside-down) is outside the +/-18 deg cone
         val (ox, oy, oz) = gravityForAngles(inPlaneAngleDeg = 160.0, tiltFromFlatDeg = 80.0)
         assertNull(feedSteady(sm, ox, oy, oz, startMs = 0L, durationMs = 2_000L))
 
@@ -139,12 +139,12 @@ class DampedOrientationStateMachineTest {
             )
         )
 
-        // In FULL_SENSOR mode, requires > 1050ms hold
+        // In FULL_SENSOR mode, requires > 500ms hold
         val sm2 = DampedOrientationStateMachine()
-        assertNull(feedSteady(sm2, ux, uy, uz, startMs = 0L, durationMs = 800L))
+        assertNull(feedSteady(sm2, ux, uy, uz, startMs = 0L, durationMs = 350L))
         assertEquals(
             ScreenTargetOrientation.REVERSE_PORTRAIT,
-            feedSteady(sm2, ux, uy, uz, startMs = 850L, durationMs = 400L),
+            feedSteady(sm2, ux, uy, uz, startMs = 400L, durationMs = 300L),
         )
     }
 

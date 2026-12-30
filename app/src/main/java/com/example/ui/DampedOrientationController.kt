@@ -153,13 +153,13 @@ internal class DampedOrientationStateMachine(
     companion object {
         const val DEFAULT_MIN_GRAVITY_MAG = 7.0f
         const val DEFAULT_MAX_GRAVITY_MAG = 13.0f
-        const val DEFAULT_MIN_TILT_FROM_FLAT_DEG = 45.0f
-        const val DEFAULT_LOW_PASS_ALPHA = 0.16f
-        const val DEFAULT_CARDINAL_CONE_HALF_DEG = 20.0f
-        const val DEFAULT_UPSIDE_DOWN_CONE_HALF_DEG = 15.0f
-        const val DEFAULT_STANDARD_HOLD_MS = 650L
-        const val DEFAULT_UPSIDE_DOWN_HOLD_MS = 1050L
-        const val DEFAULT_COOLDOWN_MS = 950L
+        const val DEFAULT_MIN_TILT_FROM_FLAT_DEG = 40.0f
+        const val DEFAULT_LOW_PASS_ALPHA = 0.40f
+        const val DEFAULT_CARDINAL_CONE_HALF_DEG = 28.0f
+        const val DEFAULT_UPSIDE_DOWN_CONE_HALF_DEG = 18.0f
+        const val DEFAULT_STANDARD_HOLD_MS = 220L
+        const val DEFAULT_UPSIDE_DOWN_HOLD_MS = 500L
+        const val DEFAULT_COOLDOWN_MS = 420L
 
         fun allowedTargets(
             mode: ScreenOrientationMode,
