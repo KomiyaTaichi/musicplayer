@@ -198,8 +198,6 @@ import com.example.ui.components.computeMvVerticalAdjustValue
 import com.example.ui.components.formatFontWeightLabel
 import com.example.ui.components.resolveMvDoubleTapZone
 import com.example.ui.components.resolveMvVerticalDragZone
-import com.example.ui.components.LocalOrientationTransitionController
-import com.example.ui.components.orientationTransitionLayer
 import com.example.ui.components.smoothOrientationTransition
 import com.example.ui.components.softenMvTint
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1059,7 +1057,6 @@ fun MvSubtitleScreen(
             .testTag("mv_subtitle_fullscreen_root"),
     ) {
         val maxSettingsHeight = (maxHeight - 108.dp).coerceAtLeast(180.dp)
-        val orientationTransition = LocalOrientationTransitionController.current
         val isLandscapeStage = maxWidth >= maxHeight
         val stackProgressAboveControls = !isLandscapeStage || maxWidth < 520.dp
         val effectiveLyricEffectStyle = if (lyricEffectStyle.landscapeOnly && !isLandscapeStage) {
@@ -1202,8 +1199,7 @@ fun MvSubtitleScreen(
                         horizontal = if (useKaraokeFontSize && !isLandscapeStage) 12.dp else 28.dp,
                         vertical = 10.dp,
                     )
-                    .orientationTransitionLayer(orientationTransition)
-                    .smoothOrientationTransition(isLandscape = isLandscapeStage, slideOffset = 0.dp)
+                    .smoothOrientationTransition(isLandscape = isLandscapeStage, slideOffset = 10.dp)
                     .graphicsLayer {
                         translationY = -liveLyricLiftDp.toPx()
                     },
@@ -1223,7 +1219,6 @@ fun MvSubtitleScreen(
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.displayCutout)
                     .padding(horizontal = 32.dp)
-                    .orientationTransitionLayer(orientationTransition)
                     .graphicsLayer {
                         translationY = -liveLyricLiftDp.toPx()
                     }
@@ -1298,8 +1293,7 @@ fun MvSubtitleScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .windowInsetsPadding(WindowInsets.displayCutout)
-                        .orientationTransitionLayer(orientationTransition)
-                        .smoothOrientationTransition(isLandscape = isLandscapeStage, slideOffset = 0.dp),
+                        .smoothOrientationTransition(isLandscape = isLandscapeStage, slideOffset = 10.dp),
                 )
             }
         } else {
@@ -1381,7 +1375,6 @@ fun MvSubtitleScreen(
                 .align(Alignment.TopStart)
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(start = 20.dp, top = 16.dp)
-                .orientationTransitionLayer(orientationTransition)
                 .onGloballyPositioned { coords ->
                     badgeAnchorInRoot = coords.positionInRoot()
                 },
@@ -1856,8 +1849,7 @@ fun MvSubtitleScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .orientationTransitionLayer(orientationTransition)
-                .smoothOrientationTransition(isLandscape = isLandscapeStage, slideOffset = 0.dp)
+                .smoothOrientationTransition(isLandscape = isLandscapeStage, slideOffset = 8.dp)
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
