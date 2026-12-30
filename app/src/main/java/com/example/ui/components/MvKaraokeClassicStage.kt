@@ -577,28 +577,9 @@ internal fun computeKaraokeInfoCardsWithCoverage(
     val cards = mutableListOf<KaraokeIntroCardData>()
     val coveredLineIndices = mutableSetOf<Int>()
 
-    // 1. Intro card before the first singable line
-    val introDisplayEndMs = (firstSingable.startMs - KTV_INTRO_PRELOAD_MS)
-        .coerceAtMost(KTV_INTRO_CARD_MAX_DURATION_MS)
-    if (introDisplayEndMs >= KTV_INTRO_CARD_MIN_DURATION_MS) {
-        val leadingCredits = allLines.takeWhile { it.isCredit || it.index !in singableIndices }
-        val card = buildKaraokeInfoCard(
-            creditPool = leadingCredits.ifEmpty { allCreditLines },
-            fallbackCreditPool = allCreditLines,
-            trackTitle = trackTitle,
-            trackArtist = trackArtist,
-            metadataTitle = metadataTitle,
-            metadataArtist = metadataArtist,
-            displayStartMs = 0L,
-            displayEndMs = introDisplayEndMs,
-        )
-        if (card != null) {
-            cards.add(card)
-            leadingCredits.forEach { coveredLineIndices.add(it.index) }
-        }
-    }
+    val midCards = mutableListOf<KaraokeIntroCardData>()
 
-    // 2. Mid-song cards for credit runs inside interlude gaps between singable lines
+    // 1. Mid-song cards for credit runs inside interlude gaps between singable lines
     var prevSingable: LyricLine? = null
     val pendingRun = mutableListOf<LyricLine>()
     for (line in allLines) {
@@ -630,7 +611,7 @@ internal fun computeKaraokeInfoCardsWithCoverage(
                         displayEndMs = displayStartMs + durationMs,
                     )
                     if (card != null) {
-                        cards.add(card)
+                        midCards.add(card)
                         pendingRun.forEach { coveredLineIndices.add(it.index) }
                     }
                 }
@@ -639,6 +620,32 @@ internal fun computeKaraokeInfoCardsWithCoverage(
         }
         prevSingable = line
     }
+
+    // 2. Intro card before the first singable line.
+    // Skip when there are no leading credits and a mid-song info card already covers the song's
+    // credit block (e.g. cold-open hook -> credits -> verse), preventing duplicate info cards.
+    val leadingCredits = allLines.takeWhile { it.isCredit || it.index !in singableIndices }
+    val skipIntroForMidSongCard = leadingCredits.isEmpty() && midCards.isNotEmpty()
+    val introDisplayEndMs = (firstSingable.startMs - KTV_INTRO_PRELOAD_MS)
+        .coerceAtMost(KTV_INTRO_CARD_MAX_DURATION_MS)
+    if (!skipIntroForMidSongCard && introDisplayEndMs >= KTV_INTRO_CARD_MIN_DURATION_MS) {
+        val card = buildKaraokeInfoCard(
+            creditPool = leadingCredits.ifEmpty { allCreditLines },
+            fallbackCreditPool = allCreditLines,
+            trackTitle = trackTitle,
+            trackArtist = trackArtist,
+            metadataTitle = metadataTitle,
+            metadataArtist = metadataArtist,
+            displayStartMs = 0L,
+            displayEndMs = introDisplayEndMs,
+        )
+        if (card != null) {
+            cards.add(card)
+            leadingCredits.forEach { coveredLineIndices.add(it.index) }
+        }
+    }
+
+    cards.addAll(midCards)
 
     return KaraokeInfoCardsResult(
         cards = cards,

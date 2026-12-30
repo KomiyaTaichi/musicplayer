@@ -2060,6 +2060,48 @@ class MvKaraokeClassicTest {
         assertEquals(1f, com.example.ui.components.computeFeatherUnsungAlpha(0.5f), 0.0001f)
         assertEquals(1f, com.example.ui.components.computeFeatherSungAlpha(0.5f) + 1f * (1f - com.example.ui.components.computeFeatherSungAlpha(0.5f)), 0.0001f)
     }
+
+    @Test
+    fun coldOpenWithLongIntroAndMidSongCredits_showsOnlyOneInfoCard() {
+        val rawTtml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name type="full">吉岡亜衣加</ttm:name></ttm:agent>
+                  <ttm:agent type="other" xml:id="v2"/>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:10.682" end="0:39.920">
+                  <p begin="0:10.682" end="0:16.138" itunes:key="L1" ttm:agent="v1"><span begin="0:10.682" end="0:11.802">風</span><span begin="0:11.802" end="0:16.138">遙か</span></p>
+                  <p begin="0:16.748" end="0:22.007" itunes:key="L2" ttm:agent="v1"><span begin="0:16.748" end="0:19.295">この魂</span><span begin="0:19.295" end="0:22.007">燃やす</span></p>
+                  <p begin="0:22.374" end="0:23.180" itunes:key="L3" ttm:agent="v2"><span begin="0:22.374" end="0:23.180">「風遙か」</span></p>
+                  <p begin="0:23.180" end="0:24.403" itunes:key="L4" ttm:agent="v2"><span begin="0:23.180" end="0:24.403">PS2用ソフト「薄桜鬼 黎明録」OPテーマ</span></p>
+                  <p begin="0:24.403" end="0:25.619" itunes:key="L5" ttm:agent="v2"><span begin="0:24.403" end="0:25.619">作詞：上園彩結音</span></p>
+                  <p begin="0:25.619" end="0:26.828" itunes:key="L6" ttm:agent="v2"><span begin="0:25.619" end="0:26.828">作曲：小野貴光</span></p>
+                  <p begin="0:26.828" end="0:27.950" itunes:key="L7" ttm:agent="v2"><span begin="0:26.828" end="0:27.950">編曲：小野貴光</span></p>
+                  <p begin="0:27.950" end="0:28.958" itunes:key="L8" ttm:agent="v2"><span begin="0:27.950" end="0:28.958">歌：吉岡亜衣加</span></p>
+                  <p begin="0:35.174" end="0:39.920" itunes:key="L9" ttm:agent="v1"><span begin="0:35.174" end="0:36.183">夢が</span><span begin="0:36.183" end="0:39.920">火の粉</span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val doc = (com.example.parser.LyricFormatParser.parse(rawTtml) as com.example.model.TtmlParseResult.Success).document
+        val singable = filterKaraokeSingableLines(doc.lines)
+        val result = computeKaraokeInfoCardsWithCoverage(
+            allLines = doc.lines,
+            singableLines = singable,
+            trackTitle = "",
+            trackArtist = "",
+        )
+        assertEquals("Expected only 1 mid-song info card (no duplicate intro card), got ${result.cards}", 1, result.cards.size)
+        val card = result.cards.single()
+        assertEquals("風遙か", card.title)
+        assertEquals("吉岡亜衣加", card.artist)
+        assertEquals("PS2用ソフト「薄桜鬼 黎明録」OPテーマ", card.tieInNote)
+        assertEquals(22_427L, card.displayStartMs)
+        assertEquals(setOf(2, 3, 4, 5, 6, 7), result.coveredLineIndices)
+    }
 }
-
-
