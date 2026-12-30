@@ -8,6 +8,7 @@ import com.example.model.LyricVisualStyle
 import com.example.ui.components.MV_MIN_WINDOW_BRIGHTNESS
 import com.example.ui.components.MvVerticalDragZone
 import com.example.ui.components.computeMvVerticalAdjustValue
+import com.example.ui.components.resolveMvTopReservedPx
 import com.example.ui.components.resolveMvVerticalDragZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -119,5 +120,45 @@ class AudioDeviceOffsetAndMvGestureTest {
         val encoded = AudioDeviceOffsetRules.encodeProfiles(original)
         val decoded = AudioDeviceOffsetRules.decodeProfiles(encoded)
         assertEquals(original, decoded)
+    }
+
+    @Test
+    fun resolveMvTopReservedPx_usesCutoutDirectlyInPortraitAndFallbackOtherwise() {
+        // Portrait notch / punch-hole: reuse exact cutout top inset, no extra margin added.
+        assertEquals(
+            84f,
+            resolveMvTopReservedPx(
+                isPortrait = true,
+                cutoutTopPx = 84,
+                statusBarTopPx = 104,
+                fallbackMarginPx = 132f,
+                extraPaddingPx = 24f,
+            ),
+            0.001f,
+        )
+        // Portrait without cutout: keep fallback pull-down strip.
+        assertEquals(
+            132f,
+            resolveMvTopReservedPx(
+                isPortrait = true,
+                cutoutTopPx = 0,
+                statusBarTopPx = 72,
+                fallbackMarginPx = 132f,
+                extraPaddingPx = 24f,
+            ),
+            0.001f,
+        )
+        // Landscape: keep fallback/status bar pull-down strip even if a cutout inset is reported.
+        assertEquals(
+            132f,
+            resolveMvTopReservedPx(
+                isPortrait = false,
+                cutoutTopPx = 84,
+                statusBarTopPx = 72,
+                fallbackMarginPx = 132f,
+                extraPaddingPx = 24f,
+            ),
+            0.001f,
+        )
     }
 }

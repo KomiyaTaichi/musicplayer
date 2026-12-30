@@ -118,6 +118,19 @@ internal fun resolveMvVerticalDragZone(startX: Float, widthPx: Float): MvVertica
     }
 }
 
+internal fun resolveMvTopReservedPx(
+    isPortrait: Boolean,
+    cutoutTopPx: Int,
+    statusBarTopPx: Int,
+    fallbackMarginPx: Float,
+    extraPaddingPx: Float,
+): Float {
+    if (isPortrait && cutoutTopPx > 0) {
+        return cutoutTopPx.toFloat()
+    }
+    return maxOf(fallbackMarginPx, statusBarTopPx + extraPaddingPx)
+}
+
 /**
  * Maps a vertical swipe distance (px) onto a clamped scalar value.
  * Dragging upward ([totalDeltaY] < 0) increases the value; dragging downward decreases it.

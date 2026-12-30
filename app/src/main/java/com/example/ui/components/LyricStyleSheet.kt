@@ -700,12 +700,17 @@ private fun LyricVisualStyleEditor(
             onValueChangeFinished = onCommitStyle,
         )
 
-        // Glow intensity slider (0% - 200%)
-        val glowPct = (style.glowIntensity * 100f).roundToInt()
+        // Glow intensity slider (slider 0% - 200%, manual input unbounded max)
+        val glowSafe = if (style.glowIntensity.isFinite()) {
+            style.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY)
+        } else {
+            LyricVisualStyle.MIN_GLOW_INTENSITY
+        }
+        val glowPct = (glowSafe * 100f).roundToInt()
         StyleSliderRow(
             label = stringResource(R.string.style_glow_intensity),
             valueLabel = "$glowPct%",
-            value = style.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
+            value = glowSafe,
             range = LyricVisualStyle.MIN_GLOW_INTENSITY..LyricVisualStyle.MAX_GLOW_INTENSITY,
             accent = accent,
             testTag = "${testTagPrefix}slider_glow_intensity",
@@ -717,20 +722,28 @@ private fun LyricVisualStyleEditor(
                 isInteger = true,
                 parseAndApply = { it / 100f },
             ),
-            onValueChange = { onUpdateStyle(style.copy(glowIntensity = it)) },
+            onValueChange = { raw ->
+                val safe = if (raw.isFinite()) {
+                    raw.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY)
+                } else {
+                    0f
+                }
+                onUpdateStyle(style.copy(glowIntensity = safe))
+            },
             onValueChangeFinished = onCommitStyle,
         )
 
         // Sweep blur slider (0.0 - 12.0 dp)
-        val sweepBlurClamped = style.sweepBlurDp.coerceIn(
-            LyricVisualStyle.MIN_SWEEP_BLUR_DP,
-            LyricVisualStyle.MAX_SWEEP_BLUR_DP,
-        )
-        val sweepBlurLabel = String.format(java.util.Locale.US, "%.1f", sweepBlurClamped)
+        val sweepBlurSafe = if (style.sweepBlurDp.isFinite()) {
+            style.sweepBlurDp.coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
+        } else {
+            LyricVisualStyle.MIN_SWEEP_BLUR_DP
+        }
+        val sweepBlurLabel = String.format(java.util.Locale.US, "%.1f", sweepBlurSafe)
         StyleSliderRow(
             label = stringResource(R.string.style_sweep_blur),
             valueLabel = "$sweepBlurLabel dp",
-            value = sweepBlurClamped,
+            value = sweepBlurSafe,
             range = LyricVisualStyle.MIN_SWEEP_BLUR_DP..LyricVisualStyle.MAX_SWEEP_BLUR_DP,
             accent = accent,
             testTag = "${testTagPrefix}slider_sweep_blur",
@@ -743,7 +756,8 @@ private fun LyricVisualStyleEditor(
                 parseAndApply = { it },
             ),
             onValueChange = { raw ->
-                val snapped = ((raw * 2f).roundToInt() / 2f)
+                val safe = if (raw.isFinite()) raw else 0f
+                val snapped = ((safe * 2f).roundToInt() / 2f)
                     .coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
                 onUpdateStyle(style.copy(sweepBlurDp = snapped))
             },

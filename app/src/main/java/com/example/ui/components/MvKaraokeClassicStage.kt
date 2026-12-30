@@ -2869,67 +2869,89 @@ internal fun computeEffectiveAtomFeatherPx(
     return requestedFeatherPx.coerceIn(1f, maxForSpan)
 }
 
+internal val FEATHER_SUNG_POSITIONS = floatArrayOf(0f, 0.2f, 0.4f, 0.5f, 0.6f, 0.8f, 1f)
+internal val FEATHER_UNSUNG_POSITIONS = floatArrayOf(0f, 0.08f, 0.175f, 0.27f, 0.35f, 1f)
+
+internal fun computeFeatherSungAlpha(t: Float): Float {
+    val u = t.coerceIn(0f, 1f)
+    val smoothstep = u * u * (3f - 2f * u)
+    return (1f - smoothstep).coerceIn(0f, 1f)
+}
+
+internal fun computeFeatherUnsungAlpha(t: Float): Float {
+    val u = (t / 0.35f).coerceIn(0f, 1f)
+    return (u * u * (3f - 2f * u)).coerceIn(0f, 1f)
+}
+
+private fun argbWhiteWithAlpha(alpha: Float): Int {
+    val a = (alpha.coerceIn(0f, 1f) * 255f + 0.5f).toInt().coerceIn(0, 255)
+    return (a shl 24) or 0x00FFFFFF
+}
+
 /**
  * Reusable zero-allocation-per-frame feathered sweep mask cache.
- * Translates a single cached [android.graphics.LinearGradient] via [android.graphics.Matrix]
- * instead of allocating a new shader on every display frame.
+ * Uses immutable smoothstep [android.graphics.LinearGradient] shaders translated via
+ * `canvas.translate(...)` instead of mutating `setLocalMatrix` in place, which avoids
+ * HWUI RenderThread shader/layer desynchronization and leading-edge seam artifacts.
  */
 internal class FeatheredSweepCache {
-    private val maskPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+    private val maskPaint = android.graphics.Paint().apply {
+        isAntiAlias = false
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
     }
-    private val inverseMaskPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+    private val inverseMaskPaint = android.graphics.Paint().apply {
+        isAntiAlias = false
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
     }
     private val layerPaint = android.graphics.Paint()
-    private val matrix = android.graphics.Matrix()
-    private val inverseMatrix = android.graphics.Matrix()
     private var cachedFeatherPx = -1f
     private var cachedShader: android.graphics.LinearGradient? = null
     private var cachedInverseFeatherPx = -1f
     private var cachedInverseShader: android.graphics.LinearGradient? = null
 
-    fun shaderFor(featherPx: Float, fadeStartX: Float): android.graphics.LinearGradient {
+    fun ensureSungShader(featherPx: Float): android.graphics.LinearGradient {
         val safeFeather = featherPx.coerceAtLeast(1f)
         var shader = cachedShader
         if (shader == null || abs(safeFeather - cachedFeatherPx) > 0.5f) {
+            val colors = IntArray(FEATHER_SUNG_POSITIONS.size) { i ->
+                argbWhiteWithAlpha(computeFeatherSungAlpha(FEATHER_SUNG_POSITIONS[i]))
+            }
             shader = android.graphics.LinearGradient(
                 0f,
                 0f,
                 safeFeather,
                 0f,
-                android.graphics.Color.WHITE,
-                android.graphics.Color.TRANSPARENT,
+                colors,
+                FEATHER_SUNG_POSITIONS,
                 android.graphics.Shader.TileMode.CLAMP,
             )
             cachedShader = shader
             cachedFeatherPx = safeFeather
             maskPaint.shader = shader
         }
-        matrix.setTranslate(fadeStartX, 0f)
-        shader.setLocalMatrix(matrix)
         return shader
     }
 
-    fun inverseShaderFor(featherPx: Float, fadeStartX: Float): android.graphics.LinearGradient {
+    fun ensureUnsungShader(featherPx: Float): android.graphics.LinearGradient {
         val safeFeather = featherPx.coerceAtLeast(1f)
         var shader = cachedInverseShader
         if (shader == null || abs(safeFeather - cachedInverseFeatherPx) > 0.5f) {
+            val colors = IntArray(FEATHER_UNSUNG_POSITIONS.size) { i ->
+                argbWhiteWithAlpha(computeFeatherUnsungAlpha(FEATHER_UNSUNG_POSITIONS[i]))
+            }
             shader = android.graphics.LinearGradient(
                 0f,
                 0f,
                 safeFeather,
                 0f,
-                android.graphics.Color.TRANSPARENT,
-                android.graphics.Color.WHITE,
+                colors,
+                FEATHER_UNSUNG_POSITIONS,
                 android.graphics.Shader.TileMode.CLAMP,
             )
             cachedInverseShader = shader
             cachedInverseFeatherPx = safeFeather
             inverseMaskPaint.shader = shader
         }
-        inverseMatrix.setTranslate(fadeStartX, 0f)
-        shader.setLocalMatrix(inverseMatrix)
         return shader
     }
 
@@ -3005,8 +3027,9 @@ internal fun ContentDrawScope.drawUnsungClippedSweep(
 }
 
 /**
- * Feathered horizontal sweep using a matrix-translated cached LinearGradient DST_IN mask.
- * Expands the offscreen bounds by [extraPadPx] so optical blur halos never clip at glyph edges.
+ * Feathered horizontal sweep using a canvas-translated immutable smoothstep DST_IN mask.
+ * Expands the integer-aligned offscreen bounds by [extraPadPx] (at least 2px) and draws the
+ * mask slightly beyond the layer bounds so rounded offscreen edges never leave a 1px seam.
  */
 internal fun ContentDrawScope.drawFeatheredSweep(
     progress: Float,
@@ -3039,19 +3062,29 @@ internal fun ContentDrawScope.drawFeatheredSweep(
         featherPx = drawFeatherPx,
     )
     val layerBleed = strokeBleedPx + extraPadPx
-    val left = -layerBleed
-    val top = -layerBleed - 2f
-    val right = (fadeEndX + extraPadPx).coerceAtMost(size.width + layerBleed)
-    val bottom = size.height + layerBleed + 2f
+    val guardPad = maxOf(extraPadPx, 2f)
+    val left = kotlin.math.floor(-layerBleed - 2f)
+    val top = kotlin.math.floor(-layerBleed - 2f)
+    val right = kotlin.math.ceil((fadeEndX + guardPad).coerceAtMost(size.width + layerBleed + 2f))
+    val bottom = kotlin.math.ceil(size.height + layerBleed + 2f)
     if (right <= left) return
 
-    cache.shaderFor(featherPx = drawFeatherPx, fadeStartX = fadeStartX)
+    cache.ensureSungShader(featherPx = drawFeatherPx)
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
         val saveId = native.saveLayer(left, top, right, bottom, cache.getLayerPaint())
         try {
             this@drawFeatheredSweep.drawContent()
-            native.drawRect(left, top, right, bottom, cache.getMaskPaint())
+            native.save()
+            native.translate(fadeStartX, 0f)
+            native.drawRect(
+                left - fadeStartX - 2f,
+                top - 2f,
+                right - fadeStartX + 2f,
+                bottom + 2f,
+                cache.getMaskPaint(),
+            )
+            native.restore()
         } finally {
             native.restoreToCount(saveId)
         }
@@ -3060,7 +3093,8 @@ internal fun ContentDrawScope.drawFeatheredSweep(
 
 /**
  * Complementary feathered mask for the unsung layer so the already-swept region has
- * zero unsung glyph pixels underneath the sung glyph.
+ * zero unsung glyph pixels underneath the sung glyph while maintaining ~100% combined opacity
+ * across the feather transition.
  */
 internal fun ContentDrawScope.drawUnsungFeatheredSweep(
     progress: Float,
@@ -3091,19 +3125,29 @@ internal fun ContentDrawScope.drawUnsungFeatheredSweep(
         featherPx = drawFeatherPx,
     )
     val layerBleed = strokeBleedPx + extraPadPx
-    val left = (fadeStartX - 1f).coerceAtLeast(-layerBleed)
-    val top = -layerBleed - 2f
-    val right = size.width + layerBleed
-    val bottom = size.height + layerBleed + 2f
+    val guardPad = maxOf(extraPadPx, 2f)
+    val left = kotlin.math.floor((fadeStartX - guardPad).coerceAtLeast(-layerBleed - 2f))
+    val top = kotlin.math.floor(-layerBleed - 2f)
+    val right = kotlin.math.ceil(size.width + layerBleed + 2f)
+    val bottom = kotlin.math.ceil(size.height + layerBleed + 2f)
     if (right <= left) return
 
-    cache.inverseShaderFor(featherPx = drawFeatherPx, fadeStartX = fadeStartX)
+    cache.ensureUnsungShader(featherPx = drawFeatherPx)
     drawIntoCanvas { canvas ->
         val native = canvas.nativeCanvas
         val saveId = native.saveLayer(left, top, right, bottom, cache.getLayerPaint())
         try {
             this@drawUnsungFeatheredSweep.drawContent()
-            native.drawRect(left, top, right, bottom, cache.getInverseMaskPaint())
+            native.save()
+            native.translate(fadeStartX, 0f)
+            native.drawRect(
+                left - fadeStartX - 2f,
+                top - 2f,
+                right - fadeStartX + 2f,
+                bottom + 2f,
+                cache.getInverseMaskPaint(),
+            )
+            native.restore()
         } finally {
             native.restoreToCount(saveId)
         }

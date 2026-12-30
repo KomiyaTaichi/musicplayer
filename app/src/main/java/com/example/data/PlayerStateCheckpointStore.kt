@@ -52,7 +52,7 @@ data class PlayerStateCheckpoint(
         rubySpacingDp = rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
         rubyPosition = runCatching { RubyPosition.valueOf(rubyPosition) }.getOrDefault(RubyPosition.OVER),
         lineSpacingDp = lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP),
-        glowIntensity = glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
+        glowIntensity = glowIntensity.takeIf { it.isFinite() }?.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY) ?: 0.72f,
         showSongPart = showSongPart,
         showAgentLabel = showAgentLabel,
         showRuby = showRuby,
@@ -80,7 +80,7 @@ data class PlayerStateCheckpoint(
             rubySizeRatio = miniStyle.rubySizeRatio.coerceIn(LyricVisualStyle.MIN_RUBY_RATIO, LyricVisualStyle.MAX_RUBY_RATIO),
             rubySpacingDp = miniStyle.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
             lineSpacingDp = miniStyle.lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP),
-            glowIntensity = miniStyle.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
+            glowIntensity = miniStyle.glowIntensity.takeIf { it.isFinite() }?.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY) ?: 0.72f,
             lyricOffsetMs = miniStyle.lyricOffsetMs.coerceIn(LyricVisualStyle.MIN_OFFSET_MS, LyricVisualStyle.MAX_OFFSET_MS),
             activeLinePositionFraction = miniStyle.activeLinePositionFraction
                 .coerceIn(LyricVisualStyle.MIN_ACTIVE_LINE_POS, LyricVisualStyle.MAX_ACTIVE_LINE_POS),
@@ -114,7 +114,7 @@ data class PlayerStateCheckpoint(
             rubySpacingDp = style.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
             rubyPosition = style.rubyPosition.name,
             lineSpacingDp = style.lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP),
-            glowIntensity = style.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
+            glowIntensity = style.glowIntensity.takeIf { it.isFinite() }?.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY) ?: 0.72f,
             showSongPart = style.showSongPart,
             showAgentLabel = style.showAgentLabel,
             showRuby = style.showRuby,
@@ -530,7 +530,7 @@ class PlayerStateCheckpointStore(context: Context) {
         editor.putFloat(prefix + KEY_RUBY_SPACING_DP, cp.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP))
         editor.putString(prefix + KEY_RUBY_POSITION, cp.rubyPosition)
         editor.putFloat(prefix + KEY_LINE_SPACING_DP, cp.lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP))
-        editor.putFloat(prefix + KEY_GLOW_INTENSITY, cp.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY))
+        editor.putFloat(prefix + KEY_GLOW_INTENSITY, cp.glowIntensity.takeIf { it.isFinite() }?.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY) ?: 0.72f)
         editor.putBoolean(prefix + KEY_SHOW_SONG_PART, cp.showSongPart)
         editor.putBoolean(prefix + KEY_SHOW_AGENT_LABEL, cp.showAgentLabel)
         editor.putBoolean(prefix + KEY_SHOW_RUBY, cp.showRuby)
@@ -560,7 +560,7 @@ class PlayerStateCheckpointStore(context: Context) {
         editor.putFloat(prefix + KEY_MINI_RUBY_SPACING_DP, mini.rubySpacingDp.coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP))
         editor.putString(prefix + KEY_MINI_RUBY_POSITION, mini.rubyPosition.name)
         editor.putFloat(prefix + KEY_MINI_LINE_SPACING_DP, mini.lineSpacingDp.coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP))
-        editor.putFloat(prefix + KEY_MINI_GLOW_INTENSITY, mini.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY))
+        editor.putFloat(prefix + KEY_MINI_GLOW_INTENSITY, mini.glowIntensity.takeIf { it.isFinite() }?.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY) ?: 0.72f)
         editor.putBoolean(prefix + KEY_MINI_SHOW_SONG_PART, mini.showSongPart)
         editor.putBoolean(prefix + KEY_MINI_SHOW_AGENT_LABEL, mini.showAgentLabel)
         editor.putBoolean(prefix + KEY_MINI_SHOW_RUBY, mini.showRuby)
@@ -603,7 +603,7 @@ class PlayerStateCheckpointStore(context: Context) {
             rubySpacingDp = prefs.getFloat(prefix + KEY_RUBY_SPACING_DP, 0f).coerceIn(LyricVisualStyle.MIN_RUBY_SPACING_DP, LyricVisualStyle.MAX_RUBY_SPACING_DP),
             rubyPosition = prefs.getString(prefix + KEY_RUBY_POSITION, RubyPosition.OVER.name) ?: RubyPosition.OVER.name,
             lineSpacingDp = prefs.getFloat(prefix + KEY_LINE_SPACING_DP, 26f).coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP),
-            glowIntensity = prefs.getFloat(prefix + KEY_GLOW_INTENSITY, 0.72f).coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
+            glowIntensity = prefs.getFloat(prefix + KEY_GLOW_INTENSITY, 0.72f).takeIf { it.isFinite() }?.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY) ?: 0.72f,
             showSongPart = prefs.getBoolean(prefix + KEY_SHOW_SONG_PART, true),
             showAgentLabel = prefs.getBoolean(prefix + KEY_SHOW_AGENT_LABEL, true),
             showRuby = prefs.getBoolean(prefix + KEY_SHOW_RUBY, true),
@@ -647,7 +647,7 @@ class PlayerStateCheckpointStore(context: Context) {
                 lineSpacingDp = prefs.getFloat(prefix + KEY_MINI_LINE_SPACING_DP, defaultMini.lineSpacingDp)
                     .coerceIn(LyricVisualStyle.MIN_LINE_SPACING_DP, LyricVisualStyle.MAX_LINE_SPACING_DP),
                 glowIntensity = prefs.getFloat(prefix + KEY_MINI_GLOW_INTENSITY, defaultMini.glowIntensity)
-                    .coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
+                    .takeIf { it.isFinite() }?.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY) ?: defaultMini.glowIntensity,
                 showSongPart = prefs.getBoolean(prefix + KEY_MINI_SHOW_SONG_PART, defaultMini.showSongPart),
                 showAgentLabel = prefs.getBoolean(prefix + KEY_MINI_SHOW_AGENT_LABEL, defaultMini.showAgentLabel),
                 showRuby = prefs.getBoolean(prefix + KEY_MINI_SHOW_RUBY, defaultMini.showRuby),

@@ -101,7 +101,10 @@ import com.example.model.AudioDeviceOffsetProfile
 import com.example.model.AudioDeviceOffsetRules
 import com.example.model.AudioOutputCategory
 import com.example.model.AudioOutputDevice
+import com.example.model.AudioOutputMode
+import com.example.model.AudioOutputTelemetry
 import com.example.ui.components.AudioDeviceOffsetCard
+import com.example.ui.components.AudioOutputModeCard
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.MintEmerald
 import com.example.ui.theme.ObsidianSurface
@@ -136,6 +139,9 @@ fun LyriconHubScreen(
     onSelectAppLanguage: (AppLanguage) -> Unit = {},
     audioDecoderMode: AudioDecoderMode = AudioDecoderMode.HARDWARE,
     onSelectAudioDecoderMode: (AudioDecoderMode) -> Unit = {},
+    audioOutputMode: AudioOutputMode = AudioOutputMode.HIGH_PRECISION_FLOAT,
+    audioOutputTelemetry: AudioOutputTelemetry = AudioOutputTelemetry(),
+    onSelectAudioOutputMode: (AudioOutputMode) -> Unit = {},
     replayGainEnabled: Boolean = false,
     onToggleReplayGain: (Boolean) -> Unit = {},
     activeAudioOutput: AudioOutputDevice = AudioOutputDevice(
@@ -961,6 +967,19 @@ fun LyriconHubScreen(
                     testTag = "settings_switch_replay_gain",
                 )
             }
+        }
+
+        // Audio Output Precision & USB DAC Mode Card
+        item {
+            AudioOutputModeCard(
+                selectedMode = audioOutputMode,
+                telemetry = audioOutputTelemetry,
+                accent = accent,
+                cardBg = cardBg,
+                cardBorder = cardBorder,
+                dividerColor = dividerColor,
+                onSelectMode = onSelectAudioOutputMode,
+            )
         }
 
         // Per-device Bluetooth headphones / speaker lyric latency offset card

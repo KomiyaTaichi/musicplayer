@@ -300,7 +300,7 @@ fun DynamicLyricsView(
         } else {
             (maxHeight - targetOffsetDp).coerceAtLeast(240.dp)
         }
-        val sidePadding = if (compactMode) 0.dp else 20.dp
+        val sidePadding = if (compactMode) 24.dp else 20.dp
 
         val lineFloatSpec = remember {
             tween<Float>(

@@ -377,7 +377,6 @@ fun NowPlayingScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 24.dp)
                                 .padding(top = coverTopPadding, bottom = 2.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Top,
@@ -391,11 +390,13 @@ fun NowPlayingScreen(
                                     track = track,
                                     isPlaying = effectiveIsPlaying,
                                     onLongPressCover = { showCoverPreview = true },
+                                    modifier = Modifier.padding(horizontal = 24.dp),
                                 )
                             } else {
                                 EmptyCoverArtStage(
                                     accentColor = accentColor,
                                     secondaryColor = secondaryColor,
+                                    modifier = Modifier.padding(horizontal = 24.dp),
                                 )
                             }
 
@@ -408,6 +409,7 @@ fun NowPlayingScreen(
                                 onEnterMvMode = onEnterMvMode,
                                 onOpenArtist = onOpenArtist,
                                 onOpenAlbum = onOpenAlbum,
+                                modifier = Modifier.padding(horizontal = 24.dp),
                             )
 
                             Spacer(modifier = Modifier.height(lyricsGapHeight))
@@ -769,10 +771,11 @@ private fun TrackMetadataHeader(
     onEnterMvMode: () -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String, String?) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     if (track == null) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -815,7 +818,7 @@ private fun TrackMetadataHeader(
     val audioQuality = rememberAudioQuality(track)
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

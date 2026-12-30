@@ -1,21 +1,31 @@
 package com.example.playback
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
-import android.media.audiofx.LoudnessEnhancer
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
@@ -26,6 +36,9 @@ import com.example.MainActivity
 import com.example.R
 import com.example.data.StylePreferencesRepository
 import com.example.model.AudioDecoderMode
+import com.example.model.AudioOutputMode
+import com.example.model.AudioOutputRuntimeStatus
+import com.example.model.AudioOutputTelemetry
 import com.example.model.PlaybackMode
 import com.example.model.ReplayGainCalculator
 import com.google.common.collect.ImmutableList
@@ -37,6 +50,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /**
  * Media3 MediaSessionService owning the single playback ExoPlayer instance.
@@ -73,10 +87,82 @@ class YunmuMediaSessionService : MediaSessionService() {
     private var pendingFallbackTargetMode: AudioDecoderMode? = null
 
     @Volatile
+    private var currentOutputMode: AudioOutputMode = AudioOutputMode.HIGH_PRECISION_FLOAT
+
+    @Volatile
+    private var activeFloatOutput: Boolean = true
+
+    @Volatile
     private var replayGainEnabled: Boolean = false
 
-    private var loudnessEnhancer: LoudnessEnhancer? = null
-    private var loudnessEnhancerSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+    @Volatile
+    private var currentEffectiveGainDb: Float = 0f
+
+    @Volatile
+    private var inputSampleRateHz: Int = 0
+
+    @Volatile
+    private var inputChannelCount: Int = 0
+
+    @Volatile
+    private var inputPcmEncoding: Int = C.ENCODING_INVALID
+
+    @Volatile
+    private var outputSampleRateHz: Int = 0
+
+    @Volatile
+    private var outputChannelCount: Int = 0
+
+    @Volatile
+    private var outputEncoding: Int = C.ENCODING_INVALID
+
+    @OptIn(UnstableApi::class)
+    private val replayGainProcessor = FloatReplayGainAudioProcessor()
+
+    private lateinit var usbDacAudioHelper: UsbDacAudioHelper
+    private var audioManager: AudioManager? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var lastUsbApplyResult: UsbDacApplyResult = UsbDacApplyResult(
+        runtimeStatus = AudioOutputRuntimeStatus.FLOAT_PRECISION,
+        preferredUsbDevice = null,
+        usbConnected = false,
+        usbDeviceName = null,
+        bitPerfectActive = false,
+    )
+
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            refreshAudioOutputRouteAndTelemetry()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            refreshAudioOutputRouteAndTelemetry()
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private val audioAnalyticsListener = object : AnalyticsListener {
+        override fun onAudioInputFormatChanged(
+            eventTime: AnalyticsListener.EventTime,
+            format: Format,
+            decoderReuseEvaluation: DecoderReuseEvaluation?,
+        ) {
+            inputSampleRateHz = if (format.sampleRate != Format.NO_VALUE) format.sampleRate else 0
+            inputChannelCount = if (format.channelCount != Format.NO_VALUE) format.channelCount else 0
+            inputPcmEncoding = format.pcmEncoding
+            refreshAudioOutputRouteAndTelemetry()
+        }
+
+        override fun onAudioTrackInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            audioTrackConfig: AudioSink.AudioTrackConfig,
+        ) {
+            outputSampleRateHz = audioTrackConfig.sampleRate
+            outputChannelCount = Integer.bitCount(audioTrackConfig.channelConfig)
+            outputEncoding = audioTrackConfig.encoding
+            publishOutputTelemetry()
+        }
+    }
 
     private val fallbackPlayerListener = object : Player.Listener {
         override fun onPlayerError(error: PlaybackException) {
@@ -200,6 +286,11 @@ class YunmuMediaSessionService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         styleRepository = StylePreferencesRepository(applicationContext)
+        usbDacAudioHelper = UsbDacAudioHelper(applicationContext)
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        runCatching {
+            audioManager?.registerAudioDeviceCallback(audioDeviceCallback, mainHandler)
+        }
 
         val notificationProvider = object : DefaultMediaNotificationProvider(this) {
             override fun getMediaButtons(
@@ -313,20 +404,52 @@ class YunmuMediaSessionService : MediaSessionService() {
         }
 
         serviceScope.launch {
+            styleRepository.audioOutputModeFlow.collectLatest { mode ->
+                val changedMode = currentOutputMode != mode
+                currentOutputMode = mode
+                val wantsFloat = mode.wantsFloatOutput
+                if (wantsFloat != activeFloatOutput) {
+                    rebuildPlayer(targetMode = activeRendererMode)
+                } else {
+                    refreshAudioOutputRouteAndTelemetry()
+                    if (changedMode) {
+                        rawPlayer?.let { applyReplayGain(it) }
+                    }
+                }
+            }
+        }
+
+        serviceScope.launch {
             styleRepository.replayGainEnabledFlow.collectLatest { enabled ->
                 replayGainEnabled = enabled
                 rawPlayer?.let { applyReplayGain(it) }
             }
         }
+
+        refreshAudioOutputRouteAndTelemetry()
     }
 
     @OptIn(UnstableApi::class)
     private fun buildExoPlayer(mode: AudioDecoderMode): ExoPlayer {
+        val enableFloat = currentOutputMode.wantsFloatOutput
+        activeFloatOutput = enableFloat
         val extensionMode = when (mode) {
             AudioDecoderMode.HARDWARE -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
             AudioDecoderMode.SOFTWARE -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
         }
-        val renderersFactory = DefaultRenderersFactory(this)
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloat)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(replayGainProcessor))
+                    .build()
+            }
+        }
             .setExtensionRendererMode(extensionMode)
             .setEnableDecoderFallback(true)
 
@@ -340,7 +463,14 @@ class YunmuMediaSessionService : MediaSessionService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .build()
-            .also { it.addListener(fallbackPlayerListener) }
+            .also {
+                it.volume = 1f
+                it.addListener(fallbackPlayerListener)
+                it.addAnalyticsListener(audioAnalyticsListener)
+                lastUsbApplyResult.preferredUsbDevice?.let { usbDevice ->
+                    it.setPreferredAudioDevice(usbDevice)
+                }
+            }
     }
 
     private fun createSessionPlayer(exoPlayer: ExoPlayer): Player {
@@ -421,7 +551,7 @@ class YunmuMediaSessionService : MediaSessionService() {
             ?: (oldPlayer.playWhenReady && oldPlayer.playbackState != Player.STATE_ENDED)
 
         oldPlayer.removeListener(fallbackPlayerListener)
-        releaseLoudnessEnhancer()
+        oldPlayer.removeAnalyticsListener(audioAnalyticsListener)
         val newExoPlayer = buildExoPlayer(targetMode)
         if (currentItem != null) {
             newExoPlayer.setMediaItem(currentItem, currentPos)
@@ -431,20 +561,25 @@ class YunmuMediaSessionService : MediaSessionService() {
 
         rawPlayer = newExoPlayer
         session.player = createSessionPlayer(newExoPlayer)
+        refreshAudioOutputRouteAndTelemetry()
         applyReplayGain(newExoPlayer)
         oldPlayer.release()
     }
 
     @OptIn(UnstableApi::class)
     private fun applyReplayGain(player: ExoPlayer) {
+        // Keep ExoPlayer digital volume strictly at unity so precision stays in FloatReplayGainAudioProcessor.
+        player.volume = 1f
+
+        val bypassed = lastUsbApplyResult.bitPerfectActive
         if (!replayGainEnabled) {
-            player.volume = 1f
-            runCatching {
-                loudnessEnhancer?.setTargetGain(0)
-                loudnessEnhancer?.enabled = false
-            }
+            currentEffectiveGainDb = 0f
+            replayGainProcessor.setBypass(true)
+            replayGainProcessor.setGainDb(0f)
+            publishOutputTelemetry()
             return
         }
+
         val extras = player.currentMediaItem?.mediaMetadata?.extras
         val rawGainDb = if (extras != null && extras.containsKey(AudioPlaybackController.EXTRA_REPLAY_GAIN_DB)) {
             extras.getFloat(AudioPlaybackController.EXTRA_REPLAY_GAIN_DB)
@@ -454,40 +589,56 @@ class YunmuMediaSessionService : MediaSessionService() {
         } else null
 
         val effectiveGainDb = ReplayGainCalculator.computeEffectiveGainDb(rawGainDb, rawPeak)
-        val (linearVolume, boostMb) = ReplayGainCalculator.splitGainForPlayback(effectiveGainDb)
-        player.volume = linearVolume
+        currentEffectiveGainDb = effectiveGainDb
+        replayGainProcessor.setBypass(bypassed)
+        replayGainProcessor.setGainDb(if (bypassed) 0f else effectiveGainDb)
+        publishOutputTelemetry()
+    }
 
-        if (boostMb > 0) {
-            val sessionId = player.audioSessionId
-            if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
-                runCatching {
-                    val enhancer = if (loudnessEnhancer != null && loudnessEnhancerSessionId == sessionId) {
-                        loudnessEnhancer!!
-                    } else {
-                        releaseLoudnessEnhancer()
-                        LoudnessEnhancer(sessionId).also {
-                            loudnessEnhancer = it
-                            loudnessEnhancerSessionId = sessionId
-                        }
-                    }
-                    enhancer.setTargetGain(boostMb)
-                    enhancer.enabled = true
-                }.onFailure { err ->
-                    Log.w("YunmuMediaSession", "LoudnessEnhancer unavailable for ReplayGain boost", err)
-                }
-            }
+    @OptIn(UnstableApi::class)
+    private fun refreshAudioOutputRouteAndTelemetry() {
+        val result = usbDacAudioHelper.applyMode(
+            mode = currentOutputMode,
+            inputSampleRateHz = inputSampleRateHz,
+            inputChannelCount = inputChannelCount,
+            inputPcmEncoding = inputPcmEncoding,
+        )
+        val bitPerfectChanged = result.bitPerfectActive != lastUsbApplyResult.bitPerfectActive
+        val preferredChanged = result.preferredUsbDevice?.id != lastUsbApplyResult.preferredUsbDevice?.id
+        lastUsbApplyResult = result
+
+        val player = rawPlayer
+        if (player != null && preferredChanged) {
+            player.setPreferredAudioDevice(result.preferredUsbDevice)
+        }
+        if (bitPerfectChanged && player != null) {
+            applyReplayGain(player)
         } else {
-            runCatching {
-                loudnessEnhancer?.setTargetGain(0)
-                loudnessEnhancer?.enabled = false
-            }
+            publishOutputTelemetry()
         }
     }
 
-    private fun releaseLoudnessEnhancer() {
-        runCatching { loudnessEnhancer?.release() }
-        loudnessEnhancer = null
-        loudnessEnhancerSessionId = C.AUDIO_SESSION_ID_UNSET
+    private fun publishOutputTelemetry() {
+        val bypassed = lastUsbApplyResult.bitPerfectActive && replayGainEnabled && abs(currentEffectiveGainDb) >= 0.005f
+        val rgActive = replayGainEnabled && !lastUsbApplyResult.bitPerfectActive && abs(currentEffectiveGainDb) >= 0.005f
+        val telemetry = AudioOutputTelemetry(
+            requestedMode = currentOutputMode,
+            runtimeStatus = lastUsbApplyResult.runtimeStatus,
+            floatPipelineActive = activeFloatOutput,
+            bitPerfectActive = lastUsbApplyResult.bitPerfectActive,
+            usbConnected = lastUsbApplyResult.usbConnected,
+            usbDeviceName = lastUsbApplyResult.usbDeviceName,
+            inputSampleRateHz = inputSampleRateHz,
+            inputChannelCount = inputChannelCount,
+            inputPcmEncoding = inputPcmEncoding,
+            outputSampleRateHz = outputSampleRateHz,
+            outputChannelCount = outputChannelCount,
+            outputEncoding = outputEncoding,
+            effectiveReplayGainDb = currentEffectiveGainDb,
+            replayGainActive = rgActive,
+            replayGainBypassedForBitPerfect = bypassed,
+        )
+        PlaybackSessionHost.getInstance(applicationContext).audioOutputTelemetry.value = telemetry
     }
 
     private fun mediaKeyOf(item: MediaItem): String =
@@ -582,8 +733,12 @@ class YunmuMediaSessionService : MediaSessionService() {
             release()
             mediaSession = null
         }
-        releaseLoudnessEnhancer()
+        runCatching {
+            audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback)
+        }
+        usbDacAudioHelper.clearBitPerfectIfNeeded()
         rawPlayer?.removeListener(fallbackPlayerListener)
+        rawPlayer?.removeAnalyticsListener(audioAnalyticsListener)
         rawPlayer?.release()
         rawPlayer = null
         PlaybackSessionHost.releaseIfIdle()

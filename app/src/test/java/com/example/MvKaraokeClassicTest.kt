@@ -2030,6 +2030,36 @@ class MvKaraokeClassicTest {
         assertEquals("TV OP Version", bothCard.versionNote)
         assertEquals("《某动画》主题曲", bothCard.tieInNote)
     }
+
+    @Test
+    fun featherSweepCurves_areMonotonicAndEliminateMidpointOpacityDip() {
+        assertEquals(1f, com.example.ui.components.computeFeatherSungAlpha(0f), 0.0001f)
+        assertEquals(0f, com.example.ui.components.computeFeatherSungAlpha(1f), 0.0001f)
+        assertEquals(0f, com.example.ui.components.computeFeatherUnsungAlpha(0f), 0.0001f)
+        assertEquals(1f, com.example.ui.components.computeFeatherUnsungAlpha(1f), 0.0001f)
+
+        var prevSung = 1f
+        var prevUnsung = 0f
+        var minCombinedAlpha = 1f
+        for (i in 0..100) {
+            val t = i / 100f
+            val sung = com.example.ui.components.computeFeatherSungAlpha(t)
+            val unsung = com.example.ui.components.computeFeatherUnsungAlpha(t)
+            assertTrue("Sung alpha must be monotonically non-increasing at t=$t", sung <= prevSung + 0.0001f)
+            assertTrue("Unsung alpha must be monotonically non-decreasing at t=$t", unsung >= prevUnsung - 0.0001f)
+            val combined = sung + unsung * (1f - sung)
+            if (combined < minCombinedAlpha) minCombinedAlpha = combined
+            prevSung = sung
+            prevUnsung = unsung
+        }
+        assertTrue(
+            "Expected combined SRC_OVER alpha >= 0.94 across feather transition (old linear dipped to 0.75), got $minCombinedAlpha",
+            minCombinedAlpha >= 0.94f,
+        )
+        // Beyond t = 0.35 unsung stays fully opaque so midpoint transition is seamless
+        assertEquals(1f, com.example.ui.components.computeFeatherUnsungAlpha(0.5f), 0.0001f)
+        assertEquals(1f, com.example.ui.components.computeFeatherSungAlpha(0.5f) + 1f * (1f - com.example.ui.components.computeFeatherSungAlpha(0.5f)), 0.0001f)
+    }
 }
 
 

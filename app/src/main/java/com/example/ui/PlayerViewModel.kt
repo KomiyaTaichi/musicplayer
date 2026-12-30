@@ -227,6 +227,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialValue = AudioDecoderMode.HARDWARE,
     )
 
+    val audioOutputMode: StateFlow<com.example.model.AudioOutputMode> = styleRepository.audioOutputModeFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = com.example.model.AudioOutputMode.HIGH_PRECISION_FLOAT,
+    )
+
+    val audioOutputTelemetry: StateFlow<com.example.model.AudioOutputTelemetry> = sessionHost.audioOutputTelemetry
+
     val replayGainEnabled: StateFlow<Boolean> = styleRepository.replayGainEnabledFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -999,7 +1007,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun seekTo(targetMs: Long) {
         playbackController.seekTo(targetMs)
-        lyriconBridge.onSeek(targetMs)
+        lyriconBridge.onSeek(sessionHost.adjustedLyriconPositionMs(targetMs))
         saveCheckpointAsync(positionOverrideMs = targetMs)
     }
 
@@ -1368,6 +1376,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val label = when (mode) {
                 AudioDecoderMode.HARDWARE -> s(R.string.vm_decoder_switched_hardware)
                 AudioDecoderMode.SOFTWARE -> s(R.string.vm_decoder_switched_software)
+            }
+            _toastMessage.tryEmit(label)
+        }
+    }
+
+    fun updateAudioOutputMode(mode: com.example.model.AudioOutputMode) {
+        if (audioOutputMode.value == mode) return
+        viewModelScope.launch {
+            styleRepository.saveAudioOutputMode(mode)
+            val label = when (mode) {
+                com.example.model.AudioOutputMode.STANDARD -> s(R.string.vm_audio_output_switched_standard)
+                com.example.model.AudioOutputMode.HIGH_PRECISION_FLOAT -> s(R.string.vm_audio_output_switched_float)
+                com.example.model.AudioOutputMode.USB_DAC_BIT_PERFECT -> s(R.string.vm_audio_output_switched_usb)
             }
             _toastMessage.tryEmit(label)
         }

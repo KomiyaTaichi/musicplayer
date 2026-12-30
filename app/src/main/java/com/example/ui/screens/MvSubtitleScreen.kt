@@ -186,6 +186,7 @@ import com.example.ui.components.TrackCoverImage
 import com.example.ui.components.ValueEditBadge
 import com.example.ui.components.MV_MIN_WINDOW_BRIGHTNESS
 import com.example.ui.components.MV_TOP_SYSTEM_GESTURE_MARGIN_DP
+import com.example.ui.components.resolveMvTopReservedPx
 import com.example.ui.components.MvVerticalAdjustFeedback
 import com.example.ui.components.MvVerticalAdjustKind
 import com.example.ui.components.MvVerticalDragZone
@@ -656,14 +657,26 @@ fun MvSubtitleScreen(
         }
     }
 
-    // Reserve a top edge strip so pulling down the system notification shade / control center never triggers MV gestures.
-    val systemTopInsetPx = ViewCompat.getRootWindowInsets(view)
-        ?.getInsetsIgnoringVisibility(
-            WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
+    // In portrait on notch/punch-hole screens, reuse the cutout inset directly without extra margin.
+    // Otherwise (no top cutout or landscape), reserve a top strip for notification shade pull-down.
+    val latestView by rememberUpdatedState(view)
+    val latestFallbackTopMarginPx by rememberUpdatedState(with(coverDensity) { MV_TOP_SYSTEM_GESTURE_MARGIN_DP.dp.toPx() })
+    val latestExtraTopPaddingPx by rememberUpdatedState(with(coverDensity) { 8.dp.toPx() })
+    val computeTopReservedPx: (Int, Int) -> Float = { widthPx, heightPx ->
+        val rootInsets = ViewCompat.getRootWindowInsets(latestView)
+        val cutoutTopPx = rootInsets
+            ?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout())
+            ?.top ?: 0
+        val statusBarTopPx = rootInsets
+            ?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars())
+            ?.top ?: 0
+        resolveMvTopReservedPx(
+            isPortrait = heightPx > widthPx,
+            cutoutTopPx = cutoutTopPx,
+            statusBarTopPx = statusBarTopPx,
+            fallbackMarginPx = latestFallbackTopMarginPx,
+            extraPaddingPx = latestExtraTopPaddingPx,
         )
-        ?.top ?: 0
-    val topReservedPx = with(coverDensity) {
-        maxOf(MV_TOP_SYSTEM_GESTURE_MARGIN_DP.dp.toPx(), systemTopInsetPx + 8.dp.toPx())
     }
 
     val latestShowSettingsPanel by rememberUpdatedState(showSettingsPanel)
@@ -682,7 +695,6 @@ fun MvSubtitleScreen(
     val latestOnNext by rememberUpdatedState(onNext)
     val latestOnSeek by rememberUpdatedState(onSeek)
     val latestDensity by rememberUpdatedState(coverDensity.density)
-    val latestTopReservedPx by rememberUpdatedState(topReservedPx)
 
     BoxWithConstraints(
         modifier = modifier
@@ -693,7 +705,7 @@ fun MvSubtitleScreen(
                     onTap = { offset ->
                         if (latestShowSettingsPanel) {
                             showSettingsPanel = false
-                        } else if (offset.y < latestTopReservedPx) {
+                        } else if (offset.y < computeTopReservedPx(size.width, size.height)) {
                             return@detectTapGestures
                         } else if (!latestControlsAlwaysVisible || !latestTrackInfoAlwaysVisible) {
                             val anyAutoVisible = (!latestControlsAlwaysVisible && latestControlsVisible) ||
@@ -709,7 +721,7 @@ fun MvSubtitleScreen(
                         }
                     },
                     onDoubleTap = { offset ->
-                        if (offset.y < latestTopReservedPx ||
+                        if (offset.y < computeTopReservedPx(size.width, size.height) ||
                             latestShowSettingsPanel ||
                             latestShowModeMenu ||
                             latestIsQueueOpen ||
@@ -752,7 +764,7 @@ fun MvSubtitleScreen(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     // Leave the top strip completely untouched so OS notification shade / control center pull-down works.
-                    if (down.position.y < latestTopReservedPx) return@awaitEachGesture
+                    if (down.position.y < computeTopReservedPx(size.width, size.height)) return@awaitEachGesture
                     if (latestShowSettingsPanel || latestShowModeMenu || latestIsQueueOpen) return@awaitEachGesture
 
                     val pointerId = down.id

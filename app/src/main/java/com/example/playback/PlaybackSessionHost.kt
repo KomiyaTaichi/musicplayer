@@ -16,6 +16,7 @@ import com.example.model.AudioDecoderMode
 import com.example.model.AudioDeviceOffsetProfile
 import com.example.model.AudioDeviceOffsetRules
 import com.example.model.AudioOutputDevice
+import com.example.model.AudioOutputTelemetry
 import com.example.model.LibraryCatalog
 import com.example.model.LibraryGroups
 import com.example.model.LibrarySortOption
@@ -75,6 +76,7 @@ class PlaybackSessionHost private constructor(appContext: Context) {
 
     val activeAudioOutput: StateFlow<AudioOutputDevice> = audioOutputMonitor.activeDevice
     val connectedAudioOutputs: StateFlow<List<AudioOutputDevice>> = audioOutputMonitor.connectedDevices
+    val audioOutputTelemetry: MutableStateFlow<AudioOutputTelemetry> = MutableStateFlow(AudioOutputTelemetry())
     val deviceLyricOffsets: StateFlow<List<AudioDeviceOffsetProfile>> =
         styleRepository.deviceLyricOffsetsFlow.stateIn(
             scope = scope,
@@ -313,7 +315,7 @@ class PlaybackSessionHost private constructor(appContext: Context) {
                 val idx = doc?.findActiveLineIndex(adjusted) ?: -1
                 val activeGap = doc?.findActiveGap(adjusted)
                 val activeLine = if (activeGap == null && idx >= 0) doc?.lines?.getOrNull(idx) else null
-                PlaybackSyncSnapshot(playing, pos, activeLine, activeGap, cfg)
+                PlaybackSyncSnapshot(playing, pos, adjusted, effectiveOffset, activeLine, activeGap, cfg)
             }.collect { snap ->
                 if (snap.isPlaying && snap.config.lyriconEnabled) {
                     val hasDocLines = currentDocument.value?.lines?.isNotEmpty() == true
@@ -325,10 +327,11 @@ class PlaybackSessionHost private constructor(appContext: Context) {
                 }
                 lyriconBridge.syncPlayback(
                     isPlaying = snap.isPlaying,
-                    positionMs = snap.positionMs,
+                    positionMs = snap.adjustedPositionMs,
                     activeLine = snap.activeLine,
                     activeGap = snap.activeGap,
                     config = snap.config,
+                    effectiveOffsetMs = snap.effectiveOffsetMs,
                 )
                 if (snap.isPlaying) {
                     val now = System.currentTimeMillis()
@@ -359,6 +362,14 @@ class PlaybackSessionHost private constructor(appContext: Context) {
         }
     }
 
+    fun adjustedLyriconPositionMs(rawPositionMs: Long): Long {
+        val effectiveOffset = AudioDeviceOffsetRules.resolveEffectiveLyricOffsetMs(
+            baseOffsetMs = styleConfig.value.lyricOffsetMs,
+            deviceOffsetMs = activeDeviceLyricOffsetMs.value,
+        )
+        return (rawPositionMs + effectiveOffset).coerceAtLeast(0L)
+    }
+
     fun currentEffectivePlaybackMode(): PlaybackMode =
         if (albumSequentialOverride.value) PlaybackMode.SEQUENTIAL else playbackMode.value
 
@@ -375,7 +386,7 @@ class PlaybackSessionHost private constructor(appContext: Context) {
         if (next != null) {
             if (mode == PlaybackMode.SINGLE_LOOP && next.id == (currentTrack.value?.id ?: currentTrackId.value)) {
                 playbackController.seekTo(0L)
-                lyriconBridge.onSeek(0L)
+                lyriconBridge.onSeek(adjustedLyriconPositionMs(0L))
                 playbackController.play()
                 saveCheckpointAsync(positionOverrideMs = 0L)
             } else {
@@ -404,7 +415,7 @@ class PlaybackSessionHost private constructor(appContext: Context) {
         if (list.isEmpty()) return
         if (playbackController.positionMs.value > 3500L) {
             playbackController.seekTo(0L)
-            lyriconBridge.onSeek(0L)
+            lyriconBridge.onSeek(adjustedLyriconPositionMs(0L))
             saveCheckpointAsync(positionOverrideMs = 0L)
             return
         }
@@ -548,6 +559,8 @@ class PlaybackSessionHost private constructor(appContext: Context) {
     private data class PlaybackSyncSnapshot(
         val isPlaying: Boolean,
         val positionMs: Long,
+        val adjustedPositionMs: Long,
+        val effectiveOffsetMs: Long,
         val activeLine: LyricLine?,
         val activeGap: LyricGap?,
         val config: LyricStyleConfig,

@@ -14,6 +14,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AudioDecoderMode
 import com.example.model.AudioDeviceOffsetProfile
 import com.example.model.AudioDeviceOffsetRules
+import com.example.model.AudioOutputMode
 import com.example.model.LibrarySortField
 import com.example.model.AlbumSortField
 import com.example.model.AlbumSortOption
@@ -111,6 +112,7 @@ class StylePreferencesRepository(private val context: Context) {
         val SCREEN_ORIENTATION_MODE = stringPreferencesKey("screen_orientation_mode")
         val GLOBAL_DISPLAY_SCALE = floatPreferencesKey("global_display_scale")
         val AUDIO_DECODER_MODE = stringPreferencesKey("audio_decoder_mode")
+        val AUDIO_OUTPUT_MODE = stringPreferencesKey("audio_output_mode")
         val REPLAY_GAIN_ENABLED = booleanPreferencesKey("replay_gain_enabled")
         val DEVICE_LYRIC_OFFSETS_JSON = stringPreferencesKey("device_lyric_offsets_json")
         val HAS_UNSEEN_TRASH = booleanPreferencesKey("has_unseen_trash")
@@ -224,14 +226,17 @@ class StylePreferencesRepository(private val context: Context) {
             karaokeSweepEnabled = prefs[Keys.KARAOKE_SWEEP] ?: true,
             enhancedSweepContrast = prefs[Keys.ENHANCED_SWEEP_CONTRAST] ?: false,
             sweepBlurDp = (prefs[Keys.SWEEP_BLUR_DP] ?: LyricVisualStyle.DEFAULT_SWEEP_BLUR_DP)
-                .coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP),
+                .takeIf { it.isFinite() }?.coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
+                ?: LyricVisualStyle.DEFAULT_SWEEP_BLUR_DP,
             sweepFeatherDp = (prefs[Keys.SWEEP_FEATHER_DP] ?: LyricVisualStyle.DEFAULT_SWEEP_FEATHER_DP)
                 .coerceIn(LyricVisualStyle.MIN_SWEEP_FEATHER_DP, LyricVisualStyle.MAX_SWEEP_FEATHER_DP),
             blurInactiveLines = prefs[Keys.BLUR_INACTIVE] ?: true,
             keepScreenOnOnLyrics = prefs[Keys.KEEP_SCREEN_ON_LYRICS] ?: false,
             playButtonSolidColor = prefs[Keys.PLAY_BUTTON_SOLID_COLOR] ?: false,
             loadOriginalCover = prefs[Keys.LOAD_ORIGINAL_COVER] ?: false,
-            glowIntensity = (prefs[Keys.GLOW_INTENSITY] ?: 0.72f).coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
+            glowIntensity = (prefs[Keys.GLOW_INTENSITY] ?: 0.72f)
+                .takeIf { it.isFinite() }?.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY)
+                ?: 0.72f,
             alignment = runCatching {
                 LyricAlignment.valueOf(prefs[Keys.ALIGNMENT] ?: LyricAlignment.START.name)
             }.getOrDefault(LyricAlignment.START),
@@ -283,12 +288,14 @@ class StylePreferencesRepository(private val context: Context) {
                 karaokeSweepEnabled = prefs[Keys.MINI_KARAOKE_SWEEP] ?: defaultMini.karaokeSweepEnabled,
                 enhancedSweepContrast = prefs[Keys.MINI_ENHANCED_SWEEP_CONTRAST] ?: defaultMini.enhancedSweepContrast,
                 sweepBlurDp = (prefs[Keys.MINI_SWEEP_BLUR_DP] ?: defaultMini.sweepBlurDp)
-                    .coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP),
+                    .takeIf { it.isFinite() }?.coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
+                    ?: defaultMini.sweepBlurDp,
                 sweepFeatherDp = (prefs[Keys.MINI_SWEEP_FEATHER_DP] ?: defaultMini.sweepFeatherDp)
                     .coerceIn(LyricVisualStyle.MIN_SWEEP_FEATHER_DP, LyricVisualStyle.MAX_SWEEP_FEATHER_DP),
                 blurInactiveLines = prefs[Keys.MINI_BLUR_INACTIVE] ?: defaultMini.blurInactiveLines,
                 glowIntensity = (prefs[Keys.MINI_GLOW_INTENSITY] ?: defaultMini.glowIntensity)
-                    .coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY),
+                    .takeIf { it.isFinite() }?.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY)
+                    ?: defaultMini.glowIntensity,
                 alignment = runCatching {
                     LyricAlignment.valueOf(prefs[Keys.MINI_ALIGNMENT] ?: defaultMini.alignment.name)
                 }.getOrDefault(defaultMini.alignment),
@@ -338,14 +345,17 @@ class StylePreferencesRepository(private val context: Context) {
             prefs[Keys.KARAOKE_SWEEP] = config.karaokeSweepEnabled
             prefs[Keys.ENHANCED_SWEEP_CONTRAST] = config.enhancedSweepContrast
             prefs[Keys.SWEEP_BLUR_DP] = config.sweepBlurDp
-                .coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
+                .takeIf { it.isFinite() }?.coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
+                ?: LyricVisualStyle.DEFAULT_SWEEP_BLUR_DP
             prefs[Keys.SWEEP_FEATHER_DP] = config.sweepFeatherDp
                 .coerceIn(LyricVisualStyle.MIN_SWEEP_FEATHER_DP, LyricVisualStyle.MAX_SWEEP_FEATHER_DP)
             prefs[Keys.BLUR_INACTIVE] = config.blurInactiveLines
             prefs[Keys.KEEP_SCREEN_ON_LYRICS] = config.keepScreenOnOnLyrics
             prefs[Keys.PLAY_BUTTON_SOLID_COLOR] = config.playButtonSolidColor
             prefs[Keys.LOAD_ORIGINAL_COVER] = config.loadOriginalCover
-            prefs[Keys.GLOW_INTENSITY] = config.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY)
+            prefs[Keys.GLOW_INTENSITY] = config.glowIntensity
+                .takeIf { it.isFinite() }?.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY)
+                ?: 0.72f
             prefs[Keys.ALIGNMENT] = config.alignment.name
             prefs[Keys.PRESET] = config.preset.name
             prefs[Keys.LYRICON_ENABLED] = config.lyriconEnabled
@@ -385,11 +395,14 @@ class StylePreferencesRepository(private val context: Context) {
             prefs[Keys.MINI_KARAOKE_SWEEP] = mini.karaokeSweepEnabled
             prefs[Keys.MINI_ENHANCED_SWEEP_CONTRAST] = mini.enhancedSweepContrast
             prefs[Keys.MINI_SWEEP_BLUR_DP] = mini.sweepBlurDp
-                .coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
+                .takeIf { it.isFinite() }?.coerceIn(LyricVisualStyle.MIN_SWEEP_BLUR_DP, LyricVisualStyle.MAX_SWEEP_BLUR_DP)
+                ?: LyricVisualStyle.DEFAULT_SWEEP_BLUR_DP
             prefs[Keys.MINI_SWEEP_FEATHER_DP] = mini.sweepFeatherDp
                 .coerceIn(LyricVisualStyle.MIN_SWEEP_FEATHER_DP, LyricVisualStyle.MAX_SWEEP_FEATHER_DP)
             prefs[Keys.MINI_BLUR_INACTIVE] = mini.blurInactiveLines
-            prefs[Keys.MINI_GLOW_INTENSITY] = mini.glowIntensity.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY)
+            prefs[Keys.MINI_GLOW_INTENSITY] = mini.glowIntensity
+                .takeIf { it.isFinite() }?.coerceIn(LyricVisualStyle.MIN_GLOW_INTENSITY, LyricVisualStyle.MAX_GLOW_INTENSITY)
+                ?: 0.72f
             prefs[Keys.MINI_ALIGNMENT] = mini.alignment.name
             prefs[Keys.MINI_PRESET] = mini.preset.name
             prefs[Keys.MINI_LYRIC_OFFSET_MS] = mini.lyricOffsetMs.coerceIn(LyricVisualStyle.MIN_OFFSET_MS, LyricVisualStyle.MAX_OFFSET_MS)
@@ -555,6 +568,18 @@ class StylePreferencesRepository(private val context: Context) {
     suspend fun saveAudioDecoderMode(mode: AudioDecoderMode) {
         context.styleDataStore.edit { prefs ->
             prefs[Keys.AUDIO_DECODER_MODE] = mode.name
+        }
+    }
+
+    val audioOutputModeFlow: Flow<AudioOutputMode> = context.styleDataStore.data.map { prefs ->
+        runCatching {
+            AudioOutputMode.valueOf(prefs[Keys.AUDIO_OUTPUT_MODE] ?: AudioOutputMode.HIGH_PRECISION_FLOAT.name)
+        }.getOrDefault(AudioOutputMode.HIGH_PRECISION_FLOAT)
+    }
+
+    suspend fun saveAudioOutputMode(mode: AudioOutputMode) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.AUDIO_OUTPUT_MODE] = mode.name
         }
     }
 

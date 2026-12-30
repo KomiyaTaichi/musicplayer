@@ -147,6 +147,8 @@ fun YunmuApp(
     val globalDisplayScale by viewModel.globalDisplayScale.collectAsStateWithLifecycle()
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val audioDecoderMode by viewModel.audioDecoderMode.collectAsStateWithLifecycle()
+    val audioOutputMode by viewModel.audioOutputMode.collectAsStateWithLifecycle()
+    val audioOutputTelemetry by viewModel.audioOutputTelemetry.collectAsStateWithLifecycle()
     val replayGainEnabled by viewModel.replayGainEnabled.collectAsStateWithLifecycle()
     val activeAudioOutput by viewModel.activeAudioOutput.collectAsStateWithLifecycle()
     val connectedAudioOutputs by viewModel.connectedAudioOutputs.collectAsStateWithLifecycle()
@@ -860,6 +862,9 @@ fun YunmuApp(
                                     },
                                     audioDecoderMode = audioDecoderMode,
                                     onSelectAudioDecoderMode = viewModel::updateAudioDecoderMode,
+                                    audioOutputMode = audioOutputMode,
+                                    audioOutputTelemetry = audioOutputTelemetry,
+                                    onSelectAudioOutputMode = viewModel::updateAudioOutputMode,
                                     replayGainEnabled = replayGainEnabled,
                                     onToggleReplayGain = viewModel::updateReplayGainEnabled,
                                     activeAudioOutput = activeAudioOutput,
@@ -1430,6 +1435,9 @@ private fun LyriconHubPreviewHost(
     onSelectAppLanguage: (com.example.data.AppLanguage) -> Unit,
     audioDecoderMode: com.example.model.AudioDecoderMode,
     onSelectAudioDecoderMode: (com.example.model.AudioDecoderMode) -> Unit,
+    audioOutputMode: com.example.model.AudioOutputMode,
+    audioOutputTelemetry: com.example.model.AudioOutputTelemetry,
+    onSelectAudioOutputMode: (com.example.model.AudioOutputMode) -> Unit,
     replayGainEnabled: Boolean,
     onToggleReplayGain: (Boolean) -> Unit,
     activeAudioOutput: com.example.model.AudioOutputDevice,
@@ -1513,6 +1521,9 @@ private fun LyriconHubPreviewHost(
         onSelectAppLanguage = onSelectAppLanguage,
         audioDecoderMode = audioDecoderMode,
         onSelectAudioDecoderMode = onSelectAudioDecoderMode,
+        audioOutputMode = audioOutputMode,
+        audioOutputTelemetry = audioOutputTelemetry,
+        onSelectAudioOutputMode = onSelectAudioOutputMode,
         replayGainEnabled = replayGainEnabled,
         onToggleReplayGain = onToggleReplayGain,
         activeAudioOutput = activeAudioOutput,
