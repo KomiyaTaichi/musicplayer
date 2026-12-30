@@ -637,7 +637,11 @@ fun YunmuApp(
                     }
                 },
                 bottomBar = {
-                    if (!useRail) {
+                    AnimatedVisibility(
+                        visible = !useRail,
+                        enter = fadeIn(tween(220, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(90, easing = FastOutSlowInEasing)),
+                    ) {
                         YunmuNavigationBar(
                             current = destination,
                             accent = navAccent,
@@ -652,7 +656,11 @@ fun YunmuApp(
                         .fillMaxSize()
                         .then(if (useRail) Modifier else Modifier.padding(innerPadding)),
                 ) {
-                    if (useRail) {
+                    AnimatedVisibility(
+                        visible = useRail,
+                        enter = fadeIn(tween(220, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(90, easing = FastOutSlowInEasing)),
+                    ) {
                         YunmuNavigationRail(
                             current = destination,
                             accent = navAccent,
