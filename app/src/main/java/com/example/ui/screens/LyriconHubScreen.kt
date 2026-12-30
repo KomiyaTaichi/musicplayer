@@ -97,6 +97,11 @@ import com.example.model.StartupScreenMode
 import com.example.model.ThemeMode
 import com.example.parser.SameFolderTtmlFinder
 import com.example.ui.FolderScanProgress
+import com.example.model.AudioDeviceOffsetProfile
+import com.example.model.AudioDeviceOffsetRules
+import com.example.model.AudioOutputCategory
+import com.example.model.AudioOutputDevice
+import com.example.ui.components.AudioDeviceOffsetCard
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.MintEmerald
 import com.example.ui.theme.ObsidianSurface
@@ -133,6 +138,18 @@ fun LyriconHubScreen(
     onSelectAudioDecoderMode: (AudioDecoderMode) -> Unit = {},
     replayGainEnabled: Boolean = false,
     onToggleReplayGain: (Boolean) -> Unit = {},
+    activeAudioOutput: AudioOutputDevice = AudioOutputDevice(
+        key = AudioDeviceOffsetRules.BUILTIN_SPEAKER_KEY,
+        name = "",
+        category = AudioOutputCategory.SPEAKER,
+        isActive = true,
+    ),
+    connectedAudioOutputs: List<AudioOutputDevice> = emptyList(),
+    deviceLyricOffsets: List<AudioDeviceOffsetProfile> = emptyList(),
+    onUpdateDeviceLyricOffset: (AudioOutputDevice, Long) -> Unit = { _, _ -> },
+    onUpdateSavedDeviceLyricOffset: (AudioDeviceOffsetProfile, Long) -> Unit = { _, _ -> },
+    onRemoveDeviceLyricOffset: (String) -> Unit = {},
+    onRefreshAudioOutputs: () -> Unit = {},
     toastFontSizeSp: Float = 12f,
     onUpdateToastFontSizeSp: (Float) -> Unit = {},
     toastDurationSec: Int = 2,
@@ -944,6 +961,29 @@ fun LyriconHubScreen(
                     testTag = "settings_switch_replay_gain",
                 )
             }
+        }
+
+        // Per-device Bluetooth headphones / speaker lyric latency offset card
+        item {
+            val resolvedActiveOutput = if (activeAudioOutput.name.isBlank()) {
+                activeAudioOutput.copy(name = stringResource(R.string.audio_device_builtin_speaker))
+            } else {
+                activeAudioOutput
+            }
+            AudioDeviceOffsetCard(
+                activeDevice = resolvedActiveOutput,
+                connectedDevices = connectedAudioOutputs,
+                savedProfiles = deviceLyricOffsets,
+                baseLyricOffsetMs = styleConfig.lyricOffsetMs,
+                accent = accent,
+                cardBg = cardBg,
+                cardBorder = cardBorder,
+                dividerColor = dividerColor,
+                onUpdateConnectedDeviceOffset = onUpdateDeviceLyricOffset,
+                onUpdateSavedDeviceOffset = onUpdateSavedDeviceLyricOffset,
+                onRemoveSavedDevice = onRemoveDeviceLyricOffset,
+                onRefreshDevices = onRefreshAudioOutputs,
+            )
         }
 
         // Toast Notification Settings Card

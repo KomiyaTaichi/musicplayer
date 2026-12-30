@@ -96,6 +96,8 @@ fun LyricStyleSheet(
     showMiniLyricsSettings: Boolean = true,
     onCommitStyle: () -> Unit = {},
     visible: Boolean = true,
+    activeDeviceName: String? = null,
+    activeDeviceOffsetMs: Long = 0L,
 ) {
     val isDark = LocalIsDarkTheme.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -196,6 +198,8 @@ fun LyricStyleSheet(
                         resolvedDynamicPalette = resolvedPalette,
                         testTagPrefix = "full_",
                         positionHint = stringResource(R.string.style_pos_hint_full),
+                        activeDeviceName = activeDeviceName,
+                        activeDeviceOffsetMs = activeDeviceOffsetMs,
                         onUpdateStyle = { updated ->
                             onUpdate(config.withFullVisualStyle(updated))
                         },
@@ -299,6 +303,8 @@ fun LyricStyleSheet(
                                 resolvedDynamicPalette = miniResolvedPalette,
                                 testTagPrefix = "mini_",
                                 positionHint = stringResource(R.string.style_pos_hint_mini),
+                                activeDeviceName = activeDeviceName,
+                                activeDeviceOffsetMs = activeDeviceOffsetMs,
                                 onUpdateStyle = { updated ->
                                     onUpdate(config.copy(miniStyle = updated))
                                 },
@@ -477,6 +483,8 @@ private fun LyricVisualStyleEditor(
     resolvedDynamicPalette: LyricThemePalette?,
     testTagPrefix: String,
     positionHint: String,
+    activeDeviceName: String? = null,
+    activeDeviceOffsetMs: Long = 0L,
     onUpdateStyle: (LyricVisualStyle) -> Unit,
     onCommitStyle: () -> Unit,
 ) {
@@ -814,6 +822,23 @@ private fun LyricVisualStyleEditor(
             onUpdateOffset = { onUpdateStyle(style.copy(lyricOffsetMs = it)) },
             onCommit = onCommitStyle,
         )
+        if (activeDeviceOffsetMs != 0L && !activeDeviceName.isNullOrBlank()) {
+            val totalMs = com.example.model.AudioDeviceOffsetRules.resolveEffectiveLyricOffsetMs(
+                baseOffsetMs = style.lyricOffsetMs,
+                deviceOffsetMs = activeDeviceOffsetMs,
+            )
+            Text(
+                text = stringResource(
+                    R.string.style_device_offset_active_hint,
+                    activeDeviceName,
+                    formatSignedOffsetMs(activeDeviceOffsetMs),
+                    formatSignedOffsetMs(totalMs),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = accent,
+                modifier = Modifier.testTag("${testTagPrefix}device_offset_active_hint"),
+            )
+        }
 
         HorizontalDivider(color = dividerColor)
 

@@ -3,8 +3,10 @@ package com.example.ui.screens
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -39,7 +41,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -97,6 +100,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -134,6 +138,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -179,10 +184,17 @@ import com.example.ui.components.NumericInputDialog
 import com.example.ui.components.PlaybackModeDropdownMenu
 import com.example.ui.components.TrackCoverImage
 import com.example.ui.components.ValueEditBadge
+import com.example.ui.components.MV_MIN_WINDOW_BRIGHTNESS
+import com.example.ui.components.MV_TOP_SYSTEM_GESTURE_MARGIN_DP
+import com.example.ui.components.MvVerticalAdjustFeedback
+import com.example.ui.components.MvVerticalAdjustKind
+import com.example.ui.components.MvVerticalDragZone
 import com.example.ui.components.computeMvHorizontalSeekTarget
 import com.example.ui.components.computeMvOverlapScale
+import com.example.ui.components.computeMvVerticalAdjustValue
 import com.example.ui.components.formatFontWeightLabel
 import com.example.ui.components.resolveMvDoubleTapZone
+import com.example.ui.components.resolveMvVerticalDragZone
 import com.example.ui.components.smoothOrientationTransition
 import com.example.ui.components.softenMvTint
 import androidx.compose.ui.input.pointer.pointerInput
@@ -191,6 +203,7 @@ import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.LocalIsDarkTheme
 import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
@@ -395,11 +408,19 @@ fun MvSubtitleScreen(
     val view = LocalView.current
     val exitHint = stringResource(R.string.mv_exit_double_back_hint)
 
+    // Track per-session MV window brightness override without ever modifying system brightness.
+    var appBrightnessOverride by rememberSaveable { mutableFloatStateOf(-1f) }
+    val audioManager = remember(context) {
+        context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
+
     // Hide system bars, extend into display cutout, and keep screen awake while MV is visible.
     // Activity.requestedOrientation is managed centrally by MainActivity via PlayerViewModel.resolvedOrientationMode.
     DisposableEffect(context, view) {
         val activity = context.findActivity()
         val window = activity?.window
+        val previousScreenBrightness = window?.attributes?.screenBrightness
+            ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         val previousCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window?.attributes?.layoutInDisplayCutoutMode ?: WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
         } else {
@@ -408,12 +429,17 @@ fun MvSubtitleScreen(
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         val prevKeepScreenOn = view.keepScreenOn
 
-        if (window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (window != null) {
             val attrs = window.attributes
-            attrs.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            } else {
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                attrs.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+            if (appBrightnessOverride in MV_MIN_WINDOW_BRIGHTNESS..1f) {
+                attrs.screenBrightness = appBrightnessOverride
             }
             window.attributes = attrs
         }
@@ -425,9 +451,12 @@ fun MvSubtitleScreen(
 
         onDispose {
             view.keepScreenOn = prevKeepScreenOn
-            if (window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (window != null) {
                 val attrs = window.attributes
-                attrs.layoutInDisplayCutoutMode = previousCutoutMode
+                attrs.screenBrightness = previousScreenBrightness
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    attrs.layoutInDisplayCutoutMode = previousCutoutMode
+                }
                 window.attributes = attrs
             }
             controller?.show(WindowInsetsCompat.Type.systemBars())
@@ -600,6 +629,9 @@ fun MvSubtitleScreen(
     val coverDensity = LocalDensity.current
     var gestureFeedback by remember { mutableStateOf<MvGestureActionFeedback?>(null) }
     var gestureFeedbackToken by remember { mutableIntStateOf(0) }
+    var verticalFeedback by remember { mutableStateOf<MvVerticalAdjustFeedback?>(null) }
+    var verticalFeedbackToken by remember { mutableIntStateOf(0) }
+    var isVerticalDragging by remember { mutableStateOf(false) }
     var isHorizontalSeeking by remember { mutableStateOf(false) }
     var horizontalSeekStartMs by remember { mutableLongStateOf(0L) }
     var horizontalSeekDragPx by remember { mutableFloatStateOf(0f) }
@@ -613,6 +645,25 @@ fun MvSubtitleScreen(
         if (gestureFeedbackToken == tokenSnapshot) {
             gestureFeedback = null
         }
+    }
+
+    LaunchedEffect(verticalFeedbackToken, isVerticalDragging) {
+        if (verticalFeedbackToken == 0 || isVerticalDragging) return@LaunchedEffect
+        val tokenSnapshot = verticalFeedbackToken
+        delay(650L)
+        if (verticalFeedbackToken == tokenSnapshot && !isVerticalDragging) {
+            verticalFeedback = null
+        }
+    }
+
+    // Reserve a top edge strip so pulling down the system notification shade / control center never triggers MV gestures.
+    val systemTopInsetPx = ViewCompat.getRootWindowInsets(view)
+        ?.getInsetsIgnoringVisibility(
+            WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
+        )
+        ?.top ?: 0
+    val topReservedPx = with(coverDensity) {
+        maxOf(MV_TOP_SYSTEM_GESTURE_MARGIN_DP.dp.toPx(), systemTopInsetPx + 8.dp.toPx())
     }
 
     val latestShowSettingsPanel by rememberUpdatedState(showSettingsPanel)
@@ -631,6 +682,7 @@ fun MvSubtitleScreen(
     val latestOnNext by rememberUpdatedState(onNext)
     val latestOnSeek by rememberUpdatedState(onSeek)
     val latestDensity by rememberUpdatedState(coverDensity.density)
+    val latestTopReservedPx by rememberUpdatedState(topReservedPx)
 
     BoxWithConstraints(
         modifier = modifier
@@ -638,9 +690,11 @@ fun MvSubtitleScreen(
             .background(stageBgColor)
             .pointerInput(Unit) {
                 detectTapGestures(
-                    onTap = {
+                    onTap = { offset ->
                         if (latestShowSettingsPanel) {
                             showSettingsPanel = false
+                        } else if (offset.y < latestTopReservedPx) {
+                            return@detectTapGestures
                         } else if (!latestControlsAlwaysVisible || !latestTrackInfoAlwaysVisible) {
                             val anyAutoVisible = (!latestControlsAlwaysVisible && latestControlsVisible) ||
                                 (!latestTrackInfoAlwaysVisible && latestTrackInfoVisible)
@@ -655,7 +709,12 @@ fun MvSubtitleScreen(
                         }
                     },
                     onDoubleTap = { offset ->
-                        if (latestShowSettingsPanel || latestShowModeMenu || latestIsQueueOpen || latestTrack == null) {
+                        if (offset.y < latestTopReservedPx ||
+                            latestShowSettingsPanel ||
+                            latestShowModeMenu ||
+                            latestIsQueueOpen ||
+                            latestTrack == null
+                        ) {
                             return@detectTapGestures
                         }
                         when (resolveMvDoubleTapZone(offset.x, size.width.toFloat())) {
@@ -690,56 +749,205 @@ fun MvSubtitleScreen(
                 )
             }
             .pointerInput(Unit) {
-                var dragActive = false
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        if (latestShowSettingsPanel ||
-                            latestShowModeMenu ||
-                            latestIsQueueOpen ||
-                            latestTrack == null ||
-                            latestDurationMs <= 0L
-                        ) {
-                            dragActive = false
-                            return@detectHorizontalDragGestures
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    // Leave the top strip completely untouched so OS notification shade / control center pull-down works.
+                    if (down.position.y < latestTopReservedPx) return@awaitEachGesture
+                    if (latestShowSettingsPanel || latestShowModeMenu || latestIsQueueOpen) return@awaitEachGesture
+
+                    val pointerId = down.id
+                    val startPos = down.position
+                    val touchSlop = viewConfiguration.touchSlop
+                    var activeAxis = 0 // 0=none, 1=horizontal seek, 2=left brightness, 3=right volume
+                    var totalDx = 0f
+                    var totalDy = 0f
+                    var lastPos = startPos
+                    var dragOriginY = startPos.y
+
+                    while (activeAxis == 0) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == pointerId } ?: return@awaitEachGesture
+                        if (change.isConsumed || !change.pressed) return@awaitEachGesture
+
+                        val step = change.position - lastPos
+                        lastPos = change.position
+                        totalDx += step.x
+                        totalDy += step.y
+
+                        val absX = abs(totalDx)
+                        val absY = abs(totalDy)
+                        if (absX >= touchSlop || absY >= touchSlop) {
+                            if (absX >= absY) {
+                                if (latestTrack == null || latestDurationMs <= 0L) return@awaitEachGesture
+                                activeAxis = 1
+                                val currentPos = latestPositionMsFlow.value.coerceIn(0L, latestDurationMs)
+                                horizontalSeekStartMs = currentPos
+                                horizontalSeekDragPx = 0f
+                                horizontalSeekTargetMs = currentPos
+                                horizontalSeekDeltaMs = 0L
+                                isHorizontalSeeking = true
+                            } else {
+                                dragOriginY = change.position.y
+                                activeAxis = when (resolveMvVerticalDragZone(startPos.x, size.width.toFloat())) {
+                                    MvVerticalDragZone.LEFT_BRIGHTNESS -> 2
+                                    MvVerticalDragZone.RIGHT_VOLUME -> 3
+                                }
+                            }
+                            change.consume()
                         }
-                        val currentPos = latestPositionMsFlow.value.coerceIn(0L, latestDurationMs)
-                        dragActive = true
-                        horizontalSeekStartMs = currentPos
-                        horizontalSeekDragPx = 0f
-                        horizontalSeekTargetMs = currentPos
-                        horizontalSeekDeltaMs = 0L
-                        isHorizontalSeeking = true
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        if (!dragActive) return@detectHorizontalDragGestures
-                        change.consume()
-                        horizontalSeekDragPx += dragAmount
-                        val (target, delta) = computeMvHorizontalSeekTarget(
-                            startMs = horizontalSeekStartMs,
-                            totalDragPx = horizontalSeekDragPx,
-                            density = latestDensity,
-                            durationMs = latestDurationMs,
-                        )
-                        horizontalSeekTargetMs = target
-                        horizontalSeekDeltaMs = delta
-                    },
-                    onDragEnd = {
-                        if (!dragActive) return@detectHorizontalDragGestures
-                        dragActive = false
-                        val finalTarget = horizontalSeekTargetMs
-                        val hadMovement = kotlin.math.abs(horizontalSeekDeltaMs) >= 250L
-                        isHorizontalSeeking = false
-                        if (hadMovement) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            latestOnSeek(finalTarget)
+                    }
+
+                    val minTravelPx = 180f * latestDensity
+                    val maxTravelPx = 340f * latestDensity
+                    val verticalTravelPx = (size.height.toFloat() * 0.62f).coerceIn(minTravelPx, maxTravelPx)
+
+                    var startBrightness = 0.5f
+                    var lastBrightnessBound = 0 // -1 min, 1 max, 0 middle
+                    var startVolumeFraction = 0f
+                    var maxVolumeStep = 1
+                    var lastAppliedVolumeStep = -1
+                    var lastVolumeBound = 0
+
+                    when (activeAxis) {
+                        2 -> {
+                            val activity = context.findActivity()
+                            startBrightness = if (appBrightnessOverride in MV_MIN_WINDOW_BRIGHTNESS..1f) {
+                                appBrightnessOverride
+                            } else {
+                                readWindowOrSystemBrightness(activity, context)
+                            }
+                            isVerticalDragging = true
+                            verticalFeedbackToken += 1
+                            verticalFeedback = MvVerticalAdjustFeedback(
+                                kind = MvVerticalAdjustKind.BRIGHTNESS,
+                                fraction = startBrightness.coerceIn(0f, 1f),
+                                percent = (startBrightness * 100f).roundToInt().coerceIn(1, 100),
+                            )
                         }
-                    },
-                    onDragCancel = {
-                        if (!dragActive) return@detectHorizontalDragGestures
-                        dragActive = false
-                        isHorizontalSeeking = false
-                    },
-                )
+                        3 -> {
+                            val manager = audioManager ?: return@awaitEachGesture
+                            maxVolumeStep = runCatching {
+                                manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                            }.getOrDefault(15).coerceAtLeast(1)
+                            val currentStep = runCatching {
+                                manager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                            }.getOrDefault(0).coerceIn(0, maxVolumeStep)
+                            lastAppliedVolumeStep = currentStep
+                            startVolumeFraction = currentStep.toFloat() / maxVolumeStep.toFloat()
+                            isVerticalDragging = true
+                            verticalFeedbackToken += 1
+                            verticalFeedback = MvVerticalAdjustFeedback(
+                                kind = MvVerticalAdjustKind.VOLUME,
+                                fraction = startVolumeFraction,
+                                percent = (startVolumeFraction * 100f).roundToInt().coerceIn(0, 100),
+                            )
+                        }
+                    }
+
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            val deltaX = change.position.x - lastPos.x
+                            lastPos = change.position
+                            change.consume()
+
+                            when (activeAxis) {
+                                1 -> {
+                                    horizontalSeekDragPx += deltaX
+                                    val (target, delta) = computeMvHorizontalSeekTarget(
+                                        startMs = horizontalSeekStartMs,
+                                        totalDragPx = horizontalSeekDragPx,
+                                        density = latestDensity,
+                                        durationMs = latestDurationMs,
+                                    )
+                                    horizontalSeekTargetMs = target
+                                    horizontalSeekDeltaMs = delta
+                                }
+                                2 -> {
+                                    val dragY = change.position.y - dragOriginY
+                                    val targetBrightness = computeMvVerticalAdjustValue(
+                                        startValue = startBrightness,
+                                        totalDeltaY = dragY,
+                                        travelPx = verticalTravelPx,
+                                        minValue = MV_MIN_WINDOW_BRIGHTNESS,
+                                        maxValue = 1f,
+                                    )
+                                    appBrightnessOverride = targetBrightness
+                                    context.findActivity()?.window?.let { win ->
+                                        val attrs = win.attributes
+                                        if (attrs.screenBrightness != targetBrightness) {
+                                            attrs.screenBrightness = targetBrightness
+                                            win.attributes = attrs
+                                        }
+                                    }
+                                    val bound = when {
+                                        targetBrightness <= MV_MIN_WINDOW_BRIGHTNESS + 0.001f -> -1
+                                        targetBrightness >= 0.999f -> 1
+                                        else -> 0
+                                    }
+                                    if (bound != 0 && bound != lastBrightnessBound) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    lastBrightnessBound = bound
+                                    verticalFeedback = MvVerticalAdjustFeedback(
+                                        kind = MvVerticalAdjustKind.BRIGHTNESS,
+                                        fraction = targetBrightness.coerceIn(0f, 1f),
+                                        percent = (targetBrightness * 100f).roundToInt().coerceIn(1, 100),
+                                    )
+                                }
+                                3 -> {
+                                    val dragY = change.position.y - dragOriginY
+                                    val targetFraction = computeMvVerticalAdjustValue(
+                                        startValue = startVolumeFraction,
+                                        totalDeltaY = dragY,
+                                        travelPx = verticalTravelPx,
+                                        minValue = 0f,
+                                        maxValue = 1f,
+                                    )
+                                    val targetStep = (targetFraction * maxVolumeStep).roundToInt().coerceIn(0, maxVolumeStep)
+                                    if (targetStep != lastAppliedVolumeStep) {
+                                        lastAppliedVolumeStep = targetStep
+                                        runCatching {
+                                            audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
+                                        }
+                                    }
+                                    val bound = when (targetStep) {
+                                        0 -> -1
+                                        maxVolumeStep -> 1
+                                        else -> 0
+                                    }
+                                    if (bound != 0 && bound != lastVolumeBound) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    lastVolumeBound = bound
+                                    val stepFraction = targetStep.toFloat() / maxVolumeStep.toFloat()
+                                    verticalFeedback = MvVerticalAdjustFeedback(
+                                        kind = MvVerticalAdjustKind.VOLUME,
+                                        fraction = stepFraction,
+                                        percent = (stepFraction * 100f).roundToInt().coerceIn(0, 100),
+                                    )
+                                }
+                            }
+                        }
+                    } finally {
+                        if (activeAxis == 1) {
+                            val finalTarget = horizontalSeekTargetMs
+                            val hadMovement = abs(horizontalSeekDeltaMs) >= 250L
+                            isHorizontalSeeking = false
+                            if (hadMovement) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                latestOnSeek(finalTarget)
+                            }
+                        } else if (activeAxis == 2 || activeAxis == 3) {
+                            isVerticalDragging = false
+                        }
+                    }
+                }
             }
             .testTag("mv_subtitle_fullscreen_root"),
     ) {
@@ -1178,7 +1386,7 @@ fun MvSubtitleScreen(
             )
         }
 
-        // Gesture feedback HUD (play/pause, prev/next, horizontal seek preview)
+        // Gesture feedback HUD (play/pause, prev/next, horizontal seek, brightness/volume)
         MvGestureFeedbackOverlay(
             actionFeedback = gestureFeedback,
             isHorizontalSeeking = isHorizontalSeeking,
@@ -1187,6 +1395,7 @@ fun MvSubtitleScreen(
             durationMs = durationMs,
             accentColor = mvAccent,
             isDarkTheme = isDarkTheme,
+            verticalFeedback = verticalFeedback,
             showHint = showGestureHint,
             hintOpacityPercent = gestureHintOpacityPercent,
             hintScale = gestureHintScale,
@@ -5458,6 +5667,19 @@ private fun KaraokeBorderColorPickerSection(
             }
         }
     }
+}
+
+private fun readWindowOrSystemBrightness(activity: Activity?, context: Context): Float {
+    val winBrightness = activity?.window?.attributes?.screenBrightness
+        ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+    if (winBrightness in 0f..1f) return winBrightness.coerceIn(MV_MIN_WINDOW_BRIGHTNESS, 1f)
+    return runCatching {
+        val raw = Settings.System.getInt(
+            context.contentResolver,
+            Settings.System.SCREEN_BRIGHTNESS,
+        )
+        (raw.toFloat() / 255f).coerceIn(MV_MIN_WINDOW_BRIGHTNESS, 1f)
+    }.getOrDefault(0.5f)
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

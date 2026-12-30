@@ -148,6 +148,28 @@ fun YunmuApp(
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val audioDecoderMode by viewModel.audioDecoderMode.collectAsStateWithLifecycle()
     val replayGainEnabled by viewModel.replayGainEnabled.collectAsStateWithLifecycle()
+    val activeAudioOutput by viewModel.activeAudioOutput.collectAsStateWithLifecycle()
+    val connectedAudioOutputs by viewModel.connectedAudioOutputs.collectAsStateWithLifecycle()
+    val deviceLyricOffsets by viewModel.deviceLyricOffsets.collectAsStateWithLifecycle()
+    val activeDeviceLyricOffsetMs by viewModel.activeDeviceLyricOffsetMs.collectAsStateWithLifecycle()
+    val effectiveStyleConfig = remember(styleConfig, activeDeviceLyricOffsetMs) {
+        if (activeDeviceLyricOffsetMs == 0L) {
+            styleConfig
+        } else {
+            styleConfig.copy(
+                lyricOffsetMs = com.example.model.AudioDeviceOffsetRules.resolveEffectiveLyricOffsetMs(
+                    baseOffsetMs = styleConfig.lyricOffsetMs,
+                    deviceOffsetMs = activeDeviceLyricOffsetMs,
+                ),
+                miniStyle = styleConfig.miniStyle.copy(
+                    lyricOffsetMs = com.example.model.AudioDeviceOffsetRules.resolveEffectiveLyricOffsetMs(
+                        baseOffsetMs = styleConfig.miniStyle.lyricOffsetMs,
+                        deviceOffsetMs = activeDeviceLyricOffsetMs,
+                    ),
+                ),
+            )
+        }
+    }
     val autoRefreshLibraryOnStart by viewModel.autoRefreshLibraryOnStart.collectAsStateWithLifecycle()
     val mvShowRuby by viewModel.mvShowRuby.collectAsStateWithLifecycle()
     val mvShowTranslation by viewModel.mvShowTranslation.collectAsStateWithLifecycle()
@@ -693,7 +715,7 @@ fun YunmuApp(
                                     positionMs = 0L,
                                     positionMsFlow = viewModel.positionMs,
                                     durationMs = durationMs,
-                                    styleConfig = styleConfig,
+                                    styleConfig = effectiveStyleConfig,
                                     showingLyrics = showingLyrics,
                                     onToggleView = { showingLyrics = !showingLyrics },
                                     onShowingLyricsChanged = { showingLyrics = it },
@@ -840,6 +862,14 @@ fun YunmuApp(
                                     onSelectAudioDecoderMode = viewModel::updateAudioDecoderMode,
                                     replayGainEnabled = replayGainEnabled,
                                     onToggleReplayGain = viewModel::updateReplayGainEnabled,
+                                    activeAudioOutput = activeAudioOutput,
+                                    connectedAudioOutputs = connectedAudioOutputs,
+                                    deviceLyricOffsets = deviceLyricOffsets,
+                                    activeDeviceLyricOffsetMs = activeDeviceLyricOffsetMs,
+                                    onUpdateDeviceLyricOffset = viewModel::updateDeviceLyricOffset,
+                                    onUpdateSavedDeviceLyricOffset = viewModel::updateSavedDeviceLyricOffset,
+                                    onRemoveDeviceLyricOffset = viewModel::removeDeviceLyricOffset,
+                                    onRefreshAudioOutputs = viewModel::refreshAudioOutputDevices,
                                     toastFontSizeSp = toastFontSizeSp,
                                     onUpdateToastFontSizeSp = viewModel::updateToastFontSizeSp,
                                     toastDurationSec = toastDurationSec,
@@ -900,6 +930,8 @@ fun YunmuApp(
                 showMiniLyricsSettings = showMiniLyricsSettings,
                 onCommitStyle = viewModel::flushStyleConfig,
                 visible = showStyleSheet,
+                activeDeviceName = activeAudioOutput.name,
+                activeDeviceOffsetMs = activeDeviceLyricOffsetMs,
             )
         }
 
@@ -974,7 +1006,7 @@ fun YunmuApp(
                     positionMsFlow = viewModel.positionMs,
                     durationMs = durationMs,
                     isPlaying = isPlaying,
-                    lyricOffsetMs = styleConfig.lyricOffsetMs,
+                    lyricOffsetMs = effectiveStyleConfig.lyricOffsetMs,
                     rubyPosition = styleConfig.rubyPosition,
                     palette = palette,
                     glowIntensity = styleConfig.glowIntensity,
@@ -1400,6 +1432,14 @@ private fun LyriconHubPreviewHost(
     onSelectAudioDecoderMode: (com.example.model.AudioDecoderMode) -> Unit,
     replayGainEnabled: Boolean,
     onToggleReplayGain: (Boolean) -> Unit,
+    activeAudioOutput: com.example.model.AudioOutputDevice,
+    connectedAudioOutputs: List<com.example.model.AudioOutputDevice>,
+    deviceLyricOffsets: List<com.example.model.AudioDeviceOffsetProfile>,
+    activeDeviceLyricOffsetMs: Long,
+    onUpdateDeviceLyricOffset: (com.example.model.AudioOutputDevice, Long) -> Unit,
+    onUpdateSavedDeviceLyricOffset: (com.example.model.AudioDeviceOffsetProfile, Long) -> Unit,
+    onRemoveDeviceLyricOffset: (String) -> Unit,
+    onRefreshAudioOutputs: () -> Unit,
     toastFontSizeSp: Float,
     onUpdateToastFontSizeSp: (Float) -> Unit,
     toastDurationSec: Int,
@@ -1424,7 +1464,12 @@ private fun LyriconHubPreviewHost(
 ) {
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
     val scanProgress by scanProgressFlow.collectAsStateWithLifecycle()
-    val adjustedPreviewPos = (positionMs + styleConfig.lyricOffsetMs).coerceAtLeast(0L)
+    val adjustedPreviewPos = (
+        positionMs + com.example.model.AudioDeviceOffsetRules.resolveEffectiveLyricOffsetMs(
+            baseOffsetMs = styleConfig.lyricOffsetMs,
+            deviceOffsetMs = activeDeviceLyricOffsetMs,
+        )
+    ).coerceAtLeast(0L)
     val activeGap = remember(document, adjustedPreviewPos) {
         document?.findActiveGap(adjustedPreviewPos)
     }
@@ -1470,6 +1515,13 @@ private fun LyriconHubPreviewHost(
         onSelectAudioDecoderMode = onSelectAudioDecoderMode,
         replayGainEnabled = replayGainEnabled,
         onToggleReplayGain = onToggleReplayGain,
+        activeAudioOutput = activeAudioOutput,
+        connectedAudioOutputs = connectedAudioOutputs,
+        deviceLyricOffsets = deviceLyricOffsets,
+        onUpdateDeviceLyricOffset = onUpdateDeviceLyricOffset,
+        onUpdateSavedDeviceLyricOffset = onUpdateSavedDeviceLyricOffset,
+        onRemoveDeviceLyricOffset = onRemoveDeviceLyricOffset,
+        onRefreshAudioOutputs = onRefreshAudioOutputs,
         toastFontSizeSp = toastFontSizeSp,
         onUpdateToastFontSizeSp = onUpdateToastFontSizeSp,
         toastDurationSec = toastDurationSec,

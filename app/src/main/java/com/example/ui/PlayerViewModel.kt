@@ -31,6 +31,9 @@ import com.example.model.AlbumGroup
 import com.example.model.AlbumSortOption
 import com.example.model.ArtistSortOption
 import com.example.model.AudioDecoderMode
+import com.example.model.AudioDeviceOffsetProfile
+import com.example.model.AudioDeviceOffsetRules
+import com.example.model.AudioOutputDevice
 import com.example.model.LibraryCatalog
 import com.example.model.LibraryGroups
 import com.example.model.LibrarySortOption
@@ -229,6 +232,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = false,
     )
+
+    val activeAudioOutput: StateFlow<AudioOutputDevice> = sessionHost.activeAudioOutput
+    val connectedAudioOutputs: StateFlow<List<AudioOutputDevice>> = sessionHost.connectedAudioOutputs
+    val deviceLyricOffsets: StateFlow<List<AudioDeviceOffsetProfile>> = sessionHost.deviceLyricOffsets
+    val activeDeviceLyricOffsetMs: StateFlow<Long> = sessionHost.activeDeviceLyricOffsetMs
 
     val autoRefreshLibraryOnStart: StateFlow<Boolean> = styleRepository.autoRefreshLibraryOnStartFlow.stateIn(
         scope = viewModelScope,
@@ -1376,6 +1384,40 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     tryLazyExtractReplayGain(track, force = true)
                 }
             }
+        }
+    }
+
+    fun refreshAudioOutputDevices() {
+        sessionHost.audioOutputMonitor.refresh()
+    }
+
+    fun updateDeviceLyricOffset(device: AudioOutputDevice, offsetMs: Long) {
+        val clamped = AudioDeviceOffsetRules.clampOffsetMs(offsetMs)
+        viewModelScope.launch {
+            styleRepository.upsertDeviceLyricOffset(
+                AudioDeviceOffsetProfile(
+                    key = device.key,
+                    name = device.name,
+                    category = device.category,
+                    offsetMs = clamped,
+                    lastConnectedAtMs = System.currentTimeMillis(),
+                )
+            )
+        }
+    }
+
+    fun updateSavedDeviceLyricOffset(profile: AudioDeviceOffsetProfile, offsetMs: Long) {
+        val clamped = AudioDeviceOffsetRules.clampOffsetMs(offsetMs)
+        viewModelScope.launch {
+            styleRepository.upsertDeviceLyricOffset(
+                profile.copy(offsetMs = clamped)
+            )
+        }
+    }
+
+    fun removeDeviceLyricOffset(deviceKey: String) {
+        viewModelScope.launch {
+            styleRepository.removeDeviceLyricOffset(deviceKey)
         }
     }
 

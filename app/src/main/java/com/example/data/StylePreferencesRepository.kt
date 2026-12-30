@@ -12,6 +12,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AudioDecoderMode
+import com.example.model.AudioDeviceOffsetProfile
+import com.example.model.AudioDeviceOffsetRules
 import com.example.model.LibrarySortField
 import com.example.model.AlbumSortField
 import com.example.model.AlbumSortOption
@@ -110,6 +112,7 @@ class StylePreferencesRepository(private val context: Context) {
         val GLOBAL_DISPLAY_SCALE = floatPreferencesKey("global_display_scale")
         val AUDIO_DECODER_MODE = stringPreferencesKey("audio_decoder_mode")
         val REPLAY_GAIN_ENABLED = booleanPreferencesKey("replay_gain_enabled")
+        val DEVICE_LYRIC_OFFSETS_JSON = stringPreferencesKey("device_lyric_offsets_json")
         val HAS_UNSEEN_TRASH = booleanPreferencesKey("has_unseen_trash")
         val SHOW_EXTERNAL_LYRICO = booleanPreferencesKey("show_external_lyrico")
         val SHOW_EXTERNAL_MUSIC_TAG = booleanPreferencesKey("show_external_music_tag")
@@ -562,6 +565,38 @@ class StylePreferencesRepository(private val context: Context) {
     suspend fun saveReplayGainEnabled(enabled: Boolean) {
         context.styleDataStore.edit { prefs ->
             prefs[Keys.REPLAY_GAIN_ENABLED] = enabled
+        }
+    }
+
+    val deviceLyricOffsetsFlow: Flow<List<AudioDeviceOffsetProfile>> = context.styleDataStore.data.map { prefs ->
+        AudioDeviceOffsetRules.decodeProfiles(prefs[Keys.DEVICE_LYRIC_OFFSETS_JSON])
+            .sortedByDescending { it.lastConnectedAtMs }
+    }
+
+    suspend fun upsertDeviceLyricOffset(profile: AudioDeviceOffsetProfile) {
+        val clamped = profile.copy(
+            offsetMs = AudioDeviceOffsetRules.clampOffsetMs(profile.offsetMs),
+        )
+        context.styleDataStore.edit { prefs ->
+            val current = AudioDeviceOffsetRules.decodeProfiles(prefs[Keys.DEVICE_LYRIC_OFFSETS_JSON])
+                .toMutableList()
+            val idx = current.indexOfFirst { it.key == clamped.key }
+            if (idx >= 0) {
+                current[idx] = clamped
+            } else {
+                current.add(clamped)
+            }
+            prefs[Keys.DEVICE_LYRIC_OFFSETS_JSON] = AudioDeviceOffsetRules.encodeProfiles(
+                current.sortedByDescending { it.lastConnectedAtMs }
+            )
+        }
+    }
+
+    suspend fun removeDeviceLyricOffset(deviceKey: String) {
+        context.styleDataStore.edit { prefs ->
+            val current = AudioDeviceOffsetRules.decodeProfiles(prefs[Keys.DEVICE_LYRIC_OFFSETS_JSON])
+            val filtered = current.filterNot { it.key == deviceKey }
+            prefs[Keys.DEVICE_LYRIC_OFFSETS_JSON] = AudioDeviceOffsetRules.encodeProfiles(filtered)
         }
     }
 

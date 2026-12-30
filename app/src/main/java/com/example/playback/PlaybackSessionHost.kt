@@ -13,6 +13,9 @@ import com.example.data.StylePreferencesRepository
 import com.example.data.TrackRepository
 import com.example.lyricon.LyriconBridge
 import com.example.model.AudioDecoderMode
+import com.example.model.AudioDeviceOffsetProfile
+import com.example.model.AudioDeviceOffsetRules
+import com.example.model.AudioOutputDevice
 import com.example.model.LibraryCatalog
 import com.example.model.LibraryGroups
 import com.example.model.LibrarySortOption
@@ -68,6 +71,26 @@ class PlaybackSessionHost private constructor(appContext: Context) {
 
     val lyriconBridge: LyriconBridge = LyriconBridge(applicationContext)
     val queueController: PlaybackQueueController = PlaybackQueueController()
+    val audioOutputMonitor: AudioOutputDeviceMonitor = AudioOutputDeviceMonitor(applicationContext)
+
+    val activeAudioOutput: StateFlow<AudioOutputDevice> = audioOutputMonitor.activeDevice
+    val connectedAudioOutputs: StateFlow<List<AudioOutputDevice>> = audioOutputMonitor.connectedDevices
+    val deviceLyricOffsets: StateFlow<List<AudioDeviceOffsetProfile>> =
+        styleRepository.deviceLyricOffsetsFlow.stateIn(
+            scope = scope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList(),
+        )
+    val activeDeviceLyricOffsetMs: StateFlow<Long> = combine(
+        activeAudioOutput,
+        deviceLyricOffsets,
+    ) { active, profiles ->
+        profiles.firstOrNull { it.key == active.key }?.offsetMs ?: 0L
+    }.distinctUntilChanged().stateIn(
+        scope = scope,
+        started = SharingStarted.Eagerly,
+        initialValue = 0L,
+    )
 
     val toastMessage: MutableSharedFlow<String> = MutableSharedFlow(extraBufferCapacity = 4)
 
@@ -280,8 +303,13 @@ class PlaybackSessionHost private constructor(appContext: Context) {
                 playbackController.positionMs,
                 currentDocument,
                 styleConfig,
-            ) { playing, pos, doc, cfg ->
-                val adjusted = (pos + cfg.lyricOffsetMs).coerceAtLeast(0L)
+                activeDeviceLyricOffsetMs,
+            ) { playing, pos, doc, cfg, deviceOffsetMs ->
+                val effectiveOffset = AudioDeviceOffsetRules.resolveEffectiveLyricOffsetMs(
+                    baseOffsetMs = cfg.lyricOffsetMs,
+                    deviceOffsetMs = deviceOffsetMs,
+                )
+                val adjusted = (pos + effectiveOffset).coerceAtLeast(0L)
                 val idx = doc?.findActiveLineIndex(adjusted) ?: -1
                 val activeGap = doc?.findActiveGap(adjusted)
                 val activeLine = if (activeGap == null && idx >= 0) doc?.lines?.getOrNull(idx) else null

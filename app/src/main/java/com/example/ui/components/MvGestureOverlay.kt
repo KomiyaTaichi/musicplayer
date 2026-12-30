@@ -26,6 +26,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.BrightnessHigh
+import androidx.compose.material.icons.rounded.BrightnessLow
+import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Pause
@@ -54,6 +60,9 @@ import com.example.ui.theme.JetBrainsMono
 import kotlin.math.abs
 
 internal const val MV_DOUBLE_TAP_SIDE_ZONE_FRACTION = 0.30f
+internal const val MV_VERTICAL_DRAG_SIDE_ZONE_FRACTION = 0.50f
+internal const val MV_TOP_SYSTEM_GESTURE_MARGIN_DP = 44f
+internal const val MV_MIN_WINDOW_BRIGHTNESS = 0.01f
 internal const val MV_SWIPE_SEEK_MS_PER_DP = 150f
 
 enum class MvDoubleTapZone {
@@ -61,6 +70,22 @@ enum class MvDoubleTapZone {
     CENTER_PLAY_PAUSE,
     RIGHT_NEXT,
 }
+
+enum class MvVerticalDragZone {
+    LEFT_BRIGHTNESS,
+    RIGHT_VOLUME,
+}
+
+enum class MvVerticalAdjustKind {
+    BRIGHTNESS,
+    VOLUME,
+}
+
+data class MvVerticalAdjustFeedback(
+    val kind: MvVerticalAdjustKind,
+    val fraction: Float,
+    val percent: Int,
+)
 
 enum class MvGestureFeedbackKind {
     PLAY,
@@ -82,6 +107,31 @@ internal fun resolveMvDoubleTapZone(tapX: Float, widthPx: Float): MvDoubleTapZon
         fraction > 1f - MV_DOUBLE_TAP_SIDE_ZONE_FRACTION -> MvDoubleTapZone.RIGHT_NEXT
         else -> MvDoubleTapZone.CENTER_PLAY_PAUSE
     }
+}
+
+internal fun resolveMvVerticalDragZone(startX: Float, widthPx: Float): MvVerticalDragZone {
+    if (widthPx <= 0f) return MvVerticalDragZone.RIGHT_VOLUME
+    return if (startX / widthPx < MV_VERTICAL_DRAG_SIDE_ZONE_FRACTION) {
+        MvVerticalDragZone.LEFT_BRIGHTNESS
+    } else {
+        MvVerticalDragZone.RIGHT_VOLUME
+    }
+}
+
+/**
+ * Maps a vertical swipe distance (px) onto a clamped scalar value.
+ * Dragging upward ([totalDeltaY] < 0) increases the value; dragging downward decreases it.
+ */
+internal fun computeMvVerticalAdjustValue(
+    startValue: Float,
+    totalDeltaY: Float,
+    travelPx: Float,
+    minValue: Float = 0f,
+    maxValue: Float = 1f,
+): Float {
+    val safeTravel = travelPx.coerceAtLeast(1f)
+    val deltaFraction = -totalDeltaY / safeTravel
+    return (startValue + deltaFraction * (maxValue - minValue)).coerceIn(minValue, maxValue)
 }
 
 /**
@@ -118,6 +168,7 @@ fun MvGestureFeedbackOverlay(
     accentColor: Color,
     isDarkTheme: Boolean,
     modifier: Modifier = Modifier,
+    verticalFeedback: MvVerticalAdjustFeedback? = null,
     showHint: Boolean = true,
     hintOpacityPercent: Int = StylePreferencesRepository.DEFAULT_MV_GESTURE_HINT_OPACITY_PERCENT,
     hintScale: Float = StylePreferencesRepository.DEFAULT_MV_GESTURE_HINT_SCALE,
@@ -151,6 +202,97 @@ fun MvGestureFeedbackOverlay(
             transformOrigin = TransformOrigin(0.5f, 0f)
             scaleX = clampedScale
             scaleY = clampedScale
+        }
+
+        // Compact brightness / volume HUD anchored at top-center
+        val activeVertical = verticalFeedback?.takeIf { !isHorizontalSeeking }
+        AnimatedVisibility(
+            visible = activeVertical != null,
+            enter = fadeIn(tween(110)) + scaleIn(
+                initialScale = 0.92f,
+                animationSpec = tween(140, easing = FastOutSlowInEasing),
+            ),
+            exit = fadeOut(tween(180)) + scaleOut(
+                targetScale = 0.94f,
+                animationSpec = tween(160),
+            ),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = topOffsetDp),
+        ) {
+            if (activeVertical != null) {
+                val isBrightness = activeVertical.kind == MvVerticalAdjustKind.BRIGHTNESS
+                val icon = if (isBrightness) {
+                    when {
+                        activeVertical.percent < 34 -> Icons.Rounded.BrightnessLow
+                        activeVertical.percent < 70 -> Icons.Rounded.BrightnessMedium
+                        else -> Icons.Rounded.BrightnessHigh
+                    }
+                } else {
+                    when {
+                        activeVertical.percent <= 0 -> Icons.AutoMirrored.Rounded.VolumeOff
+                        activeVertical.percent < 60 -> Icons.AutoMirrored.Rounded.VolumeDown
+                        else -> Icons.AutoMirrored.Rounded.VolumeUp
+                    }
+                }
+                val labelRes = if (isBrightness) R.string.mv_gesture_brightness else R.string.mv_gesture_volume
+                val hudTag = if (isBrightness) "mv_gesture_brightness_hud" else "mv_gesture_volume_hud"
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = surfaceColor,
+                    border = BorderStroke(0.8.dp, borderColor),
+                    shadowElevation = 6.dp,
+                    modifier = pillTransformModifier.testTag(hudTag),
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = stringResource(labelRes),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = inkColor,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "${activeVertical.percent.coerceIn(0, 100)}%",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMono,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = accentColor,
+                                maxLines = 1,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(136.dp)
+                                .height(2.5.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(inkColor.copy(alpha = 0.16f)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(activeVertical.fraction.coerceIn(0f, 1f))
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(accentColor),
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Compact horizontal swipe rewind/fast-forward preview pill anchored at top-center
@@ -232,7 +374,7 @@ fun MvGestureFeedbackOverlay(
         }
 
         // Compact double-tap action pill (play/pause/previous/next) anchored at top-center
-        val tapAction = actionFeedback?.takeIf { !isHorizontalSeeking }
+        val tapAction = actionFeedback?.takeIf { !isHorizontalSeeking && verticalFeedback == null }
         AnimatedVisibility(
             visible = tapAction != null,
             enter = fadeIn(tween(110)) + scaleIn(
