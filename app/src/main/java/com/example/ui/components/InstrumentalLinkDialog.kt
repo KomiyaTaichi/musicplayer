@@ -63,7 +63,11 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -73,12 +77,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import android.net.Uri
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Scale
 import androidx.media3.common.C
 import com.example.R
 import com.example.model.AudioOutputFormatter
@@ -568,20 +578,16 @@ private fun LinkedInstrumentalContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(accentColor.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.GraphicEq,
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
+            TrackCoverThumbnail(
+                coverUri = linkedTrack?.coverUri,
+                contentDescription = stringResource(R.string.common_cover_of, linkedTitle),
+                fallbackIcon = Icons.Rounded.GraphicEq,
+                fallbackTint = accentColor,
+                containerColor = accentColor.copy(alpha = 0.16f),
+                size = 44.dp,
+                cornerRadius = 12.dp,
+                fallbackIconSize = 22.dp,
+            )
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1278,11 +1284,19 @@ private fun SelectableTrackRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.MusicNote,
-                contentDescription = null,
-                tint = if (reasonBadge != null) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
+            TrackCoverThumbnail(
+                coverUri = track.coverUri,
+                contentDescription = stringResource(R.string.common_cover_of, track.title),
+                fallbackIcon = Icons.Rounded.MusicNote,
+                fallbackTint = if (reasonBadge != null) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                containerColor = if (reasonBadge != null) {
+                    accentColor.copy(alpha = 0.14f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                size = 42.dp,
+                cornerRadius = 10.dp,
+                fallbackIconSize = 20.dp,
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -1353,6 +1367,71 @@ private fun SelectableTrackRow(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TrackCoverThumbnail(
+    coverUri: String?,
+    contentDescription: String,
+    fallbackIcon: ImageVector,
+    fallbackTint: Color,
+    containerColor: Color,
+    size: Dp,
+    cornerRadius: Dp,
+    fallbackIconSize: Dp,
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val refreshVersion = LocalCoverRefreshVersion.current
+    val decodeSizePx = remember(density, size) {
+        with(density) { size.roundToPx() }.coerceIn(64, 256)
+    }
+    val normalizedUri = coverUri?.takeIf { it.isNotBlank() }
+    var loadFailed by remember(normalizedUri, refreshVersion) { mutableStateOf(false) }
+
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(containerColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (normalizedUri != null && !loadFailed) {
+            val imageRequest = remember(context, normalizedUri, decodeSizePx, refreshVersion) {
+                val isLocalFile = normalizedUri.startsWith("file://", ignoreCase = true) ||
+                    normalizedUri.startsWith("/")
+                val cacheKey = "${normalizedUri}|v=$refreshVersion|s=$decodeSizePx"
+                ImageRequest.Builder(context)
+                    .data(normalizedUri)
+                    .memoryCacheKey(cacheKey)
+                    .diskCacheKey(cacheKey)
+                    .apply {
+                        if (isLocalFile) {
+                            diskCachePolicy(CachePolicy.DISABLED)
+                        }
+                    }
+                    .crossfade(true)
+                    .size(decodeSizePx, decodeSizePx)
+                    .scale(Scale.FILL)
+                    .precision(Precision.INEXACT)
+                    .build()
+            }
+            AsyncImage(
+                model = imageRequest,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                onError = { loadFailed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                imageVector = fallbackIcon,
+                contentDescription = null,
+                tint = fallbackTint,
+                modifier = Modifier.size(fallbackIconSize),
+            )
         }
     }
 }
