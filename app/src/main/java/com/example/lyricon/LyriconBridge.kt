@@ -266,6 +266,7 @@ class LyriconBridge(private val context: Context) {
             append('|').append(config.lyriconWordByWord)
             append('|').append(config.showRomanization)
             append('|').append(document?.lines?.size ?: 0)
+            append('|').append(document?.lines?.count { it.backgroundSegments.isNotEmpty() } ?: 0)
             append('|').append(document?.lines?.firstOrNull()?.startMs ?: -1L)
             append('|').append(document?.rawXml?.length ?: 0)
             append('|').append(document?.rawXml?.hashCode() ?: 0)
@@ -389,11 +390,11 @@ class LyriconBridge(private val context: Context) {
         val previewText = when {
             useTitlePlaceholder -> lastTrackTitle
             activeGap != null -> formatCountdownLabel(activeGap.remainingSeconds(positionMs))
-            config.lyriconPushRuby && (activeLine?.rubyCount ?: 0) > 0 -> activeLine?.rubyAnnotatedText.orEmpty()
-            else -> activeLine?.plainText.orEmpty()
+            activeLine == null -> ""
+            else -> formatLinePreviewText(activeLine, includeRuby = config.lyriconPushRuby)
         }
         val previewTranslation = if (activeGap == null && !useTitlePlaceholder && config.lyriconPushTranslation) {
-            activeLine?.distinctTranslation.orEmpty()
+            activeLine?.let(::resolveCombinedTranslation).orEmpty()
         } else {
             ""
         }
@@ -777,38 +778,167 @@ class LyriconBridge(private val context: Context) {
                     appendCountdownLines(prevMaxEnd, line.startMs, line.isRightAligned)
                 }
 
-                val wordList = buildLyricWordsForLine(
-                    line = line,
-                    wordByWordEnabled = config.lyriconWordByWord,
-                    includeRuby = config.lyriconPushRuby,
-                    forceWordTiming = docHasWordTiming,
-                )
-                val mainText = if (config.lyriconPushRuby && line.rubyCount > 0) {
-                    line.rubyAnnotatedText
+                val bgSegs = line.backgroundSegments
+                val hasLeadText = line.segments.any { !it.isWhitespace && it.text.isNotBlank() }
+                val hasBgText = bgSegs.any { !it.isWhitespace && it.text.isNotBlank() }
+
+                val bgStartMs = if (hasBgText) {
+                    (bgSegs.filter { !it.isWhitespace && it.text.isNotBlank() }.minOfOrNull { it.startMs }
+                        ?: bgSegs.minOf { it.startMs }).coerceAtLeast(0L)
                 } else {
-                    line.plainText
+                    line.startMs
+                }
+                val bgEndMs = if (hasBgText) {
+                    bgSegs.maxOf { it.endMs }.coerceAtLeast(bgStartMs + 1L)
+                } else {
+                    line.endMs
+                }
+                val richLineBegin = if (hasBgText) minOf(line.startMs, bgStartMs).coerceAtLeast(0L) else line.startMs
+                val richLineEnd = maxOf(line.effectiveEndMs, if (hasBgText) bgEndMs else line.endMs)
+                    .coerceAtLeast(richLineBegin + 1L)
+
+                val mainSegments = if (hasLeadText) line.segments else if (hasBgText) bgSegs else line.segments
+                val promoteBgToMain = !hasLeadText && hasBgText
+
+                val mainWordList = if (promoteBgToMain) {
+                    buildLyricWordsForSegments(
+                        segments = mainSegments,
+                        lineStartMs = richLineBegin,
+                        lineEndMs = richLineEnd,
+                        hasOwnWordTiming = bgHasWordTiming(line),
+                        wordByWordEnabled = config.lyriconWordByWord,
+                        includeRuby = config.lyriconPushRuby,
+                        forceWordTiming = docHasWordTiming,
+                    )
+                } else {
+                    buildLyricWordsForLine(
+                        line = line,
+                        wordByWordEnabled = config.lyriconWordByWord,
+                        includeRuby = config.lyriconPushRuby,
+                        forceWordTiming = docHasWordTiming,
+                    )
+                }
+
+                val mainText = formatSegmentsText(
+                    segments = mainSegments,
+                    includeRuby = config.lyriconPushRuby,
+                )
+
+                val secondaryText = if (!promoteBgToMain && hasBgText) {
+                    formatSegmentsText(
+                        segments = bgSegs,
+                        includeRuby = config.lyriconPushRuby,
+                    ).takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+                val secondaryWordList = if (secondaryText != null) {
+                    buildLyricWordsForSegments(
+                        segments = bgSegs,
+                        lineStartMs = richLineBegin,
+                        lineEndMs = richLineEnd,
+                        hasOwnWordTiming = bgHasWordTiming(line),
+                        wordByWordEnabled = config.lyriconWordByWord,
+                        includeRuby = config.lyriconPushRuby,
+                        forceWordTiming = docHasWordTiming,
+                    )
+                } else {
+                    emptyList()
+                }
+
+                val translationText = if (config.lyriconPushTranslation) {
+                    resolveCombinedTranslation(line)
+                } else {
+                    null
                 }
                 val romaText = if (config.showRomanization) line.romanization else null
 
                 result.add(
                     RichLyricLine(
-                        begin = line.startMs,
-                        end = line.endMs,
-                        duration = (line.endMs - line.startMs).coerceAtLeast(1L),
+                        begin = richLineBegin,
+                        end = richLineEnd,
+                        duration = (richLineEnd - richLineBegin).coerceAtLeast(1L),
                         isAlignedRight = line.isRightAligned,
                         metadata = null,
                         text = mainText,
-                        words = wordList,
-                        secondary = null,
-                        secondaryWords = emptyList(),
-                        translation = if (config.lyriconPushTranslation) line.distinctTranslation else null,
+                        words = mainWordList,
+                        secondary = secondaryText,
+                        secondaryWords = secondaryWordList,
+                        translation = translationText,
                         translationWords = emptyList(),
                         roma = romaText,
                     )
                 )
-                prevMaxEnd = maxOf(prevMaxEnd, line.effectiveEndMs)
+                prevMaxEnd = maxOf(prevMaxEnd, richLineEnd)
             }
             return result
+        }
+
+        private fun formatSegmentsText(segments: List<LyricSegment>, includeRuby: Boolean): String =
+            segments.joinToString(separator = "") { seg ->
+                if (includeRuby && seg.hasRuby) "${seg.text}(${seg.ruby})" else seg.text
+            }
+
+        private fun bgHasWordTiming(line: LyricLine): Boolean {
+            val bg = line.backgroundSegments
+            return bg.size > 1 && bg.any { it.startMs != line.startMs || it.endMs != line.endMs }
+        }
+
+        internal fun formatLinePreviewText(line: LyricLine, includeRuby: Boolean): String {
+            val hasLead = line.segments.any { !it.isWhitespace && it.text.isNotBlank() }
+            val hasBg = line.backgroundSegments.any { !it.isWhitespace && it.text.isNotBlank() }
+            val main = if (hasLead) formatSegmentsText(line.segments, includeRuby) else ""
+            val bg = if (hasBg) formatSegmentsText(line.backgroundSegments, includeRuby) else ""
+            return when {
+                main.isNotBlank() && bg.isNotBlank() -> "$main ($bg)"
+                main.isNotBlank() -> main
+                else -> bg
+            }
+        }
+
+        internal fun resolveCombinedTranslation(line: LyricLine): String? {
+            val mainTrans = line.distinctTranslation?.trim()?.takeIf { it.isNotEmpty() }
+            val bgTrans = line.distinctBackgroundTranslation?.trim()?.takeIf { it.isNotEmpty() }
+            return when {
+                mainTrans != null && bgTrans != null -> {
+                    val wrappedBg = if (
+                        (bgTrans.startsWith('(') && bgTrans.endsWith(')')) ||
+                        (bgTrans.startsWith('（') && bgTrans.endsWith('）'))
+                    ) {
+                        bgTrans
+                    } else {
+                        "($bgTrans)"
+                    }
+                    "$mainTrans $wrappedBg"
+                }
+                mainTrans != null -> mainTrans
+                bgTrans != null -> bgTrans
+                else -> null
+            }
+        }
+
+        private fun buildLyricWordsForSegments(
+            segments: List<LyricSegment>,
+            lineStartMs: Long,
+            lineEndMs: Long,
+            hasOwnWordTiming: Boolean,
+            wordByWordEnabled: Boolean,
+            includeRuby: Boolean,
+            forceWordTiming: Boolean,
+        ): List<LyricWord> {
+            val effectiveWordTiming = hasOwnWordTiming || forceWordTiming
+            val isSingleSpan = segments.count { !it.isWhitespace } <= 1
+            return if (wordByWordEnabled && effectiveWordTiming) {
+                buildMonotonicLyricWords(
+                    segments = segments,
+                    lineStartMs = lineStartMs,
+                    lineEndMs = lineEndMs,
+                    includeRuby = includeRuby,
+                    synthesizeWordsForSingleSpan = (!hasOwnWordTiming && forceWordTiming) || isSingleSpan,
+                )
+            } else {
+                emptyList()
+            }
         }
 
         /**

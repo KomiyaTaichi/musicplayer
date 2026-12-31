@@ -367,4 +367,86 @@ class LyriconWordSpacingAndGapTest {
         assertEquals(1, zeroRich.size)
         assertEquals("Immediate line", zeroRich[0].text)
     }
+
+    @Test
+    fun buildRichLyricLines_pushesHarmonySecondaryTextWordsExtendedEndAndTranslation() {
+        val leadSegs = listOf(
+            com.example.model.LyricSegment("夢", 1_000L, 1_500L, ruby = "ゆめ"),
+            com.example.model.LyricSegment("の中", 1_500L, 3_000L),
+        )
+        val bgSegs = listOf(
+            com.example.model.LyricSegment("響", 2_200L, 2_900L, ruby = "ひび"),
+            com.example.model.LyricSegment("いて", 2_900L, 4_200L),
+        )
+        val harmonyLine = com.example.model.LyricLine(
+            index = 0,
+            startMs = 1_000L,
+            endMs = 3_000L,
+            segments = leadSegs,
+            translation = "在夢裡",
+            backgroundSegments = bgSegs,
+            backgroundTranslation = "迴響著",
+            isWordTimed = true,
+        )
+        val bgOnlyLine = com.example.model.LyricLine(
+            index = 1,
+            startMs = 5_000L,
+            endMs = 6_500L,
+            segments = emptyList(),
+            backgroundSegments = listOf(
+                com.example.model.LyricSegment("Whoa", 5_000L, 6_500L),
+            ),
+            backgroundTranslation = "喔",
+            isBackground = true,
+            isWordTimed = true,
+        )
+        val doc = com.example.model.TtmlDocument(
+            metadata = com.example.model.TtmlMetadata(title = "Harmony Test"),
+            lines = listOf(harmonyLine, bgOnlyLine),
+        )
+
+        val richWithRuby = LyriconBridge.buildRichLyricLinesWithCountdowns(
+            document = doc,
+            config = com.example.model.LyricStyleConfig(
+                lyriconWordByWord = true,
+                lyriconPushRuby = true,
+                lyriconPushTranslation = true,
+            ),
+        )
+        assertEquals(2, richWithRuby.size)
+        val first = richWithRuby[0]
+        assertEquals(1_000L, first.begin)
+        assertEquals(4_200L, first.end)
+        assertEquals(3_200L, first.duration)
+        assertEquals("夢(ゆめ)の中", first.text)
+        assertEquals("響(ひび)いて", first.secondary)
+        assertEquals("在夢裡 (迴響著)", first.translation)
+        val secWords = first.secondaryWords.orEmpty()
+        assertEquals(2, secWords.size)
+        assertEquals("響(ひび)", secWords[0].text)
+        assertEquals(2_200L, secWords[0].begin)
+        assertEquals("いて", secWords[1].text)
+        assertEquals(4_200L, secWords[1].end)
+
+        // Background-only line promotes harmony into primary text so Lyricon never drops it
+        val second = richWithRuby[1]
+        assertEquals("Whoa", second.text)
+        assertNull(second.secondary)
+        assertEquals("喔", second.translation)
+
+        // With translation disabled, secondary harmony text is still pushed
+        val richNoTrans = LyriconBridge.buildRichLyricLinesWithCountdowns(
+            document = doc,
+            config = com.example.model.LyricStyleConfig(
+                lyriconWordByWord = false,
+                lyriconPushRuby = false,
+                lyriconPushTranslation = false,
+            ),
+        )
+        assertEquals("夢の中", richNoTrans[0].text)
+        assertEquals("響いて", richNoTrans[0].secondary)
+        assertTrue(richNoTrans[0].secondaryWords.isNullOrEmpty())
+        assertNull(richNoTrans[0].translation)
+        assertEquals("夢の中 (響いて)", LyriconBridge.formatLinePreviewText(harmonyLine, includeRuby = false))
+    }
 }

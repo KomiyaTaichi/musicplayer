@@ -403,7 +403,7 @@ fun DynamicLyricsView(
                 0.dp
             }
 
-            val targetTranslationY = if (isUpcomingReadyLine) liftOffsetPx else 0f
+            val targetTranslationY = if (isUpcomingReadyLine && !showGapCountdownHere) liftOffsetPx else 0f
             val lineTranslationY by animateFloatAsState(
                 targetValue = targetTranslationY,
                 animationSpec = lineFloatSpec,
@@ -461,7 +461,7 @@ fun DynamicLyricsView(
                                 isUserScrolling = false
                                 onSeekToLine(gap.endMs)
                             },
-                            modifier = Modifier.padding(bottom = 12.dp),
+                            modifier = Modifier.padding(bottom = effectiveConfig.lineSpacingDp.dp),
                         )
                     }
                 }

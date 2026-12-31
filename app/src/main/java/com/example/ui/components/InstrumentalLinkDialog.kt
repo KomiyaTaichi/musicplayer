@@ -277,7 +277,7 @@ fun InstrumentalLinkDialog(
                             onSetInstrumentalMode = onSetInstrumentalMode,
                             onAutoAlign = {
                                 val mainUri = track.audioUri ?: return@LinkedInstrumentalContent
-                                val instUri = track.instrumentalUri ?: return@LinkedInstrumentalContent
+                                val instUri = track.instrumentalUri
                                 if (isAutoAligning) return@LinkedInstrumentalContent
                                 isAutoAligning = true
                                 autoAlignMessage = null
@@ -308,12 +308,12 @@ fun InstrumentalLinkDialog(
                             },
                             onSliderChange = { newOffset ->
                                 sliderOffsetMs = newOffset
-                                if (isCurrentTrack) {
-                                    onPreviewOffset(newOffset)
-                                }
                             },
                             onSliderCommit = {
                                 onCommitOffset(sliderOffsetMs)
+                                if (isCurrentTrack) {
+                                    onPreviewOffset(sliderOffsetMs)
+                                }
                             },
                             onStepOffset = { delta ->
                                 val next = InstrumentalSyncMath.clampOffsetMs(sliderOffsetMs + delta)
