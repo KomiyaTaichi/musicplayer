@@ -521,6 +521,85 @@ class InstrumentalFeatureTest {
         assertTrue("Expected strong confidence, got ${result.confidence}", result.confidence >= 0.55f)
     }
 
+    @Test
+    fun zeroOffsetBrickwallMasteredRepetitiveSongLocksAtExactZero() {
+        val sr = AudioAutoAligner.WAVEFORM_SAMPLE_RATE_HZ
+        val durationSec = 40
+        val totalSamples = durationSec * sr
+        val beatSamples = sr / 2 // 120 BPM (500 ms per beat)
+        val rng = java.util.Random(42L)
+
+        // Build a dense 120 BPM backing track with repeated kicks + bassline + mild broadband noise/synth
+        val instPcm = FloatArray(totalSamples)
+        var start = 0
+        var beat = 0
+        val chordRoots = doubleArrayOf(55.0, 65.4, 73.4, 82.4, 61.7, 73.4, 87.3, 65.4)
+        while (start < totalSamples) {
+            val root = chordRoots[(beat / 4) % chordRoots.size]
+            val kickLen = minOf((0.25 * sr).toInt(), totalSamples - start)
+            for (k in 0 until kickLen) {
+                val t = k.toDouble() / sr
+                val env = kotlin.math.exp(-t * 10.0)
+                val f = 52.0 + 110.0 * kotlin.math.exp(-t * 38.0)
+                instPcm[start + k] += (0.7 * env * kotlin.math.sin(2.0 * Math.PI * f * t)).toFloat()
+            }
+            val barEnd = minOf(beatSamples, totalSamples - start)
+            for (k in 0 until barEnd) {
+                val t = (start + k).toDouble() / sr
+                val bass = 0.25 * kotlin.math.sin(2.0 * Math.PI * root * t) +
+                    0.12 * kotlin.math.sin(2.0 * Math.PI * root * 2.0 * t)
+                val texture = 0.08 * (rng.nextDouble() * 2.0 - 1.0)
+                instPcm[start + k] += (bass + texture).toFloat()
+            }
+            start += beatSamples
+            beat++
+        }
+
+        // Main = soft-clipped (brickwall-mastered) + louder + continuous vocal-band energy (250-900 Hz)
+        val mainPcm = FloatArray(totalSamples) { i ->
+            val t = i.toDouble() / sr
+            val vocalFreq = 320.0 + 180.0 * kotlin.math.sin(2.0 * Math.PI * 0.7 * t)
+            val vocal = if (i in (sr * 4)..(sr * 36)) {
+                0.55 * kotlin.math.sin(2.0 * Math.PI * vocalFreq * t)
+            } else {
+                0.0
+            }
+            val mixed = instPcm[i] * 1.8 + vocal
+            kotlin.math.tanh(mixed).toFloat()
+        }
+
+        val frameMs = 10
+        val mainRms = computeFrameRms(mainPcm, sr, frameMs)
+        val instRms = computeFrameRms(instPcm, sr, frameMs)
+
+        val result = AudioAutoAligner.estimateOffsetMultiBand(
+            main = AudioAutoAligner.MultiBandTrackSignature(
+                fullRms = mainRms,
+                lowRms = mainRms,
+                highRms = mainRms,
+                frameMs = frameMs,
+                pcm4k = mainPcm,
+                waveformSampleRateHz = sr,
+            ),
+            inst = AudioAutoAligner.MultiBandTrackSignature(
+                fullRms = instRms,
+                lowRms = instRms,
+                highRms = instRms,
+                frameMs = frameMs,
+                pcm4k = instPcm,
+                waveformSampleRateHz = sr,
+            ),
+            maxOffsetMs = 15_000L,
+        )
+        assertNotNull(result)
+        assertTrue("Expected waveform/GCC-PHAT lock", result!!.refinedWithWaveform)
+        assertTrue(
+            "Expected exact 0 ms (±1 ms) on brickwall-mastered aligned track, got ${result.offsetMs} ms",
+            abs(result.offsetMs) <= 1L,
+        )
+        assertTrue("Expected high confidence, got ${result.confidence}", result.confidence >= 0.65f)
+    }
+
 
     private fun buildMusicalBassWaveform(totalSamples: Int, sr: Int): FloatArray {
         val out = FloatArray(totalSamples)

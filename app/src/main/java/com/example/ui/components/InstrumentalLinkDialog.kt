@@ -931,7 +931,7 @@ private fun OffsetManualInputDialog(
     onDismiss: () -> Unit,
     onConfirm: (Long) -> Unit,
 ) {
-    var inputText by remember(initialOffsetMs) { mutableStateOf(initialOffsetMs.toString()) }
+    var inputText by remember { mutableStateOf(initialOffsetMs.toString()) }
     val trimmed = inputText.trim()
     val parsedValue = trimmed.toLongOrNull()
     val isInRange = parsedValue != null &&

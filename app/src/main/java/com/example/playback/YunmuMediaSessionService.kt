@@ -83,6 +83,7 @@ class YunmuMediaSessionService : MediaSessionService() {
     private var hasSmoothedInstDrift: Boolean = false
     private var isInstServoCorrecting: Boolean = false
     private var lastInstSpeedUpdateWallMs: Long = 0L
+    private var pendingInstSeekSnap: Boolean = false
     private var instUnderrunWindowStartMs: Long = 0L
     private var instUnderrunCount: Int = 0
     private var instrumentalOffsetSeekJob: Job? = null
@@ -249,9 +250,14 @@ class YunmuMediaSessionService : MediaSessionService() {
     private val instrumentalPlayerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_READY) {
-                // Never forceSeek on STATE_READY — seeking here kicks ExoPlayer right back into
-                // STATE_BUFFERING and creates an infinite silent loop.
-                syncInstrumentalPlayback(forceSeek = false)
+                val shouldSnap = pendingInstSeekSnap
+                pendingInstSeekSnap = false
+                if (shouldSnap) {
+                    performSingleShotInstSnap()
+                } else {
+                    // Normal buffering recovery: avoid force-seeking so we never create a seek loop.
+                    syncInstrumentalPlayback(forceSeek = false)
+                }
                 applyInstrumentalReplayGain()
             }
         }
@@ -994,8 +1000,8 @@ class YunmuMediaSessionService : MediaSessionService() {
             .setBufferDurationsMs(
                 /* minBufferMs = */ 10_000,
                 /* maxBufferMs = */ 25_000,
-                /* bufferForPlaybackMs = */ 600,
-                /* bufferForPlaybackAfterRebufferMs = */ 1_200,
+                /* bufferForPlaybackMs = */ 250,
+                /* bufferForPlaybackAfterRebufferMs = */ 500,
             )
             .setBackBuffer(5_000, /* retainBackBufferFromKeyframe = */ false)
             .setPrioritizeTimeOverSizeThresholds(true)
@@ -1099,6 +1105,7 @@ class YunmuMediaSessionService : MediaSessionService() {
                 it.playWhenReady && it.playbackState != Player.STATE_ENDED && it.playbackState != Player.STATE_IDLE
             } ?: false
             created.playWhenReady = mainPlaying && !InstrumentalSyncMath.shouldWaitForStart(mainPos, clampedOffset)
+            pendingInstSeekSnap = mainPlaying
             startInstrumentalSyncLoop()
             if (enabled) {
                 setInstrumentalEnabled(true)
@@ -1198,6 +1205,50 @@ class YunmuMediaSessionService : MediaSessionService() {
         }
     }
 
+    private fun safeSeekInstrumental(inst: ExoPlayer, positionMs: Long) {
+        if (inst.playbackState == Player.STATE_IDLE) return
+        runCatching {
+            inst.seekTo(positionMs.coerceAtLeast(0L))
+        }.onFailure { err ->
+            Log.w("YunmuMediaSession", "Ignoring instrumental seek failure at ${positionMs}ms", err)
+        }
+    }
+
+    private fun performSingleShotInstSnap() {
+        val main = rawPlayer ?: return
+        val inst = instrumentalPlayer ?: return
+        if (!main.isPlaying || inst.playbackState != Player.STATE_READY) {
+            syncInstrumentalPlayback(forceSeek = false)
+            return
+        }
+        val mainPos = main.currentPosition.coerceAtLeast(0L)
+        if (InstrumentalSyncMath.shouldWaitForStart(mainPos, instrumentalOffsetMs)) {
+            syncInstrumentalPlayback(forceSeek = false)
+            return
+        }
+        val instDuration = inst.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+        val targetPos = InstrumentalSyncMath.computeTargetInstrumentalPositionMs(
+            mainPosMs = mainPos,
+            offsetMs = instrumentalOffsetMs,
+            instDurationMs = instDuration,
+        )
+        val driftMs = targetPos - inst.currentPosition
+        if (abs(driftMs) in 50L..2_000L) {
+            // In-buffer snap seek compensates for the time main kept playing during the first seek.
+            val leadMs = if (driftMs > 0L) (driftMs / 8L).coerceAtMost(30L) else 0L
+            val snappedPos = InstrumentalSyncMath.computeTargetInstrumentalPositionMs(
+                mainPosMs = mainPos + leadMs,
+                offsetMs = instrumentalOffsetMs,
+                instDurationMs = instDuration,
+            )
+            lastInstrumentalSeekWallMs = SystemClock.elapsedRealtime()
+            resetInstrumentalServoState()
+            safeSeekInstrumental(inst, snappedPos)
+        } else {
+            syncInstrumentalPlayback(forceSeek = false)
+        }
+    }
+
     private fun resetInstrumentalServoState() {
         smoothedInstDriftMs = 0.0
         hasSmoothedInstDrift = false
@@ -1244,7 +1295,8 @@ class YunmuMediaSessionService : MediaSessionService() {
                 )
             ) {
                 lastInstrumentalSeekWallMs = nowMs
-                inst.seekTo(0L)
+                pendingInstSeekSnap = false
+                safeSeekInstrumental(inst, 0L)
             }
             return
         }
@@ -1254,6 +1306,7 @@ class YunmuMediaSessionService : MediaSessionService() {
                 inst.playWhenReady = false
             }
             resetInstrumentalServoState()
+            pendingInstSeekSnap = false
             applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch, forceImmediate = true)
             return
         }
@@ -1271,8 +1324,9 @@ class YunmuMediaSessionService : MediaSessionService() {
         if (didSeek) {
             lastInstrumentalSeekWallMs = nowMs
             resetInstrumentalServoState()
+            pendingInstSeekSnap = mainPlaying && forceSeek
             applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch, forceImmediate = true)
-            inst.seekTo(targetPos)
+            safeSeekInstrumental(inst, targetPos)
         } else if (main.isPlaying && inst.isPlaying && instReady) {
             // Smooth raw drift with an EMA filter to ignore Android AudioTrack HAL burst jitter (±25–40 ms).
             val rawDriftMs = (targetPos - inst.currentPosition).toDouble()
@@ -1371,6 +1425,7 @@ class YunmuMediaSessionService : MediaSessionService() {
         instrumentalReplayGainPeak = null
         instrumentalEffectiveGainDb = 0f
         lastInstrumentalSeekWallMs = 0L
+        pendingInstSeekSnap = false
         resetInstrumentalServoState()
         instUnderrunCount = 0
         instUnderrunWindowStartMs = 0L

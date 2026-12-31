@@ -22,9 +22,9 @@ object InstrumentalSyncMath {
     const val DRIFT_ENGAGE_AUDIBLE_MS = 65L
     const val DRIFT_ENGAGE_MUTED_MS = 35L
     const val DRIFT_HARD_SEEK_MS = 1_500L
-    const val DRIFT_MUTED_SEEK_MS = 320L
+    const val DRIFT_MUTED_SEEK_MS = 150L
     const val INSTRUMENTAL_SEEK_COOLDOWN_MS = 5_000L
-    const val INSTRUMENTAL_MUTED_SEEK_COOLDOWN_MS = 2_500L
+    const val INSTRUMENTAL_MUTED_SEEK_COOLDOWN_MS = 1_200L
     const val SPEED_UPDATE_COOLDOWN_MS = 900L
     const val SPEED_UPDATE_MIN_DELTA = 0.01f
     const val AUDIBLE_MAX_SPEED_DELTA = 0.025f

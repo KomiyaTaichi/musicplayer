@@ -7,6 +7,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -47,13 +48,22 @@ object AndroidAudioAutoAligner {
             ?: return@withContext null
         coroutineContext.ensureActive()
         withContext(Dispatchers.Default) {
-            AudioAutoAligner.estimateOffsetMultiBand(
+            val result = AudioAutoAligner.estimateOffsetMultiBand(
                 main = mainSig,
                 inst = instSig,
                 maxOffsetMs = InstrumentalSyncMath.MAX_OFFSET_MS,
             )
+            Log.i(
+                TAG,
+                "alignTracks: mainFrames=${mainSig.fullRms.size}, instFrames=${instSig.fullRms.size}, " +
+                    "mainDelay=${mainSig.encoderDelayMs}ms, instDelay=${instSig.encoderDelayMs}ms -> " +
+                    "result=${result?.offsetMs}ms corr=${result?.correlation} conf=${result?.confidence} wave=${result?.refinedWithWaveform}",
+            )
+            result
         }
     }
+
+    private const val TAG = "AndroidAudioAutoAligner"
 
     private suspend fun decodeMultiBandSignature(
         context: Context,
@@ -63,7 +73,11 @@ object AndroidAudioAutoAligner {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
-            extractor.setDataSource(context, uri, null)
+            if (uri.scheme.isNullOrBlank()) {
+                extractor.setDataSource(uri.path ?: uri.toString())
+            } else {
+                extractor.setDataSource(context, uri, null)
+            }
             var audioTrackIndex = -1
             var selectedFormat: MediaFormat? = null
             for (i in 0 until extractor.trackCount) {

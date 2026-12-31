@@ -42,7 +42,7 @@ object AudioAutoAligner {
     private const val TWO_WINDOW_AGREE_MS = 2.5
     private const val WAVEFORM_ONSET_AGREE_MS = 18.0
     private const val BANDPASS_LOW_CUT_HZ = 55.0
-    private const val BANDPASS_HIGH_CUT_HZ = 320.0
+    private const val BANDPASS_HIGH_CUT_HZ = 195.0
     private const val NORM_RMS_FLOOR = 0.02f
     private const val OVERLAP_REF_FRAMES = 2_000f
 
@@ -147,15 +147,44 @@ object AudioAutoAligner {
         val frameMs = main.frameMs
         if (frameMs <= 0 || frameMs != inst.frameMs) return null
 
+        val minLen = minOf(main.fullRms.size, inst.fullRms.size)
+        if (minLen < 120) return null
+
+        // Stage 0 (Global GCC-PHAT): Single-pass band-limited phase-whitened cross-correlation
+        // searches the entire [-maxOffsetMs, +maxOffsetMs] range directly without envelope
+        // compression or Stage-1 beat-grid failure.
+        val srGlobal = main.waveformSampleRateHz
+        if (srGlobal > 0 &&
+            srGlobal == inst.waveformSampleRateHz &&
+            main.pcm4k.size >= srGlobal * 2 &&
+            inst.pcm4k.size >= srGlobal * 2
+        ) {
+            val gcc = GccPhatAligner.estimateOffset(
+                mainPcm = main.pcm4k,
+                instPcm = inst.pcm4k,
+                sampleRateHz = srGlobal,
+                maxOffsetMs = maxOffsetMs,
+            )
+            if (gcc != null) {
+                val compensatedMs = gcc.offsetMs + main.encoderDelayMs - inst.encoderDelayMs
+                val clampedOffsetMs = InstrumentalSyncMath.clampOffsetMs(compensatedMs.roundToLong())
+                val corrProxy = (gcc.confidence * 0.95f).coerceIn(0f, 1f)
+                return AutoAlignResult(
+                    offsetMs = clampedOffsetMs,
+                    correlation = corrProxy,
+                    confidence = gcc.confidence,
+                    usedFrames = minLen,
+                    refinedWithWaveform = true,
+                )
+            }
+        }
+
         val mainFullE = toLogEnergyEnvelope(main.fullRms)
         val instFullE = toLogEnergyEnvelope(inst.fullRms)
         val mainLowE = toLogEnergyEnvelope(main.lowRms)
         val instLowE = toLogEnergyEnvelope(inst.lowRms)
         val mainHighE = toLogEnergyEnvelope(main.highRms)
         val instHighE = toLogEnergyEnvelope(inst.highRms)
-
-        val minLen = minOf(mainFullE.size, instFullE.size)
-        if (minLen < 120) return null
 
         val mainFullO = toOnsetEnvelope(mainFullE)
         val instFullO = toOnsetEnvelope(instFullE)
@@ -475,12 +504,15 @@ object AudioAutoAligner {
                         match = primaryMatch.match.copy(absCorr = blendedCorr, sharpness = blendedSharp),
                     )
                 } else if (!samePolarity || deltaMs > 6.0) {
-                    // Two active sections disagree: reject unless the primary window is overwhelmingly sharp.
+                    val primaryStrong = primaryMatch.match.absCorr >= 0.52f && primaryMatch.match.sidelobeMargin >= 0.09f
+                    val secondaryStrong = secondaryMatch.match.absCorr >= 0.45f && secondaryMatch.match.sidelobeMargin >= 0.06f
                     val primaryDominates = primaryMatch.match.absCorr >= 0.78f && primaryMatch.match.sidelobeMargin >= 0.16f
                     val secondaryDominates = secondaryMatch.match.absCorr >= 0.78f && secondaryMatch.match.sidelobeMargin >= 0.16f
                     bestMatch = when {
                         primaryDominates && !secondaryDominates -> primaryMatch
                         secondaryDominates && !primaryDominates -> secondaryMatch
+                        // Only let a weak/noisy second window slide without killing a strong primary lock.
+                        primaryStrong && !secondaryStrong -> primaryMatch
                         else -> return null
                     }
                 }
