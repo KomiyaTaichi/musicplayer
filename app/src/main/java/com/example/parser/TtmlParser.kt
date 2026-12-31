@@ -520,8 +520,15 @@ object TtmlParser {
             if (localName(el) != "span") continue
             val role = attrAny(el, "role")?.lowercase()
             val isBg = inBg || role == "x-bg"
+            val entersBgGroup = !inBg && role == "x-bg"
             if (hasElementChildren(el)) {
-                collectTransliterationTokens(el, tickRate, frameRate, outMain, outBg, isBg)
+                if (entersBgGroup) {
+                    val groupBg = mutableListOf<RubyToken>()
+                    collectTransliterationTokens(el, tickRate, frameRate, outMain, groupBg, inBg = true)
+                    outBg.addAll(stripOuterParenthesesFromRubyTokens(groupBg))
+                } else {
+                    collectTransliterationTokens(el, tickRate, frameRate, outMain, outBg, isBg)
+                }
             } else {
                 val startMs = TtmlTimeParser.parseToMillis(attrAny(el, "begin"), tickRate, frameRate)
                 val durMs = TtmlTimeParser.parseToMillis(attrAny(el, "dur"), tickRate, frameRate)
@@ -530,7 +537,11 @@ object TtmlParser {
                 val text = extractPlainText(el)
                 if (startMs != null && endMs != null && text.isNotEmpty()) {
                     val token = RubyToken(text = text, startMs = startMs, endMs = endMs.coerceAtLeast(startMs + 1L))
-                    if (isBg) outBg.add(token) else outMain.add(token)
+                    if (isBg) {
+                        outBg.add(if (entersBgGroup) stripOuterParenthesesFromRubyTokens(listOf(token)).firstOrNull() ?: continue else token)
+                    } else {
+                        outMain.add(token)
+                    }
                 }
             }
         }
@@ -717,6 +728,7 @@ object TtmlParser {
 
         val mainRubyTokens = itunesKey?.let { itunesBundle.transliterationTokensByKey[it] }.orEmpty()
         val bgRubyTokens = itunesKey?.let { itunesBundle.bgTransliterationTokensByKey[it] }.orEmpty()
+            .let { stripOuterParenthesesFromRubyTokens(it) }
             .mapNotNull { token ->
                 val cleaned = stripOuterParenthesesText(token.text)
                 if (cleaned.isEmpty()) null else token.copy(text = cleaned)
@@ -1715,6 +1727,74 @@ object TtmlParser {
             }
         }
         return if (depth == 0) trimmed.substring(1, trimmed.lastIndex).trim() else trimmed
+    }
+
+    /**
+     * Strips a single pair of matching outer parentheses (`(...)` or `（...）`) spanning
+     * a harmony (`ttm:role="x-bg"`) transliteration [RubyToken] list (e.g. `["(い", "み)"]` -> `["い", "み"]`)
+     * while preserving each token's exact begin/end timestamps.
+     */
+    private fun stripOuterParenthesesFromRubyTokens(tokens: List<RubyToken>): List<RubyToken> {
+        if (tokens.isEmpty()) return tokens
+        val firstIdx = tokens.indexOfFirst { it.text.isNotBlank() }
+        val lastIdx = tokens.indexOfLast { it.text.isNotBlank() }
+        if (firstIdx < 0 || lastIdx < firstIdx) return tokens
+
+        val firstText = tokens[firstIdx].text
+        val firstCharIdx = firstText.indexOfFirst { !it.isWhitespace() }
+        if (firstCharIdx < 0) return tokens
+        val openChar = firstText[firstCharIdx]
+        val expectedClose = when (openChar) {
+            '(' -> ')'
+            '（' -> '）'
+            else -> return tokens
+        }
+
+        val lastText = tokens[lastIdx].text
+        val lastCharIdx = lastText.indexOfLast { !it.isWhitespace() }
+        if (lastCharIdx < 0) return tokens
+        if (firstIdx == lastIdx && lastCharIdx <= firstCharIdx) return tokens
+        if (lastText[lastCharIdx] != expectedClose) return tokens
+
+        val combined = tokens.subList(firstIdx, lastIdx + 1).joinToString("") { it.text }.trim()
+        var depth = 0
+        for (i in combined.indices) {
+            val ch = combined[i]
+            if (ch == openChar) {
+                depth++
+            } else if (ch == expectedClose) {
+                depth--
+                if (depth == 0 && i < combined.lastIndex) {
+                    return tokens
+                }
+            }
+        }
+        if (depth != 0) return tokens
+
+        val updated = tokens.toMutableList()
+        if (firstIdx == lastIdx) {
+            val stripped = firstText.removeRange(lastCharIdx, lastCharIdx + 1)
+                .removeRange(firstCharIdx, firstCharIdx + 1)
+            if (stripped.isBlank()) {
+                updated.removeAt(firstIdx)
+            } else {
+                updated[firstIdx] = updated[firstIdx].copy(text = stripped)
+            }
+        } else {
+            val newLast = lastText.removeRange(lastCharIdx, lastCharIdx + 1)
+            if (newLast.isBlank()) {
+                updated.removeAt(lastIdx)
+            } else {
+                updated[lastIdx] = updated[lastIdx].copy(text = newLast)
+            }
+            val newFirst = firstText.removeRange(firstCharIdx, firstCharIdx + 1)
+            if (newFirst.isBlank()) {
+                updated.removeAt(firstIdx)
+            } else {
+                updated[firstIdx] = updated[firstIdx].copy(text = newFirst)
+            }
+        }
+        return updated
     }
 
     /**

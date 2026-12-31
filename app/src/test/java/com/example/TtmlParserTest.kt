@@ -1519,4 +1519,55 @@ class TtmlParserTest {
         assertTrue(l9.hasTimedRomanization)
         assertEquals("ima dewa itoshii shunkan", l9.romanizationSegments.joinToString("") { it.text })
     }
+
+    @Test
+    fun parseHarmonyRuby_stripsOuterParenthesesAcrossMultiTokenSpans() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="person" xml:id="v1"><ttm:name type="full">倉木麻衣</ttm:name></ttm:agent>
+                  <iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal">
+                    <transliterations>
+                      <transliteration xml:lang="en-Latn">
+                        <text for="L22"><span begin="0:58.719" end="0:59.258">こう</span><span begin="0:59.258" end="0:59.472">かい</span><span ttm:role="x-bg"><span begin="1:00.290" end="1:01.010">(い)</span></span></text>
+                        <text for="L23"><span begin="1:02.314" end="1:02.567">う</span><span ttm:role="x-bg"><span begin="1:03.085" end="1:03.898">(い</span><span begin="1:03.898" end="1:04.294">み)</span></span></text>
+                      </transliteration>
+                    </transliterations>
+                  </iTunesMetadata>
+                </metadata>
+              </head>
+              <body>
+                <div begin="0:58.719" end="1:04.640">
+                  <p begin="0:58.719" end="1:01.934" itunes:key="L22" ttm:agent="v1"><span begin="0:58.719" end="0:59.258">後</span><span begin="0:59.258" end="0:59.472">悔</span><span begin="0:59.472" end="0:59.573">し</span><span begin="0:59.573" end="0:59.984">ない</span><span begin="0:59.984" end="1:00.365">よう</span><span ttm:role="x-bg" begin="1:00.290" end="1:01.934"><span begin="1:00.290" end="1:01.010">(生</span><span begin="1:01.010" end="1:01.515">き</span><span begin="1:01.515" end="1:01.934">る)</span></span></p>
+                  <p begin="1:01.890" end="1:04.640" itunes:key="L23" ttm:agent="v1"><span begin="1:01.890" end="1:02.001">こ</span><span begin="1:02.001" end="1:02.213">こ</span><span begin="1:02.213" end="1:02.314">に</span><span begin="1:02.314" end="1:02.567">生</span><span begin="1:02.567" end="1:02.668">ま</span><span begin="1:02.668" end="1:02.912">れ</span><span begin="1:02.912" end="1:03.621">た</span><span ttm:role="x-bg" begin="1:03.085" end="1:04.640"><span begin="1:03.085" end="1:03.898">(意</span><span begin="1:03.898" end="1:04.294">味</span><span begin="1:04.294" end="1:04.640">を)</span></span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue(result is TtmlParseResult.Success)
+        val lines = (result as TtmlParseResult.Success).document.lines
+        assertEquals(2, lines.size)
+
+        // L22: single-token harmony ruby "(い)" -> "い"
+        val l22 = lines[0]
+        assertEquals("生きる", l22.backgroundPlainText)
+        assertEquals("い", l22.backgroundSegments.first { it.text == "生" }.ruby)
+
+        // L23: multi-token harmony ruby "(い" + "み)" -> "い" and "み" with NO parentheses
+        val l23 = lines[1]
+        assertEquals("意味を", l23.backgroundPlainText)
+        assertEquals("い", l23.backgroundSegments.first { it.text == "意" }.ruby)
+        assertEquals("み", l23.backgroundSegments.first { it.text == "味" }.ruby)
+        assertEquals(63_085L, l23.backgroundSegments.first { it.text == "意" }.startMs)
+        assertEquals(63_898L, l23.backgroundSegments.first { it.text == "意" }.endMs)
+        assertEquals(63_898L, l23.backgroundSegments.first { it.text == "味" }.startMs)
+        assertEquals(64_294L, l23.backgroundSegments.first { it.text == "味" }.endMs)
+    }
 }
