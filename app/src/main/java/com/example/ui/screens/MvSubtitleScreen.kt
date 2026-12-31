@@ -134,6 +134,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1389,7 +1390,6 @@ fun MvSubtitleScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .onSizeChanged { badgeSizePx = it }
                     .graphicsLayer {
                         transformOrigin = TransformOrigin(0f, 0f)
                         alpha = badgeAlpha
@@ -1402,6 +1402,7 @@ fun MvSubtitleScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(if (hasLinkedInstrumental) (8f * infoScale).dp else (10f * infoScale).dp),
                     modifier = Modifier
+                        .onSizeChanged { badgeSizePx = it }
                         .clip(RoundedCornerShape(999.dp))
                         .background(if (isDarkTheme) Color(0x660B0F1A) else Color(0xCCF7F9FE))
                         .padding(
@@ -1494,9 +1495,11 @@ fun MvSubtitleScreen(
                             if (isInstrumentalMode) R.string.inst_label_instrumental else R.string.inst_label_original
                         )
                         val pillTint = if (isInstrumentalMode) mvAccent else chromeInk.copy(alpha = 0.9f)
+                        val noFontPad = PlatformTextStyle(includeFontPadding = false)
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
+                                .height((26f * infoScale).dp)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(
                                     if (isInstrumentalMode) {
@@ -1506,42 +1509,35 @@ fun MvSubtitleScreen(
                                     }
                                 )
                                 .border(
-                                    width = 1.dp,
+                                    width = 0.75.dp,
                                     color = if (isInstrumentalMode) mvAccent.copy(alpha = 0.55f) else chromeInk.copy(alpha = 0.24f),
                                     shape = RoundedCornerShape(999.dp),
                                 )
-                                .padding(
-                                    horizontal = (5f * infoScale).dp,
-                                    vertical = (4f * infoScale).dp,
-                                ),
+                                .padding(horizontal = (4f * infoScale).dp),
                         ) {
                             if (rawPillText.length <= 2) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy((-1f * infoScale).dp),
-                                ) {
-                                    rawPillText.forEach { ch ->
-                                        Text(
-                                            text = ch.toString(),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = (9.5f * infoScale).sp,
-                                                lineHeight = (10.5f * infoScale).sp,
-                                                fontWeight = FontWeight.Medium,
-                                            ),
-                                            color = pillTint,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = rawPillText.toCharArray().joinToString("\n"),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = (8.5f * infoScale).sp,
+                                        lineHeight = (9.5f * infoScale).sp,
+                                        fontWeight = FontWeight.Medium,
+                                        platformStyle = noFontPad,
+                                    ),
+                                    color = pillTint,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    softWrap = false,
+                                )
                             } else {
                                 val compactText = rawPillText.take(4)
                                 Text(
                                     text = compactText,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = (8.5f * infoScale).sp,
-                                        lineHeight = (10f * infoScale).sp,
+                                        fontSize = (8f * infoScale).sp,
+                                        lineHeight = (9f * infoScale).sp,
                                         fontWeight = FontWeight.Medium,
+                                        platformStyle = noFontPad,
                                     ),
                                     color = pillTint,
                                     maxLines = 1,

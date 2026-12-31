@@ -81,6 +81,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.LibraryCatalog
@@ -782,7 +783,8 @@ private fun CompactTrackHeader(
                 InstrumentalTogglePill(
                     isInstrumentalMode = isInstrumentalMode,
                     accentColor = accentColor,
-                    compact = true,
+                    compact = false,
+                    visualHeight = 22.dp,
                     reserveMinTouchTarget = true,
                     onToggle = onToggleInstrumental,
                     onOpenSettings = onOpenInstrumentalDialog,
@@ -1103,6 +1105,7 @@ private fun InstrumentalTogglePill(
     isInstrumentalMode: Boolean,
     accentColor: Color,
     compact: Boolean,
+    visualHeight: Dp? = null,
     reserveMinTouchTarget: Boolean = false,
     onToggle: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -1126,12 +1129,25 @@ private fun InstrumentalTogglePill(
     }
     val pillTextColor = if (isInstrumentalMode) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
     val pillTextStyle = MaterialTheme.typography.labelSmall.copy(
-        fontSize = if (compact) 9.5.sp else 10.5.sp,
+        fontSize = when {
+            visualHeight != null -> 11.sp
+            compact -> 9.5.sp
+            else -> 10.5.sp
+        },
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.1.sp,
     )
-    val hPad = if (compact) 6.dp else 7.dp
-    val vPad = if (compact) 1.5.dp else 2.5.dp
+    val hPad = when {
+        visualHeight != null -> 8.dp
+        compact -> 6.dp
+        else -> 7.dp
+    }
+    val vPad = when {
+        visualHeight != null -> 0.dp
+        compact -> 1.5.dp
+        else -> 2.5.dp
+    }
+    val heightMod = if (visualHeight != null) Modifier.height(visualHeight) else Modifier
 
     if (reserveMinTouchTarget) {
         Box(
@@ -1152,7 +1168,7 @@ private fun InstrumentalTogglePill(
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier
+                modifier = heightMod
                     .clip(pillShape)
                     .background(pillBackground)
                     .border(width = 0.75.dp, color = pillBorderColor, shape = pillShape)
@@ -1169,7 +1185,7 @@ private fun InstrumentalTogglePill(
     } else {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier
+            modifier = heightMod
                 .clip(pillShape)
                 .background(pillBackground)
                 .border(width = 0.75.dp, color = pillBorderColor, shape = pillShape)

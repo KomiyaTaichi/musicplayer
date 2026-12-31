@@ -20,6 +20,7 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
@@ -315,7 +316,7 @@ class YunmuMediaSessionService : MediaSessionService() {
                     )
                 }
             }
-            syncInstrumentalPlayback(forceSeek = playbackState == Player.STATE_READY)
+            syncInstrumentalPlayback(forceSeek = false)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -323,6 +324,10 @@ class YunmuMediaSessionService : MediaSessionService() {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            syncInstrumentalPlayback(forceSeek = false)
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
             syncInstrumentalPlayback(forceSeek = false)
         }
 
@@ -930,7 +935,9 @@ class YunmuMediaSessionService : MediaSessionService() {
             ): AudioSink {
                 return DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloat)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    // Keep ExoPlayer's in-process SonicAudioProcessor active for smooth, pitch-preserving
+                    // micro-speed PLL drift locking across all OEMs, float PCM, and USB/Bluetooth outputs.
+                    .setEnableAudioTrackPlaybackParams(false)
                     .setAudioProcessors(arrayOf(instrumentalReplayGainProcessor))
                     .build()
             }
@@ -940,10 +947,10 @@ class YunmuMediaSessionService : MediaSessionService() {
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 15_000,
+                /* minBufferMs = */ 20_000,
                 /* maxBufferMs = */ 50_000,
-                /* bufferForPlaybackMs = */ 500,
-                /* bufferForPlaybackAfterRebufferMs = */ 1_000,
+                /* bufferForPlaybackMs = */ 750,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_500,
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
@@ -1119,6 +1126,9 @@ class YunmuMediaSessionService : MediaSessionService() {
         val main = rawPlayer ?: return
         val inst = instrumentalPlayer ?: return
         val mainPos = main.currentPosition.coerceAtLeast(0L)
+        val mainParams = main.playbackParameters
+        val baseSpeed = mainParams.speed
+        val basePitch = mainParams.pitch
         val mainPlaying = main.playWhenReady &&
             main.playbackState != Player.STATE_ENDED &&
             main.playbackState != Player.STATE_IDLE
@@ -1131,11 +1141,13 @@ class YunmuMediaSessionService : MediaSessionService() {
         )
         val pastEnd = instDuration > 0L && targetPos >= instDuration &&
             InstrumentalSyncMath.computeRawInstrumentalPositionMs(mainPos, instrumentalOffsetMs) >= instDuration
+        val isAudible = instrumentalEnabled || instrumentalBlend > 0.01f
 
         if (waitingForStart) {
             if (inst.playWhenReady) {
                 inst.playWhenReady = false
             }
+            applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch)
             val nowMs = SystemClock.elapsedRealtime()
             if (InstrumentalSyncMath.shouldPerformInstrumentalSeek(
                     forceSeek = forceSeek,
@@ -1143,6 +1155,7 @@ class YunmuMediaSessionService : MediaSessionService() {
                     expectedPosMs = 0L,
                     actualPosMs = inst.currentPosition,
                     elapsedSinceLastSeekMs = nowMs - lastInstrumentalSeekWallMs,
+                    isAudible = isAudible,
                     thresholdMs = 60L,
                 )
             ) {
@@ -1156,23 +1169,50 @@ class YunmuMediaSessionService : MediaSessionService() {
             if (inst.playWhenReady) {
                 inst.playWhenReady = false
             }
+            applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch)
             return
         }
 
         val nowMs = SystemClock.elapsedRealtime()
-        if (InstrumentalSyncMath.shouldPerformInstrumentalSeek(
-                forceSeek = forceSeek,
-                isReady = inst.playbackState == Player.STATE_READY,
+        val instReady = inst.playbackState == Player.STATE_READY
+        val didSeek = InstrumentalSyncMath.shouldPerformInstrumentalSeek(
+            forceSeek = forceSeek,
+            isReady = instReady,
+            expectedPosMs = targetPos,
+            actualPosMs = inst.currentPosition,
+            elapsedSinceLastSeekMs = nowMs - lastInstrumentalSeekWallMs,
+            isAudible = isAudible,
+        )
+        if (didSeek) {
+            lastInstrumentalSeekWallMs = nowMs
+            applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch)
+            inst.seekTo(targetPos)
+        } else if (main.isPlaying && inst.isPlaying && instReady) {
+            // Smooth pitch-preserving PLL micro-speed adjustment keeps both streams locked within ~12 ms
+            // without flushing the decoder or causing stutter.
+            val servoSpeed = InstrumentalSyncMath.computeDriftCorrectionSpeed(
+                baseSpeed = baseSpeed,
                 expectedPosMs = targetPos,
                 actualPosMs = inst.currentPosition,
-                elapsedSinceLastSeekMs = nowMs - lastInstrumentalSeekWallMs,
+                isAudible = isAudible,
             )
-        ) {
-            lastInstrumentalSeekWallMs = nowMs
-            inst.seekTo(targetPos)
+            applyInstrumentalSpeedIfChanged(inst, servoSpeed, basePitch)
+        } else {
+            applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch)
         }
         if (inst.playWhenReady != mainPlaying) {
             inst.playWhenReady = mainPlaying
+        }
+    }
+
+    private fun applyInstrumentalSpeedIfChanged(
+        inst: ExoPlayer,
+        targetSpeed: Float,
+        targetPitch: Float,
+    ) {
+        val current = inst.playbackParameters
+        if (abs(current.speed - targetSpeed) >= 0.002f || abs(current.pitch - targetPitch) >= 0.002f) {
+            inst.playbackParameters = PlaybackParameters(targetSpeed, targetPitch)
         }
     }
 
@@ -1184,7 +1224,14 @@ class YunmuMediaSessionService : MediaSessionService() {
                 val inst = instrumentalPlayer
                 if (main == null || inst == null) break
                 syncInstrumentalPlayback(forceSeek = false)
-                delay(if (instrumentalOffsetMs < 0L) 80L else 250L)
+                val converging = abs(inst.playbackParameters.speed - main.playbackParameters.speed) >= 0.002f
+                delay(
+                    when {
+                        instrumentalOffsetMs < 0L -> 80L
+                        converging -> 120L
+                        else -> 200L
+                    }
+                )
             }
         }
     }

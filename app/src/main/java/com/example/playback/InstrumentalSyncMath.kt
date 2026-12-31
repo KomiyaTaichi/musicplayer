@@ -17,8 +17,14 @@ import kotlin.math.sin
 object InstrumentalSyncMath {
     const val MIN_OFFSET_MS = -15_000L
     const val MAX_OFFSET_MS = 15_000L
-    const val CROSSFADE_DURATION_MS = 90L
-    const val DRIFT_HARD_SEEK_MS = 180L
+    const val CROSSFADE_DURATION_MS = 45L
+    const val DRIFT_DEADBAND_MS = 12L
+    const val DRIFT_HARD_SEEK_MS = 800L
+    const val DRIFT_MUTED_SEEK_MS = 280L
+    const val INSTRUMENTAL_SEEK_COOLDOWN_MS = 4_000L
+    const val INSTRUMENTAL_MUTED_SEEK_COOLDOWN_MS = 2_000L
+    const val AUDIBLE_MAX_SPEED_DELTA = 0.035f
+    const val MUTED_MAX_SPEED_DELTA = 0.065f
 
     fun clampOffsetMs(offsetMs: Long): Long = offsetMs.coerceIn(MIN_OFFSET_MS, MAX_OFFSET_MS)
 
@@ -111,21 +117,39 @@ object InstrumentalSyncMath {
         return mismatches
     }
 
-    const val INSTRUMENTAL_SEEK_COOLDOWN_MS = 1_200L
-
     fun shouldPerformInstrumentalSeek(
         forceSeek: Boolean,
         isReady: Boolean,
         expectedPosMs: Long,
         actualPosMs: Long,
         elapsedSinceLastSeekMs: Long,
-        thresholdMs: Long = DRIFT_HARD_SEEK_MS,
-        cooldownMs: Long = INSTRUMENTAL_SEEK_COOLDOWN_MS,
+        isAudible: Boolean = true,
+        thresholdMs: Long = if (isAudible) DRIFT_HARD_SEEK_MS else DRIFT_MUTED_SEEK_MS,
+        cooldownMs: Long = if (isAudible) INSTRUMENTAL_SEEK_COOLDOWN_MS else INSTRUMENTAL_MUTED_SEEK_COOLDOWN_MS,
     ): Boolean {
         if (forceSeek) return true
         if (!isReady) return false
         if (elapsedSinceLastSeekMs < cooldownMs) return false
         return shouldHardSync(expectedPosMs, actualPosMs, thresholdMs)
+    }
+
+    /**
+     * Smooth proportional PLL speed servo used to lock the instrumental player to the master
+     * clock without hard-seeking (eliminates stutter/buffering loops and keeps beats phase-tight).
+     */
+    fun computeDriftCorrectionSpeed(
+        baseSpeed: Float,
+        expectedPosMs: Long,
+        actualPosMs: Long,
+        isAudible: Boolean,
+    ): Float {
+        val safeBase = if (baseSpeed.isFinite() && baseSpeed > 0.1f) baseSpeed else 1f
+        val driftMs = expectedPosMs - actualPosMs
+        if (abs(driftMs) <= DRIFT_DEADBAND_MS) return safeBase
+        val maxDelta = if (isAudible) AUDIBLE_MAX_SPEED_DELTA else MUTED_MAX_SPEED_DELTA
+        val gain = if (isAudible) 0.00035f else 0.0007f
+        val delta = (driftMs * gain).coerceIn(-maxDelta, maxDelta)
+        return (safeBase * (1f + delta)).coerceIn(0.25f, 4f)
     }
 
     /**

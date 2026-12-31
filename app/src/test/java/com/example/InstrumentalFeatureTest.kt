@@ -180,6 +180,7 @@ class InstrumentalFeatureTest {
                 expectedPosMs = 5_000L,
                 actualPosMs = 0L,
                 elapsedSinceLastSeekMs = 5_000L,
+                isAudible = true,
             )
         )
         // Must NOT seek again inside cooldown window
@@ -190,16 +191,40 @@ class InstrumentalFeatureTest {
                 expectedPosMs = 5_000L,
                 actualPosMs = 4_000L,
                 elapsedSinceLastSeekMs = 400L,
+                isAudible = true,
             )
         )
-        // SHOULD seek once ready, past cooldown, and drift exceeds threshold
+        // While AUDIBLE, small/medium drift (< 800 ms) must NOT hard-seek (PLL speed servo handles it smoothly)
+        assertFalse(
+            InstrumentalSyncMath.shouldPerformInstrumentalSeek(
+                forceSeek = false,
+                isReady = true,
+                expectedPosMs = 5_000L,
+                actualPosMs = 4_600L,
+                elapsedSinceLastSeekMs = 5_000L,
+                isAudible = true,
+            )
+        )
+        // While MUTED, medium drift (>= 280 ms) CAN silently seek once past cooldown so switch starts locked
         assertTrue(
             InstrumentalSyncMath.shouldPerformInstrumentalSeek(
                 forceSeek = false,
                 isReady = true,
                 expectedPosMs = 5_000L,
                 actualPosMs = 4_600L,
-                elapsedSinceLastSeekMs = 2_000L,
+                elapsedSinceLastSeekMs = 2_500L,
+                isAudible = false,
+            )
+        )
+        // While AUDIBLE, massive drift (>= 800 ms) past cooldown still recovers via seek
+        assertTrue(
+            InstrumentalSyncMath.shouldPerformInstrumentalSeek(
+                forceSeek = false,
+                isReady = true,
+                expectedPosMs = 5_000L,
+                actualPosMs = 4_100L,
+                elapsedSinceLastSeekMs = 4_500L,
+                isAudible = true,
             )
         )
         // Explicit user seek (forceSeek = true) always seeks immediately
@@ -210,8 +235,28 @@ class InstrumentalFeatureTest {
                 expectedPosMs = 12_000L,
                 actualPosMs = 12_000L,
                 elapsedSinceLastSeekMs = 0L,
+                isAudible = true,
             )
         )
+    }
+
+    @Test
+    fun driftServoLocksSmoothlyWithoutSeeking() {
+        // Inside ±12 ms deadband: exact base speed
+        assertEquals(
+            1f,
+            InstrumentalSyncMath.computeDriftCorrectionSpeed(1f, 10_000L, 9_990L, isAudible = true),
+            0.0001f,
+        )
+        // Instrumental behind (+80 ms): gently speeds up, clamped to audible limit
+        val catchUpAudible = InstrumentalSyncMath.computeDriftCorrectionSpeed(1f, 10_080L, 10_000L, isAudible = true)
+        assertTrue(catchUpAudible > 1.01f && catchUpAudible <= 1.0351f)
+        // Instrumental ahead (-80 ms): gently slows down, clamped to audible limit
+        val slowDownAudible = InstrumentalSyncMath.computeDriftCorrectionSpeed(1f, 9_920L, 10_000L, isAudible = true)
+        assertTrue(slowDownAudible < 0.99f && slowDownAudible >= 0.9649f)
+        // Muted convergence is allowed to move slightly faster
+        val catchUpMuted = InstrumentalSyncMath.computeDriftCorrectionSpeed(1f, 10_200L, 10_000L, isAudible = false)
+        assertTrue(catchUpMuted > catchUpAudible && catchUpMuted <= 1.0651f)
     }
 
     private fun buildRhythmicPattern(frames: Int): FloatArray {
