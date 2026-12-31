@@ -170,6 +170,9 @@ object AppBackupManager {
         put("lyricsSource", e.lyricsSource)
         e.preferredDecoder?.let { put("preferredDecoder", it) }
         e.decoderFingerprint?.let { put("decoderFingerprint", it) }
+        e.instrumentalUri?.let { put("instrumentalUri", it) }
+        e.instrumentalTitle?.let { put("instrumentalTitle", it) }
+        put("instrumentalOffsetMs", e.instrumentalOffsetMs)
     }
 
     private fun trackEntityFromJson(obj: JSONObject): TrackEntity? {
@@ -209,6 +212,9 @@ object AppBackupManager {
             lyricsSource = obj.optString("lyricsSource", ""),
             preferredDecoder = obj.optString("preferredDecoder", "").takeIf { it.isNotBlank() },
             decoderFingerprint = obj.optString("decoderFingerprint", "").takeIf { it.isNotBlank() },
+            instrumentalUri = obj.optString("instrumentalUri", "").takeIf { it.isNotBlank() },
+            instrumentalTitle = obj.optString("instrumentalTitle", "").takeIf { it.isNotBlank() },
+            instrumentalOffsetMs = obj.optLong("instrumentalOffsetMs", 0L),
         )
     }
 }

@@ -98,6 +98,7 @@ import com.example.model.LibraryNavRequest
 import com.example.model.LyricStylePresets
 import com.example.ui.components.AmbientAuraBackground
 import com.example.ui.components.CoverPaneBounds
+import com.example.ui.components.InstrumentalLinkDialog
 import com.example.ui.components.LocalCoverRefreshVersion
 import com.example.ui.components.LocalLoadOriginalCover
 import com.example.ui.components.LyricStyleSheet
@@ -135,6 +136,7 @@ fun YunmuApp(
     val currentTrack by viewModel.currentTrack.collectAsStateWithLifecycle()
     val document by viewModel.currentDocument.collectAsStateWithLifecycle()
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
+    val isInstrumentalMode by viewModel.isInstrumentalMode.collectAsStateWithLifecycle()
     val durationMs by viewModel.durationMs.collectAsStateWithLifecycle()
     val styleConfig by viewModel.styleConfig.collectAsStateWithLifecycle()
     val authorizedFolderUris by viewModel.authorizedFolderUris.collectAsStateWithLifecycle()
@@ -250,6 +252,7 @@ fun YunmuApp(
     var showStyleSheet by rememberSaveable { mutableStateOf(false) }
     var showTtmlInspector by rememberSaveable { mutableStateOf(false) }
     var showQueueSheet by rememberSaveable { mutableStateOf(false) }
+    var instrumentalDialogTrackId by rememberSaveable { mutableStateOf<String?>(null) }
     var coverPaneBounds by remember { mutableStateOf<CoverPaneBounds?>(null) }
     var showMvMode by rememberSaveable { mutableStateOf(initialNav.showMvMode) }
     var lastLibraryTapMs by remember { mutableLongStateOf(0L) }
@@ -491,6 +494,30 @@ fun YunmuApp(
     ) { uri ->
         if (uri != null) {
             viewModel.importBackupFromUri(uri)
+        }
+    }
+
+    val instrumentalPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val targetId = instrumentalDialogTrackId ?: currentTrack?.id
+        if (uri != null && !targetId.isNullOrBlank()) {
+            viewModel.linkInstrumentalFromPickedUri(targetId, uri)
+        }
+    }
+
+    val switchedToInstMsg = stringResource(R.string.inst_toast_switched_to_instrumental)
+    val switchedToOrigMsg = stringResource(R.string.inst_toast_switched_to_original)
+    val handleLongPressPlaybackSettings: () -> Unit = {
+        val active = currentTrack
+        if (active != null) {
+            if (active.instrumentalUri.isNullOrBlank()) {
+                instrumentalDialogTrackId = active.id
+            } else {
+                val targetInstrumental = !isInstrumentalMode
+                viewModel.setInstrumentalMode(targetInstrumental)
+                showFeedback(if (targetInstrumental) switchedToInstMsg else switchedToOrigMsg)
+            }
         }
     }
 
@@ -744,6 +771,12 @@ fun YunmuApp(
                                     },
                                     onShowMessage = showFeedback,
                                     replayGainEnabled = replayGainEnabled,
+                                    isInstrumentalMode = isInstrumentalMode,
+                                    onToggleInstrumental = viewModel::toggleInstrumentalMode,
+                                    onOpenInstrumentalDialog = {
+                                        currentTrack?.let { instrumentalDialogTrackId = it.id }
+                                    },
+                                    onLongPressPlaybackSettings = handleLongPressPlaybackSettings,
                                 )
                             }
                             AppDestination.LIBRARY -> {
@@ -784,6 +817,9 @@ fun YunmuApp(
                                     onRescanSameFolderTtml = viewModel::rescanAllAuthorizedFolders,
                                     onClearAuthorizedFolders = viewModel::clearAuthorizedFolders,
                                     onPlayNext = viewModel::playNext,
+                                    onLinkInstrumental = { track ->
+                                        instrumentalDialogTrackId = track.id
+                                    },
                                     onPlayAlbum = { album ->
                                         viewModel.playAlbum(album)
                                         destination = AppDestination.PLAYER
@@ -956,6 +992,50 @@ fun YunmuApp(
                 },
                 onDismiss = { showTtmlInspector = false },
             )
+        }
+
+        val targetInstTrackId = instrumentalDialogTrackId
+        if (targetInstTrackId != null) {
+            val libraryTracks by viewModel.tracks.collectAsStateWithLifecycle()
+            val targetTrack = remember(targetInstTrackId, currentTrack, libraryTracks) {
+                if (currentTrack?.id == targetInstTrackId) currentTrack
+                else libraryTracks.firstOrNull { it.id == targetInstTrackId }
+            }
+            if (targetTrack != null) {
+                InstrumentalLinkDialog(
+                    track = targetTrack,
+                    libraryTracks = libraryTracks,
+                    isInstrumentalMode = isInstrumentalMode,
+                    audioOutputTelemetry = audioOutputTelemetry,
+                    accentColor = palette.activeStart,
+                    isCurrentTrack = currentTrack?.id == targetTrack.id,
+                    onSetInstrumentalMode = viewModel::setInstrumentalMode,
+                    onPreviewOffset = viewModel::previewInstrumentalOffset,
+                    onCommitOffset = { offset ->
+                        viewModel.commitInstrumentalOffset(targetTrack.id, offset)
+                    },
+                    onLinkLibraryTrack = { chosen ->
+                        val chosenUri = chosen.audioUri
+                        if (!chosenUri.isNullOrBlank()) {
+                            viewModel.linkInstrumental(
+                                trackId = targetTrack.id,
+                                uri = chosenUri,
+                                title = chosen.title,
+                                offsetMs = targetTrack.instrumentalOffsetMs,
+                            )
+                        }
+                    },
+                    onPickExternalFile = {
+                        instrumentalPicker.launch(arrayOf("audio/*"))
+                    },
+                    onUnlink = {
+                        viewModel.unlinkInstrumental(targetTrack.id)
+                    },
+                    onDismiss = { instrumentalDialogTrackId = null },
+                )
+            } else {
+                instrumentalDialogTrackId = null
+            }
         }
 
 
@@ -1151,6 +1231,12 @@ fun YunmuApp(
                     onOpenQueue = { showQueueSheet = true },
                     playbackMode = playbackMode,
                     onSelectPlaybackMode = selectPlaybackModeWithToast,
+                    isInstrumentalMode = isInstrumentalMode,
+                    onToggleInstrumental = viewModel::toggleInstrumentalMode,
+                    onOpenInstrumentalDialog = {
+                        currentTrack?.let { instrumentalDialogTrackId = it.id }
+                    },
+                    onLongPressPlaybackSettings = handleLongPressPlaybackSettings,
                     onExit = {
                         viewModel.setMvModeActive(false)
                         showMvMode = false
@@ -1587,6 +1673,7 @@ private fun LibraryScreenHost(
     onRescanSameFolderTtml: () -> Unit,
     onClearAuthorizedFolders: () -> Unit,
     onPlayNext: (com.example.model.TrackItem) -> Unit,
+    onLinkInstrumental: (com.example.model.TrackItem) -> Unit,
     onPlayAlbum: (com.example.model.AlbumGroup) -> Unit,
     onPlayFolder: (com.example.model.FolderGroup) -> Unit,
     onDeleteTrack: (String) -> Unit,
@@ -1646,6 +1733,7 @@ private fun LibraryScreenHost(
         onRescanSameFolderTtml = onRescanSameFolderTtml,
         onClearAuthorizedFolders = onClearAuthorizedFolders,
         onPlayNext = onPlayNext,
+        onLinkInstrumental = onLinkInstrumental,
         onPlayAlbum = onPlayAlbum,
         onPlayFolder = onPlayFolder,
         onDeleteTrack = onDeleteTrack,

@@ -667,6 +667,9 @@ data class TrackItem(
     val lyricsSource: String = "",
     val preferredDecoder: String? = null,
     val decoderFingerprint: String? = null,
+    val instrumentalUri: String? = null,
+    val instrumentalTitle: String? = null,
+    val instrumentalOffsetMs: Long = 0L,
 ) {
     fun computeDecoderFingerprint(): String {
         val raw = listOf(

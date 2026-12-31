@@ -704,6 +704,7 @@ internal fun ArtistDetailScreen(
     onOpenAlbum: (String, String?) -> Unit,
     styleConfig: LyricStyleConfig = LyricStyleConfig(),
     onPlayNext: (TrackItem) -> Unit = {},
+    onLinkInstrumental: (TrackItem) -> Unit = {},
     onDeleteTrack: (String) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
     initialScrollState: ArtistDetailScrollState = ArtistDetailScrollState(),
@@ -864,6 +865,7 @@ internal fun ArtistDetailScreen(
                                 styleConfig = styleConfig,
                                 onViewDetails = { detailTrackForDialog = track },
                                 onPlayNext = { onPlayNext(track) },
+                                onLinkInstrumental = { onLinkInstrumental(track) },
                                 onDeleteTrack = { onDeleteTrack(track.id) },
                                 onShowMessage = onShowMessage,
                             )
@@ -940,6 +942,7 @@ internal fun AlbumDetailScreen(
     onOpenArtist: (String) -> Unit,
     styleConfig: LyricStyleConfig = LyricStyleConfig(),
     onPlayNext: (TrackItem) -> Unit = {},
+    onLinkInstrumental: (TrackItem) -> Unit = {},
     onDeleteTrack: (String) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
     initialScrollState: DetailListScrollState = DetailListScrollState(),
@@ -1165,6 +1168,7 @@ internal fun AlbumDetailScreen(
                     styleConfig = styleConfig,
                     onViewDetails = { detailTrackForDialog = track },
                     onPlayNext = { onPlayNext(track) },
+                    onLinkInstrumental = { onLinkInstrumental(track) },
                     onDeleteTrack = { onDeleteTrack(track.id) },
                     onShowMessage = onShowMessage,
                 )
@@ -1210,6 +1214,7 @@ internal fun FolderDetailScreen(
     sortOption: LibrarySortOption = LibrarySortOption(),
     onUpdateSortOption: (LibrarySortOption) -> Unit = {},
     onPlayNext: (TrackItem) -> Unit = {},
+    onLinkInstrumental: (TrackItem) -> Unit = {},
     onDeleteTrack: (String) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
     initialScrollState: DetailListScrollState = DetailListScrollState(),
@@ -1407,6 +1412,7 @@ internal fun FolderDetailScreen(
                     styleConfig = styleConfig,
                     onViewDetails = { detailTrackForDialog = track },
                     onPlayNext = { onPlayNext(track) },
+                    onLinkInstrumental = { onLinkInstrumental(track) },
                     onDeleteTrack = { onDeleteTrack(track.id) },
                     onShowMessage = onShowMessage,
                 )
@@ -1571,6 +1577,7 @@ private fun DetailTrackRow(
     styleConfig: LyricStyleConfig = LyricStyleConfig(),
     onViewDetails: () -> Unit = {},
     onPlayNext: () -> Unit = {},
+    onLinkInstrumental: (() -> Unit)? = null,
     onDeleteTrack: () -> Unit = {},
     onShowMessage: (String) -> Unit = {},
 ) {
@@ -1793,6 +1800,7 @@ private fun DetailTrackRow(
             onDismiss = { showTrackMenu = false },
             onViewDetails = onViewDetails,
             onPlayNext = onPlayNext,
+            onLinkInstrumental = onLinkInstrumental,
             onShare = { TrackActionHelper.shareTrack(context, track)?.let(onShowMessage) },
             onOpenExternal = { app -> TrackActionHelper.openInExternalApp(context, track, app)?.let(onShowMessage) },
             onRemove = onDeleteTrack,

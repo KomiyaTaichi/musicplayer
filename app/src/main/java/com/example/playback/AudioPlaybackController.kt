@@ -12,6 +12,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.example.model.TrackItem
 import com.google.common.util.concurrent.ListenableFuture
@@ -62,6 +63,15 @@ class AudioPlaybackController(
     private var preloadedMetadataKey: String? = null
     private var awaitingTransitionToPreloadedId: String? = null
     private var pendingPreloadAfterTransition: TrackItem? = null
+    private var pendingInstrumentalState: PendingInstrumentalState? = null
+
+    private data class PendingInstrumentalState(
+        val uri: String?,
+        val offsetMs: Long,
+        val enabled: Boolean,
+        val replayGainDb: Float?,
+        val replayGainPeak: Float?,
+    )
 
     private val notificationListener = object : PlaybackNotificationBridge.Listener {
         override fun onNotificationSkipPrevious() {
@@ -212,6 +222,16 @@ class AudioPlaybackController(
                     pendingTrackLoad?.let { (track, autoPlay, initialPos) ->
                         pendingTrackLoad = null
                         loadTrackInternal(ctrl, track, autoPlay, initialPos)
+                    }
+                    pendingInstrumentalState?.let { pending ->
+                        pendingInstrumentalState = null
+                        sendInstrumentalState(
+                            uri = pending.uri,
+                            offsetMs = pending.offsetMs,
+                            enabled = pending.enabled,
+                            replayGainDb = pending.replayGainDb,
+                            replayGainPeak = pending.replayGainPeak,
+                        )
                     }
                 }
             },
@@ -537,6 +557,65 @@ class AudioPlaybackController(
     private fun stopTicker() {
         tickerJob?.cancel()
         tickerJob = null
+    }
+
+    fun sendInstrumentalState(
+        uri: String?,
+        offsetMs: Long,
+        enabled: Boolean,
+        replayGainDb: Float? = null,
+        replayGainPeak: Float? = null,
+    ) {
+        val ctrl = controller
+        if (ctrl == null) {
+            pendingInstrumentalState = PendingInstrumentalState(
+                uri = uri,
+                offsetMs = offsetMs,
+                enabled = enabled,
+                replayGainDb = replayGainDb,
+                replayGainPeak = replayGainPeak,
+            )
+            return
+        }
+        val args = Bundle().apply {
+            if (!uri.isNullOrBlank()) {
+                putString(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_URI, uri)
+            }
+            putLong(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_OFFSET_MS, offsetMs)
+            putBoolean(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_ENABLED, enabled)
+            if (replayGainDb != null && replayGainDb.isFinite()) {
+                putFloat(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_REPLAY_GAIN_DB, replayGainDb)
+            }
+            if (replayGainPeak != null && replayGainPeak.isFinite()) {
+                putFloat(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_REPLAY_GAIN_PEAK, replayGainPeak)
+            }
+        }
+        ctrl.sendCustomCommand(
+            SessionCommand(PlaybackNotificationBridge.ACTION_SET_INSTRUMENTAL_STATE, Bundle.EMPTY),
+            args,
+        )
+    }
+
+    fun sendInstrumentalEnabled(enabled: Boolean) {
+        val ctrl = controller ?: return
+        val args = Bundle().apply {
+            putBoolean(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_ENABLED, enabled)
+        }
+        ctrl.sendCustomCommand(
+            SessionCommand(PlaybackNotificationBridge.ACTION_SET_INSTRUMENTAL_ENABLED, Bundle.EMPTY),
+            args,
+        )
+    }
+
+    fun sendInstrumentalOffset(offsetMs: Long) {
+        val ctrl = controller ?: return
+        val args = Bundle().apply {
+            putLong(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_OFFSET_MS, offsetMs)
+        }
+        ctrl.sendCustomCommand(
+            SessionCommand(PlaybackNotificationBridge.ACTION_SET_INSTRUMENTAL_OFFSET, Bundle.EMPTY),
+            args,
+        )
     }
 
     fun release() {

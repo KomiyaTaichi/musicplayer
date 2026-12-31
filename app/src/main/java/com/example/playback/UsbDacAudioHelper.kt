@@ -25,6 +25,7 @@ data class UsbDacApplyResult(
     val bitPerfectActive: Boolean,
     val bitPerfectSampleRateHz: Int = 0,
     val bitPerfectEncoding: Int = C.ENCODING_INVALID,
+    val bitPerfectBypassedForInstrumental: Boolean = false,
 )
 
 /**
@@ -57,6 +58,7 @@ class UsbDacAudioHelper(context: Context) {
         inputSampleRateHz: Int,
         inputChannelCount: Int,
         inputPcmEncoding: Int,
+        forceAllowMixing: Boolean = false,
     ): UsbDacApplyResult {
         val usbDevice = findConnectedUsbOutput()
         val usbName = usbDevice?.productName?.toString()?.trim()?.takeIf { it.isNotEmpty() }
@@ -95,6 +97,20 @@ class UsbDacAudioHelper(context: Context) {
                 usbConnected = true,
                 usbDeviceName = usbName,
                 bitPerfectActive = false,
+            )
+        }
+
+        if (forceAllowMixing) {
+            // Dual-stream Original/Instrumental crossfade requires software mixing; keep the USB DAC
+            // as preferred output in 32-bit Float mode so mismatched sample rates/bit depths mix safely.
+            clearBitPerfectIfNeeded()
+            return UsbDacApplyResult(
+                runtimeStatus = AudioOutputRuntimeStatus.USB_FLOAT_FALLBACK_UNSUPPORTED,
+                preferredUsbDevice = usbDevice,
+                usbConnected = true,
+                usbDeviceName = usbName,
+                bitPerfectActive = false,
+                bitPerfectBypassedForInstrumental = true,
             )
         }
 

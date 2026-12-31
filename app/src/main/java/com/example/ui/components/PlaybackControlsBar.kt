@@ -89,6 +89,7 @@ fun PlaybackControlsBar(
     onToggleView: () -> Unit,
     onOpenStyleSheet: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongPressStyleSheet: (() -> Unit)? = null,
     replayGainEnabled: Boolean = false,
     replayGainDb: Float? = null,
     replayGainPeak: Float? = null,
@@ -265,16 +266,43 @@ fun PlaybackControlsBar(
         }
 
         val styleButton: @Composable () -> Unit = {
-            IconButton(
-                onClick = onOpenStyleSheet,
-                modifier = Modifier.testTag("open_style_sheet_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = stringResource(R.string.cd_lyric_style),
-                    tint = accentColor,
-                    modifier = Modifier.size(sideIconSize),
-                )
+            if (onLongPressStyleSheet != null) {
+                val styleCd = stringResource(R.string.inst_cd_long_press_hint)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .combinedClickable(
+                            role = Role.Button,
+                            onClick = onOpenStyleSheet,
+                            onLongClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onLongPressStyleSheet()
+                            },
+                        )
+                        .semantics { contentDescription = styleCd }
+                        .testTag("open_style_sheet_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(sideIconSize),
+                    )
+                }
+            } else {
+                IconButton(
+                    onClick = onOpenStyleSheet,
+                    modifier = Modifier.testTag("open_style_sheet_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = stringResource(R.string.cd_lyric_style),
+                        tint = accentColor,
+                        modifier = Modifier.size(sideIconSize),
+                    )
+                }
             }
         }
 

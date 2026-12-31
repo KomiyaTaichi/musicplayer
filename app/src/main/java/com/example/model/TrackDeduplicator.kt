@@ -181,6 +181,18 @@ object TrackDeduplicator {
         val (bestLyrics, bestLyricsSource) = pickBestLyricsWithSource(primary, secondary)
         val bestPreferredDecoder = primary.preferredDecoder ?: secondary.preferredDecoder
         val bestDecoderFingerprint = if (primary.preferredDecoder != null) primary.decoderFingerprint else secondary.decoderFingerprint
+        val bestInstrumentalUri = primary.instrumentalUri?.takeIf { it.isNotBlank() }
+            ?: secondary.instrumentalUri?.takeIf { it.isNotBlank() }
+        val bestInstrumentalTitle = if (!primary.instrumentalUri.isNullOrBlank()) {
+            primary.instrumentalTitle
+        } else {
+            secondary.instrumentalTitle
+        }
+        val bestInstrumentalOffsetMs = if (!primary.instrumentalUri.isNullOrBlank()) {
+            primary.instrumentalOffsetMs
+        } else {
+            secondary.instrumentalOffsetMs
+        }
         val bestCover = primary.coverUri?.takeIf { it.isNotBlank() }
             ?: secondary.coverUri?.takeIf { it.isNotBlank() }
         val bestDuration = when {
@@ -231,6 +243,9 @@ object TrackDeduplicator {
             lyricsSource = bestLyricsSource,
             preferredDecoder = bestPreferredDecoder,
             decoderFingerprint = bestDecoderFingerprint,
+            instrumentalUri = bestInstrumentalUri,
+            instrumentalTitle = bestInstrumentalTitle,
+            instrumentalOffsetMs = bestInstrumentalOffsetMs,
         )
     }
 

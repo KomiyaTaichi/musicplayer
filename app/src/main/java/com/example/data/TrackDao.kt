@@ -32,6 +32,9 @@ interface TrackDao {
     @Query("UPDATE tracks SET preferredDecoder = :preferredDecoder, decoderFingerprint = :fingerprint WHERE id = :id")
     suspend fun updatePreferredDecoder(id: String, preferredDecoder: String?, fingerprint: String?)
 
+    @Query("UPDATE tracks SET instrumentalUri = :instrumentalUri, instrumentalTitle = :instrumentalTitle, instrumentalOffsetMs = :offsetMs WHERE id = :id")
+    suspend fun updateInstrumentalLink(id: String, instrumentalUri: String?, instrumentalTitle: String?, offsetMs: Long)
+
     @Query("UPDATE tracks SET coverUri = :coverUri WHERE id = :id")
     suspend fun updateCover(id: String, coverUri: String)
 

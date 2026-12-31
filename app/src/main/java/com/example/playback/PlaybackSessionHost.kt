@@ -230,6 +230,8 @@ class PlaybackSessionHost private constructor(appContext: Context) {
     private var uiAttachCount: Int = 0
     private var onBackgroundTrackSelected: ((TrackItem) -> Unit)? = null
 
+    val isInstrumentalMode: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
     val playbackController: AudioPlaybackController = AudioPlaybackController(
         context = applicationContext,
         scope = scope,
@@ -371,6 +373,33 @@ class PlaybackSessionHost private constructor(appContext: Context) {
             ) { activeId, _, _, _ -> activeId }
                 .collect { activeId ->
                     refreshPreloadedNextTrack(activeId)
+                }
+        }
+
+        // Keep the lazy companion instrumental player synchronized with the active track.
+        scope.launch {
+            currentTrack
+                .map { track ->
+                    Triple(
+                        track?.id,
+                        track?.instrumentalUri?.takeIf { it.isNotBlank() },
+                        track?.instrumentalOffsetMs ?: 0L,
+                    )
+                }
+                .distinctUntilChanged()
+                .collect { (_, uri, offsetMs) ->
+                    val effectiveEnabled = if (uri == null) false else isInstrumentalMode.value
+                    if (uri == null && isInstrumentalMode.value) {
+                        isInstrumentalMode.value = false
+                    }
+                    val (instGainDb, instPeak) = resolveInstrumentalReplayGain(uri)
+                    playbackController.sendInstrumentalState(
+                        uri = uri,
+                        offsetMs = offsetMs,
+                        enabled = effectiveEnabled,
+                        replayGainDb = instGainDb,
+                        replayGainPeak = instPeak,
+                    )
                 }
         }
     }
@@ -583,6 +612,72 @@ class PlaybackSessionHost private constructor(appContext: Context) {
                     toastMessage.tryEmit(result.message)
                 }
             }
+        }
+    }
+
+    fun setInstrumentalMode(enabled: Boolean) {
+        val hasLink = !currentTrack.value?.instrumentalUri.isNullOrBlank()
+        val target = enabled && hasLink
+        isInstrumentalMode.value = target
+        playbackController.sendInstrumentalEnabled(target)
+    }
+
+    fun toggleInstrumentalMode() {
+        setInstrumentalMode(!isInstrumentalMode.value)
+    }
+
+    fun previewInstrumentalOffset(offsetMs: Long) {
+        playbackController.sendInstrumentalOffset(InstrumentalSyncMath.clampOffsetMs(offsetMs))
+    }
+
+    private fun resolveInstrumentalReplayGain(uri: String?): Pair<Float?, Float?> {
+        if (uri.isNullOrBlank()) return null to null
+        val matched = rawTracks.value.firstOrNull { it.audioUri == uri } ?: return null to null
+        return matched.replayGainDb to matched.replayGainPeak
+    }
+
+    fun linkInstrumental(trackId: String, uri: String, title: String, offsetMs: Long = 0L) {
+        val clamped = InstrumentalSyncMath.clampOffsetMs(offsetMs)
+        scope.launch {
+            trackRepository.updateInstrumentalLink(trackId, uri, title, clamped)
+        }
+        if (currentTrack.value?.id == trackId) {
+            val (instGainDb, instPeak) = resolveInstrumentalReplayGain(uri)
+            playbackController.sendInstrumentalState(
+                uri = uri,
+                offsetMs = clamped,
+                enabled = isInstrumentalMode.value,
+                replayGainDb = instGainDb,
+                replayGainPeak = instPeak,
+            )
+        }
+    }
+
+    fun unlinkInstrumental(trackId: String) {
+        scope.launch {
+            trackRepository.updateInstrumentalLink(trackId, null, null, 0L)
+        }
+        if (currentTrack.value?.id == trackId) {
+            isInstrumentalMode.value = false
+            playbackController.sendInstrumentalState(
+                uri = null,
+                offsetMs = 0L,
+                enabled = false,
+            )
+        }
+    }
+
+    fun commitInstrumentalOffset(trackId: String, offsetMs: Long) {
+        val clamped = InstrumentalSyncMath.clampOffsetMs(offsetMs)
+        val existing = rawTracks.value.firstOrNull { it.id == trackId }
+            ?: currentTrack.value?.takeIf { it.id == trackId }
+            ?: return
+        val uri = existing.instrumentalUri?.takeIf { it.isNotBlank() } ?: return
+        scope.launch {
+            trackRepository.updateInstrumentalLink(trackId, uri, existing.instrumentalTitle, clamped)
+        }
+        if (currentTrack.value?.id == trackId) {
+            playbackController.sendInstrumentalOffset(clamped)
         }
     }
 

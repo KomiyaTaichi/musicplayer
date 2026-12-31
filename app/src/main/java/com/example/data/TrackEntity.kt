@@ -36,6 +36,9 @@ data class TrackEntity(
     val lyricsSource: String = "",
     val preferredDecoder: String? = null,
     val decoderFingerprint: String? = null,
+    val instrumentalUri: String? = null,
+    val instrumentalTitle: String? = null,
+    val instrumentalOffsetMs: Long = 0L,
 ) {
     fun toTrackItem(): TrackItem = TrackItem(
         id = id,
@@ -67,6 +70,9 @@ data class TrackEntity(
         lyricsSource = lyricsSource,
         preferredDecoder = preferredDecoder,
         decoderFingerprint = decoderFingerprint,
+        instrumentalUri = instrumentalUri,
+        instrumentalTitle = instrumentalTitle,
+        instrumentalOffsetMs = instrumentalOffsetMs,
     )
 
     companion object {
@@ -100,6 +106,9 @@ data class TrackEntity(
             lyricsSource = item.lyricsSource,
             preferredDecoder = item.preferredDecoder,
             decoderFingerprint = item.decoderFingerprint,
+            instrumentalUri = item.instrumentalUri,
+            instrumentalTitle = item.instrumentalTitle,
+            instrumentalOffsetMs = item.instrumentalOffsetMs,
         )
     }
 }

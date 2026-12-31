@@ -15,6 +15,14 @@ object PlaybackNotificationBridge {
 
     const val ACTION_CYCLE_PLAYBACK_MODE = "com.komiya.music.action.CYCLE_PLAYBACK_MODE"
     const val ACTION_CLOSE_PLAYER = "com.komiya.music.action.CLOSE_PLAYER"
+    const val ACTION_SET_INSTRUMENTAL_STATE = "com.komiya.music.action.SET_INSTRUMENTAL_STATE"
+    const val ACTION_SET_INSTRUMENTAL_ENABLED = "com.komiya.music.action.SET_INSTRUMENTAL_ENABLED"
+    const val ACTION_SET_INSTRUMENTAL_OFFSET = "com.komiya.music.action.SET_INSTRUMENTAL_OFFSET"
+    const val EXTRA_INSTRUMENTAL_URI = "extra_instrumental_uri"
+    const val EXTRA_INSTRUMENTAL_OFFSET_MS = "extra_instrumental_offset_ms"
+    const val EXTRA_INSTRUMENTAL_ENABLED = "extra_instrumental_enabled"
+    const val EXTRA_INSTRUMENTAL_REPLAY_GAIN_DB = "extra_instrumental_replay_gain_db"
+    const val EXTRA_INSTRUMENTAL_REPLAY_GAIN_PEAK = "extra_instrumental_replay_gain_peak"
 
     interface Listener {
         fun onNotificationSkipPrevious()

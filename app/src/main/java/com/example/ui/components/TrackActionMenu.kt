@@ -8,6 +8,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -32,6 +33,7 @@ fun TrackActionDropdownMenu(
     onDismiss: () -> Unit,
     onViewDetails: () -> Unit,
     onPlayNext: () -> Unit = {},
+    onLinkInstrumental: (() -> Unit)? = null,
     onShare: () -> Unit,
     onOpenExternal: (ExternalAudioApp) -> Unit,
     onRemove: () -> Unit,
@@ -71,6 +73,31 @@ fun TrackActionDropdownMenu(
             },
             modifier = Modifier.testTag("menu_track_play_next_${track.id}"),
         )
+
+        if (onLinkInstrumental != null && !track.audioUri.isNullOrBlank()) {
+            val hasLink = !track.instrumentalUri.isNullOrBlank()
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        stringResource(
+                            if (hasLink) R.string.inst_menu_manage_link else R.string.inst_menu_link_track
+                        )
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Link,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                onClick = {
+                    onDismiss()
+                    onLinkInstrumental()
+                },
+                modifier = Modifier.testTag("menu_track_link_inst_${track.id}"),
+            )
+        }
 
         DropdownMenuItem(
             text = { Text(stringResource(R.string.menu_share_to)) },

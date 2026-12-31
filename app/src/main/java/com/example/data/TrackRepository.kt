@@ -40,6 +40,15 @@ class TrackRepository(private val trackDao: TrackDao) {
         trackDao.updatePreferredDecoder(trackId, decoderMode, fingerprint)
     }
 
+    suspend fun updateInstrumentalLink(
+        trackId: String,
+        instrumentalUri: String?,
+        instrumentalTitle: String?,
+        offsetMs: Long,
+    ) {
+        trackDao.updateInstrumentalLink(trackId, instrumentalUri, instrumentalTitle, offsetMs)
+    }
+
     suspend fun getAllEntitiesIncludingRemoved(): List<TrackEntity> {
         return trackDao.getAllIncludingRemoved()
     }

@@ -1010,6 +1010,39 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         saveCheckpointSync()
     }
 
+    val isInstrumentalMode: StateFlow<Boolean> = sessionHost.isInstrumentalMode.asStateFlow()
+
+    fun toggleInstrumentalMode() = sessionHost.toggleInstrumentalMode()
+
+    fun setInstrumentalMode(enabled: Boolean) = sessionHost.setInstrumentalMode(enabled)
+
+    fun previewInstrumentalOffset(offsetMs: Long) = sessionHost.previewInstrumentalOffset(offsetMs)
+
+    fun commitInstrumentalOffset(trackId: String, offsetMs: Long) =
+        sessionHost.commitInstrumentalOffset(trackId, offsetMs)
+
+    fun linkInstrumental(trackId: String, uri: String, title: String, offsetMs: Long = 0L) =
+        sessionHost.linkInstrumental(trackId, uri, title, offsetMs)
+
+    fun linkInstrumentalFromPickedUri(trackId: String, uri: Uri) {
+        val app = getApplication<Application>()
+        runCatching {
+            app.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        }
+        val displayName = queryFileColumns(uri).first
+            ?.substringBeforeLast('.')
+            ?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')
+            ?: app.getString(R.string.inst_unknown_title)
+        val currentOffset = currentTrack.value?.takeIf { it.id == trackId }?.instrumentalOffsetMs ?: 0L
+        sessionHost.linkInstrumental(trackId, uri.toString(), displayName, currentOffset)
+    }
+
+    fun unlinkInstrumental(trackId: String) = sessionHost.unlinkInstrumental(trackId)
+
     fun seekTo(targetMs: Long) {
         playbackController.seekTo(targetMs)
         lyriconBridge.onSeek(sessionHost.adjustedLyriconPositionMs(targetMs))
@@ -2873,6 +2906,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     lyricsSource = if (keepLatestLyrics) latest.lyricsSource else refreshed.lyricsSource,
                     preferredDecoder = latest.preferredDecoder,
                     decoderFingerprint = latest.decoderFingerprint,
+                    instrumentalUri = latest.instrumentalUri,
+                    instrumentalTitle = latest.instrumentalTitle,
+                    instrumentalOffsetMs = latest.instrumentalOffsetMs,
                 )
             }
             if (safeRefreshed.isNotEmpty()) {
@@ -3332,6 +3368,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             discNumber = if (latest.discNumber > 0) latest.discNumber else enriched.discNumber,
             replayGainDb = latest.replayGainDb ?: enriched.replayGainDb,
             replayGainPeak = latest.replayGainPeak ?: enriched.replayGainPeak,
+            instrumentalUri = latest.instrumentalUri,
+            instrumentalTitle = latest.instrumentalTitle,
+            instrumentalOffsetMs = latest.instrumentalOffsetMs,
         )
     }
 

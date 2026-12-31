@@ -39,6 +39,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -81,6 +82,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -403,6 +405,10 @@ fun MvSubtitleScreen(
     onOpenQueue: () -> Unit = {},
     playbackMode: PlaybackMode = PlaybackMode.LIST_LOOP,
     onSelectPlaybackMode: ((PlaybackMode) -> Unit)? = null,
+    isInstrumentalMode: Boolean = false,
+    onToggleInstrumental: () -> Unit = {},
+    onOpenInstrumentalDialog: () -> Unit = {},
+    onLongPressPlaybackSettings: () -> Unit = onOpenInstrumentalDialog,
     onExit: () -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -1476,6 +1482,52 @@ fun MvSubtitleScreen(
                         )
                     }
                 }
+                if (track != null && !track.instrumentalUri.isNullOrBlank()) {
+                    val pillCd = stringResource(R.string.inst_cd_toggle_pill)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(999.dp))
+                            .combinedClickable(
+                                role = Role.Button,
+                                onClick = {
+                                    interactionToken++
+                                    onToggleInstrumental()
+                                },
+                                onLongClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    interactionToken++
+                                    onOpenInstrumentalDialog()
+                                },
+                            )
+                            .semantics { contentDescription = pillCd }
+                            .testTag("mv_instrumental_toggle_pill"),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (isInstrumentalMode) R.string.inst_label_instrumental else R.string.inst_label_original
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isInstrumentalMode) mvAccent else chromeInk.copy(alpha = 0.9f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (isInstrumentalMode) {
+                                        mvAccent.copy(alpha = 0.22f)
+                                    } else {
+                                        chromeInk.copy(alpha = 0.14f)
+                                    }
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isInstrumentalMode) mvAccent.copy(alpha = 0.55f) else chromeInk.copy(alpha = 0.24f),
+                                    shape = RoundedCornerShape(999.dp),
+                                )
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
             }
         }
 
@@ -2015,16 +2067,30 @@ fun MvSubtitleScreen(
                                 contentAlignment = Alignment.Center,
                                 modifier = slotModifier,
                             ) {
-                                IconButton(
-                                    onClick = {
-                                        interactionToken++
-                                        showSettingsPanel = !showSettingsPanel
-                                    },
-                                    modifier = Modifier.testTag("mv_settings_button"),
+                                val mvSettingsCd = stringResource(R.string.inst_cd_long_press_hint)
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .combinedClickable(
+                                            role = Role.Button,
+                                            onClick = {
+                                                interactionToken++
+                                                showSettingsPanel = !showSettingsPanel
+                                            },
+                                            onLongClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                interactionToken++
+                                                onLongPressPlaybackSettings()
+                                            },
+                                        )
+                                        .semantics { contentDescription = mvSettingsCd }
+                                        .testTag("mv_settings_button"),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Tune,
-                                        contentDescription = stringResource(R.string.cd_mv_settings),
+                                        contentDescription = null,
                                         tint = if (showSettingsPanel) mvAccent else chromeInk.copy(alpha = 0.84f),
                                         modifier = Modifier.size(22.dp),
                                     )

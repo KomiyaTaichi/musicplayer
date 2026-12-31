@@ -21,6 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -70,8 +71,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -125,6 +131,10 @@ fun NowPlayingScreen(
     onShowMessage: (String) -> Unit = {},
     positionMsFlow: StateFlow<Long>? = null,
     replayGainEnabled: Boolean = false,
+    isInstrumentalMode: Boolean = false,
+    onToggleInstrumental: () -> Unit = {},
+    onOpenInstrumentalDialog: () -> Unit = {},
+    onLongPressPlaybackSettings: () -> Unit = onOpenInstrumentalDialog,
 ) {
     val activeDocument = if (track != null) document else null
     val effectiveIsPlaying = track != null && isPlaying
@@ -239,6 +249,7 @@ fun NowPlayingScreen(
                                 onNext = onNext,
                                 onToggleView = onToggleView,
                                 onOpenStyleSheet = onOpenStyleSheet,
+                                onLongPressStyleSheet = onLongPressPlaybackSettings,
                                 replayGainEnabled = replayGainEnabled,
                                 replayGainDb = track?.replayGainDb,
                                 replayGainPeak = track?.replayGainPeak,
@@ -248,6 +259,9 @@ fun NowPlayingScreen(
                                 track = track,
                                 rubyCount = activeDocument?.totalRubyAnnotations ?: 0,
                                 accentColor = accentColor,
+                                isInstrumentalMode = isInstrumentalMode,
+                                onToggleInstrumental = onToggleInstrumental,
+                                onOpenInstrumentalDialog = onOpenInstrumentalDialog,
                                 onEnterMvMode = onEnterMvMode,
                                 onOpenArtist = onOpenArtist,
                                 onOpenAlbum = onOpenAlbum,
@@ -324,6 +338,9 @@ fun NowPlayingScreen(
                         track = track,
                         rubyCount = activeDocument?.totalRubyAnnotations ?: 0,
                         accentColor = accentColor,
+                        isInstrumentalMode = isInstrumentalMode,
+                        onToggleInstrumental = onToggleInstrumental,
+                        onOpenInstrumentalDialog = onOpenInstrumentalDialog,
                         onCoverClick = onToggleView,
                         onEnterMvMode = onEnterMvMode,
                         onOpenArtist = onOpenArtist,
@@ -406,6 +423,9 @@ fun NowPlayingScreen(
                                 track = track,
                                 rubyCount = activeDocument?.totalRubyAnnotations ?: 0,
                                 accentColor = accentColor,
+                                isInstrumentalMode = isInstrumentalMode,
+                                onToggleInstrumental = onToggleInstrumental,
+                                onOpenInstrumentalDialog = onOpenInstrumentalDialog,
                                 onEnterMvMode = onEnterMvMode,
                                 onOpenArtist = onOpenArtist,
                                 onOpenAlbum = onOpenAlbum,
@@ -475,6 +495,7 @@ fun NowPlayingScreen(
                     onNext = onNext,
                     onToggleView = onToggleView,
                     onOpenStyleSheet = onOpenStyleSheet,
+                    onLongPressStyleSheet = onLongPressPlaybackSettings,
                     replayGainEnabled = replayGainEnabled,
                     replayGainDb = track?.replayGainDb,
                     replayGainPeak = track?.replayGainPeak,
@@ -557,6 +578,9 @@ private fun CompactTrackHeader(
     track: TrackItem?,
     rubyCount: Int,
     accentColor: Color,
+    isInstrumentalMode: Boolean = false,
+    onToggleInstrumental: () -> Unit = {},
+    onOpenInstrumentalDialog: () -> Unit = {},
     onCoverClick: () -> Unit,
     onEnterMvMode: () -> Unit,
     onOpenArtist: (String) -> Unit,
@@ -726,6 +750,15 @@ private fun CompactTrackHeader(
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
+                if (!track.instrumentalUri.isNullOrBlank()) {
+                    InstrumentalTogglePill(
+                        isInstrumentalMode = isInstrumentalMode,
+                        accentColor = accentColor,
+                        onToggle = onToggleInstrumental,
+                        onOpenSettings = onOpenInstrumentalDialog,
+                        testTag = "compact_instrumental_toggle_pill",
+                    )
+                }
             }
             Text(
                 text = displayAlbum,
@@ -768,6 +801,9 @@ private fun TrackMetadataHeader(
     track: TrackItem?,
     rubyCount: Int,
     accentColor: Color,
+    isInstrumentalMode: Boolean = false,
+    onToggleInstrumental: () -> Unit = {},
+    onOpenInstrumentalDialog: () -> Unit = {},
     onEnterMvMode: () -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String, String?) -> Unit,
@@ -844,7 +880,8 @@ private fun TrackMetadataHeader(
                 onOpenAlbum = onOpenAlbum,
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (audioQuality != null || rubyCount > 0) {
+            val hasInstrumental = !track.instrumentalUri.isNullOrBlank()
+            if (audioQuality != null || rubyCount > 0 || hasInstrumental) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -862,6 +899,15 @@ private fun TrackMetadataHeader(
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(accentColor.copy(alpha = 0.15f))
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                    if (hasInstrumental) {
+                        InstrumentalTogglePill(
+                            isInstrumentalMode = isInstrumentalMode,
+                            accentColor = accentColor,
+                            onToggle = onToggleInstrumental,
+                            onOpenSettings = onOpenInstrumentalDialog,
+                            testTag = "cover_instrumental_toggle_pill",
                         )
                     }
                 }
@@ -1003,6 +1049,7 @@ private fun LivePlaybackControlsBar(
     onNext: () -> Unit,
     onToggleView: () -> Unit,
     onOpenStyleSheet: () -> Unit,
+    onLongPressStyleSheet: (() -> Unit)? = null,
     replayGainEnabled: Boolean = false,
     replayGainDb: Float? = null,
     replayGainPeak: Float? = null,
@@ -1032,11 +1079,68 @@ private fun LivePlaybackControlsBar(
         onNext = onNext,
         onToggleView = onToggleView,
         onOpenStyleSheet = onOpenStyleSheet,
+        onLongPressStyleSheet = onLongPressStyleSheet,
         replayGainEnabled = replayGainEnabled,
         replayGainDb = replayGainDb,
         replayGainPeak = replayGainPeak,
         horizontalPaddingOverride = horizontalPaddingOverride,
     )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun InstrumentalTogglePill(
+    isInstrumentalMode: Boolean,
+    accentColor: Color,
+    onToggle: () -> Unit,
+    onOpenSettings: () -> Unit,
+    testTag: String,
+) {
+    val haptics = LocalHapticFeedback.current
+    val pillCd = stringResource(R.string.inst_cd_toggle_pill)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(999.dp))
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onToggle,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onOpenSettings()
+                },
+            )
+            .semantics { contentDescription = pillCd }
+            .testTag(testTag),
+    ) {
+        Text(
+            text = stringResource(
+                if (isInstrumentalMode) R.string.inst_label_instrumental else R.string.inst_label_original
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isInstrumentalMode) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(
+                    if (isInstrumentalMode) {
+                        accentColor.copy(alpha = 0.2f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                    }
+                )
+                .border(
+                    width = 1.dp,
+                    color = if (isInstrumentalMode) {
+                        accentColor.copy(alpha = 0.5f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                )
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+    }
 }
 
 @Composable

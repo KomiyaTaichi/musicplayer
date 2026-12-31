@@ -57,6 +57,11 @@ data class AudioOutputTelemetry(
     val effectiveReplayGainDb: Float = 0f,
     val replayGainActive: Boolean = false,
     val replayGainBypassedForBitPerfect: Boolean = false,
+    val instrumentalActive: Boolean = false,
+    val instrumentalInputSampleRateHz: Int = 0,
+    val instrumentalInputChannelCount: Int = 0,
+    val instrumentalInputPcmEncoding: Int = C.ENCODING_INVALID,
+    val bitPerfectBypassedForInstrumental: Boolean = false,
 )
 
 object AudioOutputFormatter {

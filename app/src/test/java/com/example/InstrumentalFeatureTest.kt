@@ -1,0 +1,204 @@
+package com.example
+
+import com.example.model.TrackItem
+import com.example.playback.AudioAutoAligner
+import com.example.playback.FormatMismatchKind
+import com.example.playback.InstrumentalSyncMath
+import com.example.playback.StreamAudioFormat
+import com.example.util.InstrumentalCandidateMatcher
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+class InstrumentalFeatureTest {
+
+    @Test
+    fun clampOffsetRespectsWideFifteenSecondBounds() {
+        assertEquals(-15_000L, InstrumentalSyncMath.clampOffsetMs(-40_000L))
+        assertEquals(15_000L, InstrumentalSyncMath.clampOffsetMs(25_500L))
+        assertEquals(1_250L, InstrumentalSyncMath.clampOffsetMs(1_250L))
+        assertEquals(-3_400L, InstrumentalSyncMath.clampOffsetMs(-3_400L))
+    }
+
+    @Test
+    fun waitForStartHandlesNegativeOffsetUntilMainReachesThreshold() {
+        assertTrue(InstrumentalSyncMath.shouldWaitForStart(mainPosMs = 0L, offsetMs = -2_000L))
+        assertTrue(InstrumentalSyncMath.shouldWaitForStart(mainPosMs = 1_999L, offsetMs = -2_000L))
+        assertFalse(InstrumentalSyncMath.shouldWaitForStart(mainPosMs = 2_000L, offsetMs = -2_000L))
+        assertEquals(0L, InstrumentalSyncMath.computeTargetInstrumentalPositionMs(1_500L, -2_000L))
+        assertEquals(500L, InstrumentalSyncMath.computeTargetInstrumentalPositionMs(2_500L, -2_000L))
+    }
+
+    @Test
+    fun positiveOffsetJumpsAheadAndClampsToInstrumentalDuration() {
+        assertEquals(5_000L, InstrumentalSyncMath.computeTargetInstrumentalPositionMs(2_000L, 3_000L, 180_000L))
+        assertEquals(180_000L, InstrumentalSyncMath.computeTargetInstrumentalPositionMs(178_000L, 5_000L, 180_000L))
+    }
+
+    @Test
+    fun equalPowerCrossfadeConservesEnergyAcrossSweep() {
+        val (m0, i0) = InstrumentalSyncMath.computeCrossfadeVolumes(0f)
+        assertEquals(1f, m0, 0.0001f)
+        assertEquals(0f, i0, 0.0001f)
+
+        val (m1, i1) = InstrumentalSyncMath.computeCrossfadeVolumes(1f)
+        assertEquals(0f, m1, 0.0001f)
+        assertEquals(1f, i1, 0.0001f)
+
+        val (mMid, iMid) = InstrumentalSyncMath.computeCrossfadeVolumes(0.5f)
+        assertTrue(abs((mMid * mMid + iMid * iMid) - 1f) < 0.001f)
+    }
+
+    @Test
+    fun detectFormatMismatchesFlagsSampleRateBitDepthAndChannels() {
+        val main = StreamAudioFormat(sampleRateHz = 48_000, channelCount = 2, bitDepthOrEncoding = 24)
+        val same = StreamAudioFormat(sampleRateHz = 48_000, channelCount = 2, bitDepthOrEncoding = 24)
+        val differentAll = StreamAudioFormat(sampleRateHz = 44_100, channelCount = 1, bitDepthOrEncoding = 16)
+        val unknown = StreamAudioFormat(sampleRateHz = 0, channelCount = 0, bitDepthOrEncoding = 0)
+
+        assertTrue(InstrumentalSyncMath.detectFormatMismatches(main, same).isEmpty())
+        assertTrue(InstrumentalSyncMath.detectFormatMismatches(main, unknown).isEmpty())
+        assertEquals(
+            setOf(
+                FormatMismatchKind.SAMPLE_RATE,
+                FormatMismatchKind.BIT_DEPTH,
+                FormatMismatchKind.CHANNEL_COUNT,
+            ),
+            InstrumentalSyncMath.detectFormatMismatches(main, differentAll),
+        )
+        assertTrue(InstrumentalSyncMath.shouldBypassBitPerfectForDualStream(dualStreamActive = true))
+        assertFalse(InstrumentalSyncMath.shouldBypassBitPerfectForDualStream(dualStreamActive = false))
+    }
+
+    @Test
+    fun candidateMatcherFindsAndRanksInstrumentalsWithoutIncludingSelfOrUnrelated() {
+        val vocal = TrackItem(
+            id = "v1",
+            title = "薔薇色の人生",
+            artist = "Mai Kuraki",
+            album = "Single",
+            durationMs = 240_000L,
+            accentHex = 0xFF000000,
+            secondaryAccentHex = 0xFF000000,
+            audioUri = "content://music/single/bara.flac",
+            filePath = "/Music/Single/bara.flac",
+        )
+        val instSameFolder = TrackItem(
+            id = "i1",
+            title = "薔薇色の人生 (Off Vocal)",
+            artist = "Mai Kuraki",
+            album = "Single",
+            durationMs = 240_500L,
+            accentHex = 0xFF000000,
+            secondaryAccentHex = 0xFF000000,
+            audioUri = "content://music/single/bara_offvocal.flac",
+            filePath = "/Music/Single/bara_offvocal.flac",
+        )
+        val instOtherFolder = TrackItem(
+            id = "i2",
+            title = "薔薇色の人生 - 伴奏",
+            artist = "Mai Kuraki",
+            album = "Other",
+            durationMs = 241_000L,
+            accentHex = 0xFF000000,
+            secondaryAccentHex = 0xFF000000,
+            audioUri = "content://music/other/bara_inst.mp3",
+            filePath = "/Music/Other/bara_inst.mp3",
+        )
+        val unrelated = TrackItem(
+            id = "u1",
+            title = "Completely Different Song",
+            artist = "Someone Else",
+            album = "Other",
+            durationMs = 190_000L,
+            accentHex = 0xFF000000,
+            secondaryAccentHex = 0xFF000000,
+            audioUri = "content://music/other/diff.flac",
+            filePath = "/Music/Other/diff.flac",
+        )
+
+        // Forward match: Original -> Instrumental
+        val candidates = InstrumentalCandidateMatcher.findCandidates(
+            currentTrack = vocal,
+            libraryTracks = listOf(vocal, instOtherFolder, unrelated, instSameFolder),
+        )
+        assertEquals(2, candidates.size)
+        assertEquals("i1", candidates[0].track.id)
+        assertEquals(InstrumentalCandidateMatcher.MatchReason.SAME_FOLDER_TAGGED, candidates[0].reason)
+        assertEquals("i2", candidates[1].track.id)
+        assertTrue(candidates.none { it.track.id == "v1" || it.track.id == "u1" })
+
+        // Reverse match: Instrumental -> Original
+        val reverseCandidates = InstrumentalCandidateMatcher.findCandidates(
+            currentTrack = instSameFolder,
+            libraryTracks = listOf(vocal, instOtherFolder, unrelated, instSameFolder),
+        )
+        assertTrue(reverseCandidates.isNotEmpty())
+        assertEquals("v1", reverseCandidates[0].track.id)
+    }
+
+    @Test
+    fun autoAlignerRecoversPositiveAndNegativeOffsetsWithHighConfidence() {
+        val totalFrames = 3_000 // 30 seconds at 10 ms/frame
+        val base = buildRhythmicPattern(totalFrames)
+
+        // Instrumental has a +2,400 ms (240-frame) longer intro -> inst[t + 240] == main[t]
+        val instDelayed = shiftPattern(base, introPadFrames = 240, totalFrames = totalFrames)
+        val posResult = AudioAutoAligner.estimateOffset(
+            mainRms = addVocalSustainedEnergy(base),
+            instrumentalRms = instDelayed,
+            frameMs = 10,
+            maxOffsetMs = 15_000L,
+        )
+        assertNotNull(posResult)
+        assertTrue("Expected ~+2400 ms, got ${posResult!!.offsetMs}", abs(posResult.offsetMs - 2_400L) <= 20L)
+        assertTrue("Expected strong confidence, got ${posResult.confidence}", posResult.confidence >= 0.55f)
+
+        // Original has a +1,800 ms (180-frame) longer intro -> expected offset ~ -1,800 ms
+        val mainDelayed = shiftPattern(base, introPadFrames = 180, totalFrames = totalFrames)
+        val negResult = AudioAutoAligner.estimateOffset(
+            mainRms = addVocalSustainedEnergy(mainDelayed),
+            instrumentalRms = base,
+            frameMs = 10,
+            maxOffsetMs = 15_000L,
+        )
+        assertNotNull(negResult)
+        assertTrue("Expected ~-1800 ms, got ${negResult!!.offsetMs}", abs(negResult.offsetMs - (-1_800L)) <= 20L)
+        assertTrue("Expected strong confidence, got ${negResult.confidence}", negResult.confidence >= 0.55f)
+    }
+
+    private fun buildRhythmicPattern(frames: Int): FloatArray {
+        val out = FloatArray(frames)
+        val hitPositions = listOf(120, 187, 263, 390, 441, 560, 612, 745, 880, 995, 1130, 1290, 1410, 1580, 1720, 1890, 2030, 2210, 2390, 2540)
+        for ((idx, pos) in hitPositions.withIndex()) {
+            val amp = 0.35f + (idx % 5) * 0.12f
+            for (k in 0 until 22) {
+                if (pos + k < frames) {
+                    val decay = (1f - k / 22f)
+                    out[pos + k] += amp * decay * decay
+                }
+            }
+        }
+        return out
+    }
+
+    private fun shiftPattern(src: FloatArray, introPadFrames: Int, totalFrames: Int): FloatArray {
+        val out = FloatArray(totalFrames)
+        for (i in 0 until (totalFrames - introPadFrames).coerceAtLeast(0)) {
+            out[i + introPadFrames] = src[i]
+        }
+        return out
+    }
+
+    private fun addVocalSustainedEnergy(src: FloatArray): FloatArray {
+        val out = src.copyOf()
+        // Smooth sustained energy mimicking a vocal phrase that differs from the backing track
+        for (i in 500 until minOf(1_900, out.size)) {
+            out[i] += 0.14f
+        }
+        return out
+    }
+}
