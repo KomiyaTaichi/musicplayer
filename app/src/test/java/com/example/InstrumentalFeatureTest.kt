@@ -170,6 +170,50 @@ class InstrumentalFeatureTest {
         assertTrue("Expected strong confidence, got ${negResult.confidence}", negResult.confidence >= 0.55f)
     }
 
+    @Test
+    fun periodicSeekSkipsWhileBufferingAndRespectsCooldown() {
+        // Must NOT seek while buffering (prevents infinite seek/buffer silence loop)
+        assertFalse(
+            InstrumentalSyncMath.shouldPerformInstrumentalSeek(
+                forceSeek = false,
+                isReady = false,
+                expectedPosMs = 5_000L,
+                actualPosMs = 0L,
+                elapsedSinceLastSeekMs = 5_000L,
+            )
+        )
+        // Must NOT seek again inside cooldown window
+        assertFalse(
+            InstrumentalSyncMath.shouldPerformInstrumentalSeek(
+                forceSeek = false,
+                isReady = true,
+                expectedPosMs = 5_000L,
+                actualPosMs = 4_000L,
+                elapsedSinceLastSeekMs = 400L,
+            )
+        )
+        // SHOULD seek once ready, past cooldown, and drift exceeds threshold
+        assertTrue(
+            InstrumentalSyncMath.shouldPerformInstrumentalSeek(
+                forceSeek = false,
+                isReady = true,
+                expectedPosMs = 5_000L,
+                actualPosMs = 4_600L,
+                elapsedSinceLastSeekMs = 2_000L,
+            )
+        )
+        // Explicit user seek (forceSeek = true) always seeks immediately
+        assertTrue(
+            InstrumentalSyncMath.shouldPerformInstrumentalSeek(
+                forceSeek = true,
+                isReady = false,
+                expectedPosMs = 12_000L,
+                actualPosMs = 12_000L,
+                elapsedSinceLastSeekMs = 0L,
+            )
+        )
+    }
+
     private fun buildRhythmicPattern(frames: Int): FloatArray {
         val out = FloatArray(frames)
         val hitPositions = listOf(120, 187, 263, 390, 441, 560, 612, 745, 880, 995, 1130, 1290, 1410, 1580, 1720, 1890, 2030, 2210, 2390, 2540)

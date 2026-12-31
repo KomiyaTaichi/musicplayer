@@ -118,6 +118,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -1376,6 +1377,7 @@ fun MvSubtitleScreen(
         )
 
         // Minimal top-left track badge (persistent anchor avoids flicker when auto-retreating under wrapped Karaoke lines)
+        val hasLinkedInstrumental = track != null && !track.instrumentalUri.isNullOrBlank()
         Box(
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -1385,9 +1387,7 @@ fun MvSubtitleScreen(
                     badgeAnchorInRoot = coords.positionInRoot()
                 },
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy((10f * infoScale).dp),
+            Box(
                 modifier = Modifier
                     .onSizeChanged { badgeSizePx = it }
                     .graphicsLayer {
@@ -1396,79 +1396,62 @@ fun MvSubtitleScreen(
                         scaleX = badgeScale
                         scaleY = badgeScale
                         translationY = badgeSlideFactor * (size.height * 0.45f)
-                    }
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (isDarkTheme) Color(0x660B0F1A) else Color(0xCCF7F9FE))
-                    .padding(
-                        start = (6f * infoScale).dp,
-                        end = (14f * infoScale).dp,
-                        top = (5f * infoScale).dp,
-                        bottom = (5f * infoScale).dp,
-                    )
-                    .widthIn(max = maxBadgeWidth)
-                    .testTag("mv_track_info_badge"),
+                    },
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (hasLinkedInstrumental) (8f * infoScale).dp else (10f * infoScale).dp),
                     modifier = Modifier
-                        .size((28f * infoScale).dp)
-                        .clip(CircleShape)
-                        .background(chromeInk.copy(alpha = 0.08f)),
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (isDarkTheme) Color(0x660B0F1A) else Color(0xCCF7F9FE))
+                        .padding(
+                            start = (6f * infoScale).dp,
+                            end = if (hasLinkedInstrumental) (5f * infoScale).dp else (14f * infoScale).dp,
+                            top = (5f * infoScale).dp,
+                            bottom = (5f * infoScale).dp,
+                        )
+                        .widthIn(max = maxBadgeWidth)
+                        .testTag("mv_track_info_badge"),
                 ) {
-                    if (track != null) {
-                        TrackCoverImage(
-                            track = track,
-                            contentDescription = stringResource(R.string.cd_album_cover),
-                            contentScale = ContentScale.Crop,
-                            thumbnailSizeDp = if (infoScale > 1.8f) 256.dp else 128.dp,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    rotationZ = coverRotationDeg
-                                },
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.MusicNote,
-                            contentDescription = stringResource(R.string.cd_album_cover),
-                            tint = chromeInk.copy(alpha = 0.55f),
-                            modifier = Modifier.size((16f * infoScale).dp),
-                        )
-                    }
-                }
-                Column {
-                    Text(
-                        text = track?.title ?: stringResource(R.string.player_no_track_title),
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = (14f * infoScale).sp,
-                            lineHeight = (19f * infoScale).sp,
-                        ),
-                        color = chromeInk.copy(alpha = 0.92f),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .basicMarquee(
-                                iterations = Int.MAX_VALUE,
-                                initialDelayMillis = 1200,
-                                repeatDelayMillis = 1500,
+                            .size((28f * infoScale).dp)
+                            .clip(CircleShape)
+                            .background(chromeInk.copy(alpha = 0.08f)),
+                    ) {
+                        if (track != null) {
+                            TrackCoverImage(
+                                track = track,
+                                contentDescription = stringResource(R.string.cd_album_cover),
+                                contentScale = ContentScale.Crop,
+                                thumbnailSizeDp = if (infoScale > 1.8f) 256.dp else 128.dp,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        rotationZ = coverRotationDeg
+                                    },
                             )
-                            .testTag("mv_track_info_title"),
-                    )
-                    val subtitleText = if (track != null) {
-                        track.artist.takeIf { it.isNotBlank() }
-                    } else {
-                        stringResource(R.string.player_no_track_subtitle)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = stringResource(R.string.cd_album_cover),
+                                tint = chromeInk.copy(alpha = 0.55f),
+                                modifier = Modifier.size((16f * infoScale).dp),
+                            )
+                        }
                     }
-                    if (!subtitleText.isNullOrBlank()) {
+                    Column(
+                        modifier = Modifier.weight(1f, fill = false),
+                    ) {
                         Text(
-                            text = subtitleText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = (11f * infoScale).sp,
-                                lineHeight = (15f * infoScale).sp,
+                            text = track?.title ?: stringResource(R.string.player_no_track_title),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = (14f * infoScale).sp,
+                                lineHeight = (19f * infoScale).sp,
                             ),
-                            color = chromeInk.copy(alpha = 0.62f),
+                            color = chromeInk.copy(alpha = 0.92f),
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Clip,
@@ -1478,15 +1461,119 @@ fun MvSubtitleScreen(
                                     initialDelayMillis = 1200,
                                     repeatDelayMillis = 1500,
                                 )
-                                .testTag("mv_track_info_artist"),
+                                .testTag("mv_track_info_title"),
                         )
+                        val subtitleText = if (track != null) {
+                            track.artist.takeIf { it.isNotBlank() }
+                        } else {
+                            stringResource(R.string.player_no_track_subtitle)
+                        }
+                        if (!subtitleText.isNullOrBlank()) {
+                            Text(
+                                text = subtitleText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = (11f * infoScale).sp,
+                                    lineHeight = (15f * infoScale).sp,
+                                ),
+                                color = chromeInk.copy(alpha = 0.62f),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Clip,
+                                modifier = Modifier
+                                    .basicMarquee(
+                                        iterations = Int.MAX_VALUE,
+                                        initialDelayMillis = 1200,
+                                        repeatDelayMillis = 1500,
+                                    )
+                                    .testTag("mv_track_info_artist"),
+                            )
+                        }
+                    }
+                    if (hasLinkedInstrumental) {
+                        val rawPillText = stringResource(
+                            if (isInstrumentalMode) R.string.inst_label_instrumental else R.string.inst_label_original
+                        )
+                        val pillTint = if (isInstrumentalMode) mvAccent else chromeInk.copy(alpha = 0.9f)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (isInstrumentalMode) {
+                                        mvAccent.copy(alpha = 0.22f)
+                                    } else {
+                                        chromeInk.copy(alpha = 0.14f)
+                                    }
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isInstrumentalMode) mvAccent.copy(alpha = 0.55f) else chromeInk.copy(alpha = 0.24f),
+                                    shape = RoundedCornerShape(999.dp),
+                                )
+                                .padding(
+                                    horizontal = (5f * infoScale).dp,
+                                    vertical = (4f * infoScale).dp,
+                                ),
+                        ) {
+                            if (rawPillText.length <= 2) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy((-1f * infoScale).dp),
+                                ) {
+                                    rawPillText.forEach { ch ->
+                                        Text(
+                                            text = ch.toString(),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = (9.5f * infoScale).sp,
+                                                lineHeight = (10.5f * infoScale).sp,
+                                                fontWeight = FontWeight.Medium,
+                                            ),
+                                            color = pillTint,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            } else {
+                                val compactText = rawPillText.take(4)
+                                Text(
+                                    text = compactText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = (8.5f * infoScale).sp,
+                                        lineHeight = (10f * infoScale).sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = pillTint,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier
+                                        .layout { measurable, constraints ->
+                                            val placeable = measurable.measure(
+                                                constraints.copy(
+                                                    minWidth = 0,
+                                                    maxWidth = constraints.maxHeight,
+                                                    minHeight = 0,
+                                                    maxHeight = constraints.maxWidth,
+                                                )
+                                            )
+                                            layout(placeable.height, placeable.width) {
+                                                placeable.place(
+                                                    x = (placeable.height - placeable.width) / 2,
+                                                    y = (placeable.width - placeable.height) / 2,
+                                                )
+                                            }
+                                        }
+                                        .graphicsLayer { rotationZ = -90f },
+                                )
+                            }
+                        }
                     }
                 }
-                if (track != null && !track.instrumentalUri.isNullOrBlank()) {
+                if (hasLinkedInstrumental) {
                     val pillCd = stringResource(R.string.inst_cd_toggle_pill)
                     Box(
-                        contentAlignment = Alignment.Center,
                         modifier = Modifier
+                            .align(Alignment.CenterEnd)
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(999.dp))
                             .combinedClickable(
@@ -1503,30 +1590,7 @@ fun MvSubtitleScreen(
                             )
                             .semantics { contentDescription = pillCd }
                             .testTag("mv_instrumental_toggle_pill"),
-                    ) {
-                        Text(
-                            text = stringResource(
-                                if (isInstrumentalMode) R.string.inst_label_instrumental else R.string.inst_label_original
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isInstrumentalMode) mvAccent else chromeInk.copy(alpha = 0.9f),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    if (isInstrumentalMode) {
-                                        mvAccent.copy(alpha = 0.22f)
-                                    } else {
-                                        chromeInk.copy(alpha = 0.14f)
-                                    }
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = if (isInstrumentalMode) mvAccent.copy(alpha = 0.55f) else chromeInk.copy(alpha = 0.24f),
-                                    shape = RoundedCornerShape(999.dp),
-                                )
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
+                    )
                 }
             }
         }

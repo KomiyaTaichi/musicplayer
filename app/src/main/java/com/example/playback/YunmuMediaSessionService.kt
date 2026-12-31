@@ -77,6 +77,10 @@ class YunmuMediaSessionService : MediaSessionService() {
     private var instrumentalTargetVolume: Float = 0f
     private var instrumentalReplayGainDb: Float? = null
     private var instrumentalReplayGainPeak: Float? = null
+    private var lastInstrumentalSeekWallMs: Long = 0L
+    private var instrumentalFallbackAttemptedUri: String? = null
+    private var instrumentalForceSoftware: Boolean = false
+    private var instrumentalForceStandardPcm: Boolean = false
     private var instrumentalSyncJob: Job? = null
     private var instrumentalCrossfadeJob: Job? = null
     private lateinit var styleRepository: StylePreferencesRepository
@@ -213,8 +217,43 @@ class YunmuMediaSessionService : MediaSessionService() {
     private val instrumentalPlayerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_READY) {
-                syncInstrumentalPlayback(forceSeek = true)
+                // Never forceSeek on STATE_READY — seeking here kicks ExoPlayer right back into
+                // STATE_BUFFERING and creates an infinite silent loop.
+                syncInstrumentalPlayback(forceSeek = false)
                 applyInstrumentalReplayGain()
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val activeUri = instrumentalUriString ?: return
+            Log.w(
+                "YunmuMediaSession",
+                "Instrumental player error (${error.errorCodeName}) for $activeUri; fallbackAttempted=${instrumentalFallbackAttemptedUri == activeUri}",
+                error,
+            )
+            if (instrumentalFallbackAttemptedUri != activeUri) {
+                // Retry once with software decoding + 16-bit standard PCM in case of dual-decoder
+                // hardware limits or float AudioTrack incompatibilities.
+                instrumentalFallbackAttemptedUri = activeUri
+                instrumentalForceSoftware = true
+                instrumentalForceStandardPcm = true
+                serviceScope.launch {
+                    if (instrumentalUriString == activeUri) {
+                        rebuildInstrumentalPlayerIfActive()
+                    }
+                }
+            } else {
+                // Unrecoverable instrumental failure: restore Original cleanly so playback never goes silent.
+                val host = PlaybackSessionHost.getInstance(applicationContext)
+                host.isInstrumentalMode.value = false
+                host.toastMessage.tryEmit(getString(R.string.inst_toast_playback_failed))
+                instrumentalEnabled = false
+                instrumentalBlend = 0f
+                mainTargetVolume = 1f
+                instrumentalTargetVolume = 0f
+                instrumentalCrossfadeJob?.cancel()
+                rawPlayer?.volume = 1f
+                instrumentalPlayer?.volume = 0f
             }
         }
     }
@@ -875,13 +914,14 @@ class YunmuMediaSessionService : MediaSessionService() {
 
     @OptIn(UnstableApi::class)
     private fun buildInstrumentalExoPlayer(): ExoPlayer {
-        val enableFloat = currentOutputMode.wantsFloatOutput
-        val extensionMode = when (currentDecoderMode) {
-            AudioDecoderMode.HARDWARE -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
-            AudioDecoderMode.SOFTWARE -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+        val enableFloat = if (instrumentalForceStandardPcm) false else currentOutputMode.wantsFloatOutput
+        val extensionMode = if (instrumentalForceSoftware || currentDecoderMode == AudioDecoderMode.SOFTWARE) {
+            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+        } else {
+            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
         }
-        // Match the primary player's float output pipeline and attach a dedicated ReplayGain
-        // processor so switching Original <-> Instrumental never shifts bit depth or loudness.
+        // Match the primary player's float output pipeline (unless fallen back for compatibility)
+        // and attach a dedicated ReplayGain processor so switching Original <-> Instrumental stays balanced.
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context,
@@ -975,6 +1015,10 @@ class YunmuMediaSessionService : MediaSessionService() {
             instrumentalInputSampleRateHz = 0
             instrumentalInputChannelCount = 0
             instrumentalInputPcmEncoding = C.ENCODING_INVALID
+            if (instrumentalFallbackAttemptedUri != uri) {
+                instrumentalForceSoftware = false
+                instrumentalForceStandardPcm = false
+            }
             instrumentalUriString = uri
             val created = buildInstrumentalExoPlayer()
             instrumentalPlayer = created
@@ -983,6 +1027,7 @@ class YunmuMediaSessionService : MediaSessionService() {
             refreshAudioOutputRouteAndTelemetry()
             val mainPos = rawPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
             val targetPos = InstrumentalSyncMath.computeTargetInstrumentalPositionMs(mainPos, clampedOffset)
+            lastInstrumentalSeekWallMs = SystemClock.elapsedRealtime()
             created.setMediaItem(MediaItem.fromUri(Uri.parse(uri)), targetPos)
             created.prepare()
             val (mVol, iVol) = InstrumentalSyncMath.computeCrossfadeVolumes(if (enabled) 1f else 0f)
@@ -993,7 +1038,10 @@ class YunmuMediaSessionService : MediaSessionService() {
             rawPlayer?.volume = mVol
             created.volume = iVol
             applyInstrumentalReplayGain()
-            syncInstrumentalPlayback(forceSeek = true)
+            val mainPlaying = rawPlayer?.let {
+                it.playWhenReady && it.playbackState != Player.STATE_ENDED && it.playbackState != Player.STATE_IDLE
+            } ?: false
+            created.playWhenReady = mainPlaying && !InstrumentalSyncMath.shouldWaitForStart(mainPos, clampedOffset)
             startInstrumentalSyncLoop()
         } else {
             if (gainChanged) {
@@ -1022,12 +1070,28 @@ class YunmuMediaSessionService : MediaSessionService() {
         }
         instrumentalEnabled = enabled
         if (enabled) {
-            syncInstrumentalPlayback(forceSeek = true)
+            // Only force-seek if the instrumental player is already ready and actually drifted;
+            // if it's still buffering, let it finish preparing without resetting its buffer.
+            syncInstrumentalPlayback(forceSeek = false)
         }
         instrumentalCrossfadeJob?.cancel()
         val startBlend = instrumentalBlend
         val targetBlend = if (enabled) 1f else 0f
         instrumentalCrossfadeJob = serviceScope.launch {
+            if (enabled) {
+                // Avoid fading Original into silence while a freshly-loaded Hi-Res track is still buffering.
+                val waitStart = SystemClock.elapsedRealtime()
+                while (isActive && instrumentalEnabled) {
+                    val inst = instrumentalPlayer ?: return@launch
+                    if (inst.playbackState == Player.STATE_READY ||
+                        inst.playbackState == Player.STATE_ENDED ||
+                        SystemClock.elapsedRealtime() - waitStart >= 1_200L
+                    ) {
+                        break
+                    }
+                    delay(20L)
+                }
+            }
             val startWall = SystemClock.elapsedRealtime()
             val durationMs = InstrumentalSyncMath.CROSSFADE_DURATION_MS
             while (isActive) {
@@ -1072,7 +1136,17 @@ class YunmuMediaSessionService : MediaSessionService() {
             if (inst.playWhenReady) {
                 inst.playWhenReady = false
             }
-            if (forceSeek || inst.currentPosition > 40L) {
+            val nowMs = SystemClock.elapsedRealtime()
+            if (InstrumentalSyncMath.shouldPerformInstrumentalSeek(
+                    forceSeek = forceSeek,
+                    isReady = inst.playbackState == Player.STATE_READY,
+                    expectedPosMs = 0L,
+                    actualPosMs = inst.currentPosition,
+                    elapsedSinceLastSeekMs = nowMs - lastInstrumentalSeekWallMs,
+                    thresholdMs = 60L,
+                )
+            ) {
+                lastInstrumentalSeekWallMs = nowMs
                 inst.seekTo(0L)
             }
             return
@@ -1085,7 +1159,16 @@ class YunmuMediaSessionService : MediaSessionService() {
             return
         }
 
-        if (forceSeek || InstrumentalSyncMath.shouldHardSync(targetPos, inst.currentPosition)) {
+        val nowMs = SystemClock.elapsedRealtime()
+        if (InstrumentalSyncMath.shouldPerformInstrumentalSeek(
+                forceSeek = forceSeek,
+                isReady = inst.playbackState == Player.STATE_READY,
+                expectedPosMs = targetPos,
+                actualPosMs = inst.currentPosition,
+                elapsedSinceLastSeekMs = nowMs - lastInstrumentalSeekWallMs,
+            )
+        ) {
+            lastInstrumentalSeekWallMs = nowMs
             inst.seekTo(targetPos)
         }
         if (inst.playWhenReady != mainPlaying) {
@@ -1123,6 +1206,10 @@ class YunmuMediaSessionService : MediaSessionService() {
         instrumentalReplayGainDb = null
         instrumentalReplayGainPeak = null
         instrumentalEffectiveGainDb = 0f
+        lastInstrumentalSeekWallMs = 0L
+        instrumentalFallbackAttemptedUri = null
+        instrumentalForceSoftware = false
+        instrumentalForceStandardPcm = false
         instrumentalInputSampleRateHz = 0
         instrumentalInputChannelCount = 0
         instrumentalInputPcmEncoding = C.ENCODING_INVALID

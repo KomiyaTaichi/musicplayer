@@ -18,7 +18,7 @@ object InstrumentalSyncMath {
     const val MIN_OFFSET_MS = -15_000L
     const val MAX_OFFSET_MS = 15_000L
     const val CROSSFADE_DURATION_MS = 90L
-    const val DRIFT_HARD_SEEK_MS = 120L
+    const val DRIFT_HARD_SEEK_MS = 180L
 
     fun clampOffsetMs(offsetMs: Long): Long = offsetMs.coerceIn(MIN_OFFSET_MS, MAX_OFFSET_MS)
 
@@ -109,6 +109,23 @@ object InstrumentalSyncMath {
             mismatches += FormatMismatchKind.BIT_DEPTH
         }
         return mismatches
+    }
+
+    const val INSTRUMENTAL_SEEK_COOLDOWN_MS = 1_200L
+
+    fun shouldPerformInstrumentalSeek(
+        forceSeek: Boolean,
+        isReady: Boolean,
+        expectedPosMs: Long,
+        actualPosMs: Long,
+        elapsedSinceLastSeekMs: Long,
+        thresholdMs: Long = DRIFT_HARD_SEEK_MS,
+        cooldownMs: Long = INSTRUMENTAL_SEEK_COOLDOWN_MS,
+    ): Boolean {
+        if (forceSeek) return true
+        if (!isReady) return false
+        if (elapsedSinceLastSeekMs < cooldownMs) return false
+        return shouldHardSync(expectedPosMs, actualPosMs, thresholdMs)
     }
 
     /**

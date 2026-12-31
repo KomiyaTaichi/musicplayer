@@ -703,7 +703,7 @@
     <string name="inst_action_back">Back</string>
     <string name="inst_action_reset_zero">0 ms</string>
     <string name="inst_cd_toggle_pill">Toggle Original or Instrumental (long press for settings)</string>
-    <string name="inst_cd_long_press_hint">Playback settings (long press to toggle Original/Inst, or link when unlinked)</string>
+    <string name="inst_cd_long_press_hint">Playback settings (long press to open Original/Instrumental menu)</string>
     <string name="inst_format_compare_title">Audio Format Check</string>
     <string name="inst_format_matched">Sample rate, bit depth, and channels match</string>
     <string name="inst_format_mismatch_notice">Format differs (%1$s). Unified float processing and drift sync are active.</string>
@@ -723,6 +723,7 @@
     <string name="inst_menu_manage_link">Manage Companion Link</string>
     <string name="inst_toast_switched_to_instrumental">Switched to Instrumental</string>
     <string name="inst_toast_switched_to_original">Switched to Original</string>
+    <string name="inst_toast_playback_failed">Unable to play instrumental. Switched back to Original.</string>
     <string name="inst_auto_align_button">Auto-Align</string>
     <string name="inst_auto_align_running">Analyzing waveforms…</string>
     <string name="inst_auto_align_done">Auto-aligned: %1$s (%2$d%% confidence)</string>

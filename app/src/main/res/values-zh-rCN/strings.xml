@@ -703,7 +703,7 @@
     <string name="inst_action_back">返回</string>
     <string name="inst_action_reset_zero">归零</string>
     <string name="inst_cd_toggle_pill">切换原唱或伴奏（长按打开设置）</string>
-    <string name="inst_cd_long_press_hint">播放设置（长按快捷切换原唱／伴奏，未关联时打开关联选择）</string>
+    <string name="inst_cd_long_press_hint">播放设置（长按打开原唱／伴奏关联菜单）</string>
     <string name="inst_format_compare_title">音频规格比对</string>
     <string name="inst_format_matched">采样率、位深与声道一致</string>
     <string name="inst_format_mismatch_notice">规格不同（%1$s），已统一走高精度浮点处理与自动漂移校正。</string>
@@ -723,6 +723,7 @@
     <string name="inst_menu_manage_link">管理伴奏／原曲关联</string>
     <string name="inst_toast_switched_to_instrumental">已切换至伴奏</string>
     <string name="inst_toast_switched_to_original">已切换至原唱</string>
+    <string name="inst_toast_playback_failed">伴奏无法播放，已自动切回原唱。</string>
     <string name="inst_auto_align_button">自动对齐</string>
     <string name="inst_auto_align_running">正在分析波形…</string>
     <string name="inst_auto_align_done">已自动对齐：%1$s（置信度 %2$d%%）</string>

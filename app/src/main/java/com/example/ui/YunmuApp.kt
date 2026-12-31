@@ -506,18 +506,10 @@ fun YunmuApp(
         }
     }
 
-    val switchedToInstMsg = stringResource(R.string.inst_toast_switched_to_instrumental)
-    val switchedToOrigMsg = stringResource(R.string.inst_toast_switched_to_original)
     val handleLongPressPlaybackSettings: () -> Unit = {
         val active = currentTrack
         if (active != null) {
-            if (active.instrumentalUri.isNullOrBlank()) {
-                instrumentalDialogTrackId = active.id
-            } else {
-                val targetInstrumental = !isInstrumentalMode
-                viewModel.setInstrumentalMode(targetInstrumental)
-                showFeedback(if (targetInstrumental) switchedToInstMsg else switchedToOrigMsg)
-            }
+            instrumentalDialogTrackId = active.id
         }
     }
 
