@@ -30,10 +30,11 @@
 # Keep readable line numbers in crash stack traces
 -keepattributes SourceFile,LineNumberTable
 
-# Strip verbose/debug logging calls from release builds to reduce DEX size
+# Strip verbose/debug/info logging calls from release builds to reduce DEX size
 -assumenosideeffects class android.util.Log {
     public static int v(...);
     public static int d(...);
+    public static int i(...);
 }
 
 

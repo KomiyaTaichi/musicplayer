@@ -840,7 +840,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     newPath != null &&
                     loadedTrackCanonicalPath == newPath
 
-                if (isSamePhysicalFile && loadedTrackKey != null && !loadedTrackKey!!.startsWith("${track.id}|")) {
+                val currentLoadedKey = loadedTrackKey
+                if (isSamePhysicalFile && currentLoadedKey != null && !currentLoadedKey.startsWith("${track.id}|")) {
                     // Track ID changed due to path-based deduplication merge; keep audio playing uninterrupted!
                     loadedTrackKey = trackKey
                     loadedTrackMetaKey = metaKey
@@ -855,7 +856,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     return@collect
                 }
 
-                if (loadedTrackKey == null || !loadedTrackKey!!.startsWith("${track.id}|")) {
+                if (currentLoadedKey == null || !currentLoadedKey.startsWith("${track.id}|")) {
                     // Never interrupt an already-playing session with a background-driven auto-load,
                     // but still parse & publish lyrics if the ViewModel reconnected with _currentDocument == null.
                     if (isPlaying.value && playbackController.hasLoadedMediaItem()) {

@@ -212,14 +212,17 @@ object AudioQualityClassifier {
         )
     }
 
-    fun hasDetailedSpecs(track: TrackItem): Boolean {
-        val info = fromTrack(track) ?: return false
+    fun hasDetailedSpecs(info: AudioQualityInfo?): Boolean {
+        if (info == null) return false
         return when (info.tier) {
             AudioQualityTier.HIRES, AudioQualityTier.LOSSLESS ->
                 info.sampleRateHz != null &&
                     (info.codecLabel in dsdCodecs || info.bitDepth != null) &&
                     info.bitrateKbps != null
-            AudioQualityTier.HQ, AudioQualityTier.STANDARD -> info.bitrateKbps != null
+            AudioQualityTier.HQ, AudioQualityTier.STANDARD ->
+                info.bitrateKbps != null && info.sampleRateHz != null
         }
     }
+
+    fun hasDetailedSpecs(track: TrackItem): Boolean = hasDetailedSpecs(fromTrack(track))
 }

@@ -1231,9 +1231,7 @@ private fun SelectableTrackRow(
     onClick: () -> Unit,
     testTag: String,
 ) {
-    val itemQuality = remember(track.id, track.audioFormat, track.bitrateKbps, track.sampleRateHz, track.bitDepth) {
-        AudioQualityInspector.getCached(track) ?: AudioQualityClassifier.fromTrack(track)
-    }
+    val itemQuality = rememberAudioQuality(track)
     val itemFormat = remember(track.sampleRateHz, track.bitDepth, itemQuality) {
         StreamAudioFormat(
             sampleRateHz = track.sampleRateHz.takeIf { it > 0 } ?: itemQuality?.sampleRateHz ?: 0,

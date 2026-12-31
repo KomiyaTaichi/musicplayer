@@ -225,4 +225,76 @@ class AudioQualityTest {
         assertEquals("WAV 24bit 2304k", wavBitDepthOnly!!.compactLabel)
         assertEquals("WAV · 24bit · 2304kbps", wavBitDepthOnly.detailLabel)
     }
+
+    @Test
+    fun parseContainerHeader_readsMp3OggFlacDurationAndAlac28ByteConfig() {
+        // 1. MP3 MPEG1 Layer III 320kbps 44.1kHz stereo frame sync (0xFF 0xFB 0xE0 0x00)
+        val mp3Frame = byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0xE0.toByte(), 0x00) + ByteArray(64)
+        val parsedMp3 = AudioQualityInspector.parseContainerHeader(mp3Frame)
+        assertEquals("MP3", parsedMp3.format)
+        assertEquals(320, parsedMp3.bitrateKbps)
+        assertEquals(44_100, parsedMp3.sampleRateHz)
+        assertEquals(2, parsedMp3.channels)
+
+        // 2. OGG Vorbis identification header with nominal bitrate = 192 kbps
+        val ogg = ByteBuffer.allocate(64).order(ByteOrder.LITTLE_ENDIAN)
+        ogg.put("OggS".toByteArray(Charsets.ISO_8859_1))
+        ogg.position(28)
+        val vorbisStart = ogg.position()
+        ogg.put("\u0001vorbis".toByteArray(Charsets.ISO_8859_1))
+        ogg.putInt(0) // version
+        ogg.put(2) // channels
+        ogg.putInt(48_000) // sampleRate
+        ogg.putInt(0) // bitrate_max
+        ogg.putInt(192_000) // bitrate_nominal
+        ogg.putInt(0) // bitrate_min
+        assertEquals(vorbisStart + 28, ogg.position())
+        val parsedOgg = AudioQualityInspector.parseContainerHeader(ogg.array())
+        assertEquals("OGG", parsedOgg.format)
+        assertEquals(48_000, parsedOgg.sampleRateHz)
+        assertEquals(2, parsedOgg.channels)
+        assertEquals(192, parsedOgg.bitrateKbps)
+
+        // 3. ALAC 28-byte versionFlags + 24-byte ALACSpecificConfig
+        val alac28 = ByteBuffer.allocate(28).order(ByteOrder.BIG_ENDIAN)
+        alac28.putInt(0) // versionFlags
+        alac28.putInt(4096) // frameLength
+        alac28.put(0) // compatibleVersion
+        alac28.put(16) // bitDepth
+        alac28.put(40)
+        alac28.put(10)
+        alac28.put(14)
+        alac28.put(2) // channels
+        alac28.putShort(255)
+        alac28.putInt(0)
+        alac28.putInt(900_000) // avgBitRate bps
+        alac28.putInt(44_100) // sampleRate
+        val parsedAlac28 = AudioQualityInspector.parseAlacConfigFromBytes(alac28.array())
+        assertNotNull(parsedAlac28)
+        assertEquals("ALAC", parsedAlac28!!.format)
+        assertEquals(16, parsedAlac28.bitDepth)
+        assertEquals(44_100, parsedAlac28.sampleRateHz)
+        assertEquals(900, parsedAlac28.bitrateKbps)
+
+        // 4. FLAC STREAMINFO with totalSamples = 48000 * 10 = 480000 (10 seconds)
+        val flac = ByteArray(42)
+        "fLaC".toByteArray().copyInto(flac, 0)
+        flac[4] = 0x80.toByte()
+        flac[7] = 34
+        // 48000 = 0x0BB80; ch-1 = 1; bps-1 = 15 (01111b)
+        flac[18] = 0x0B
+        flac[19] = 0xB8.toByte()
+        flac[20] = 0x02 // 0000 | 001 | 0
+        val totalSamples = 480_000L
+        flac[21] = (0xF0 or ((totalSamples ushr 32) and 0x0F).toInt()).toByte()
+        flac[22] = ((totalSamples ushr 24) and 0xFF).toByte()
+        flac[23] = ((totalSamples ushr 16) and 0xFF).toByte()
+        flac[24] = ((totalSamples ushr 8) and 0xFF).toByte()
+        flac[25] = (totalSamples and 0xFF).toByte()
+        val parsedFlac = AudioQualityInspector.parseContainerHeader(flac)
+        assertEquals("FLAC", parsedFlac.format)
+        assertEquals(48_000, parsedFlac.sampleRateHz)
+        assertEquals(16, parsedFlac.bitDepth)
+        assertEquals(10_000L, parsedFlac.durationMs)
+    }
 }

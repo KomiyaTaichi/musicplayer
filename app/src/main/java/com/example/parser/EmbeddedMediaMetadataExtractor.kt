@@ -148,10 +148,10 @@ object EmbeddedMediaMetadataExtractor {
             ).orEmpty()
         }
 
-        val isLossless = audioFormat in setOf("FLAC", "ALAC", "WAV", "APE", "AIFF", "DSD")
+        val isLossless = audioFormat in setOf("FLAC", "ALAC", "WAV", "APE", "AIFF", "DSD", "WV", "TAK")
         val needsInspectorFallback = audioFormat.isBlank() ||
-            (isLossless && (sampleRateHz <= 0 || bitDepth <= 0)) ||
-            (!isLossless && bitrateKbps <= 0)
+            (isLossless && (sampleRateHz <= 0 || bitDepth <= 0 || bitrateKbps <= 0)) ||
+            (!isLossless && (bitrateKbps <= 0 || sampleRateHz <= 0))
 
         if (needsInspectorFallback) {
             val specs = runCatching {
@@ -618,6 +618,28 @@ object EmbeddedMediaMetadataExtractor {
                     when {
                         sig.startsWithAscii("ID3") && sigLen >= 10 -> {
                             val tagSize = syncSafeInt(sig, 6)
+                            val hasFooter = (sig[5].toInt() and 0x10) != 0
+                            val afterId3 = 10L + tagSize.toLong() + if (hasFooter) 10L else 0L
+                            val detectedFormat = if (afterId3 in 10L until fileSize) {
+                                val postSig = readChannelBytes(ch, afterId3, minOf(12L, fileSize - afterId3).toInt())
+                                when {
+                                    postSig == null -> "MP3"
+                                    postSig.startsWithAscii("fLaC") -> "FLAC"
+                                    (postSig.startsWithAscii("RIFF") || postSig.startsWithAscii("RF64")) &&
+                                        postSig.size >= 12 &&
+                                        String(postSig, 8, 4, Charsets.ISO_8859_1) == "WAVE" -> "WAV"
+                                    postSig.startsWithAscii("FORM") &&
+                                        postSig.size >= 12 &&
+                                        (String(postSig, 8, 4, Charsets.ISO_8859_1) == "AIFF" ||
+                                            String(postSig, 8, 4, Charsets.ISO_8859_1) == "AIFC") -> "AIFF"
+                                    postSig.startsWithAscii("DSD ") -> "DSD"
+                                    postSig.startsWithAscii("MAC ") -> "APE"
+                                    postSig.startsWithAscii("wvpk") -> "WV"
+                                    else -> "MP3"
+                                }
+                            } else {
+                                "MP3"
+                            }
                             val toRead = minOf(10L + tagSize.toLong(), fileSize, MAX_SCAN_BYTES.toLong()).toInt()
                             val id3Bytes = if (!includeCover && toRead > 256 * 1024) {
                                 // Fast path: read frames selectively and seek past large APIC artwork frames
@@ -633,7 +655,7 @@ object EmbeddedMediaMetadataExtractor {
                                         allLyrics = parsed.allLyrics,
                                         coverBytes = null,
                                         replayGain = parsed.replayGain,
-                                        headerSpecs = AudioQualityInspector.RawAudioSpecs(format = "MP3"),
+                                        headerSpecs = AudioQualityInspector.RawAudioSpecs(format = detectedFormat),
                                         readOk = true,
                                     )
                                 }
@@ -654,7 +676,7 @@ object EmbeddedMediaMetadataExtractor {
                                     allLyrics = parsed.allLyrics,
                                     coverBytes = if (includeCover) parsed.coverBytes else null,
                                     replayGain = parsed.replayGain,
-                                    headerSpecs = AudioQualityInspector.RawAudioSpecs(format = "MP3"),
+                                    headerSpecs = AudioQualityInspector.RawAudioSpecs(format = detectedFormat),
                                     readOk = parsed.lyrics != null || toRead < MAX_SCAN_BYTES,
                                 )
                             } else null

@@ -153,7 +153,7 @@ class AudioPlaybackController(
                 awaitingTransitionToPreloadedId = null
             }
             val currentIndex = ctrl.currentMediaItemIndex
-            if (currentIndex > 0 && (
+            if (currentIndex > 0 && currentIndex <= ctrl.mediaItemCount && (
                     reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
                         reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
                     )

@@ -334,7 +334,6 @@
     <string name="mv_effect_ink">水墨暈染</string>
     <string name="mv_effect_heartbeat">心跳律動</string>
     <string name="mv_no_lyrics">目前曲目尚未載入歌詞</string>
-    <string name="cd_mv_settings">開啟 MV 字幕設定</string>
     <string name="common_unknown">未知</string>
     <string name="common_unknown_artist">未知藝術家</string>
     <string name="common_unknown_album">未知專輯</string>
@@ -453,11 +452,6 @@
     <string name="lyricon_sdk_package">SDK 套件</string>
     <string name="lyricon_capability_tags">能力標籤</string>
     <string name="about_version_label">版本</string>
-    <string name="statusbar_badge_disabled">已停用</string>
-    <string name="statusbar_badge_synced">詞幕同步</string>
-    <string name="statusbar_badge_preview">詞幕預覽</string>
-    <string name="statusbar_disabled_hint">點擊前往詞幕設定開啟狀態列同步</string>
-    <string name="statusbar_icon_cd">詞幕狀態列歌詞</string>
     <string name="lyrics_empty_title">尚未載入歌詞</string>
     <string name="lyrics_empty_desc">匯入音訊時會自動讀取內嵌歌詞，或手動匯入 .ttml / .elrc / .lrc 檔案即可體驗逐字動態渲染。</string>
     <string name="ttml_inspector_title">歌詞解析檢視器</string>
@@ -720,8 +714,6 @@
     <string name="inst_reason_title">歌名相符</string>
     <string name="inst_menu_link_track">關聯伴奏／原曲</string>
     <string name="inst_menu_manage_link">管理伴奏／原曲關聯</string>
-    <string name="inst_toast_switched_to_instrumental">已切換至伴奏</string>
-    <string name="inst_toast_switched_to_original">已切換至原唱</string>
     <string name="inst_toast_playback_failed">伴奏無法播放，已自動切回原唱。</string>
     <string name="inst_auto_align_button">自動對齊</string>
     <string name="inst_auto_align_running">正在分析波形…</string>

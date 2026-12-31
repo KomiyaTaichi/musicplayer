@@ -164,10 +164,10 @@ class YunmuMediaSessionService : MediaSessionService() {
     private var instrumentalEffectiveGainDb: Float = 0f
 
     @OptIn(UnstableApi::class)
-    private val replayGainProcessor = FloatReplayGainAudioProcessor()
+    private var replayGainProcessor = FloatReplayGainAudioProcessor()
 
     @OptIn(UnstableApi::class)
-    private val instrumentalReplayGainProcessor = FloatReplayGainAudioProcessor()
+    private var instrumentalReplayGainProcessor = FloatReplayGainAudioProcessor()
 
     private lateinit var usbDacAudioHelper: UsbDacAudioHelper
     private var audioManager: AudioManager? = null
@@ -511,7 +511,9 @@ class YunmuMediaSessionService : MediaSessionService() {
         }
         setMediaNotificationProvider(notificationProvider)
 
-        val exoPlayer = buildExoPlayer(currentDecoderMode)
+        val initialProcessor = FloatReplayGainAudioProcessor()
+        replayGainProcessor = initialProcessor
+        val exoPlayer = buildExoPlayer(currentDecoderMode, initialProcessor)
         rawPlayer = exoPlayer
         val sessionPlayer = createSessionPlayer(exoPlayer)
 
@@ -668,7 +670,10 @@ class YunmuMediaSessionService : MediaSessionService() {
     }
 
     @OptIn(UnstableApi::class)
-    private fun buildExoPlayer(mode: AudioDecoderMode): ExoPlayer {
+    private fun buildExoPlayer(
+        mode: AudioDecoderMode,
+        processor: FloatReplayGainAudioProcessor,
+    ): ExoPlayer {
         val enableFloat = currentOutputMode.wantsFloatOutput
         activeFloatOutput = enableFloat
         val extensionMode = when (mode) {
@@ -684,7 +689,7 @@ class YunmuMediaSessionService : MediaSessionService() {
                 return DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloat)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(replayGainProcessor))
+                    .setAudioProcessors(arrayOf(processor))
                     .build()
             }
         }
@@ -801,13 +806,17 @@ class YunmuMediaSessionService : MediaSessionService() {
 
         oldPlayer.removeListener(fallbackPlayerListener)
         oldPlayer.removeAnalyticsListener(audioAnalyticsListener)
-        val newExoPlayer = buildExoPlayer(targetMode)
+        // Always allocate a dedicated processor so releasing oldPlayer on its playback thread
+        // can never race reset()/configure()/queueInput() on newExoPlayer.
+        val newProcessor = FloatReplayGainAudioProcessor()
+        val newExoPlayer = buildExoPlayer(targetMode, newProcessor)
         if (currentItem != null) {
             newExoPlayer.setMediaItem(currentItem, currentPos)
             newExoPlayer.prepare()
             newExoPlayer.playWhenReady = wasPlaying
         }
 
+        replayGainProcessor = newProcessor
         rawPlayer = newExoPlayer
         session.player = createSessionPlayer(newExoPlayer)
         refreshAudioOutputRouteAndTelemetry()
@@ -988,7 +997,7 @@ class YunmuMediaSessionService : MediaSessionService() {
     }
 
     @OptIn(UnstableApi::class)
-    private fun buildInstrumentalExoPlayer(): ExoPlayer {
+    private fun buildInstrumentalExoPlayer(processor: FloatReplayGainAudioProcessor): ExoPlayer {
         val enableFloat = if (instrumentalForceStandardPcm) false else currentOutputMode.wantsFloatOutput
         val extensionMode = if (instrumentalForceSoftware || currentDecoderMode == AudioDecoderMode.SOFTWARE) {
             DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
@@ -1008,7 +1017,7 @@ class YunmuMediaSessionService : MediaSessionService() {
                     // Keep ExoPlayer's in-process SonicAudioProcessor active for smooth, pitch-preserving
                     // micro-speed PLL drift locking across all OEMs, float PCM, and USB/Bluetooth outputs.
                     .setEnableAudioTrackPlaybackParams(false)
-                    .setAudioProcessors(arrayOf(instrumentalReplayGainProcessor))
+                    .setAudioProcessors(arrayOf(processor))
                     .build()
             }
         }
@@ -1017,10 +1026,10 @@ class YunmuMediaSessionService : MediaSessionService() {
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 10_000,
-                /* maxBufferMs = */ 25_000,
-                /* bufferForPlaybackMs = */ 100,
-                /* bufferForPlaybackAfterRebufferMs = */ 250,
+                /* minBufferMs = */ 15_000,
+                /* maxBufferMs = */ 45_000,
+                /* bufferForPlaybackMs = */ 750,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_500,
             )
             .setBackBuffer(5_000, /* retainBackBufferFromKeyframe = */ false)
             .setPrioritizeTimeOverSizeThresholds(true)
@@ -1083,7 +1092,9 @@ class YunmuMediaSessionService : MediaSessionService() {
             return
         }
         val resolvedMediaId = forMediaId ?: rawPlayer?.currentMediaItem?.let { mediaKeyOf(it) }?.takeIf { it.isNotBlank() }
+        val prevMediaId = instrumentalForMediaId
         val uriChanged = uri != instrumentalUriString || instrumentalPlayer == null
+        val mediaIdChanged = resolvedMediaId != null && prevMediaId != null && resolvedMediaId != prevMediaId
         val offsetChanged = clampedOffset != instrumentalOffsetMs
         val gainChanged = replayGainDb != instrumentalReplayGainDb || replayGainPeak != instrumentalReplayGainPeak
         instrumentalOffsetMs = clampedOffset
@@ -1097,6 +1108,7 @@ class YunmuMediaSessionService : MediaSessionService() {
             instrumentalPlayer?.removeListener(instrumentalPlayerListener)
             instrumentalPlayer?.removeAnalyticsListener(instrumentalAnalyticsListener)
             instrumentalPlayer?.release()
+            instrumentalPlayer = null
             instrumentalInputSampleRateHz = 0
             instrumentalInputChannelCount = 0
             instrumentalInputPcmEncoding = C.ENCODING_INVALID
@@ -1108,20 +1120,25 @@ class YunmuMediaSessionService : MediaSessionService() {
                 instrumentalForceStandardPcm = false
             }
             instrumentalUriString = uri
-            val created = buildInstrumentalExoPlayer()
+            val instProcessor = FloatReplayGainAudioProcessor()
+            instrumentalReplayGainProcessor = instProcessor
+            val created = buildInstrumentalExoPlayer(instProcessor)
             instrumentalPlayer = created
             // Release exclusive bit-perfect mixer before preparing the second stream so
             // mismatched sample rates/bit depths mix safely on USB DACs.
             refreshAudioOutputRouteAndTelemetry()
             val main = rawPlayer
-            val mainPos = main?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            val mainMatchesTrack = resolvedMediaId == null ||
+                main?.currentMediaItem?.let { mediaKeyOf(it) } == resolvedMediaId
+            val mainPos = if (mainMatchesTrack) main?.currentPosition?.coerceAtLeast(0L) ?: 0L else 0L
             val baseSpeed = main?.playbackParameters?.speed ?: 1f
-            val mainPlaying = main?.let {
+            val mainPlaying = mainMatchesTrack && (main?.let {
                 it.playWhenReady && it.playbackState != Player.STATE_ENDED && it.playbackState != Player.STATE_IDLE
-            } ?: false
+            } ?: false)
+            val mainActivelyAdvancing = mainMatchesTrack && main?.isPlaying == true
             val waitingForStart = InstrumentalSyncMath.shouldWaitForStart(mainPos, clampedOffset)
             val nowMs = SystemClock.elapsedRealtime()
-            val initialPos = if (mainPlaying && !waitingForStart) {
+            val initialPos = if (mainActivelyAdvancing && !waitingForStart) {
                 val leadMs = InstrumentalSyncMath.computeOvershootSeekLeadMs(
                     measuredSeekLatencyMs = measuredInstSeekLatencyMs,
                     baseSpeed = baseSpeed,
@@ -1131,8 +1148,19 @@ class YunmuMediaSessionService : MediaSessionService() {
                 InstrumentalSyncMath.computeTargetInstrumentalPositionMs(mainPos, clampedOffset)
             }
             lastInstrumentalSeekWallMs = nowMs
-            created.setMediaItem(MediaItem.fromUri(Uri.parse(uri)), initialPos)
-            created.prepare()
+            val prepared = runCatching {
+                created.setMediaItem(MediaItem.fromUri(Uri.parse(uri)), initialPos)
+                created.prepare()
+            }.onFailure { err ->
+                Log.w("YunmuMediaSession", "Failed to prepare instrumental URI $uri", err)
+            }.isSuccess
+            if (!prepared) {
+                releaseInstrumentalPlayer()
+                val host = PlaybackSessionHost.getInstance(applicationContext)
+                host.isInstrumentalMode.value = false
+                host.toastMessage.tryEmit(getString(R.string.inst_toast_playback_failed))
+                return
+            }
             // Never mute Original while the instrumental player is still buffering!
             // Keep Original at full volume and crossfade in only once STATE_READY + gate lock arrive.
             instrumentalEnabled = false
@@ -1146,7 +1174,7 @@ class YunmuMediaSessionService : MediaSessionService() {
                 created.playWhenReady = false
                 instSeekStartedWallMs = nowMs
                 waitingForGateRelease = true
-                instGateRetriesRemaining = 2
+                instGateRetriesRemaining = 1
             } else {
                 created.playWhenReady = false
             }
@@ -1158,7 +1186,7 @@ class YunmuMediaSessionService : MediaSessionService() {
             if (gainChanged) {
                 applyInstrumentalReplayGain()
             }
-            if (offsetChanged) {
+            if (offsetChanged || mediaIdChanged) {
                 syncInstrumentalPlayback(forceSeek = true)
             }
             val alreadyAtTargetBlend = if (enabled) instrumentalBlend >= 0.99f else instrumentalBlend <= 0.01f
@@ -1211,8 +1239,8 @@ class YunmuMediaSessionService : MediaSessionService() {
                     ) {
                         val driftMs = targetPos - inst.currentPosition
                         when {
-                            driftMs < -45L -> startInstGateWaiter(main, inst)
-                            driftMs > 45L -> startLeadAndGateSeek(main, inst, extraMarginMs = 140L, retries = 2)
+                            driftMs < -90L -> startInstGateWaiter(main, inst)
+                            driftMs > 90L -> startLeadAndGateSeek(main, inst, extraMarginMs = 140L, retries = 1)
                             else -> syncInstrumentalPlayback(forceSeek = false)
                         }
                     } else {
@@ -1399,16 +1427,26 @@ class YunmuMediaSessionService : MediaSessionService() {
         instGateJob?.cancel()
         waitingForGateRelease = false
         inst.playWhenReady = false
-        val startedWallMs = SystemClock.elapsedRealtime()
+        var activeWaitStartedWallMs = 0L
         instGateJob = serviceScope.launch {
             while (isActive) {
                 if (rawPlayer !== main || instrumentalPlayer !== inst) break
-                val mainPlaying = main.playWhenReady &&
+                val mainPlayRequested = main.playWhenReady &&
                     main.playbackState != Player.STATE_ENDED &&
                     main.playbackState != Player.STATE_IDLE
-                if (!mainPlaying) {
+                if (!mainPlayRequested) {
                     inst.playWhenReady = false
                     break
+                }
+                // Wait quietly without burning the timeout while main is still buffering.
+                if (!main.isPlaying) {
+                    activeWaitStartedWallMs = 0L
+                    delay(16L)
+                    continue
+                }
+                val nowMs = SystemClock.elapsedRealtime()
+                if (activeWaitStartedWallMs == 0L) {
+                    activeWaitStartedWallMs = nowMs
                 }
                 val mainPos = main.currentPosition.coerceAtLeast(0L)
                 val instDuration = inst.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
@@ -1419,10 +1457,10 @@ class YunmuMediaSessionService : MediaSessionService() {
                 )
                 val driftMs = targetPos - inst.currentPosition
                 if (driftMs >= -InstrumentalSyncMath.DRIFT_GATE_TOLERANCE_MS ||
-                    SystemClock.elapsedRealtime() - startedWallMs >= 2_000L
+                    nowMs - activeWaitStartedWallMs >= 2_000L
                 ) {
                     resetInstrumentalServoState()
-                    lastInstrumentalSeekWallMs = SystemClock.elapsedRealtime()
+                    lastInstrumentalSeekWallMs = nowMs
                     inst.playWhenReady = true
                     Log.i(
                         "YunmuMediaSession",
@@ -1531,11 +1569,6 @@ class YunmuMediaSessionService : MediaSessionService() {
             }
         } else if (main.isPlaying && inst.isPlaying && instReady) {
             val rawDriftMsLong = targetPos - inst.currentPosition
-            val aheadGateThreshold = if (isAudible) -110L else -45L
-            if (rawDriftMsLong <= aheadGateThreshold && nowMs - lastInstrumentalSeekWallMs >= 600L) {
-                startInstGateWaiter(main, inst)
-                return
-            }
             // Smooth raw drift with an EMA filter to ignore Android AudioTrack HAL burst jitter (±25–40 ms).
             val rawDriftMs = rawDriftMsLong.toDouble()
             smoothedInstDriftMs = if (!hasSmoothedInstDrift) {
@@ -1543,6 +1576,22 @@ class YunmuMediaSessionService : MediaSessionService() {
                 rawDriftMs
             } else {
                 smoothedInstDriftMs + 0.25 * (rawDriftMs - smoothedInstDriftMs)
+            }
+            // Never hard-pause an audible stream for minor jitter — that causes choppy dropouts.
+            // Only gate-pause audible streams on sustained severe drift past the seek cooldown.
+            val aheadGateThreshold = if (isAudible) {
+                -InstrumentalSyncMath.DRIFT_HARD_SEEK_MS.toDouble()
+            } else {
+                -60.0
+            }
+            val aheadGateCooldown = if (isAudible) {
+                InstrumentalSyncMath.INSTRUMENTAL_SEEK_COOLDOWN_MS
+            } else {
+                1_000L
+            }
+            if (smoothedInstDriftMs <= aheadGateThreshold && nowMs - lastInstrumentalSeekWallMs >= aheadGateCooldown) {
+                startInstGateWaiter(main, inst)
+                return
             }
             val servoSpeed = InstrumentalSyncMath.computeDriftCorrectionSpeed(
                 baseSpeed = baseSpeed,
@@ -1578,7 +1627,7 @@ class YunmuMediaSessionService : MediaSessionService() {
         val speedDelta = abs(current.speed - targetSpeed)
         val pitchChanged = abs(current.pitch - targetPitch) >= 0.002f
         val nowMs = SystemClock.elapsedRealtime()
-        if (pitchChanged || (forceImmediate && speedDelta >= 0.005f)) {
+        if (pitchChanged || (forceImmediate && speedDelta >= 0.0005f)) {
             lastInstSpeedUpdateWallMs = nowMs
             inst.playbackParameters = PlaybackParameters(targetSpeed, targetPitch)
         } else if (

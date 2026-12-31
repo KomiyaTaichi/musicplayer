@@ -334,7 +334,6 @@
     <string name="mv_effect_ink">Ink Bloom</string>
     <string name="mv_effect_heartbeat">Heartbeat Pulse</string>
     <string name="mv_no_lyrics">No lyrics loaded for this track</string>
-    <string name="cd_mv_settings">Open MV subtitle settings</string>
     <string name="common_unknown">Unknown</string>
     <string name="common_unknown_artist">Unknown Artist</string>
     <string name="common_unknown_album">Unknown Album</string>
@@ -453,11 +452,6 @@
     <string name="lyricon_sdk_package">SDK Package</string>
     <string name="lyricon_capability_tags">Capabilities</string>
     <string name="about_version_label">Version</string>
-    <string name="statusbar_badge_disabled">Off</string>
-    <string name="statusbar_badge_synced">Synced</string>
-    <string name="statusbar_badge_preview">Preview</string>
-    <string name="statusbar_disabled_hint">Tap to enable status bar sync in settings</string>
-    <string name="statusbar_icon_cd">Lyricon status bar lyrics</string>
     <string name="lyrics_empty_title">No lyrics loaded</string>
     <string name="lyrics_empty_desc">Embedded lyrics are read automatically on import, or import .ttml / .elrc / .lrc files manually for word-by-word rendering.</string>
     <string name="ttml_inspector_title">Lyrics Inspector</string>
@@ -720,8 +714,6 @@
     <string name="inst_reason_title">Title match</string>
     <string name="inst_menu_link_track">Link Instrumental / Original</string>
     <string name="inst_menu_manage_link">Manage Companion Link</string>
-    <string name="inst_toast_switched_to_instrumental">Switched to Instrumental</string>
-    <string name="inst_toast_switched_to_original">Switched to Original</string>
     <string name="inst_toast_playback_failed">Unable to play instrumental. Switched back to Original.</string>
     <string name="inst_auto_align_button">Auto-Align</string>
     <string name="inst_auto_align_running">Analyzing waveforms…</string>

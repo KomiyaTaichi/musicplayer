@@ -209,8 +209,9 @@ class UsbDacAudioHelper(context: Context) {
             return null
         }
 
-        if (lastConfiguredUsbDevice != null && lastConfiguredUsbDevice?.id != usbDevice.id) {
-            clearBitPerfectApi34(manager, lastConfiguredUsbDevice!!)
+        val previousUsbDevice = lastConfiguredUsbDevice
+        if (previousUsbDevice != null && previousUsbDevice.id != usbDevice.id) {
+            clearBitPerfectApi34(manager, previousUsbDevice)
         }
         lastConfiguredUsbDevice = usbDevice
         lastConfiguredMixerKey = targetConfig

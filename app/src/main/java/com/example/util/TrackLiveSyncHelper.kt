@@ -846,9 +846,9 @@ object TrackLiveSyncHelper {
         placeholders: Set<String>,
     ): String {
         val extNorm = normalizeTag(extractedTag)
-        if (extNorm.isNotEmpty() && extNorm !in placeholders) return extractedTag!!
+        if (extractedTag != null && extNorm.isNotEmpty() && extNorm !in placeholders) return extractedTag
         val msNorm = normalizeTag(msTag)
-        if (msNorm.isNotEmpty() && msNorm !in placeholders) return msTag!!
+        if (msTag != null && msNorm.isNotEmpty() && msNorm !in placeholders) return msTag
         return currentTag
     }
 }
