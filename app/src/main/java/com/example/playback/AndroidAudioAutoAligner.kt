@@ -79,7 +79,12 @@ object AndroidAudioAutoAligner {
             val mime = selectedFormat.getString(MediaFormat.KEY_MIME) ?: return null
             extractor.selectTrack(audioTrackIndex)
 
-            var encoderDelaySamples = selectedFormat.getIntegerOrDefault(KEY_ENCODER_DELAY, 0)
+            val isMp3 = mime.equals(MediaFormat.MIMETYPE_AUDIO_MPEG, ignoreCase = true)
+            var encoderDelaySamples = if (isMp3) {
+                selectedFormat.getIntegerOrDefault(KEY_ENCODER_DELAY, 0)
+            } else {
+                0
+            }
 
             codec = MediaCodec.createDecoderByType(mime)
             codec.configure(selectedFormat, null, null, 0)
@@ -148,16 +153,19 @@ object AndroidAudioAutoAligner {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                             pcmEncoding = outFmt.getIntegerOrDefault(MediaFormat.KEY_PCM_ENCODING, pcmEncoding)
                         }
-                        val fmtDelay = outFmt.getIntegerOrDefault(KEY_ENCODER_DELAY, 0)
-                        if (encoderDelaySamples <= 0 && fmtDelay > 0) {
-                            encoderDelaySamples = fmtDelay
+                        if (isMp3) {
+                            val fmtDelay = outFmt.getIntegerOrDefault(KEY_ENCODER_DELAY, 0)
+                            if (encoderDelaySamples <= 0 && fmtDelay > 0) {
+                                encoderDelaySamples = fmtDelay
+                            }
                         }
                         state.reconfigure(sampleRate)
                     }
                     outIdx >= 0 -> {
                         tryAgainCount = 0
                         val outBuf = codec.getOutputBuffer(outIdx)
-                        if (outBuf != null && bufferInfo.size > 0) {
+                        val isCodecConfig = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
+                        if (!isCodecConfig && outBuf != null && bufferInfo.size > 0) {
                             outBuf.position(bufferInfo.offset)
                             outBuf.limit(bufferInfo.offset + bufferInfo.size)
                             outBuf.order(ByteOrder.LITTLE_ENDIAN)
@@ -184,7 +192,8 @@ object AndroidAudioAutoAligner {
             }
 
             if (state.writtenFrames < 120) return null
-            val validDelayMs = if (encoderDelaySamples in 1..(sampleRate / 4)) {
+            // Cap MP3 priming delay sanity check at 100 ms to avoid corrupted tag jumps.
+            val validDelayMs = if (isMp3 && encoderDelaySamples in 1..(sampleRate / 10)) {
                 (encoderDelaySamples * 1_000.0) / sampleRate.toDouble()
             } else {
                 0.0
@@ -220,7 +229,8 @@ object AndroidAudioAutoAligner {
         var writtenFrames = 0
         var writtenPcmSamples = 0
 
-        private var samplesPerFrame = 441
+        private var framePhase = 0.0
+        private var framePhaseStep = 1_000.0 / (44_100.0 * AudioAutoAligner.DEFAULT_FRAME_MS)
         private var lowAlpha = 0.025
         private var highAlpha = 0.65
         private var phaseStep = 4_000.0 / 44_100.0
@@ -239,7 +249,7 @@ object AndroidAudioAutoAligner {
 
         fun reconfigure(sampleRate: Int) {
             val sr = sampleRate.coerceAtLeast(8_000)
-            samplesPerFrame = (sr * AudioAutoAligner.DEFAULT_FRAME_MS / 1_000).coerceAtLeast(1)
+            framePhaseStep = 1_000.0 / (sr.toDouble() * AudioAutoAligner.DEFAULT_FRAME_MS)
             lowAlpha = 1.0 - exp(-2.0 * PI * LOW_BAND_CUTOFF_HZ / sr.toDouble())
             highAlpha = 1.0 - exp(-2.0 * PI * HIGH_BAND_CUTOFF_HZ / sr.toDouble())
             phaseStep = targetSampleRateHz.toDouble() / sr.toDouble()
@@ -275,9 +285,11 @@ object AndroidAudioAutoAligner {
                 lowSumSq += lowSample * lowSample
                 highSumSq += highSample * highSample
                 frameSampleCount++
+                framePhase += framePhaseStep
 
-                if (frameSampleCount >= samplesPerFrame) {
-                    val inv = 1.0 / frameSampleCount
+                if (framePhase >= 1.0) {
+                    framePhase -= 1.0
+                    val inv = 1.0 / frameSampleCount.coerceAtLeast(1)
                     fullRms[writtenFrames] = sqrt(fullSumSq * inv).toFloat()
                     lowRms[writtenFrames] = sqrt(lowSumSq * inv).toFloat()
                     highRms[writtenFrames] = sqrt(highSumSq * inv).toFloat()

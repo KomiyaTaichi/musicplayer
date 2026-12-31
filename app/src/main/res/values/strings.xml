@@ -730,4 +730,12 @@
     <string name="inst_auto_align_low_confidence">自動對齊完成：%1$s（信心度偏低 %2$d%%，建議試聽微調）</string>
     <string name="inst_auto_align_failed">無法自動對齊此組音訊，請手動調整偏移。</string>
     <string name="inst_multi_link_note">同一首伴奏或原曲可重複關聯至多首歌曲。</string>
+    <string name="inst_offset_manual_title">手動輸入偏移量</string>
+    <string name="inst_offset_manual_label">偏移毫秒數（ms）</string>
+    <string name="inst_offset_manual_range_hint">範圍：-15000 ~ +15000 ms（+ 跳過伴奏前奏，- 等待原唱）</string>
+    <string name="inst_offset_manual_error">請輸入 -15000 到 15000 之間的整數</string>
+    <string name="inst_offset_manual_apply">套用</string>
+    <string name="inst_offset_manual_cancel">取消</string>
+    <string name="inst_offset_manual_cd">點擊手動輸入伴奏偏移毫秒數</string>
+    <string name="inst_offset_manual_toggle_sign_cd">切換正負號</string>
 </resources>

@@ -336,6 +336,192 @@ class InstrumentalFeatureTest {
         assertTrue("Expected high confidence, got ${result.confidence}", result.confidence >= 0.7f)
     }
 
+    @Test
+    fun multiBandAlignerHandlesLoudnessMismatchAndLargeOffsetWindowClamping() {
+        val sr = AudioAutoAligner.WAVEFORM_SAMPLE_RATE_HZ
+        val durationSec = 24
+        val totalSamples = durationSec * sr
+        val basePcm = buildMusicalBassWaveform(totalSamples, sr)
+
+        // Large offset (+13,215 ms) leaves only ~10.8 s overlap (< 12 s default fine window)
+        // AND main is 4x louder than the quieter instrumental stem.
+        val instDelayMs = 13_215L
+        val instDelaySamples = ((instDelayMs * sr) / 1_000L).toInt()
+        val mainPcm = FloatArray(totalSamples) { i -> basePcm[i] * 1.2f }
+        val instPcm = FloatArray(totalSamples)
+        for (i in 0 until (totalSamples - instDelaySamples)) {
+            instPcm[i + instDelaySamples] = basePcm[i] * 0.25f
+        }
+
+        val frameMs = 10
+        val mainRms = computeFrameRms(mainPcm, sr, frameMs)
+        val instRms = computeFrameRms(instPcm, sr, frameMs)
+
+        val result = AudioAutoAligner.estimateOffsetMultiBand(
+            main = AudioAutoAligner.MultiBandTrackSignature(
+                fullRms = mainRms,
+                lowRms = mainRms,
+                highRms = mainRms,
+                frameMs = frameMs,
+                pcm4k = mainPcm,
+                waveformSampleRateHz = sr,
+            ),
+            inst = AudioAutoAligner.MultiBandTrackSignature(
+                fullRms = instRms,
+                lowRms = instRms,
+                highRms = instRms,
+                frameMs = frameMs,
+                pcm4k = instPcm,
+                waveformSampleRateHz = sr,
+            ),
+            maxOffsetMs = 15_000L,
+        )
+        assertNotNull(result)
+        assertTrue("Expected Stage-2 waveform lock on large offset overlap", result!!.refinedWithWaveform)
+        assertTrue(
+            "Expected ~$instDelayMs ms (±2 ms), got ${result.offsetMs} ms",
+            abs(result.offsetMs - instDelayMs) <= 2L,
+        )
+    }
+
+    @Test
+    fun multiBandAlignerRejectsAmbiguousPurePeriodicSineWaveformLock() {
+        val sr = AudioAutoAligner.WAVEFORM_SAMPLE_RATE_HZ
+        val durationSec = 20
+        val totalSamples = durationSec * sr
+        // Pure 80 Hz sine wave (12.5 ms period): every cycle inside ±40 ms looks identical.
+        val basePcm = FloatArray(totalSamples) { i ->
+            (0.5 * kotlin.math.sin(2.0 * Math.PI * 80.0 * i / sr)).toFloat()
+        }
+        val instDelayMs = 1_500L
+        val instDelaySamples = ((instDelayMs * sr) / 1_000L).toInt()
+        val instPcm = FloatArray(totalSamples)
+        for (i in 0 until (totalSamples - instDelaySamples)) {
+            instPcm[i + instDelaySamples] = basePcm[i]
+        }
+
+        val frameMs = 10
+        val mainRms = computeFrameRms(basePcm, sr, frameMs)
+        val instRms = computeFrameRms(instPcm, sr, frameMs)
+
+        val result = AudioAutoAligner.estimateOffsetMultiBand(
+            main = AudioAutoAligner.MultiBandTrackSignature(
+                fullRms = mainRms,
+                lowRms = mainRms,
+                highRms = FloatArray(mainRms.size), // simulate dead high band
+                frameMs = frameMs,
+                pcm4k = basePcm,
+                waveformSampleRateHz = sr,
+            ),
+            inst = AudioAutoAligner.MultiBandTrackSignature(
+                fullRms = instRms,
+                lowRms = instRms,
+                highRms = FloatArray(instRms.size),
+                frameMs = frameMs,
+                pcm4k = instPcm,
+                waveformSampleRateHz = sr,
+            ),
+            maxOffsetMs = 15_000L,
+        )
+        assertNotNull(result)
+        assertFalse(
+            "Pure periodic sine wave must NOT pass sidelobe check as a waveform lock",
+            result!!.refinedWithWaveform,
+        )
+    }
+
+    @Test
+    fun multiBandAlignerDisambiguatesRepetitiveBeatGridViaMultiPeakWaveformCheck() {
+        val sr = AudioAutoAligner.WAVEFORM_SAMPLE_RATE_HZ
+        val durationSec = 28
+        val totalSamples = durationSec * sr
+        val beatSamples = sr / 2 // 120 BPM (500 ms per beat)
+
+        // Identical RMS kick envelope every 500 ms, but distinct pitch per bar position
+        // so coarse envelopes peak strongly at every ±500 ms while waveform uniquely locks.
+        val basePcm = FloatArray(totalSamples)
+        var beatIdx = 0
+        var start = sr // start at 1 s
+        val bassFreqs = doubleArrayOf(62.0, 82.0, 98.0, 110.0, 73.4, 92.5, 123.5, 69.3)
+        while (start + (0.28 * sr).toInt() < totalSamples - sr) {
+            val freq = bassFreqs[beatIdx % bassFreqs.size]
+            val len = (0.28 * sr).toInt()
+            for (k in 0 until len) {
+                val t = k.toDouble() / sr
+                val env = kotlin.math.exp(-t * 11.0)
+                val instFreq = freq + 95.0 * kotlin.math.exp(-t * 40.0)
+                basePcm[start + k] += (0.65 * env * kotlin.math.sin(2.0 * Math.PI * instFreq * t)).toFloat()
+            }
+            start += beatSamples
+            beatIdx++
+        }
+
+        val instDelayMs = 2_137L
+        val instDelaySamples = ((instDelayMs * sr) / 1_000L).toInt()
+        val instPcm = FloatArray(totalSamples)
+        for (i in 0 until (totalSamples - instDelaySamples)) {
+            instPcm[i + instDelaySamples] = basePcm[i]
+        }
+
+        // Inject vocal-like high-frequency sibilant bias on one bar in main to disturb coarse high band
+        val frameMs = 10
+        val mainFull = computeFrameRms(basePcm, sr, frameMs)
+        val mainLow = mainFull.copyOf()
+        val mainHigh = mainFull.copyOf()
+        for (f in 200 until minOf(mainHigh.size, 700)) {
+            mainHigh[f] += if ((f / 50) % 2 == 0) 0.35f else 0.05f
+        }
+        val instFull = computeFrameRms(instPcm, sr, frameMs)
+
+        val result = AudioAutoAligner.estimateOffsetMultiBand(
+            main = AudioAutoAligner.MultiBandTrackSignature(
+                fullRms = mainFull,
+                lowRms = mainLow,
+                highRms = mainHigh,
+                frameMs = frameMs,
+                pcm4k = basePcm,
+                waveformSampleRateHz = sr,
+            ),
+            inst = AudioAutoAligner.MultiBandTrackSignature(
+                fullRms = instFull,
+                lowRms = instFull,
+                highRms = instFull,
+                frameMs = frameMs,
+                pcm4k = instPcm,
+                waveformSampleRateHz = sr,
+            ),
+            maxOffsetMs = 15_000L,
+        )
+        assertNotNull(result)
+        assertTrue("Expected Stage-2 waveform lock on beat grid", result!!.refinedWithWaveform)
+        assertTrue(
+            "Expected ~$instDelayMs ms (±1 ms), got ${result.offsetMs} ms",
+            abs(result.offsetMs - instDelayMs) <= 1L,
+        )
+    }
+
+    @Test
+    fun estimateOffsetHandlesFourfoldGainDifference() {
+        val totalFrames = 3_000
+        val base = buildRhythmicPattern(totalFrames)
+        val instDelayed = shiftPattern(base, introPadFrames = 240, totalFrames = totalFrames)
+        val louderMain = addVocalSustainedEnergy(base).let { arr ->
+            FloatArray(arr.size) { i -> arr[i] * 3.5f }
+        }
+        val quieterInst = FloatArray(instDelayed.size) { i -> instDelayed[i] * 0.2f }
+
+        val result = AudioAutoAligner.estimateOffset(
+            mainRms = louderMain,
+            instrumentalRms = quieterInst,
+            frameMs = 10,
+            maxOffsetMs = 15_000L,
+        )
+        assertNotNull(result)
+        assertTrue("Expected ~2400 ms, got ${result!!.offsetMs}", abs(result.offsetMs - 2_400L) <= 20L)
+        assertTrue("Expected strong confidence, got ${result.confidence}", result.confidence >= 0.55f)
+    }
+
+
     private fun buildMusicalBassWaveform(totalSamples: Int, sr: Int): FloatArray {
         val out = FloatArray(totalSamples)
         val beatTimesSec = listOf(0.5, 1.13, 1.78, 2.41, 3.05, 3.68, 4.32, 5.1, 5.75, 6.4, 7.2, 7.9, 8.65, 9.4, 10.1, 10.85, 11.6, 12.35, 13.1, 13.9, 14.7, 15.5, 16.25, 17.0, 17.8, 18.6, 19.4, 20.2)

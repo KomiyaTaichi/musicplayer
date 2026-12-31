@@ -730,4 +730,12 @@
     <string name="inst_auto_align_low_confidence">Auto-aligned: %1$s (low confidence %2$d%%, please fine-tune)</string>
     <string name="inst_auto_align_failed">Could not auto-align this pair. Please adjust manually.</string>
     <string name="inst_multi_link_note">The same instrumental or original track can be linked to multiple songs.</string>
+    <string name="inst_offset_manual_title">Enter Offset Manually</string>
+    <string name="inst_offset_manual_label">Offset (ms)</string>
+    <string name="inst_offset_manual_range_hint">Range: -15000 to +15000 ms (+ skips inst intro, - waits for original)</string>
+    <string name="inst_offset_manual_error">Enter an integer between -15000 and 15000</string>
+    <string name="inst_offset_manual_apply">Apply</string>
+    <string name="inst_offset_manual_cancel">Cancel</string>
+    <string name="inst_offset_manual_cd">Tap to enter instrumental offset in milliseconds</string>
+    <string name="inst_offset_manual_toggle_sign_cd">Toggle plus/minus sign</string>
 </resources>

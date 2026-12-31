@@ -57,12 +57,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -422,6 +431,14 @@ fun InstrumentalLinkDialog(
                                 sliderOffsetMs = 0L
                                 onCommitOffset(0L)
                             },
+                            onManualOffsetCommit = { manualOffset ->
+                                val clamped = InstrumentalSyncMath.clampOffsetMs(manualOffset)
+                                sliderOffsetMs = clamped
+                                onCommitOffset(clamped)
+                                if (isCurrentTrack) {
+                                    onPreviewOffset(clamped)
+                                }
+                            },
                         )
                     } else {
                         PickerContent(
@@ -525,7 +542,9 @@ private fun LinkedInstrumentalContent(
     onSliderCommit: () -> Unit,
     onStepOffset: (Long) -> Unit,
     onResetOffset: () -> Unit,
+    onManualOffsetCommit: (Long) -> Unit,
 ) {
+    var showManualOffsetDialog by remember { mutableStateOf(false) }
     val linkedQuality = instDetails?.info ?: linkedTrack?.let { AudioQualityClassifier.fromTrack(it) }
     val linkedMetaSummary = remember(linkedTrack, instDetails) {
         buildTrackPrimaryMeta(
@@ -771,13 +790,38 @@ private fun LinkedInstrumentalContent(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Medium,
             )
-            Text(
-                text = InstrumentalSyncMath.formatOffsetLabel(offsetMs),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = accentColor,
-                modifier = Modifier.testTag("inst_offset_value_text"),
-            )
+            val manualEditCd = stringResource(R.string.inst_offset_manual_cd)
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = accentColor.copy(alpha = 0.12f),
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(role = Role.Button) { showManualOffsetDialog = true }
+                    .semantics { contentDescription = manualEditCd }
+                    .testTag("inst_offset_manual_edit_button"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = InstrumentalSyncMath.formatOffsetLabel(offsetMs),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentColor,
+                        modifier = Modifier.testTag("inst_offset_value_text"),
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
         }
         if (canAutoAlign) {
             OutlinedButton(
@@ -866,6 +910,148 @@ private fun LinkedInstrumentalContent(
             }
         }
     }
+
+    if (showManualOffsetDialog) {
+        OffsetManualInputDialog(
+            initialOffsetMs = offsetMs,
+            accentColor = accentColor,
+            onDismiss = { showManualOffsetDialog = false },
+            onConfirm = { newOffset ->
+                showManualOffsetDialog = false
+                onManualOffsetCommit(newOffset)
+            },
+        )
+    }
+}
+
+@Composable
+private fun OffsetManualInputDialog(
+    initialOffsetMs: Long,
+    accentColor: Color,
+    onDismiss: () -> Unit,
+    onConfirm: (Long) -> Unit,
+) {
+    var inputText by remember(initialOffsetMs) { mutableStateOf(initialOffsetMs.toString()) }
+    val trimmed = inputText.trim()
+    val parsedValue = trimmed.toLongOrNull()
+    val isInRange = parsedValue != null &&
+        parsedValue in InstrumentalSyncMath.MIN_OFFSET_MS..InstrumentalSyncMath.MAX_OFFSET_MS
+    val showError = trimmed.isNotEmpty() && !isInRange
+
+    val trySubmit = {
+        if (parsedValue != null && isInRange) {
+            onConfirm(parsedValue)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.inst_offset_manual_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val isNegative = inputText.trimStart().startsWith("-")
+                    val toggleSignCd = stringResource(R.string.inst_offset_manual_toggle_sign_cd)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isNegative) accentColor.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (isNegative) accentColor.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(width = 48.dp, height = 56.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Button) {
+                                val t = inputText.trim()
+                                inputText = when {
+                                    t.startsWith("-") -> t.removePrefix("-")
+                                    t.startsWith("+") -> "-${t.removePrefix("+")}"
+                                    else -> "-$t"
+                                }
+                            }
+                            .semantics { contentDescription = toggleSignCd }
+                            .testTag("inst_offset_sign_toggle"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "±",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isNegative) accentColor else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = inputText,
+                        onValueChange = { raw ->
+                            val filtered = buildString {
+                                raw.forEachIndexed { idx, ch ->
+                                    if (ch.isDigit() || (idx == 0 && (ch == '-' || ch == '+'))) {
+                                        append(ch)
+                                    }
+                                }
+                            }
+                            inputText = filtered.take(7)
+                        },
+                        label = { Text(stringResource(R.string.inst_offset_manual_label)) },
+                        suffix = { Text("ms") },
+                        singleLine = true,
+                        isError = showError,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { trySubmit() }),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("inst_offset_manual_input"),
+                    )
+                }
+                Text(
+                    text = if (showError) {
+                        stringResource(R.string.inst_offset_manual_error)
+                    } else {
+                        stringResource(R.string.inst_offset_manual_range_hint)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (showError) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("inst_offset_manual_cancel"),
+            ) {
+                Text(stringResource(R.string.inst_offset_manual_cancel))
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { trySubmit() },
+                enabled = isInRange,
+                modifier = Modifier.testTag("inst_offset_manual_confirm"),
+            ) {
+                Text(stringResource(R.string.inst_offset_manual_apply))
+            }
+        },
+    )
 }
 
 @Composable
