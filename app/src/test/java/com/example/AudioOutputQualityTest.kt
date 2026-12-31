@@ -155,4 +155,32 @@ class AudioOutputQualityTest {
         assertTrue(UsbDacAudioHelper.shouldReapplyMixerAttributes(true, base, base.copy(deviceId = 8)))
         assertTrue(UsbDacAudioHelper.shouldReapplyMixerAttributes(true, base, base.copy(encoding = C.ENCODING_PCM_16BIT)))
     }
+
+    @Test
+    fun floatProcessorRampsMidStreamGainChangesSmoothly() {
+        val processor = FloatReplayGainAudioProcessor()
+        processor.configure(AudioFormat(48000, 1, C.ENCODING_PCM_FLOAT))
+        processor.flush()
+        processor.setBypass(false)
+        processor.setGainDb(0f)
+
+        val first = ByteBuffer.allocateDirect(4).order(ByteOrder.LITTLE_ENDIAN)
+        first.putFloat(1.0f)
+        first.flip()
+        processor.queueInput(first)
+        assertEquals(1.0f, processor.output.order(ByteOrder.LITTLE_ENDIAN).float, 1e-5f)
+
+        // Change gain mid-stream: first sample of the next buffer must ramp gradually instead of jumping to 0.5
+        processor.setGainDb(-6.0206f)
+        val count = 256
+        val second = ByteBuffer.allocateDirect(count * 4).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(count) { second.putFloat(1.0f) }
+        second.flip()
+        processor.queueInput(second)
+        val out = processor.output.order(ByteOrder.LITTLE_ENDIAN)
+        val startSample = out.getFloat(0)
+        val endSample = out.getFloat((count - 1) * 4)
+        assertTrue("Expected gradual ramp start near 1.0, got $startSample", startSample > 0.95f)
+        assertTrue("Expected gradual ramp end near 0.5, got $endSample", abs(endSample - 0.5f) < 0.02f)
+    }
 }

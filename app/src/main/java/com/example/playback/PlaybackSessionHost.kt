@@ -248,10 +248,15 @@ class PlaybackSessionHost private constructor(appContext: Context) {
         onDecoderFallbackSucceeded = { mediaId, decoderMode ->
             handleDecoderFallbackSucceeded(mediaId, decoderMode)
         },
+        onAutoAdvancedToTrack = { nextMediaId ->
+            handleAutoAdvancedToTrack(nextMediaId)
+        },
     )
 
     private var styleLoadedJob: Job? = null
     private var ttmlParseJob: Job? = null
+    @Volatile
+    private var pendingParseTrackKey: String? = null
 
     init {
         scope.launch {
@@ -355,6 +360,19 @@ class PlaybackSessionHost private constructor(appContext: Context) {
                 }
             }
         }
+
+        // Keep ExoPlayer pre-buffered with the upcoming track whenever queue, track, or mode changes.
+        scope.launch {
+            combine(
+                currentTrackId,
+                playbackQueue,
+                playbackMode,
+                albumSequentialOverride,
+            ) { activeId, _, _, _ -> activeId }
+                .collect { activeId ->
+                    refreshPreloadedNextTrack(activeId)
+                }
+        }
     }
 
     fun attachUi(onTrackSelected: (TrackItem) -> Unit) {
@@ -452,15 +470,57 @@ class PlaybackSessionHost private constructor(appContext: Context) {
         val playbackTrack = effectiveTrackForPlayback(latestTrack)
         loadedTrackDurationMs = playbackTrack.durationMs
         playbackController.loadTrack(playbackTrack, autoPlay = autoPlay)
+        refreshPreloadedNextTrack(playbackTrack.id)
         parseAndPublishTtmlAsync(playbackTrack, trackKey)
         saveCheckpointAsync(trackIdOverride = playbackTrack.id, positionOverrideMs = 0L)
         onBackgroundTrackSelected?.invoke(playbackTrack)
         return playbackTrack
     }
 
+    private fun refreshPreloadedNextTrack(activeTrackId: String? = currentTrack.value?.id ?: currentTrackId.value) {
+        val list = playbackQueue.value
+        if (activeTrackId == null || list.isEmpty()) {
+            playbackController.updatePreloadedNextTrack(null)
+            return
+        }
+        val next = queueController.peekNextTrack(
+            tracks = list,
+            currentTrackId = activeTrackId,
+            mode = currentEffectivePlaybackMode(),
+        )
+        val effectiveNext = next?.let { effectiveTrackForPlayback(it) }
+        playbackController.updatePreloadedNextTrack(effectiveNext)
+    }
+
+    private fun handleAutoAdvancedToTrack(nextMediaId: String) {
+        val previousId = currentTrackId.value
+        val matched = rawTracks.value.firstOrNull { it.id == nextMediaId }
+            ?: playbackQueue.value.firstOrNull { it.id == nextMediaId }
+            ?: return
+        queueController.consumePreloadedNext(previousId, matched.id)
+        if (matched.id in removedFromQueueIds.value) {
+            removedFromQueueIds.value = removedFromQueueIds.value - matched.id
+        }
+        pendingRestoreTrackId = null
+        pendingRestorePositionMs = 0L
+        val trackKey = "${matched.id}|${matched.ttmlXml.hashCode()}"
+        currentTrackId.value = matched.id
+        loadedTrackKey = trackKey
+        loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(matched)
+        val playbackTrack = effectiveTrackForPlayback(matched)
+        loadedTrackDurationMs = playbackTrack.durationMs
+        parseAndPublishTtmlAsync(playbackTrack, trackKey)
+        saveCheckpointAsync(trackIdOverride = playbackTrack.id, positionOverrideMs = 0L)
+        onBackgroundTrackSelected?.invoke(playbackTrack)
+        refreshPreloadedNextTrack(playbackTrack.id)
+    }
+
+    fun isParsingTtmlFor(trackKey: String): Boolean = pendingParseTrackKey == trackKey
+
     private fun parseAndPublishTtmlAsync(playbackTrack: TrackItem, trackKey: String) {
         ttmlParseJob?.cancel()
         ttmlParseJob = null
+        pendingParseTrackKey = null
         val rawXml = playbackTrack.ttmlXml
         if (rawXml.isNullOrBlank()) {
             failedParseTrackKey = null
@@ -489,9 +549,16 @@ class PlaybackSessionHost private constructor(appContext: Context) {
         )
 
         val fallbackDurationMs = playbackTrack.durationMs
+        pendingParseTrackKey = trackKey
         ttmlParseJob = scope.launch {
-            val result = withContext(Dispatchers.Default) {
-                LyricFormatParser.parse(rawXml, fallbackDurationMs)
+            val result = try {
+                withContext(Dispatchers.Default) {
+                    LyricFormatParser.parse(rawXml, fallbackDurationMs)
+                }
+            } finally {
+                if (pendingParseTrackKey == trackKey) {
+                    pendingParseTrackKey = null
+                }
             }
             if (loadedTrackKey != trackKey) return@launch
             when (result) {
@@ -539,6 +606,7 @@ class PlaybackSessionHost private constructor(appContext: Context) {
     ) {
         ttmlParseJob?.cancel()
         ttmlParseJob = null
+        pendingParseTrackKey = null
         if (rawXml.isNullOrBlank()) {
             failedParseTrackKey = null
             if (currentDocument.value != null) {
@@ -621,6 +689,7 @@ class PlaybackSessionHost private constructor(appContext: Context) {
     private fun shutdown() {
         ttmlParseJob?.cancel()
         ttmlParseJob = null
+        pendingParseTrackKey = null
         lyriconBridge.release()
         playbackController.release()
         scope.cancel()

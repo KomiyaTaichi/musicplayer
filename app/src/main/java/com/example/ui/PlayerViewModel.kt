@@ -859,7 +859,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     // Never interrupt an already-playing session with a background-driven auto-load,
                     // but still parse & publish lyrics if the ViewModel reconnected with _currentDocument == null.
                     if (isPlaying.value && playbackController.hasLoadedMediaItem()) {
-                        if (_currentDocument.value == null && !track.ttmlXml.isNullOrBlank() && failedParseTrackKey != trackKey) {
+                        if (_currentDocument.value == null &&
+                            !track.ttmlXml.isNullOrBlank() &&
+                            failedParseTrackKey != trackKey &&
+                            !sessionHost.isParsingTtmlFor(trackKey)
+                        ) {
                             loadedTrackKey = trackKey
                             loadedTrackMetaKey = metaKey
                             loadedTrackDurationMs = track.durationMs
@@ -904,7 +908,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     loadedTrackCanonicalPath = newPath
                     val needsRecoveryParse = _currentDocument.value == null &&
                         !track.ttmlXml.isNullOrBlank() &&
-                        failedParseTrackKey != trackKey
+                        failedParseTrackKey != trackKey &&
+                        !sessionHost.isParsingTtmlFor(trackKey)
                     if (loadedTrackMetaKey != metaKey) {
                         val durationChanged = loadedTrackDurationMs != track.durationMs
                         loadedTrackMetaKey = metaKey
@@ -3025,7 +3030,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             } ?: return@launch
 
             if (matched.content == track.ttmlXml) return@launch
-            val parsed = LyricFormatParser.parse(matched.content, track.durationMs)
+            val parsed = withContext(Dispatchers.Default) {
+                LyricFormatParser.parse(matched.content, track.durationMs)
+            }
             if (parsed !is TtmlParseResult.Success) return@launch
 
             trackRepository.updateTtml(track.id, matched.content, TrackItem.LYRICS_SOURCE_EXTERNAL)
@@ -3558,7 +3565,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             val newLyrics = merged.ttmlXml
             if (newLyrics != latest.ttmlXml && !newLyrics.isNullOrBlank()) {
-                val parsed = LyricFormatParser.parse(newLyrics, merged.durationMs)
+                val parsed = withContext(Dispatchers.Default) {
+                    LyricFormatParser.parse(newLyrics, merged.durationMs)
+                }
                 if (parsed is TtmlParseResult.Success && _currentTrackId.value == merged.id) {
                     loadedTrackKey = "${merged.id}|${newLyrics.hashCode()}"
                     if (_currentDocument.value != parsed.document) {
@@ -3761,10 +3770,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val refreshLyric: Boolean
         val externalLyricRemoved: Boolean
         val tagOrTimestampChanged: Boolean
+        val shouldReloadMediaSource: Boolean
 
         val recoverCurrentDocumentIfMissing = {
             val activeKey = "${track.id}|${track.ttmlXml.hashCode()}"
-            if (_currentDocument.value == null && !track.ttmlXml.isNullOrBlank() && failedParseTrackKey != activeKey) {
+            if (_currentDocument.value == null &&
+                !track.ttmlXml.isNullOrBlank() &&
+                failedParseTrackKey != activeKey &&
+                !sessionHost.isParsingTtmlFor(activeKey)
+            ) {
                 loadedTrackKey = activeKey
                 loadedTrackMetaKey = buildTrackMetaKey(track)
                 loadedTrackDurationMs = track.durationMs
@@ -3779,6 +3793,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             lastObservedSignature = newSig
             val audioStale = TrackLiveSyncHelper.isAudioFileStaleComparedToTrack(newSig, track)
             tagOrTimestampChanged = audioStale
+            // ExoPlayer already opened the live file on disk for this freshly started track;
+            // only metadata/cover/lyric DB fields need updating, never a mid-playback MediaSource reload.
+            shouldReloadMediaSource = false
             refreshMetadata = audioStale || forceDeepCheck
             refreshLyric = newSig.lyricFilePath != null || checkSafLyrics
             externalLyricRemoved = false
@@ -3811,6 +3828,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
             lastObservedSignature = newSig
             tagOrTimestampChanged = audioChanged || msChanged
+            shouldReloadMediaSource = audioChanged || msChanged
             refreshMetadata = tagOrTimestampChanged || forceDeepCheck
             refreshLyric = lyricChanged || audioChanged || checkSafLyrics || genuinelyRemoved
             externalLyricRemoved = genuinelyRemoved
@@ -3892,13 +3910,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
         val needsRecoveryParse = _currentDocument.value == null &&
             !updated.ttmlXml.isNullOrBlank() &&
-            failedParseTrackKey != updatedKey
+            failedParseTrackKey != updatedKey &&
+            !sessionHost.isParsingTtmlFor(updatedKey)
         if (result?.lyricsChanged == true || result?.durationChanged == true || updated.durationMs != track.durationMs || needsRecoveryParse) {
             parseAndPublishTtml(updated.ttmlXml, updated.durationMs, updatedKey)
         }
         playbackController.reloadCurrentTrack(
             track = updated,
-            reloadMediaSource = tagOrTimestampChanged || result?.durationChanged == true || updated.durationMs != track.durationMs,
+            reloadMediaSource = shouldReloadMediaSource,
             forceMetadataRefresh = coverCacheRebuilt || tagOrTimestampChanged || updated != track,
         )
         lyriconBridge.syncSong(updated, _currentDocument.value, styleConfig.value)

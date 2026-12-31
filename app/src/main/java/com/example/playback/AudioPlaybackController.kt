@@ -37,6 +37,7 @@ class AudioPlaybackController(
     private val onPlayerClosed: () -> Unit = {},
     private val onDecoderFallbackToSoftware: () -> Unit = {},
     private val onDecoderFallbackSucceeded: (mediaId: String, decoderMode: String) -> Unit = { _, _ -> },
+    private val onAutoAdvancedToTrack: (mediaId: String) -> Unit = {},
 ) {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
@@ -57,6 +58,10 @@ class AudioPlaybackController(
     private var pendingTrackLoad: Triple<TrackItem, Boolean, Long>? = null
     private var loadedMediaId: String? = null
     private var lastMetadataKey: String? = null
+    private var preloadedMediaId: String? = null
+    private var preloadedMetadataKey: String? = null
+    private var awaitingTransitionToPreloadedId: String? = null
+    private var pendingPreloadAfterTransition: TrackItem? = null
 
     private val notificationListener = object : PlaybackNotificationBridge.Listener {
         override fun onNotificationSkipPrevious() {
@@ -71,6 +76,10 @@ class AudioPlaybackController(
             stopTicker()
             loadedMediaId = null
             lastMetadataKey = null
+            preloadedMediaId = null
+            preloadedMetadataKey = null
+            awaitingTransitionToPreloadedId = null
+            pendingPreloadAfterTransition = null
             _isPlaying.value = false
             _isBufferingToPlay.value = false
             _positionMs.value = 0L
@@ -123,6 +132,54 @@ class AudioPlaybackController(
             _isPlaying.value = false
             _isBufferingToPlay.value = false
             Log.w("AudioPlaybackController", "Playback error (${error.errorCodeName}): ${error.message}", error)
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val ctrl = controller ?: return
+            if (mediaItem == null) return
+            if (awaitingTransitionToPreloadedId == mediaItem.mediaId) {
+                awaitingTransitionToPreloadedId = null
+            }
+            val currentIndex = ctrl.currentMediaItemIndex
+            if (currentIndex > 0 && (
+                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                        reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
+                    )
+            ) {
+                ctrl.removeMediaItems(0, currentIndex)
+            }
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                mediaItem.mediaId.isNotBlank() &&
+                mediaItem.mediaId != loadedMediaId
+            ) {
+                loadedMediaId = mediaItem.mediaId
+                lastMetadataKey = null
+                preloadedMediaId = null
+                preloadedMetadataKey = null
+                awaitingTransitionToPreloadedId = null
+                _positionMs.value = ctrl.currentPosition.coerceAtLeast(0L)
+                val dur = ctrl.duration
+                if (dur > 0L && dur != C.TIME_UNSET) {
+                    _durationMs.value = dur
+                }
+                if (ctrl.isPlaying || ctrl.playWhenReady) {
+                    startTicker()
+                }
+                onAutoAdvancedToTrack(mediaItem.mediaId)
+            }
+        }
+
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            val ctrl = controller ?: return
+            if (awaitingTransitionToPreloadedId == null &&
+                pendingPreloadAfterTransition != null &&
+                ctrl.currentMediaItemIndex == 0 &&
+                ctrl.mediaItemCount == 1
+            ) {
+                val pending = pendingPreloadAfterTransition
+                pendingPreloadAfterTransition = null
+                updatePreloadedNextTrack(pending)
+            }
         }
     }
 
@@ -179,6 +236,57 @@ class AudioPlaybackController(
         loadedMediaId = newId
     }
 
+    /**
+     * Keeps the upcoming track pre-buffered at index 1 in ExoPlayer so end-of-track transitions
+     * are gapless and Next skips jump straight into already-buffered media without re-preparing.
+     */
+    fun updatePreloadedNextTrack(nextTrack: TrackItem?) {
+        val ctrl = controller ?: return
+        if (awaitingTransitionToPreloadedId != null ||
+            ctrl.mediaItemCount == 0 ||
+            ctrl.currentMediaItemIndex != 0
+        ) {
+            pendingPreloadAfterTransition = nextTrack
+            return
+        }
+        pendingPreloadAfterTransition = null
+
+        val nextAudioUri = nextTrack?.audioUri?.takeIf { it.isNotBlank() }
+        if (nextTrack == null || nextAudioUri == null || nextTrack.id == loadedMediaId) {
+            if (ctrl.mediaItemCount > 1) {
+                ctrl.removeMediaItems(1, ctrl.mediaItemCount)
+            }
+            preloadedMediaId = null
+            preloadedMetadataKey = null
+            return
+        }
+
+        val nextMetaKey = metadataKey(nextTrack)
+        if (ctrl.mediaItemCount == 2 &&
+            ctrl.getMediaItemAt(1).mediaId == nextTrack.id &&
+            preloadedMetadataKey == nextMetaKey
+        ) {
+            return
+        }
+
+        val nextItem = MediaItem.Builder()
+            .setMediaId(nextTrack.id)
+            .setUri(Uri.parse(nextAudioUri))
+            .setMediaMetadata(buildMetadata(nextTrack))
+            .build()
+
+        if (ctrl.mediaItemCount > 2) {
+            ctrl.removeMediaItems(2, ctrl.mediaItemCount)
+        }
+        if (ctrl.mediaItemCount == 2) {
+            ctrl.replaceMediaItem(1, nextItem)
+        } else {
+            ctrl.addMediaItem(1, nextItem)
+        }
+        preloadedMediaId = nextTrack.id
+        preloadedMetadataKey = nextMetaKey
+    }
+
     fun updateCurrentCover(track: TrackItem, force: Boolean = false) {
         reloadCurrentTrack(
             track = track,
@@ -206,6 +314,10 @@ class AudioPlaybackController(
         lastMetadataKey = newMetaKey
         val metadata = buildMetadata(track)
         if (reloadMediaSource) {
+            preloadedMediaId = null
+            preloadedMetadataKey = null
+            awaitingTransitionToPreloadedId = null
+            pendingPreloadAfterTransition = null
             val wasPlaying = ctrl.isPlaying
             val currentPos = ctrl.currentPosition.coerceAtLeast(0L)
             val safeDuration = track.durationMs.coerceAtLeast(1000L)
@@ -222,10 +334,9 @@ class AudioPlaybackController(
                 .setMediaMetadata(metadata)
                 .build()
             ctrl.setMediaItem(mediaItem, safePos)
-            ctrl.prepare()
             ctrl.playWhenReady = wasPlaying
+            ctrl.prepare()
             if (wasPlaying) {
-                ctrl.play()
                 startTicker()
             }
         } else {
@@ -278,18 +389,45 @@ class AudioPlaybackController(
         _durationMs.value = safeDuration
         _positionMs.value = safeStartPos
 
+        // Fast path: if this track is already pre-buffered at queue index 1, seek directly to it
+        // instead of tearing down and re-preparing the whole media source.
+        if (autoPlay &&
+            safeStartPos == 0L &&
+            awaitingTransitionToPreloadedId == null &&
+            ctrl.currentMediaItemIndex == 0 &&
+            ctrl.mediaItemCount > 1 &&
+            ctrl.getMediaItemAt(1).mediaId == track.id
+        ) {
+            preloadedMediaId = null
+            preloadedMetadataKey = null
+            awaitingTransitionToPreloadedId = track.id
+            pendingPreloadAfterTransition = null
+            ctrl.seekTo(1, C.TIME_UNSET)
+            ctrl.playWhenReady = true
+            _isBufferingToPlay.value = ctrl.playbackState == Player.STATE_BUFFERING
+            startTicker()
+            return
+        }
+
+        preloadedMediaId = null
+        preloadedMetadataKey = null
+        awaitingTransitionToPreloadedId = null
+        pendingPreloadAfterTransition = null
         val mediaItem = MediaItem.Builder()
             .setMediaId(track.id)
             .setUri(Uri.parse(audioUri))
             .setMediaMetadata(buildMetadata(track))
             .build()
 
-        ctrl.setMediaItem(mediaItem, safeStartPos)
-        ctrl.prepare()
+        if (safeStartPos == 0L) {
+            ctrl.setMediaItem(mediaItem)
+        } else {
+            ctrl.setMediaItem(mediaItem, safeStartPos)
+        }
         ctrl.playWhenReady = autoPlay
+        ctrl.prepare()
         _isBufferingToPlay.value = autoPlay
         if (autoPlay) {
-            ctrl.play()
             startTicker()
         }
     }
@@ -367,6 +505,10 @@ class AudioPlaybackController(
         stopTicker()
         loadedMediaId = null
         lastMetadataKey = null
+        preloadedMediaId = null
+        preloadedMetadataKey = null
+        awaitingTransitionToPreloadedId = null
+        pendingPreloadAfterTransition = null
         controller?.stop()
         controller?.clearMediaItems()
         _isPlaying.value = false

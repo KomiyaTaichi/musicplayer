@@ -28,6 +28,9 @@ class FloatReplayGainAudioProcessor : BaseAudioProcessor() {
     @Volatile
     private var bypass: Boolean = false
 
+    private var smoothedGain: Double = 1.0
+    private var hasProcessedAudio: Boolean = false
+
     fun setGainDb(gainDb: Float) {
         linearGain = if (!gainDb.isFinite() || abs(gainDb) < 0.001f) {
             1.0
@@ -41,6 +44,16 @@ class FloatReplayGainAudioProcessor : BaseAudioProcessor() {
     }
 
     fun currentLinearGain(): Double = if (bypass) 1.0 else linearGain
+
+    override fun onFlush() {
+        hasProcessedAudio = false
+        smoothedGain = if (bypass) 1.0 else linearGain
+    }
+
+    override fun onReset() {
+        hasProcessedAudio = false
+        smoothedGain = if (bypass) 1.0 else linearGain
+    }
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         return when (inputAudioFormat.encoding) {
@@ -58,10 +71,17 @@ class FloatReplayGainAudioProcessor : BaseAudioProcessor() {
         if (remaining == 0) return
 
         val output = replaceOutputBuffer(remaining)
-        val gain = if (bypass) 1.0 else linearGain
-        val isUnity = abs(gain - 1.0) < 1e-4
+        val targetGain = if (bypass) 1.0 else linearGain
+        if (!hasProcessedAudio) {
+            smoothedGain = targetGain
+        }
+        val startGain = smoothedGain
+        val needsRamp = abs(targetGain - startGain) >= 1e-4
+        val isUnity = !needsRamp && abs(targetGain - 1.0) < 1e-4
 
         if (isUnity) {
+            smoothedGain = 1.0
+            hasProcessedAudio = true
             output.put(inputBuffer)
             output.flip()
             return
@@ -72,20 +92,43 @@ class FloatReplayGainAudioProcessor : BaseAudioProcessor() {
         output.order(ByteOrder.LITTLE_ENDIAN)
 
         when (inputAudioFormat.encoding) {
-            C.ENCODING_PCM_FLOAT -> processPcmFloat(inputBuffer, output, gain)
-            C.ENCODING_PCM_16BIT -> processPcm16(inputBuffer, output, gain)
-            C.ENCODING_PCM_24BIT -> processPcm24(inputBuffer, output, gain)
-            C.ENCODING_PCM_32BIT -> processPcm32(inputBuffer, output, gain)
+            C.ENCODING_PCM_FLOAT -> processPcmFloat(inputBuffer, output, targetGain, needsRamp)
+            C.ENCODING_PCM_16BIT -> processPcm16(inputBuffer, output, targetGain, needsRamp)
+            C.ENCODING_PCM_24BIT -> processPcm24(inputBuffer, output, targetGain, needsRamp)
+            C.ENCODING_PCM_32BIT -> processPcm32(inputBuffer, output, targetGain, needsRamp)
             else -> output.put(inputBuffer)
         }
 
+        hasProcessedAudio = true
         inputBuffer.order(prevOrder)
         output.flip()
     }
 
-    private fun processPcmFloat(input: ByteBuffer, output: ByteBuffer, gain: Double) {
-        val applySoftLimit = gain > 1.0
+    private fun nextSampleGain(targetGain: Double, rampStep: Double): Double {
+        val current = smoothedGain
+        val delta = targetGain - current
+        if (abs(delta) <= abs(rampStep)) {
+            smoothedGain = targetGain
+            return targetGain
+        }
+        val updated = current + rampStep
+        smoothedGain = updated
+        return updated
+    }
+
+    private fun computeRampStep(remainingBytes: Int, bytesPerSample: Int, targetGain: Double, needsRamp: Boolean): Double {
+        if (!needsRamp) return 0.0
+        val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
+        val totalFrames = (remainingBytes / (bytesPerSample * channels)).coerceAtLeast(1)
+        val rampFrames = totalFrames.coerceAtLeast(MIN_RAMP_FRAMES)
+        return (targetGain - smoothedGain) / (rampFrames * channels)
+    }
+
+    private fun processPcmFloat(input: ByteBuffer, output: ByteBuffer, targetGain: Double, needsRamp: Boolean) {
+        val rampStep = computeRampStep(input.remaining(), 4, targetGain, needsRamp)
+        val applySoftLimit = targetGain > 1.0 || smoothedGain > 1.0
         while (input.remaining() >= 4) {
+            val gain = if (needsRamp) nextSampleGain(targetGain, rampStep) else targetGain
             val sample = input.float.toDouble()
             val scaled = applyGainWithSafety(sample, gain, applySoftLimit)
             output.putFloat(scaled.toFloat())
@@ -95,10 +138,12 @@ class FloatReplayGainAudioProcessor : BaseAudioProcessor() {
         }
     }
 
-    private fun processPcm16(input: ByteBuffer, output: ByteBuffer, gain: Double) {
-        val applySoftLimit = gain > 1.0
+    private fun processPcm16(input: ByteBuffer, output: ByteBuffer, targetGain: Double, needsRamp: Boolean) {
+        val rampStep = computeRampStep(input.remaining(), 2, targetGain, needsRamp)
+        val applySoftLimit = targetGain > 1.0 || smoothedGain > 1.0
         val scale = 32768.0
         while (input.remaining() >= 2) {
+            val gain = if (needsRamp) nextSampleGain(targetGain, rampStep) else targetGain
             val normalized = input.short.toDouble() / scale
             val scaled = applyGainWithSafety(normalized, gain, applySoftLimit)
             val quantized = (scaled * 32767.0).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
@@ -109,11 +154,13 @@ class FloatReplayGainAudioProcessor : BaseAudioProcessor() {
         }
     }
 
-    private fun processPcm24(input: ByteBuffer, output: ByteBuffer, gain: Double) {
-        val applySoftLimit = gain > 1.0
+    private fun processPcm24(input: ByteBuffer, output: ByteBuffer, targetGain: Double, needsRamp: Boolean) {
+        val rampStep = computeRampStep(input.remaining(), 3, targetGain, needsRamp)
+        val applySoftLimit = targetGain > 1.0 || smoothedGain > 1.0
         val maxVal = 8388607.0
         val scale = 8388608.0
         while (input.remaining() >= 3) {
+            val gain = if (needsRamp) nextSampleGain(targetGain, rampStep) else targetGain
             val b0 = input.get().toInt() and 0xFF
             val b1 = input.get().toInt() and 0xFF
             val b2 = input.get().toInt()
@@ -129,11 +176,13 @@ class FloatReplayGainAudioProcessor : BaseAudioProcessor() {
         }
     }
 
-    private fun processPcm32(input: ByteBuffer, output: ByteBuffer, gain: Double) {
-        val applySoftLimit = gain > 1.0
+    private fun processPcm32(input: ByteBuffer, output: ByteBuffer, targetGain: Double, needsRamp: Boolean) {
+        val rampStep = computeRampStep(input.remaining(), 4, targetGain, needsRamp)
+        val applySoftLimit = targetGain > 1.0 || smoothedGain > 1.0
         val maxVal = Int.MAX_VALUE.toDouble()
         val scale = 2147483648.0
         while (input.remaining() >= 4) {
+            val gain = if (needsRamp) nextSampleGain(targetGain, rampStep) else targetGain
             val normalized = input.int.toDouble() / scale
             val scaled = applyGainWithSafety(normalized, gain, applySoftLimit)
             val quantized = (scaled * maxVal).toLong().coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
@@ -156,5 +205,9 @@ class FloatReplayGainAudioProcessor : BaseAudioProcessor() {
         val excess = (absVal - 0.92) / 0.08
         val limited = 0.92 + 0.08 * tanh(excess)
         return if (amplified < 0.0) -limited else limited
+    }
+
+    companion object {
+        private const val MIN_RAMP_FRAMES = 256
     }
 }

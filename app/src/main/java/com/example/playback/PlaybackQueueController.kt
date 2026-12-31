@@ -100,6 +100,59 @@ class PlaybackQueueController(
         return tracks[if (currentIdx <= 0) tracks.lastIndex else currentIdx - 1]
     }
 
+    /**
+     * Non-mutating preview of the next track to pre-buffer in ExoPlayer.
+     * Returns null when end-of-track behavior should stay on the current item (e.g., SINGLE_LOOP)
+     * or cannot be predetermined safely (e.g., TRUE_RANDOM).
+     */
+    fun peekNextTrack(
+        tracks: List<TrackItem>,
+        currentTrackId: String?,
+        mode: PlaybackMode,
+    ): TrackItem? {
+        if (tracks.isEmpty()) return null
+        val validById = tracks.associateBy { it.id }
+
+        for (queuedId in upNextIds) {
+            if (queuedId == currentTrackId) continue
+            val match = validById[queuedId]
+            if (match != null) return match
+        }
+
+        val currentIdx = tracks.indexOfFirst { it.id == currentTrackId }
+        return when (mode) {
+            PlaybackMode.SINGLE_LOOP -> null
+            PlaybackMode.SEQUENTIAL -> {
+                if (currentIdx < 0) null
+                else tracks.getOrNull(currentIdx + 1)
+            }
+            PlaybackMode.LIST_LOOP -> {
+                if (tracks.size <= 1) null
+                else tracks[if (currentIdx < 0) 0 else (currentIdx + 1) % tracks.size]
+            }
+            PlaybackMode.SMART_SHUFFLE -> {
+                if (tracks.size <= 1) return null
+                smartShuffleBag.firstOrNull { it != currentTrackId && it in validById }?.let { validById[it] }
+            }
+            PlaybackMode.TRUE_RANDOM -> null
+        }
+    }
+
+    /**
+     * Updates Up Next, smart-shuffle bag, and recent history after ExoPlayer gaplessly advances
+     * into a pre-buffered track.
+     */
+    fun consumePreloadedNext(previousTrackId: String?, nextTrackId: String) {
+        upNextIds.remove(nextTrackId)
+        smartShuffleBag.remove(nextTrackId)
+        if (previousTrackId != null && previousTrackId != nextTrackId) {
+            recentHistory.addLast(previousTrackId)
+            while (recentHistory.size > MAX_HISTORY) {
+                recentHistory.removeFirstOrNull()
+            }
+        }
+    }
+
     private fun pickSmartShuffleNext(
         tracks: List<TrackItem>,
         currentTrackId: String?,
