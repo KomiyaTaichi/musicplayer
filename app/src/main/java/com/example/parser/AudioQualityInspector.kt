@@ -145,6 +145,30 @@ object AudioQualityInspector {
         return details
     }
 
+    /**
+     * Inspects a standalone audio [uri] (e.g. a linked external instrumental/original file not
+     * present in the library) and caches its detailed format, bitrate, sample rate, bit depth,
+     * channels, duration, file size, and display name.
+     */
+    fun inspectUriDetailed(
+        context: Context,
+        uri: Uri,
+        displayNameHint: String? = null,
+    ): AudioQualityDetails {
+        val key = "uri|$uri|${displayNameHint.orEmpty()}"
+        detailedCache[key]?.let { return it.details }
+        val details = inspectUriDetailed(
+            context = context,
+            uri = uri,
+            displayNameHint = displayNameHint,
+            requireChannels = true,
+            durationMs = 0L,
+            fileSizeBytes = 0L,
+        )
+        detailedCache[key] = DetailedCachedResult(details)
+        return details
+    }
+
     private fun inspectUri(
         context: Context,
         uri: Uri,
@@ -189,11 +213,16 @@ object AudioQualityInspector {
         var bitDepth: Int? = existingBitDepth
         var channels: Int? = existingChannels
         var codecOverride: String? = existingFormat
+        var resolvedDurationMs: Long = durationMs
+        var resolvedFileSizeBytes: Long = fileSizeBytes
 
-        // 1. Fast ContentResolver query (display name, mime type, MediaStore bitrate on API 30+)
+        // 1. Fast ContentResolver query (display name, file size, mime type, MediaStore bitrate on API 30+)
         runCatching {
             val cols = buildList {
                 add(OpenableColumns.DISPLAY_NAME)
+                if (resolvedFileSizeBytes <= 0L) {
+                    add(OpenableColumns.SIZE)
+                }
                 if (uri.scheme == "content") {
                     add(MediaStore.MediaColumns.MIME_TYPE)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
@@ -209,6 +238,13 @@ object AudioQualityInspector {
                     val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                     if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
                         displayName = cursor.getString(nameIdx)
+                    }
+                    if (resolvedFileSizeBytes <= 0L) {
+                        val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                            val sizeVal = cursor.getLong(sizeIdx)
+                            if (sizeVal > 0L) resolvedFileSizeBytes = sizeVal
+                        }
                     }
                     val mimeIdx = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
                     if (mimeIdx >= 0 && !cursor.isNull(mimeIdx)) {
@@ -253,7 +289,8 @@ object AudioQualityInspector {
             (!isLossless && bitrateKbps == null) ||
             (requireChannels && channels == null) ||
             (requireChannels && sampleRateHz == null) ||
-            (requireChannels && bitrateKbps == null)
+            (requireChannels && bitrateKbps == null) ||
+            (requireChannels && resolvedDurationMs <= 0L)
 
         // 3. MediaExtractor fallback for exact sample rate / bitrate / channels / ALAC / MIME on API 24+
         if (needsExtractor) {
@@ -286,6 +323,10 @@ object AudioQualityInspector {
                             val ch = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                             if (ch > 0) channels = ch
                         }
+                        if (resolvedDurationMs <= 0L && format.containsKey(MediaFormat.KEY_DURATION)) {
+                            val durUs = format.getLong(MediaFormat.KEY_DURATION)
+                            if (durUs > 0L) resolvedDurationMs = durUs / 1000L
+                        }
                         break
                     }
                 } finally {
@@ -294,11 +335,11 @@ object AudioQualityInspector {
             }
         }
 
-        // 4. MediaMetadataRetriever fallback if still missing codec/bitrate/sampleRate/bitDepth
+        // 4. MediaMetadataRetriever fallback if still missing codec/bitrate/sampleRate/bitDepth/duration
         val stillMissing = (codecOverride == null && mimeType == null) ||
             (isLossless && (sampleRateHz == null || bitDepth == null)) ||
             (!isLossless && bitrateKbps == null) ||
-            (requireChannels && (bitrateKbps == null || sampleRateHz == null || mimeType == null))
+            (requireChannels && (bitrateKbps == null || sampleRateHz == null || mimeType == null || resolvedDurationMs <= 0L))
 
         if (stillMissing) {
             runCatching {
@@ -313,6 +354,12 @@ object AudioQualityInspector {
                             ?.toIntOrNull()
                             ?.takeIf { it > 0 }
                             ?.let { bitrateKbps = it / 1000 }
+                    }
+                    if (resolvedDurationMs <= 0L) {
+                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                            ?.toLongOrNull()
+                            ?.takeIf { it > 0L }
+                            ?.let { resolvedDurationMs = it }
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         if (sampleRateHz == null) {
@@ -335,8 +382,8 @@ object AudioQualityInspector {
         }
 
         // Estimate bitrate for lossless PCM/FLAC if still unavailable and size+duration are known
-        if (requireChannels && bitrateKbps == null && fileSizeBytes > 0L && durationMs > 0L) {
-            val est = ((fileSizeBytes * 8L) / durationMs).toInt()
+        if (requireChannels && bitrateKbps == null && resolvedFileSizeBytes > 0L && resolvedDurationMs > 0L) {
+            val est = ((resolvedFileSizeBytes * 8L) / resolvedDurationMs).toInt()
             if (est > 0) bitrateKbps = est
         }
 
@@ -356,8 +403,8 @@ object AudioQualityInspector {
             bitrateKbps = bitrateKbps,
             bitDepth = bitDepth,
             channels = channels,
-            durationMs = durationMs,
-            fileSizeBytes = fileSizeBytes,
+            durationMs = resolvedDurationMs,
+            fileSizeBytes = resolvedFileSizeBytes,
             fileName = displayName,
         )
     }

@@ -67,17 +67,27 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import android.net.Uri
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.media3.common.C
 import com.example.R
 import com.example.model.AudioOutputFormatter
 import com.example.model.AudioOutputTelemetry
+import com.example.model.AudioQualityClassifier
+import com.example.model.AudioQualityInfo
 import com.example.model.TrackItem
+import com.example.parser.AudioQualityInspector
+import com.example.parser.TtmlTimeParser
 import com.example.playback.AndroidAudioAutoAligner
 import com.example.playback.FormatMismatchKind
 import com.example.playback.InstrumentalSyncMath
 import com.example.playback.StreamAudioFormat
 import com.example.util.InstrumentalCandidateMatcher
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -139,32 +149,115 @@ fun InstrumentalLinkDialog(
         }
     }
 
-    val mainFormat = remember(track, audioOutputTelemetry, isCurrentTrack) {
+    var mainDetails by remember(track.id, track.audioUri) {
+        val info = AudioQualityInspector.getCached(track)
+        mutableStateOf(
+            AudioQualityInspector.AudioQualityDetails(
+                info = info,
+                containerOrFormat = track.audioFormat.takeIf { it.isNotBlank() } ?: info?.codecLabel,
+                sampleRateHz = track.sampleRateHz.takeIf { it > 0 } ?: info?.sampleRateHz,
+                bitrateKbps = track.bitrateKbps.takeIf { it > 0 } ?: info?.bitrateKbps,
+                bitDepth = track.bitDepth.takeIf { it > 0 } ?: info?.bitDepth,
+                channels = info?.channels,
+                durationMs = track.durationMs,
+                fileSizeBytes = track.fileSizeBytes,
+            )
+        )
+    }
+
+    LaunchedEffect(track.id, track.audioUri) {
+        val inspected = withContext(Dispatchers.IO) {
+            AudioQualityInspector.inspectDetailed(context, track, mainDetails.info)
+        }
+        mainDetails = inspected
+    }
+
+    val linkedUri = track.instrumentalUri?.takeIf { it.isNotBlank() }
+    var instDetails by remember(linkedUri, linkedLibraryTrack?.id) {
+        val lib = linkedLibraryTrack
+        val info = lib?.let { AudioQualityInspector.getCached(it) }
+        mutableStateOf<AudioQualityInspector.AudioQualityDetails?>(
+            if (lib != null) {
+                AudioQualityInspector.AudioQualityDetails(
+                    info = info,
+                    containerOrFormat = lib.audioFormat.takeIf { it.isNotBlank() } ?: info?.codecLabel,
+                    sampleRateHz = lib.sampleRateHz.takeIf { it > 0 } ?: info?.sampleRateHz,
+                    bitrateKbps = lib.bitrateKbps.takeIf { it > 0 } ?: info?.bitrateKbps,
+                    bitDepth = lib.bitDepth.takeIf { it > 0 } ?: info?.bitDepth,
+                    channels = info?.channels,
+                    durationMs = lib.durationMs,
+                    fileSizeBytes = lib.fileSizeBytes,
+                )
+            } else {
+                null
+            }
+        )
+    }
+    var isInspectingLinked by remember(linkedUri, linkedLibraryTrack?.id) {
+        mutableStateOf(linkedUri != null && linkedLibraryTrack == null)
+    }
+
+    LaunchedEffect(linkedUri, linkedLibraryTrack?.id, track.instrumentalTitle) {
+        val uriStr = linkedUri ?: run {
+            instDetails = null
+            isInspectingLinked = false
+            return@LaunchedEffect
+        }
+        val lib = linkedLibraryTrack
+        isInspectingLinked = true
+        val inspected = withContext(Dispatchers.IO) {
+            if (lib != null) {
+                AudioQualityInspector.inspectDetailed(context, lib, instDetails?.info)
+            } else {
+                AudioQualityInspector.inspectUriDetailed(
+                    context = context,
+                    uri = Uri.parse(uriStr),
+                    displayNameHint = track.instrumentalTitle?.takeIf { it.isNotBlank() },
+                )
+            }
+        }
+        instDetails = inspected
+        isInspectingLinked = false
+    }
+
+    val mainFormat = remember(track, mainDetails, audioOutputTelemetry, isCurrentTrack) {
         StreamAudioFormat(
             sampleRateHz = (if (isCurrentTrack) audioOutputTelemetry.inputSampleRateHz else 0)
-                .takeIf { it > 0 } ?: track.sampleRateHz,
-            channelCount = if (isCurrentTrack) audioOutputTelemetry.inputChannelCount else 0,
+                .takeIf { it > 0 }
+                ?: mainDetails.sampleRateHz?.takeIf { it > 0 }
+                ?: track.sampleRateHz,
+            channelCount = (if (isCurrentTrack) audioOutputTelemetry.inputChannelCount else 0)
+                .takeIf { it > 0 }
+                ?: mainDetails.channels
+                ?: 0,
             bitDepthOrEncoding = when {
                 isCurrentTrack && audioOutputTelemetry.inputPcmEncoding != C.ENCODING_INVALID ->
                     pcmEncodingToBits(audioOutputTelemetry.inputPcmEncoding)
+                (mainDetails.bitDepth ?: 0) > 0 -> mainDetails.bitDepth ?: 0
                 track.bitDepth > 0 -> track.bitDepth
                 else -> 0
             },
         )
     }
 
-    val instFormat = remember(linkedLibraryTrack, audioOutputTelemetry, isCurrentTrack) {
+    val instFormat = remember(linkedLibraryTrack, instDetails, audioOutputTelemetry, isCurrentTrack) {
         val telemetryActive = isCurrentTrack && audioOutputTelemetry.instrumentalActive
         StreamAudioFormat(
-            sampleRateHz = if (telemetryActive && audioOutputTelemetry.instrumentalInputSampleRateHz > 0) {
-                audioOutputTelemetry.instrumentalInputSampleRateHz
-            } else {
-                linkedLibraryTrack?.sampleRateHz ?: 0
+            sampleRateHz = when {
+                telemetryActive && audioOutputTelemetry.instrumentalInputSampleRateHz > 0 ->
+                    audioOutputTelemetry.instrumentalInputSampleRateHz
+                (instDetails?.sampleRateHz ?: 0) > 0 -> instDetails?.sampleRateHz ?: 0
+                else -> linkedLibraryTrack?.sampleRateHz ?: 0
             },
-            channelCount = if (telemetryActive) audioOutputTelemetry.instrumentalInputChannelCount else 0,
+            channelCount = when {
+                telemetryActive && audioOutputTelemetry.instrumentalInputChannelCount > 0 ->
+                    audioOutputTelemetry.instrumentalInputChannelCount
+                else -> instDetails?.channels ?: 0
+            },
             bitDepthOrEncoding = when {
                 telemetryActive && audioOutputTelemetry.instrumentalInputPcmEncoding != C.ENCODING_INVALID ->
                     pcmEncodingToBits(audioOutputTelemetry.instrumentalInputPcmEncoding)
+                (instDetails?.bitDepth ?: 0) > 0 -> instDetails?.bitDepth ?: 0
                 (linkedLibraryTrack?.bitDepth ?: 0) > 0 -> linkedLibraryTrack?.bitDepth ?: 0
                 else -> 0
             },
@@ -261,7 +354,12 @@ fun InstrumentalLinkDialog(
                         LinkedInstrumentalContent(
                             linkedTitle = track.instrumentalTitle?.takeIf { it.isNotBlank() }
                                 ?: linkedLibraryTrack?.title
+                                ?: instDetails?.fileName?.takeIf { it.isNotBlank() }
                                 ?: stringResource(R.string.inst_unknown_title),
+                            linkedTrack = linkedLibraryTrack,
+                            mainDetails = mainDetails,
+                            instDetails = instDetails,
+                            isInspectingLinked = isInspectingLinked,
                             isCurrentTrack = isCurrentTrack,
                             isInstrumentalMode = isInstrumentalMode,
                             offsetMs = sliderOffsetMs,
@@ -401,9 +499,14 @@ fun InstrumentalLinkDialog(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LinkedInstrumentalContent(
     linkedTitle: String,
+    linkedTrack: TrackItem?,
+    mainDetails: AudioQualityInspector.AudioQualityDetails,
+    instDetails: AudioQualityInspector.AudioQualityDetails?,
+    isInspectingLinked: Boolean,
     isCurrentTrack: Boolean,
     isInstrumentalMode: Boolean,
     offsetMs: Long,
@@ -423,6 +526,18 @@ private fun LinkedInstrumentalContent(
     onStepOffset: (Long) -> Unit,
     onResetOffset: () -> Unit,
 ) {
+    val linkedQuality = instDetails?.info ?: linkedTrack?.let { AudioQualityClassifier.fromTrack(it) }
+    val linkedMetaSummary = remember(linkedTrack, instDetails) {
+        buildTrackPrimaryMeta(
+            artist = linkedTrack?.artist,
+            album = linkedTrack?.album,
+            fileName = if (linkedTrack == null) instDetails?.fileName else null,
+            title = linkedTitle,
+            durationMs = instDetails?.durationMs?.takeIf { it > 0L } ?: linkedTrack?.durationMs ?: 0L,
+            fileSizeBytes = instDetails?.fileSizeBytes?.takeIf { it > 0L } ?: linkedTrack?.fileSizeBytes ?: 0L,
+        )
+    }
+
     // Current linked track card
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -448,12 +563,28 @@ private fun LinkedInstrumentalContent(
                     modifier = Modifier.size(22.dp),
                 )
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.inst_linked_current_label),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.inst_linked_current_label),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (linkedQuality != null) {
+                        AudioQualityBadge(
+                            quality = linkedQuality,
+                            compact = true,
+                            onClick = null,
+                        )
+                    }
+                }
                 Text(
                     text = linkedTitle,
                     style = MaterialTheme.typography.bodyMedium,
@@ -461,6 +592,34 @@ private fun LinkedInstrumentalContent(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (!linkedMetaSummary.isNullOrBlank()) {
+                    Text(
+                        text = linkedMetaSummary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val linkedSpecLine = formatDetailedSummary(
+                    details = instDetails,
+                    streamFormat = instFormat,
+                )
+                if (!linkedSpecLine.isNullOrBlank()) {
+                    Text(
+                        text = linkedSpecLine,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else if (isInspectingLinked) {
+                    Text(
+                        text = stringResource(R.string.inst_format_unknown),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    )
+                }
             }
         }
     }
@@ -515,10 +674,12 @@ private fun LinkedInstrumentalContent(
         }
     }
 
-    // Format comparison card (sample rate, bit depth, channels)
-    val mainFormatLabel = formatSummary(mainFormat) ?: stringResource(R.string.inst_format_unknown)
-    val instFormatLabel = formatSummary(instFormat) ?: stringResource(R.string.inst_format_unknown)
-    val hasBothFormats = formatSummary(mainFormat) != null && formatSummary(instFormat) != null
+    // Format comparison card (codec/format, sample rate, bit depth, bitrate, channels)
+    val mainFormatSummary = formatDetailedSummary(mainDetails, mainFormat)
+    val instFormatSummary = formatDetailedSummary(instDetails, instFormat)
+    val mainFormatLabel = mainFormatSummary ?: stringResource(R.string.inst_format_unknown)
+    val instFormatLabel = instFormatSummary ?: stringResource(R.string.inst_format_unknown)
+    val hasBothFormats = mainFormatSummary != null && instFormatSummary != null
     val hasMismatch = mismatches.isNotEmpty()
     val mismatchColor = if (hasMismatch) MaterialTheme.colorScheme.tertiary else accentColor
 
@@ -874,6 +1035,7 @@ private fun PickerContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SelectableTrackRow(
     track: TrackItem,
@@ -883,14 +1045,29 @@ private fun SelectableTrackRow(
     onClick: () -> Unit,
     testTag: String,
 ) {
-    val itemFormat = remember(track.sampleRateHz, track.bitDepth) {
+    val itemQuality = remember(track.id, track.audioFormat, track.bitrateKbps, track.sampleRateHz, track.bitDepth) {
+        AudioQualityInspector.getCached(track) ?: AudioQualityClassifier.fromTrack(track)
+    }
+    val itemFormat = remember(track.sampleRateHz, track.bitDepth, itemQuality) {
         StreamAudioFormat(
-            sampleRateHz = track.sampleRateHz,
-            channelCount = 0,
-            bitDepthOrEncoding = track.bitDepth,
+            sampleRateHz = track.sampleRateHz.takeIf { it > 0 } ?: itemQuality?.sampleRateHz ?: 0,
+            channelCount = itemQuality?.channels ?: 0,
+            bitDepthOrEncoding = track.bitDepth.takeIf { it > 0 } ?: itemQuality?.bitDepth ?: 0,
         )
     }
-    val itemFormatLabel = remember(itemFormat) { formatSummary(itemFormat) }
+    val itemFormatLabel = remember(track.audioFormat, track.bitrateKbps, itemFormat, itemQuality) {
+        formatTrackSummary(track, itemQuality) ?: formatSummary(itemFormat)
+    }
+    val primaryMeta = remember(track.artist, track.durationMs, track.fileSizeBytes) {
+        buildTrackPrimaryMeta(
+            artist = track.artist,
+            album = null,
+            fileName = null,
+            title = track.title,
+            durationMs = track.durationMs,
+            fileSizeBytes = track.fileSizeBytes,
+        )
+    }
     val hasDiff = remember(mainFormat, itemFormat) {
         InstrumentalSyncMath.detectFormatMismatches(mainFormat, itemFormat).isNotEmpty()
     }
@@ -925,7 +1102,7 @@ private fun SelectableTrackRow(
             )
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(
                     text = track.title,
@@ -934,34 +1111,54 @@ private fun SelectableTrackRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val subtitle = buildList {
-                        track.artist.takeIf { it.isNotBlank() }?.let(::add)
-                        itemFormatLabel?.let(::add)
-                    }.joinToString(" · ")
-                    if (subtitle.isNotEmpty()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                    }
-                    if (hasDiff) {
-                        Text(
-                            text = stringResource(R.string.inst_format_diff_badge),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f))
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                        )
+                if (!primaryMeta.isNullOrBlank()) {
+                    Text(
+                        text = primaryMeta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (itemQuality != null || itemFormatLabel != null || hasDiff) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (itemQuality != null) {
+                            AudioQualityBadge(
+                                quality = itemQuality,
+                                compact = true,
+                                onClick = null,
+                            )
+                        } else if (itemFormatLabel != null) {
+                            Text(
+                                text = itemFormatLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (itemQuality != null && itemFormatLabel != null) {
+                            Text(
+                                text = itemFormatLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (hasDiff) {
+                            Text(
+                                text = stringResource(R.string.inst_format_diff_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
                     }
                 }
                 if (reasonBadge != null) {
@@ -994,4 +1191,91 @@ private fun formatSummary(format: StreamAudioFormat): String? {
         AudioOutputFormatter.formatChannels(format.channelCount)?.let(::add)
     }
     return if (parts.isEmpty()) null else parts.joinToString(" / ")
+}
+
+private fun formatDetailedSummary(
+    details: AudioQualityInspector.AudioQualityDetails?,
+    streamFormat: StreamAudioFormat,
+): String? {
+    val codec = details?.info?.codecLabel
+        ?: details?.containerOrFormat?.takeIf { it.isNotBlank() }?.uppercase(Locale.US)
+    val bitrate = details?.bitrateKbps?.takeIf { it > 0 }
+        ?: details?.info?.bitrateKbps?.takeIf { it > 0 }
+    val sampleRateHz = streamFormat.sampleRateHz.takeIf { it > 0 }
+        ?: details?.sampleRateHz?.takeIf { it > 0 }
+        ?: details?.info?.sampleRateHz?.takeIf { it > 0 }
+        ?: 0
+    val bitDepth = streamFormat.bitDepthOrEncoding.takeIf { it > 0 }
+        ?: details?.bitDepth?.takeIf { it > 0 }
+        ?: details?.info?.bitDepth?.takeIf { it > 0 }
+        ?: 0
+    val channels = streamFormat.channelCount.takeIf { it > 0 }
+        ?: details?.channels?.takeIf { it > 0 }
+        ?: details?.info?.channels?.takeIf { it > 0 }
+        ?: 0
+
+    val specs = buildList {
+        AudioOutputFormatter.formatSampleRate(sampleRateHz)?.let(::add)
+        if (bitDepth > 0) add("${bitDepth}-bit")
+        if (bitrate != null) add(String.format(Locale.US, "%,d kbps", bitrate))
+        AudioOutputFormatter.formatChannels(channels)?.let(::add)
+    }
+    return when {
+        codec != null && specs.isNotEmpty() -> "$codec · ${specs.joinToString(" / ")}"
+        codec != null -> codec
+        specs.isNotEmpty() -> specs.joinToString(" / ")
+        else -> null
+    }
+}
+
+private fun formatTrackSummary(
+    track: TrackItem,
+    quality: AudioQualityInfo?,
+): String? {
+    val bitrate = track.bitrateKbps.takeIf { it > 0 } ?: quality?.bitrateKbps?.takeIf { it > 0 }
+    val sampleRate = track.sampleRateHz.takeIf { it > 0 } ?: quality?.sampleRateHz?.takeIf { it > 0 }
+    val bitDepth = track.bitDepth.takeIf { it > 0 } ?: quality?.bitDepth?.takeIf { it > 0 }
+    val parts = buildList {
+        if (sampleRate != null) {
+            AudioOutputFormatter.formatSampleRate(sampleRate)?.let(::add)
+        }
+        if (bitDepth != null) add("${bitDepth}-bit")
+        if (bitrate != null) add(String.format(Locale.US, "%,d kbps", bitrate))
+    }
+    return if (parts.isEmpty()) {
+        if (quality == null) track.audioFormat.takeIf { it.isNotBlank() }?.uppercase(Locale.US) else null
+    } else {
+        parts.joinToString(" / ")
+    }
+}
+
+private fun buildTrackPrimaryMeta(
+    artist: String?,
+    album: String?,
+    fileName: String?,
+    title: String,
+    durationMs: Long,
+    fileSizeBytes: Long,
+): String? {
+    val parts = buildList {
+        artist?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+        album?.trim()?.takeIf { it.isNotEmpty() && !it.equals(artist?.trim(), ignoreCase = true) }?.let(::add)
+        fileName?.trim()?.takeIf { it.isNotEmpty() && !it.equals(title.trim(), ignoreCase = true) }?.let(::add)
+        if (durationMs > 0L) add(TtmlTimeParser.formatTimestamp(durationMs))
+        formatShortFileSize(fileSizeBytes)?.let(::add)
+    }
+    return if (parts.isEmpty()) null else parts.joinToString(" · ")
+}
+
+private fun formatShortFileSize(bytes: Long): String? {
+    if (bytes <= 0L) return null
+    val kb = bytes / 1024.0
+    val mb = kb / 1024.0
+    val gb = mb / 1024.0
+    return when {
+        gb >= 1.0 -> String.format(Locale.US, "%.2f GB", gb)
+        mb >= 1.0 -> String.format(Locale.US, "%.1f MB", mb)
+        kb >= 1.0 -> String.format(Locale.US, "%.0f KB", kb)
+        else -> "$bytes B"
+    }
 }

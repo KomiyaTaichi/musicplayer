@@ -316,10 +316,12 @@ fun DynamicLyricsView(
         }
         val liftOffsetPx = remember(density) { with(density) { 8.dp.toPx() } }
 
+        val lineGapDp = effectiveConfig.lineSpacingDp.dp
+
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding, start = sidePadding, end = sidePadding),
-            verticalArrangement = Arrangement.spacedBy(effectiveConfig.lineSpacingDp.dp),
+            verticalArrangement = Arrangement.spacedBy(lineGapDp),
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
@@ -342,6 +344,7 @@ fun DynamicLyricsView(
             key = { idx, line -> "${idx}_${line.startMs}" },
         ) { index, line ->
             val showGapCountdownHere = activeGap?.nextLineIndex == index
+            val isBeforeGapCountdown = activeGap?.nextLineIndex == index + 1
             val isUpcomingReadyLine = showGapCountdownHere || (activeGap == null && topmostActiveIndex < 0 && index == 0)
             val isActive = activeGap == null && (index in activeIndexSet || (activeIndexSet.isEmpty() && index == fallbackIndex))
             val isPast = if (activeGap != null) {
@@ -363,7 +366,7 @@ fun DynamicLyricsView(
 
             val targetScale = when {
                 isActive -> 1.0f
-                isUpcomingReadyLine -> 0.94f
+                isUpcomingReadyLine || isBeforeGapCountdown -> 0.94f
                 distance == 1 -> if (compactMode) 0.94f else 0.92f
                 else -> if (compactMode) 0.90f else 0.87f
             }
@@ -371,6 +374,16 @@ fun DynamicLyricsView(
                 targetValue = targetScale,
                 animationSpec = lineFloatSpec,
                 label = "line_scale",
+            )
+            val targetTransformOriginY = when {
+                isBeforeGapCountdown -> 1f
+                showGapCountdownHere -> 0f
+                else -> 0.5f
+            }
+            val transformOriginY by animateFloatAsState(
+                targetValue = targetTransformOriginY,
+                animationSpec = lineFloatSpec,
+                label = "line_origin_y",
             )
 
             val targetAlpha = when {
@@ -461,7 +474,7 @@ fun DynamicLyricsView(
                                 isUserScrolling = false
                                 onSeekToLine(gap.endMs)
                             },
-                            modifier = Modifier.padding(bottom = effectiveConfig.lineSpacingDp.dp),
+                            modifier = Modifier.padding(bottom = lineGapDp),
                         )
                     }
                 }
@@ -474,7 +487,7 @@ fun DynamicLyricsView(
                             this.scaleY = scale
                             this.alpha = alpha
                             this.translationY = lineTranslationY
-                            transformOrigin = TransformOrigin(pivotX, 0.5f)
+                            transformOrigin = TransformOrigin(pivotX, transformOriginY)
                         }
                         .then(
                             if (blurRadius > 0.dp) {
