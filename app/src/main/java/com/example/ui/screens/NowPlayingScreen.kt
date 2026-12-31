@@ -78,9 +78,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.LibraryCatalog
 import com.example.model.LyricStyleConfig
 import com.example.model.LyricStylePresets
@@ -750,15 +752,6 @@ private fun CompactTrackHeader(
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
-                if (!track.instrumentalUri.isNullOrBlank()) {
-                    InstrumentalTogglePill(
-                        isInstrumentalMode = isInstrumentalMode,
-                        accentColor = accentColor,
-                        onToggle = onToggleInstrumental,
-                        onOpenSettings = onOpenInstrumentalDialog,
-                        testTag = "compact_instrumental_toggle_pill",
-                    )
-                }
             }
             Text(
                 text = displayAlbum,
@@ -781,16 +774,32 @@ private fun CompactTrackHeader(
             )
         }
 
-        IconButton(
-            onClick = onEnterMvMode,
-            modifier = Modifier.testTag("compact_enter_mv_button"),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(0.dp),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.MusicVideo,
-                contentDescription = stringResource(R.string.cd_enter_mv_mode),
-                tint = accentColor,
-                modifier = Modifier.size(22.dp),
-            )
+            if (!track.instrumentalUri.isNullOrBlank()) {
+                InstrumentalTogglePill(
+                    isInstrumentalMode = isInstrumentalMode,
+                    accentColor = accentColor,
+                    compact = true,
+                    reserveMinTouchTarget = true,
+                    onToggle = onToggleInstrumental,
+                    onOpenSettings = onOpenInstrumentalDialog,
+                    testTag = "compact_instrumental_toggle_pill",
+                )
+            }
+            IconButton(
+                onClick = onEnterMvMode,
+                modifier = Modifier.testTag("compact_enter_mv_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicVideo,
+                    contentDescription = stringResource(R.string.cd_enter_mv_mode),
+                    tint = accentColor,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
     }
 }
@@ -905,6 +914,7 @@ private fun TrackMetadataHeader(
                         InstrumentalTogglePill(
                             isInstrumentalMode = isInstrumentalMode,
                             accentColor = accentColor,
+                            compact = false,
                             onToggle = onToggleInstrumental,
                             onOpenSettings = onOpenInstrumentalDialog,
                             testTag = "cover_instrumental_toggle_pill",
@@ -1092,54 +1102,96 @@ private fun LivePlaybackControlsBar(
 private fun InstrumentalTogglePill(
     isInstrumentalMode: Boolean,
     accentColor: Color,
+    compact: Boolean,
+    reserveMinTouchTarget: Boolean = false,
     onToggle: () -> Unit,
     onOpenSettings: () -> Unit,
     testTag: String,
 ) {
     val haptics = LocalHapticFeedback.current
     val pillCd = stringResource(R.string.inst_cd_toggle_pill)
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(999.dp))
-            .combinedClickable(
-                role = Role.Button,
-                onClick = onToggle,
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onOpenSettings()
-                },
-            )
-            .semantics { contentDescription = pillCd }
-            .testTag(testTag),
-    ) {
-        Text(
-            text = stringResource(
-                if (isInstrumentalMode) R.string.inst_label_instrumental else R.string.inst_label_original
-            ),
-            style = MaterialTheme.typography.labelSmall,
-            color = if (isInstrumentalMode) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+    val pillShape = RoundedCornerShape(999.dp)
+    val pillLabel = stringResource(
+        if (isInstrumentalMode) R.string.inst_label_instrumental else R.string.inst_label_original
+    )
+    val pillBackground = if (isInstrumentalMode) {
+        accentColor.copy(alpha = 0.2f)
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    }
+    val pillBorderColor = if (isInstrumentalMode) {
+        accentColor.copy(alpha = 0.5f)
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
+    }
+    val pillTextColor = if (isInstrumentalMode) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
+    val pillTextStyle = MaterialTheme.typography.labelSmall.copy(
+        fontSize = if (compact) 9.5.sp else 10.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.1.sp,
+    )
+    val hPad = if (compact) 6.dp else 7.dp
+    val vPad = if (compact) 1.5.dp else 2.5.dp
+
+    if (reserveMinTouchTarget) {
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(
-                    if (isInstrumentalMode) {
-                        accentColor.copy(alpha = 0.2f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                    }
-                )
-                .border(
-                    width = 1.dp,
-                    color = if (isInstrumentalMode) {
-                        accentColor.copy(alpha = 0.5f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
+                .minimumInteractiveComponentSize()
+                .clip(pillShape)
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = onToggle,
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onOpenSettings()
                     },
-                    shape = RoundedCornerShape(999.dp),
                 )
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-        )
+                .semantics { contentDescription = pillCd }
+                .testTag(testTag),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(pillShape)
+                    .background(pillBackground)
+                    .border(width = 0.75.dp, color = pillBorderColor, shape = pillShape)
+                    .padding(horizontal = hPad, vertical = vPad),
+            ) {
+                Text(
+                    text = pillLabel,
+                    style = pillTextStyle,
+                    color = pillTextColor,
+                    maxLines = 1,
+                )
+            }
+        }
+    } else {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .clip(pillShape)
+                .background(pillBackground)
+                .border(width = 0.75.dp, color = pillBorderColor, shape = pillShape)
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = onToggle,
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onOpenSettings()
+                    },
+                )
+                .padding(horizontal = hPad, vertical = vPad)
+                .semantics { contentDescription = pillCd }
+                .testTag(testTag),
+        ) {
+            Text(
+                text = pillLabel,
+                style = pillTextStyle,
+                color = pillTextColor,
+                maxLines = 1,
+            )
+        }
     }
 }
 
