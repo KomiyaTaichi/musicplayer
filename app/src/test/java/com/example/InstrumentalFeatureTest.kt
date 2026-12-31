@@ -259,6 +259,106 @@ class InstrumentalFeatureTest {
         assertTrue(catchUpMuted > catchUpAudible && catchUpMuted <= 1.0651f)
     }
 
+    @Test
+    fun multiBandWaveformAlignerAchievesSubMillisecondAccuracyAndHandlesInversionAndEncoderDelay() {
+        val sr = AudioAutoAligner.WAVEFORM_SAMPLE_RATE_HZ // 4,000 Hz (0.25 ms/sample)
+        val durationSec = 24
+        val totalSamples = durationSec * sr
+        val basePcm = buildMusicalBassWaveform(totalSamples, sr)
+
+        // Odd sub-frame offset: +2,437 ms (9,748 samples at 4 kHz)
+        val instDelayMs = 2_437L
+        val instDelaySamples = ((instDelayMs * sr) / 1_000L).toInt()
+        val instPcm = FloatArray(totalSamples)
+        for (i in 0 until (totalSamples - instDelaySamples)) {
+            // Also phase-invert the instrumental stem (-1x) to verify polarity-agnostic locking!
+            instPcm[i + instDelaySamples] = -basePcm[i]
+        }
+
+        // Add strong loud vocal-band interference (650 Hz sine burst) to the Original track
+        val mainPcm = FloatArray(totalSamples)
+        for (i in 0 until totalSamples) {
+            val vocalTone = if (i in (sr * 3)..(sr * 18)) {
+                (0.45 * kotlin.math.sin(2.0 * Math.PI * 650.0 * i / sr)).toFloat()
+            } else {
+                0f
+            }
+            mainPcm[i] = basePcm[i] + vocalTone
+        }
+
+        val frameMs = 10
+        val mainFull = computeFrameRms(mainPcm, sr, frameMs)
+        val mainLow = computeFrameRms(basePcm, sr, frameMs) // bass unaffected by 650 Hz vocal
+        val instFull = computeFrameRms(instPcm, sr, frameMs)
+        val instLow = computeFrameRms(instPcm, sr, frameMs)
+
+        val result = AudioAutoAligner.estimateOffsetMultiBand(
+            main = AudioAutoAligner.MultiBandTrackSignature(
+                fullRms = mainFull,
+                lowRms = mainLow,
+                highRms = mainLow,
+                frameMs = frameMs,
+                pcm4k = mainPcm,
+                waveformSampleRateHz = sr,
+                encoderDelayMs = 0.0,
+            ),
+            inst = AudioAutoAligner.MultiBandTrackSignature(
+                fullRms = instFull,
+                lowRms = instLow,
+                highRms = instLow,
+                frameMs = frameMs,
+                pcm4k = instPcm,
+                waveformSampleRateHz = sr,
+                encoderDelayMs = 25.0, // simulate MP3 priming silence trimmed by ExoPlayer
+            ),
+            maxOffsetMs = 15_000L,
+        )
+        assertNotNull(result)
+        assertTrue("Expected Stage-2 waveform lock", result!!.refinedWithWaveform)
+        val expectedCompensated = instDelayMs - 25L
+        assertTrue(
+            "Expected $expectedCompensated ms (±1 ms), got ${result.offsetMs} ms",
+            abs(result.offsetMs - expectedCompensated) <= 1L,
+        )
+        assertTrue("Expected high confidence, got ${result.confidence}", result.confidence >= 0.7f)
+    }
+
+    private fun buildMusicalBassWaveform(totalSamples: Int, sr: Int): FloatArray {
+        val out = FloatArray(totalSamples)
+        val beatTimesSec = listOf(0.5, 1.13, 1.78, 2.41, 3.05, 3.68, 4.32, 5.1, 5.75, 6.4, 7.2, 7.9, 8.65, 9.4, 10.1, 10.85, 11.6, 12.35, 13.1, 13.9, 14.7, 15.5, 16.25, 17.0, 17.8, 18.6, 19.4, 20.2)
+        for ((idx, tSec) in beatTimesSec.withIndex()) {
+            val start = (tSec * sr).toInt()
+            val len = (0.35 * sr).toInt()
+            val freq = 65.0 + (idx % 4) * 17.0
+            for (k in 0 until len) {
+                val p = start + k
+                if (p >= totalSamples) break
+                val t = k.toDouble() / sr
+                val env = kotlin.math.exp(-t * 9.0)
+                // Pitch-drop kick transient + bass harmonic
+                val instFreq = freq + 90.0 * kotlin.math.exp(-t * 35.0)
+                out[p] += (0.65 * env * kotlin.math.sin(2.0 * Math.PI * instFreq * t)).toFloat()
+            }
+        }
+        return out
+    }
+
+    private fun computeFrameRms(pcm: FloatArray, sr: Int, frameMs: Int): FloatArray {
+        val spf = (sr * frameMs / 1_000).coerceAtLeast(1)
+        val frames = pcm.size / spf
+        val out = FloatArray(frames)
+        for (f in 0 until frames) {
+            var sumSq = 0.0
+            val base = f * spf
+            for (k in 0 until spf) {
+                val s = pcm[base + k].toDouble()
+                sumSq += s * s
+            }
+            out[f] = kotlin.math.sqrt(sumSq / spf).toFloat()
+        }
+        return out
+    }
+
     private fun buildRhythmicPattern(frames: Int): FloatArray {
         val out = FloatArray(frames)
         val hitPositions = listOf(120, 187, 263, 390, 441, 560, 612, 745, 880, 995, 1130, 1290, 1410, 1580, 1720, 1890, 2030, 2210, 2390, 2540)
