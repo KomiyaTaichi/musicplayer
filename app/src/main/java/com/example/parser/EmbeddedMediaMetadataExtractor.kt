@@ -131,9 +131,9 @@ object EmbeddedMediaMetadataExtractor {
         val tagResult = readContainerTagsFast(
             context = context,
             uri = uri,
-            includeCover = coverBytes == null,
+            includeCover = true,
         )
-        val finalCoverBytes = coverBytes ?: tagResult.coverBytes
+        val finalCoverBytes = tagResult.coverBytes ?: coverBytes
         val savedCoverUri = finalCoverBytes?.let { saveCoverToFiles(context, trackId, it) }
 
         var audioFormat = tagResult.headerSpecs.format
@@ -256,9 +256,15 @@ object EmbeddedMediaMetadataExtractor {
         uri: Uri,
         trackId: String,
         forceRefresh: Boolean = false,
+        sourceModifiedMs: Long = 0L,
     ): String? {
         val dir = File(context.filesDir, "covers").apply { mkdirs() }
         val safeKey = "orig_${trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_")}"
+        val resolvedSourceModifiedMs = if (sourceModifiedMs > 0L) {
+            sourceModifiedMs
+        } else {
+            querySourceModifiedMs(context, uri)
+        }
         val lock = coverWriteLocks.getOrPut(safeKey) { Any() }
         synchronized(lock) {
             if (forceRefresh) {
@@ -272,12 +278,23 @@ object EmbeddedMediaMetadataExtractor {
                 }
             }
             var suspectCached: File? = null
+            var staleCached: File? = null
             for (ext in listOf("png", "jpg")) {
                 val cached = File(dir, "$safeKey.$ext")
                 if (cached.exists() && cached.length() > 0L) {
+                    val isOlderThanSource = resolvedSourceModifiedMs > 0L &&
+                        cached.lastModified() > 0L &&
+                        cached.lastModified() + 1_000L < resolvedSourceModifiedMs
+                    if (isOlderThanSource) {
+                        staleCached = cached
+                        verifiedFooterKeys.remove(safeKey)
+                        break
+                    }
                     if (hasValidImageHeader(cached)) {
                         if (verifiedFooterKeys.contains(safeKey) || hasValidImageFooter(cached, ext)) {
-                            return Uri.fromFile(cached).toString()
+                            val cachedMtime = cached.lastModified().coerceAtLeast(0L)
+                            val uriStr = Uri.fromFile(cached).toString()
+                            return if (cachedMtime > 0L) "$uriStr?v=$cachedMtime" else uriStr
                         }
                         suspectCached = cached
                         break
@@ -288,41 +305,67 @@ object EmbeddedMediaMetadataExtractor {
                 }
             }
 
-            val retriever = MediaMetadataRetriever()
-            var coverBytes: ByteArray? = null
-            try {
-                runCatching {
-                    retriever.setDataSource(context, uri)
-                    coverBytes = retriever.embeddedPicture
-                }
-            } finally {
-                runCatching { retriever.release() }
-            }
-
-            if (coverBytes == null) {
-                coverBytes = readContainerTagsFast(context, uri, includeCover = true).coverBytes
-            }
-
-            val bytes = coverBytes
+            val bytes = readEmbeddedCoverBytes(context, uri)
             if (bytes == null) {
-                return suspectCached?.let { Uri.fromFile(it).toString() }
+                return (suspectCached ?: staleCached)?.let { fallback ->
+                    val mtime = fallback.lastModified().coerceAtLeast(0L)
+                    val uriStr = Uri.fromFile(fallback).toString()
+                    if (mtime > 0L) "$uriStr?v=$mtime" else uriStr
+                }
             }
 
             // Avoid rewriting if the source artwork genuinely matches the cached byte length
-            if (suspectCached != null && bytes.size.toLong() == suspectCached.length()) {
-                verifiedFooterKeys.add(safeKey)
-                return Uri.fromFile(suspectCached).toString()
+            val candidateToCompare = suspectCached ?: staleCached
+            if (candidateToCompare != null && bytes.size.toLong() == candidateToCompare.length()) {
+                val existingBytes = runCatching { candidateToCompare.readBytes() }.getOrNull()
+                if (existingBytes != null && existingBytes.contentEquals(bytes)) {
+                    runCatching { candidateToCompare.setLastModified(System.currentTimeMillis()) }
+                    verifiedFooterKeys.add(safeKey)
+                    val mtime = candidateToCompare.lastModified().coerceAtLeast(0L)
+                    val uriStr = Uri.fromFile(candidateToCompare).toString()
+                    return if (mtime > 0L) "$uriStr?v=$mtime" else uriStr
+                }
             }
 
             val savedUri = saveCoverToFiles(context, safeKey, bytes)
-            if (suspectCached != null && savedUri != null) {
-                evictCoverFromCoil(context, suspectCached)
+            if (candidateToCompare != null && savedUri != null) {
+                evictCoverFromCoil(context, candidateToCompare)
             }
             if (savedUri != null) {
                 verifiedFooterKeys.add(safeKey)
+                val ext = detectCoverExtension(bytes)
+                val savedFile = File(dir, "$safeKey.$ext")
+                val mtime = savedFile.lastModified().coerceAtLeast(System.currentTimeMillis())
+                return "$savedUri?v=$mtime"
             }
-            return savedUri
+            return null
         }
+    }
+
+    private fun querySourceModifiedMs(context: Context, uri: Uri): Long {
+        return runCatching {
+            if (uri.scheme.equals("file", ignoreCase = true)) {
+                uri.path?.let { File(it).lastModified() }?.coerceAtLeast(0L) ?: 0L
+            } else {
+                val col = if (uri.authority == "media") {
+                    android.provider.MediaStore.MediaColumns.DATE_MODIFIED
+                } else {
+                    android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                }
+                context.contentResolver.query(uri, arrayOf(col), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst() && !cursor.isNull(0)) {
+                        val raw = cursor.getLong(0)
+                        if (col == android.provider.MediaStore.MediaColumns.DATE_MODIFIED) {
+                            raw * 1000L
+                        } else {
+                            raw
+                        }
+                    } else {
+                        0L
+                    }
+                } ?: 0L
+            }
+        }.getOrDefault(0L)
     }
 
     private fun hasValidImageHeader(file: File): Boolean {
@@ -381,25 +424,37 @@ object EmbeddedMediaMetadataExtractor {
 
     @OptIn(coil.annotation.ExperimentalCoilApi::class)
     private fun evictCoverFromCoil(context: Context, file: File) {
-        runCatching {
-            val uriStr = Uri.fromFile(file).toString()
-            val loader = Coil.imageLoader(context)
-            loader.memoryCache?.remove(MemoryCache.Key(uriStr))
-            loader.diskCache?.remove(uriStr)
-        }
+        val uriStr = Uri.fromFile(file).toString()
+        evictCoverUriFromCoil(context, uriStr)
+        evictCoverUriFromCoil(context, file.absolutePath)
     }
 
     @OptIn(coil.annotation.ExperimentalCoilApi::class)
     fun evictCoverUriFromCoil(context: Context, coverUri: String?) {
         val raw = coverUri?.trim()?.takeIf { it.isNotEmpty() } ?: return
         runCatching {
-            val loader = Coil.imageLoader(context)
-            loader.memoryCache?.remove(MemoryCache.Key(raw))
-            loader.diskCache?.remove(raw)
             val base = raw.substringBefore('?')
-            if (base != raw) {
-                loader.memoryCache?.remove(MemoryCache.Key(base))
-                loader.diskCache?.remove(base)
+            val pathOnly = runCatching {
+                if (base.startsWith("file://", ignoreCase = true)) Uri.parse(base).path else null
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+            val loader = Coil.imageLoader(context)
+            loader.memoryCache?.let { mem ->
+                mem.remove(MemoryCache.Key(raw))
+                if (base != raw) mem.remove(MemoryCache.Key(base))
+                val matching = mem.keys.filter { key ->
+                    val k = key.key
+                    k == raw ||
+                        k == base ||
+                        k.startsWith("$base?") ||
+                        k.startsWith("$base|") ||
+                        (pathOnly != null && (k == pathOnly || k.startsWith("$pathOnly:") || k.startsWith("$pathOnly?")))
+                }
+                matching.forEach { mem.remove(it) }
+            }
+            loader.diskCache?.let { disk ->
+                disk.remove(raw)
+                if (base != raw) disk.remove(base)
+                if (pathOnly != null) disk.remove(pathOnly)
             }
         }
     }
@@ -2099,6 +2154,7 @@ object EmbeddedMediaMetadataExtractor {
         val ext = detectCoverExtension(bytes)
         val otherExt = if (ext == "png") "jpg" else "png"
         val outFile = File(dir, "$trackId.$ext")
+        val prevModifiedMs = if (outFile.exists()) outFile.lastModified() else 0L
         val staleOtherFile = File(dir, "$trackId.$otherExt")
         var tempFile: File? = null
         return try {
@@ -2116,6 +2172,10 @@ object EmbeddedMediaMetadataExtractor {
                     tempFile.copyTo(outFile, overwrite = true)
                     tempFile.delete()
                 }
+            }
+            val nowMs = System.currentTimeMillis()
+            if (outFile.lastModified() <= prevModifiedMs) {
+                runCatching { outFile.setLastModified(maxOf(nowMs, prevModifiedMs + 1_000L)) }
             }
             if (staleOtherFile.exists()) {
                 runCatching { staleOtherFile.delete() }

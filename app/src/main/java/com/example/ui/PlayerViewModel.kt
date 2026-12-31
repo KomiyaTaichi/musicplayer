@@ -2992,11 +2992,27 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         latest.copy(coverUri = newCoverUri)
                     }
                     if (safeBatch.isNotEmpty()) {
+                        val safeIds = safeBatch.mapTo(HashSet()) { it.id }
+                        withContext(Dispatchers.IO) {
+                            updatedPairs.forEach { (orig, newCoverUri) ->
+                                if (orig.id in safeIds) {
+                                    EmbeddedMediaMetadataExtractor.evictCoverUriFromCoil(app, orig.coverUri)
+                                    EmbeddedMediaMetadataExtractor.evictCoverUriFromCoil(app, newCoverUri)
+                                }
+                            }
+                        }
+                        updatedPairs.forEach { (orig, newCoverUri) ->
+                            if (orig.id in safeIds) {
+                                CoverPaletteExtractor.removeCacheForUri(orig.coverUri)
+                                CoverPaletteExtractor.removeCacheForUri(newCoverUri)
+                            }
+                        }
                         trackRepository.applyMerge(safeBatch, emptyList())
                         totalUpdated += safeBatch.size
                         val activeId = _currentTrackId.value
                         safeBatch.firstOrNull { it.id == activeId }?.let { activeRefreshed ->
                             CoverPaletteExtractor.clearCache()
+                            _coverRefreshVersion.value += 1
                             loadedTrackMetaKey = buildTrackMetaKey(activeRefreshed)
                             playbackController.updateCurrentCover(activeRefreshed)
                             lyriconBridge.syncSong(activeRefreshed, _currentDocument.value, styleConfig.value)
@@ -3189,8 +3205,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
             }
-            val updated = track.copy(coverUri = uri.toString())
-            trackRepository.updateCover(track.id, uri.toString())
+            val newCoverUri = uri.toString()
+            withContext(Dispatchers.IO) {
+                EmbeddedMediaMetadataExtractor.evictCoverUriFromCoil(app, track.coverUri)
+                EmbeddedMediaMetadataExtractor.evictCoverUriFromCoil(app, newCoverUri)
+            }
+            CoverPaletteExtractor.removeCacheForUri(track.coverUri)
+            CoverPaletteExtractor.removeCacheForUri(newCoverUri)
+            val updated = track.copy(coverUri = newCoverUri)
+            trackRepository.updateCover(track.id, newCoverUri)
+            _coverRefreshVersion.value += 1
             playbackController.updateCurrentCover(updated)
             _toastMessage.tryEmit(s(R.string.vm_cover_updated))
         }
@@ -3835,6 +3859,36 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             refreshLyric = newSig.lyricFilePath != null || checkSafLyrics
             externalLyricRemoved = false
             if (!refreshMetadata && !refreshLyric) {
+                val coversDirPath = File(app.filesDir, "covers").absolutePath
+                val audioUriStr = track.audioUri?.takeIf { it.isNotBlank() }
+                if (audioUriStr != null && !track.isDemo && isAutoCoverUri(track.coverUri, coversDirPath)) {
+                    val coverCheck = withContext(Dispatchers.IO) {
+                        EmbeddedMediaMetadataExtractor.refreshEmbeddedCoverIfChanged(
+                            context = app,
+                            uri = Uri.parse(audioUriStr),
+                            trackId = track.id,
+                            currentCoverUri = track.coverUri,
+                            version = System.currentTimeMillis(),
+                            forceRebuild = false,
+                        )
+                    }
+                    val latest = rawTracks.value.firstOrNull { it.id == track.id }
+                    val stillAuto = latest == null || isAutoCoverUri(latest.coverUri, coversDirPath)
+                    if (_currentTrackId.value == track.id && stillAuto && coverCheck.changed && !coverCheck.coverUri.isNullOrBlank()) {
+                        val updated = (latest ?: track).copy(coverUri = coverCheck.coverUri)
+                        withContext(Dispatchers.IO) {
+                            EmbeddedMediaMetadataExtractor.evictCoverUriFromCoil(app, track.coverUri)
+                            EmbeddedMediaMetadataExtractor.evictCoverUriFromCoil(app, updated.coverUri)
+                        }
+                        CoverPaletteExtractor.removeCacheForUri(track.coverUri)
+                        CoverPaletteExtractor.removeCacheForUri(updated.coverUri)
+                        _coverRefreshVersion.value += 1
+                        trackRepository.updateCover(updated.id, updated.coverUri.orEmpty())
+                        loadedTrackMetaKey = buildTrackMetaKey(updated)
+                        playbackController.updateCurrentCover(updated)
+                        lyriconBridge.syncSong(updated, _currentDocument.value, styleConfig.value)
+                    }
+                }
                 recoverCurrentDocumentIfMissing()
                 return
             }

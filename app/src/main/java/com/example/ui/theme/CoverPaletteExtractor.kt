@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import coil.imageLoader
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import coil.size.Scale
@@ -108,14 +109,28 @@ object CoverPaletteExtractor {
         }
     }
 
-    suspend fun extractFromCoverUri(context: Context, coverUri: String?): ExtractedCoverColors? {
+    suspend fun extractFromCoverUri(
+        context: Context,
+        coverUri: String?,
+        refreshVersion: Int = 0,
+    ): ExtractedCoverColors? {
         if (coverUri.isNullOrBlank()) return null
-        cache[coverUri]?.let { return it }
+        val paletteKey = if (refreshVersion > 0) "$coverUri|v=$refreshVersion" else coverUri
+        cache[paletteKey]?.let { return it }
 
         val result = withContext(Dispatchers.IO) {
             runCatching {
+                val isLocalFile = coverUri.startsWith("file://", ignoreCase = true) || coverUri.startsWith("/")
+                val coilKey = "$coverUri|v=$refreshVersion|s=palette64"
                 val request = ImageRequest.Builder(context)
                     .data(coverUri)
+                    .memoryCacheKey(coilKey)
+                    .diskCacheKey(coilKey)
+                    .apply {
+                        if (isLocalFile) {
+                            diskCachePolicy(CachePolicy.DISABLED)
+                        }
+                    }
                     .size(64, 64)
                     .scale(Scale.FIT)
                     .allowHardware(false)
@@ -129,6 +144,7 @@ object CoverPaletteExtractor {
         }
 
         if (result != null) {
+            cache[paletteKey] = result
             cache[coverUri] = result
         }
         return result
@@ -818,11 +834,12 @@ fun rememberCoverColors(coverUri: String?, refreshVersion: Int = 0): ExtractedCo
             colors = null
             return@LaunchedEffect
         }
-        CoverPaletteExtractor.peekExactCached(coverUri)?.let { cached ->
+        val exactKey = if (refreshVersion > 0) "$coverUri|v=$refreshVersion" else coverUri
+        CoverPaletteExtractor.peekExactCached(exactKey)?.let { cached ->
             colors = cached
             return@LaunchedEffect
         }
-        val extracted = CoverPaletteExtractor.extractFromCoverUri(context, coverUri)
+        val extracted = CoverPaletteExtractor.extractFromCoverUri(context, coverUri, refreshVersion)
         if (extracted != null) {
             colors = extracted
         }

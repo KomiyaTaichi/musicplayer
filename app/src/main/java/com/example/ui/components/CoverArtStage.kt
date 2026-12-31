@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.example.R
@@ -105,14 +106,14 @@ fun TrackCoverImage(
     }
 
     val stableTrackKey = if (track.coverUri.isNullOrBlank()) track.id else track.coverUri
-    var resolvedCoverUri by remember(stableTrackKey, track.audioUri, loadOriginal, refreshVersion) {
+    var resolvedCoverUri by remember(stableTrackKey, track.audioUri, track.modifiedAtMs, loadOriginal, refreshVersion) {
         mutableStateOf(track.coverUri)
     }
-    var failedOrigUri by remember(stableTrackKey, track.audioUri, loadOriginal, refreshVersion) {
+    var failedOrigUri by remember(stableTrackKey, track.audioUri, track.modifiedAtMs, loadOriginal, refreshVersion) {
         mutableStateOf<String?>(null)
     }
 
-    LaunchedEffect(stableTrackKey, track.audioUri, loadOriginal, refreshVersion) {
+    LaunchedEffect(stableTrackKey, track.audioUri, track.modifiedAtMs, loadOriginal, refreshVersion) {
         if (loadOriginal &&
             !track.audioUri.isNullOrBlank() &&
             track.coverUri?.startsWith("content://media/external/audio/albumart") == true
@@ -122,6 +123,7 @@ fun TrackCoverImage(
                     context = context,
                     uri = Uri.parse(track.audioUri),
                     trackId = track.id,
+                    sourceModifiedMs = track.modifiedAtMs,
                 )
             }
             if (!extracted.isNullOrBlank() && extracted != failedOrigUri) {
@@ -214,14 +216,14 @@ fun MvFullscreenCoverBackdrop(
     val loadOriginal = LocalLoadOriginalCover.current
     val refreshVersion = LocalCoverRefreshVersion.current
     val stableTrackKey = if (track.coverUri.isNullOrBlank()) track.id else track.coverUri
-    var resolvedCoverUri by remember(stableTrackKey, track.audioUri, loadOriginal, refreshVersion) {
+    var resolvedCoverUri by remember(stableTrackKey, track.audioUri, track.modifiedAtMs, loadOriginal, refreshVersion) {
         mutableStateOf(track.coverUri)
     }
-    var failedOrigUri by remember(stableTrackKey, track.audioUri, loadOriginal, refreshVersion) {
+    var failedOrigUri by remember(stableTrackKey, track.audioUri, track.modifiedAtMs, loadOriginal, refreshVersion) {
         mutableStateOf<String?>(null)
     }
 
-    LaunchedEffect(stableTrackKey, track.audioUri, loadOriginal, refreshVersion) {
+    LaunchedEffect(stableTrackKey, track.audioUri, track.modifiedAtMs, loadOriginal, refreshVersion) {
         if (loadOriginal &&
             !track.audioUri.isNullOrBlank() &&
             track.coverUri?.startsWith("content://media/external/audio/albumart") == true
@@ -231,6 +233,7 @@ fun MvFullscreenCoverBackdrop(
                     context = context,
                     uri = Uri.parse(track.audioUri),
                     trackId = track.id,
+                    sourceModifiedMs = track.modifiedAtMs,
                 )
             }
             if (!extracted.isNullOrBlank() && extracted != failedOrigUri) {
@@ -267,8 +270,17 @@ fun MvFullscreenCoverBackdrop(
         ) { (uri, targetRefreshVersion) ->
             if (!uri.isNullOrBlank()) {
                 val imageRequest = remember(context, uri, decodeDimPx, targetRefreshVersion) {
+                    val isLocalFile = uri.startsWith("file://", ignoreCase = true) || uri.startsWith("/")
+                    val cacheKey = "$uri|v=$targetRefreshVersion|s=mv_$decodeDimPx"
                     ImageRequest.Builder(context)
                         .data(uri)
+                        .memoryCacheKey(cacheKey)
+                        .diskCacheKey(cacheKey)
+                        .apply {
+                            if (isLocalFile) {
+                                diskCachePolicy(CachePolicy.DISABLED)
+                            }
+                        }
                         .crossfade(false)
                         .allowRgb565(false)
                         .size(decodeDimPx, decodeDimPx)
@@ -337,9 +349,17 @@ private fun CoverImageContent(
     val context = LocalContext.current
     if (!target.coverUri.isNullOrBlank()) {
         val imageRequest = remember(context, target.coverUri, target.loadOriginal, decodeSizePx, crossfadeMs, target.refreshVersion) {
+            val isLocalFile = target.coverUri.startsWith("file://", ignoreCase = true) || target.coverUri.startsWith("/")
+            val sizeTag = if (target.loadOriginal) "orig" else decodeSizePx.toString()
+            val cacheKey = "${target.coverUri}|v=${target.refreshVersion}|s=$sizeTag"
             ImageRequest.Builder(context)
                 .data(target.coverUri)
+                .memoryCacheKey(cacheKey)
+                .diskCacheKey(cacheKey)
                 .apply {
+                    if (isLocalFile) {
+                        diskCachePolicy(CachePolicy.DISABLED)
+                    }
                     if (crossfadeMs > 0) {
                         crossfade(crossfadeMs)
                     } else {

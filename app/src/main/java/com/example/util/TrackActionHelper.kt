@@ -279,6 +279,7 @@ object TrackActionHelper {
                 context = context,
                 uri = Uri.parse(track.audioUri),
                 trackId = track.id,
+                sourceModifiedMs = track.modifiedAtMs,
             )
             if (!extracted.isNullOrBlank()) {
                 return@withContext extracted
