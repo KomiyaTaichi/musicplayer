@@ -216,14 +216,14 @@ class InstrumentalFeatureTest {
                 isAudible = false,
             )
         )
-        // While AUDIBLE, massive drift (>= 800 ms) past cooldown still recovers via seek
+        // While AUDIBLE, massive drift (>= 1,500 ms) past cooldown still recovers via seek
         assertTrue(
             InstrumentalSyncMath.shouldPerformInstrumentalSeek(
                 forceSeek = false,
                 isReady = true,
                 expectedPosMs = 5_000L,
-                actualPosMs = 4_100L,
-                elapsedSinceLastSeekMs = 4_500L,
+                actualPosMs = 3_400L,
+                elapsedSinceLastSeekMs = 5_500L,
                 isAudible = true,
             )
         )
@@ -242,21 +242,34 @@ class InstrumentalFeatureTest {
 
     @Test
     fun driftServoLocksSmoothlyWithoutSeeking() {
-        // Inside ±12 ms deadband: exact base speed
+        // While AUDIBLE, instrumental MUST stay strictly at exact baseSpeed (Sonic completely bypassed — zero distortion/stutter)
         assertEquals(
             1f,
-            InstrumentalSyncMath.computeDriftCorrectionSpeed(1f, 10_000L, 9_990L, isAudible = true),
+            InstrumentalSyncMath.computeDriftCorrectionSpeed(1f, 10_200L, 10_000L, isAudible = true, currentlyCorrecting = true),
             0.0001f,
         )
-        // Instrumental behind (+80 ms): gently speeds up, clamped to audible limit
-        val catchUpAudible = InstrumentalSyncMath.computeDriftCorrectionSpeed(1f, 10_080L, 10_000L, isAudible = true)
-        assertTrue(catchUpAudible > 1.01f && catchUpAudible <= 1.0351f)
-        // Instrumental ahead (-80 ms): gently slows down, clamped to audible limit
-        val slowDownAudible = InstrumentalSyncMath.computeDriftCorrectionSpeed(1f, 9_920L, 10_000L, isAudible = true)
-        assertTrue(slowDownAudible < 0.99f && slowDownAudible >= 0.9649f)
-        // Muted convergence is allowed to move slightly faster
-        val catchUpMuted = InstrumentalSyncMath.computeDriftCorrectionSpeed(1f, 10_200L, 10_000L, isAudible = false)
-        assertTrue(catchUpMuted > catchUpAudible && catchUpMuted <= 1.0651f)
+        assertEquals(
+            1f,
+            InstrumentalSyncMath.computeDriftCorrectionSpeed(1f, 9_800L, 10_000L, isAudible = true, currentlyCorrecting = false),
+            0.0001f,
+        )
+        // While MUTED, inside ±25 ms deadband stays at exact base speed
+        assertEquals(
+            1f,
+            InstrumentalSyncMath.computeDriftCorrectionSpeed(1f, 10_000L, 9_978L, isAudible = false, currentlyCorrecting = true),
+            0.0001f,
+        )
+        // While MUTED, not yet correcting and drift < 35 ms stays locked at 1.0f
+        assertEquals(
+            1f,
+            InstrumentalSyncMath.computeDriftCorrectionSpeed(1f, 10_030L, 10_000L, isAudible = false, currentlyCorrecting = false),
+            0.0001f,
+        )
+        // While MUTED, sustained drift silently pulls instrumental into sync within ±6%
+        val catchUpMuted = InstrumentalSyncMath.computeDriftCorrectionSpeed(1f, 10_200L, 10_000L, isAudible = false, currentlyCorrecting = false)
+        assertTrue(catchUpMuted > 1.02f && catchUpMuted <= 1.0601f)
+        val slowDownMuted = InstrumentalSyncMath.computeDriftCorrectionSpeed(1f, 9_800L, 10_000L, isAudible = false, currentlyCorrecting = false)
+        assertTrue(slowDownMuted < 0.98f && slowDownMuted >= 0.9399f)
     }
 
     @Test

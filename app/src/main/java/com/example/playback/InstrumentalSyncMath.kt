@@ -18,13 +18,17 @@ object InstrumentalSyncMath {
     const val MIN_OFFSET_MS = -15_000L
     const val MAX_OFFSET_MS = 15_000L
     const val CROSSFADE_DURATION_MS = 45L
-    const val DRIFT_DEADBAND_MS = 12L
-    const val DRIFT_HARD_SEEK_MS = 800L
-    const val DRIFT_MUTED_SEEK_MS = 280L
-    const val INSTRUMENTAL_SEEK_COOLDOWN_MS = 4_000L
-    const val INSTRUMENTAL_MUTED_SEEK_COOLDOWN_MS = 2_000L
-    const val AUDIBLE_MAX_SPEED_DELTA = 0.035f
-    const val MUTED_MAX_SPEED_DELTA = 0.065f
+    const val DRIFT_DEADBAND_MS = 25L
+    const val DRIFT_ENGAGE_AUDIBLE_MS = 65L
+    const val DRIFT_ENGAGE_MUTED_MS = 35L
+    const val DRIFT_HARD_SEEK_MS = 1_500L
+    const val DRIFT_MUTED_SEEK_MS = 320L
+    const val INSTRUMENTAL_SEEK_COOLDOWN_MS = 5_000L
+    const val INSTRUMENTAL_MUTED_SEEK_COOLDOWN_MS = 2_500L
+    const val SPEED_UPDATE_COOLDOWN_MS = 900L
+    const val SPEED_UPDATE_MIN_DELTA = 0.01f
+    const val AUDIBLE_MAX_SPEED_DELTA = 0.025f
+    const val MUTED_MAX_SPEED_DELTA = 0.06f
 
     fun clampOffsetMs(offsetMs: Long): Long = offsetMs.coerceIn(MIN_OFFSET_MS, MAX_OFFSET_MS)
 
@@ -134,21 +138,25 @@ object InstrumentalSyncMath {
     }
 
     /**
-     * Smooth proportional PLL speed servo used to lock the instrumental player to the master
-     * clock without hard-seeking (eliminates stutter/buffering loops and keeps beats phase-tight).
+     * Smooth proportional PLL speed servo used **only while the instrumental track is muted**
+     * (listening to Original) so the user never hears Sonic time-stretching distortion or
+     * overlap-add stuttering on the active instrumental stream. When locked at `baseSpeed`,
+     * ExoPlayer bypasses Sonic completely for pure Hi-Fi playback.
      */
     fun computeDriftCorrectionSpeed(
         baseSpeed: Float,
         expectedPosMs: Long,
         actualPosMs: Long,
         isAudible: Boolean,
+        currentlyCorrecting: Boolean = true,
     ): Float {
         val safeBase = if (baseSpeed.isFinite() && baseSpeed > 0.1f) baseSpeed else 1f
+        if (isAudible) return safeBase
         val driftMs = expectedPosMs - actualPosMs
-        if (abs(driftMs) <= DRIFT_DEADBAND_MS) return safeBase
-        val maxDelta = if (isAudible) AUDIBLE_MAX_SPEED_DELTA else MUTED_MAX_SPEED_DELTA
-        val gain = if (isAudible) 0.00035f else 0.0007f
-        val delta = (driftMs * gain).coerceIn(-maxDelta, maxDelta)
+        val absDrift = abs(driftMs)
+        if (absDrift <= DRIFT_DEADBAND_MS) return safeBase
+        if (!currentlyCorrecting && absDrift < DRIFT_ENGAGE_MUTED_MS) return safeBase
+        val delta = (driftMs * 0.0006f).coerceIn(-MUTED_MAX_SPEED_DELTA, MUTED_MAX_SPEED_DELTA)
         return (safeBase * (1f + delta)).coerceIn(0.25f, 4f)
     }
 

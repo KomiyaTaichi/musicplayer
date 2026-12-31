@@ -41,6 +41,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -268,28 +271,30 @@ fun PlaybackControlsBar(
         val styleButton: @Composable () -> Unit = {
             if (onLongPressStyleSheet != null) {
                 val styleCd = stringResource(R.string.inst_cd_long_press_hint)
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .combinedClickable(
-                            role = Role.Button,
-                            onClick = onOpenStyleSheet,
-                            onLongClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onLongPressStyleSheet()
-                            },
+                ProvideShortLongPressTimeout {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .combinedClickable(
+                                role = Role.Button,
+                                onClick = onOpenStyleSheet,
+                                onLongClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onLongPressStyleSheet()
+                                },
+                            )
+                            .semantics { contentDescription = styleCd }
+                            .testTag("open_style_sheet_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(sideIconSize),
                         )
-                        .semantics { contentDescription = styleCd }
-                        .testTag("open_style_sheet_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(sideIconSize),
-                    )
+                    }
                 }
             } else {
                 IconButton(
@@ -455,3 +460,23 @@ fun PlaybackControlsBar(
         }
     }
 }
+
+/**
+ * Shortens the long-press timeout for secondary-action buttons (e.g., Playback Settings)
+ * so holding to open the Original/Instrumental link menu feels snappy without hurting normal taps.
+ */
+@Composable
+fun ProvideShortLongPressTimeout(
+    timeoutMs: Long = 260L,
+    content: @Composable () -> Unit,
+) {
+    val base = LocalViewConfiguration.current
+    val faster = remember(base, timeoutMs) {
+        object : ViewConfiguration by base {
+            override val longPressTimeoutMillis: Long
+                get() = minOf(base.longPressTimeoutMillis, timeoutMs)
+        }
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides faster, content = content)
+}
+

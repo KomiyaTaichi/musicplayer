@@ -79,6 +79,12 @@ class YunmuMediaSessionService : MediaSessionService() {
     private var instrumentalReplayGainDb: Float? = null
     private var instrumentalReplayGainPeak: Float? = null
     private var lastInstrumentalSeekWallMs: Long = 0L
+    private var smoothedInstDriftMs: Double = 0.0
+    private var hasSmoothedInstDrift: Boolean = false
+    private var isInstServoCorrecting: Boolean = false
+    private var lastInstSpeedUpdateWallMs: Long = 0L
+    private var instUnderrunWindowStartMs: Long = 0L
+    private var instUnderrunCount: Int = 0
     private var instrumentalFallbackAttemptedUri: String? = null
     private var instrumentalForceSoftware: Boolean = false
     private var instrumentalForceStandardPcm: Boolean = false
@@ -212,6 +218,38 @@ class YunmuMediaSessionService : MediaSessionService() {
             instrumentalInputChannelCount = if (format.channelCount != Format.NO_VALUE) format.channelCount else 0
             instrumentalInputPcmEncoding = format.pcmEncoding
             refreshAudioOutputRouteAndTelemetry()
+        }
+
+        override fun onAudioUnderrun(
+            eventTime: AnalyticsListener.EventTime,
+            bufferSize: Int,
+            bufferSizeMs: Long,
+            elapsedSinceLastFeedMs: Long,
+        ) {
+            val activeUri = instrumentalUriString ?: return
+            val nowMs = SystemClock.elapsedRealtime()
+            if (instUnderrunWindowStartMs == 0L || nowMs - instUnderrunWindowStartMs > 6_000L) {
+                instUnderrunWindowStartMs = nowMs
+                instUnderrunCount = 1
+            } else {
+                instUnderrunCount++
+            }
+            if (instUnderrunCount >= 3 && instrumentalFallbackAttemptedUri != activeUri) {
+                Log.w(
+                    "YunmuMediaSession",
+                    "Detected $instUnderrunCount instrumental AudioTrack underruns for $activeUri; switching to software/16-bit PCM fallback.",
+                )
+                instrumentalFallbackAttemptedUri = activeUri
+                instrumentalForceSoftware = true
+                instrumentalForceStandardPcm = true
+                instUnderrunCount = 0
+                instUnderrunWindowStartMs = 0L
+                serviceScope.launch {
+                    if (instrumentalUriString == activeUri) {
+                        rebuildInstrumentalPlayerIfActive()
+                    }
+                }
+            }
         }
     }
 
@@ -1022,6 +1060,9 @@ class YunmuMediaSessionService : MediaSessionService() {
             instrumentalInputSampleRateHz = 0
             instrumentalInputChannelCount = 0
             instrumentalInputPcmEncoding = C.ENCODING_INVALID
+            resetInstrumentalServoState()
+            instUnderrunCount = 0
+            instUnderrunWindowStartMs = 0L
             if (instrumentalFallbackAttemptedUri != uri) {
                 instrumentalForceSoftware = false
                 instrumentalForceStandardPcm = false
@@ -1077,8 +1118,19 @@ class YunmuMediaSessionService : MediaSessionService() {
         }
         instrumentalEnabled = enabled
         if (enabled) {
-            // Only force-seek if the instrumental player is already ready and actually drifted;
-            // if it's still buffering, let it finish preparing without resetting its buffer.
+            // Immediately lock instrumental to exact base playback speed (bypassing Sonic completely)
+            // so the audible instrumental stream plays pure and distortion-free.
+            resetInstrumentalServoState()
+            rawPlayer?.let { main ->
+                instrumentalPlayer?.let { inst ->
+                    applyInstrumentalSpeedIfChanged(
+                        inst = inst,
+                        targetSpeed = main.playbackParameters.speed,
+                        targetPitch = main.playbackParameters.pitch,
+                        forceImmediate = true,
+                    )
+                }
+            }
             syncInstrumentalPlayback(forceSeek = false)
         }
         instrumentalCrossfadeJob?.cancel()
@@ -1122,6 +1174,13 @@ class YunmuMediaSessionService : MediaSessionService() {
         syncInstrumentalPlayback(forceSeek = true)
     }
 
+    private fun resetInstrumentalServoState() {
+        smoothedInstDriftMs = 0.0
+        hasSmoothedInstDrift = false
+        isInstServoCorrecting = false
+        lastInstSpeedUpdateWallMs = 0L
+    }
+
     private fun syncInstrumentalPlayback(forceSeek: Boolean) {
         val main = rawPlayer ?: return
         val inst = instrumentalPlayer ?: return
@@ -1147,7 +1206,8 @@ class YunmuMediaSessionService : MediaSessionService() {
             if (inst.playWhenReady) {
                 inst.playWhenReady = false
             }
-            applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch)
+            resetInstrumentalServoState()
+            applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch, forceImmediate = true)
             val nowMs = SystemClock.elapsedRealtime()
             if (InstrumentalSyncMath.shouldPerformInstrumentalSeek(
                     forceSeek = forceSeek,
@@ -1169,7 +1229,8 @@ class YunmuMediaSessionService : MediaSessionService() {
             if (inst.playWhenReady) {
                 inst.playWhenReady = false
             }
-            applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch)
+            resetInstrumentalServoState()
+            applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch, forceImmediate = true)
             return
         }
 
@@ -1185,20 +1246,36 @@ class YunmuMediaSessionService : MediaSessionService() {
         )
         if (didSeek) {
             lastInstrumentalSeekWallMs = nowMs
-            applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch)
+            resetInstrumentalServoState()
+            applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch, forceImmediate = true)
             inst.seekTo(targetPos)
         } else if (main.isPlaying && inst.isPlaying && instReady) {
-            // Smooth pitch-preserving PLL micro-speed adjustment keeps both streams locked within ~12 ms
-            // without flushing the decoder or causing stutter.
+            // Smooth raw drift with an EMA filter to ignore Android AudioTrack HAL burst jitter (±25–40 ms).
+            val rawDriftMs = (targetPos - inst.currentPosition).toDouble()
+            smoothedInstDriftMs = if (!hasSmoothedInstDrift) {
+                hasSmoothedInstDrift = true
+                rawDriftMs
+            } else {
+                smoothedInstDriftMs + 0.25 * (rawDriftMs - smoothedInstDriftMs)
+            }
             val servoSpeed = InstrumentalSyncMath.computeDriftCorrectionSpeed(
                 baseSpeed = baseSpeed,
-                expectedPosMs = targetPos,
+                expectedPosMs = inst.currentPosition + smoothedInstDriftMs.toLong(),
                 actualPosMs = inst.currentPosition,
                 isAudible = isAudible,
+                currentlyCorrecting = isInstServoCorrecting,
             )
-            applyInstrumentalSpeedIfChanged(inst, servoSpeed, basePitch)
+            val returningToBase = abs(servoSpeed - baseSpeed) < 0.001f
+            isInstServoCorrecting = !returningToBase
+            applyInstrumentalSpeedIfChanged(
+                inst = inst,
+                targetSpeed = servoSpeed,
+                targetPitch = basePitch,
+                forceImmediate = returningToBase,
+            )
         } else {
-            applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch)
+            resetInstrumentalServoState()
+            applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch, forceImmediate = true)
         }
         if (inst.playWhenReady != mainPlaying) {
             inst.playWhenReady = mainPlaying
@@ -1209,9 +1286,20 @@ class YunmuMediaSessionService : MediaSessionService() {
         inst: ExoPlayer,
         targetSpeed: Float,
         targetPitch: Float,
+        forceImmediate: Boolean,
     ) {
         val current = inst.playbackParameters
-        if (abs(current.speed - targetSpeed) >= 0.002f || abs(current.pitch - targetPitch) >= 0.002f) {
+        val speedDelta = abs(current.speed - targetSpeed)
+        val pitchChanged = abs(current.pitch - targetPitch) >= 0.002f
+        val nowMs = SystemClock.elapsedRealtime()
+        if (pitchChanged || (forceImmediate && speedDelta >= 0.005f)) {
+            lastInstSpeedUpdateWallMs = nowMs
+            inst.playbackParameters = PlaybackParameters(targetSpeed, targetPitch)
+        } else if (
+            speedDelta >= InstrumentalSyncMath.SPEED_UPDATE_MIN_DELTA &&
+            nowMs - lastInstSpeedUpdateWallMs >= InstrumentalSyncMath.SPEED_UPDATE_COOLDOWN_MS
+        ) {
+            lastInstSpeedUpdateWallMs = nowMs
             inst.playbackParameters = PlaybackParameters(targetSpeed, targetPitch)
         }
     }
@@ -1224,12 +1312,15 @@ class YunmuMediaSessionService : MediaSessionService() {
                 val inst = instrumentalPlayer
                 if (main == null || inst == null) break
                 syncInstrumentalPlayback(forceSeek = false)
-                val converging = abs(inst.playbackParameters.speed - main.playbackParameters.speed) >= 0.002f
+                val waitingNow = InstrumentalSyncMath.shouldWaitForStart(
+                    main.currentPosition.coerceAtLeast(0L),
+                    instrumentalOffsetMs,
+                )
                 delay(
                     when {
-                        instrumentalOffsetMs < 0L -> 80L
-                        converging -> 120L
-                        else -> 200L
+                        waitingNow -> 80L
+                        isInstServoCorrecting -> 300L
+                        else -> 450L
                     }
                 )
             }
@@ -1254,6 +1345,9 @@ class YunmuMediaSessionService : MediaSessionService() {
         instrumentalReplayGainPeak = null
         instrumentalEffectiveGainDb = 0f
         lastInstrumentalSeekWallMs = 0L
+        resetInstrumentalServoState()
+        instUnderrunCount = 0
+        instUnderrunWindowStartMs = 0L
         instrumentalFallbackAttemptedUri = null
         instrumentalForceSoftware = false
         instrumentalForceStandardPcm = false

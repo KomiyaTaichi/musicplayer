@@ -185,6 +185,7 @@ import com.example.ui.components.MvLyricEffectStyle
 import com.example.ui.components.MvUpcomingLinePreview
 import com.example.ui.components.NumericInputDialog
 import com.example.ui.components.PlaybackModeDropdownMenu
+import com.example.ui.components.ProvideShortLongPressTimeout
 import com.example.ui.components.TrackCoverImage
 import com.example.ui.components.ValueEditBadge
 import com.example.ui.components.MV_MIN_WINDOW_BRIGHTNESS
@@ -2128,32 +2129,34 @@ fun MvSubtitleScreen(
                                 modifier = slotModifier,
                             ) {
                                 val mvSettingsCd = stringResource(R.string.inst_cd_long_press_hint)
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .combinedClickable(
-                                            role = Role.Button,
-                                            onClick = {
-                                                interactionToken++
-                                                showSettingsPanel = !showSettingsPanel
-                                            },
-                                            onLongClick = {
-                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                interactionToken++
-                                                onLongPressPlaybackSettings()
-                                            },
+                                ProvideShortLongPressTimeout {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .combinedClickable(
+                                                role = Role.Button,
+                                                onClick = {
+                                                    interactionToken++
+                                                    showSettingsPanel = !showSettingsPanel
+                                                },
+                                                onLongClick = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    interactionToken++
+                                                    onLongPressPlaybackSettings()
+                                                },
+                                            )
+                                            .semantics { contentDescription = mvSettingsCd }
+                                            .testTag("mv_settings_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Tune,
+                                            contentDescription = null,
+                                            tint = if (showSettingsPanel) mvAccent else chromeInk.copy(alpha = 0.84f),
+                                            modifier = Modifier.size(22.dp),
                                         )
-                                        .semantics { contentDescription = mvSettingsCd }
-                                        .testTag("mv_settings_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Tune,
-                                        contentDescription = null,
-                                        tint = if (showSettingsPanel) mvAccent else chromeInk.copy(alpha = 0.84f),
-                                        modifier = Modifier.size(22.dp),
-                                    )
+                                    }
                                 }
                             }
                         }
