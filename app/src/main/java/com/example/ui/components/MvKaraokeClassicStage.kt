@@ -2815,23 +2815,51 @@ private fun rememberSmoothPlaybackPositionMs(
     val smoothPosState = remember { mutableDoubleStateOf(rawPosMs.toDouble()) }
     val anchorPosMsRef = remember { doubleArrayOf(rawPosMs.toDouble()) }
     val anchorNanosRef = remember { longArrayOf(System.nanoTime()) }
+    val lastRawPosMsRef = remember { longArrayOf(rawPosMs) }
+    val clockAdvancingRef = remember { booleanArrayOf(false) }
 
     LaunchedEffect(rawPosMs, isPlaying) {
         val nowNanos = System.nanoTime()
-        val predictedMs = if (isPlaying) {
+        val prevRawMs = lastRawPosMsRef[0]
+        lastRawPosMsRef[0] = rawPosMs
+        if (!isPlaying) {
+            clockAdvancingRef[0] = false
+            anchorPosMsRef[0] = rawPosMs.toDouble()
+            anchorNanosRef[0] = nowNanos
+            smoothPosState.doubleValue = rawPosMs.toDouble()
+            return@LaunchedEffect
+        }
+        val movedForward = rawPosMs > prevRawMs && (rawPosMs - prevRawMs) <= 500L
+        val jumpedBackward = rawPosMs < prevRawMs - 40L
+        if (movedForward) {
+            clockAdvancingRef[0] = true
+        } else if (jumpedBackward || rawPosMs == 0L) {
+            clockAdvancingRef[0] = false
+        }
+        val predictedMs = if (clockAdvancingRef[0]) {
             anchorPosMsRef[0] + (nowNanos - anchorNanosRef[0]) / 1_000_000.0
         } else {
             rawPosMs.toDouble()
         }
         val driftMs = rawPosMs.toDouble() - predictedMs
-        if (!isPlaying || abs(driftMs) > 150.0) {
-            anchorPosMsRef[0] = rawPosMs.toDouble()
-            anchorNanosRef[0] = nowNanos
-            smoothPosState.doubleValue = rawPosMs.toDouble()
-        } else {
-            // Smoothly absorb polling jitter without jumping backward or pausing between ticks
-            anchorPosMsRef[0] = predictedMs + driftMs * 0.25
-            anchorNanosRef[0] = nowNanos
+        when {
+            !clockAdvancingRef[0] || jumpedBackward || abs(driftMs) > 120.0 || driftMs < -60.0 -> {
+                anchorPosMsRef[0] = rawPosMs.toDouble()
+                anchorNanosRef[0] = nowNanos
+                smoothPosState.doubleValue = rawPosMs.toDouble()
+            }
+            driftMs < -20.0 -> {
+                // Pull back promptly when extrapolation ran ahead of the actual audio clock
+                val corrected = predictedMs + driftMs * 0.65
+                anchorPosMsRef[0] = corrected
+                anchorNanosRef[0] = nowNanos
+                smoothPosState.doubleValue = corrected
+            }
+            else -> {
+                // Smoothly absorb normal polling jitter between 32 ms ticks
+                anchorPosMsRef[0] = predictedMs + driftMs * 0.25
+                anchorNanosRef[0] = nowNanos
+            }
         }
     }
 
@@ -2839,8 +2867,16 @@ private fun rememberSmoothPlaybackPositionMs(
         if (!isPlaying) return@LaunchedEffect
         while (true) {
             withFrameNanos {
-                val elapsedMs = (System.nanoTime() - anchorNanosRef[0]) / 1_000_000.0
-                smoothPosState.doubleValue = (anchorPosMsRef[0] + elapsedMs).coerceAtLeast(0.0)
+                val lastRaw = lastRawPosMsRef[0].toDouble()
+                if (!clockAdvancingRef[0]) {
+                    smoothPosState.doubleValue = lastRaw.coerceAtLeast(0.0)
+                } else {
+                    val elapsedMs = (System.nanoTime() - anchorNanosRef[0]) / 1_000_000.0
+                    val extrapolated = anchorPosMsRef[0] + elapsedMs
+                    // Cap forward lead to just over one 32 ms polling interval so stalls never sprint ahead
+                    val maxAllowed = lastRaw + 45.0
+                    smoothPosState.doubleValue = extrapolated.coerceAtMost(maxAllowed).coerceAtLeast(0.0)
+                }
             }
         }
     }

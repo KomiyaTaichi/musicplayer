@@ -71,6 +71,7 @@ class YunmuMediaSessionService : MediaSessionService() {
     private var rawPlayer: ExoPlayer? = null
     private var instrumentalPlayer: ExoPlayer? = null
     private var instrumentalUriString: String? = null
+    private var instrumentalForMediaId: String? = null
     private var instrumentalOffsetMs: Long = 0L
     private var instrumentalEnabled: Boolean = false
     private var instrumentalBlend: Float = 0f
@@ -79,11 +80,15 @@ class YunmuMediaSessionService : MediaSessionService() {
     private var instrumentalReplayGainDb: Float? = null
     private var instrumentalReplayGainPeak: Float? = null
     private var lastInstrumentalSeekWallMs: Long = 0L
+    private var measuredInstSeekLatencyMs: Long = InstrumentalSyncMath.DEFAULT_INST_SEEK_LATENCY_MS
+    private var instSeekStartedWallMs: Long = 0L
+    private var waitingForGateRelease: Boolean = false
+    private var instGateRetriesRemaining: Int = 0
+    private var instGateJob: Job? = null
     private var smoothedInstDriftMs: Double = 0.0
     private var hasSmoothedInstDrift: Boolean = false
     private var isInstServoCorrecting: Boolean = false
     private var lastInstSpeedUpdateWallMs: Long = 0L
-    private var pendingInstSeekSnap: Boolean = false
     private var instUnderrunWindowStartMs: Long = 0L
     private var instUnderrunCount: Int = 0
     private var instrumentalOffsetSeekJob: Job? = null
@@ -250,10 +255,8 @@ class YunmuMediaSessionService : MediaSessionService() {
     private val instrumentalPlayerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_READY) {
-                val shouldSnap = pendingInstSeekSnap
-                pendingInstSeekSnap = false
-                if (shouldSnap) {
-                    performSingleShotInstSnap()
+                if (waitingForGateRelease) {
+                    handleInstGateReady()
                 } else {
                     // Normal buffering recovery: avoid force-seeking so we never create a seek loop.
                     syncInstrumentalPlayback(forceSeek = false)
@@ -290,6 +293,7 @@ class YunmuMediaSessionService : MediaSessionService() {
                 mainTargetVolume = 1f
                 instrumentalTargetVolume = 0f
                 instrumentalCrossfadeJob?.cancel()
+                cancelInstGate()
                 rawPlayer?.volume = 1f
                 instrumentalPlayer?.volume = 0f
             }
@@ -384,16 +388,28 @@ class YunmuMediaSessionService : MediaSessionService() {
             // Immediately quiet any lingering instrumental from the previous track until
             // PlaybackSessionHost sends the new track's instrumental link state.
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
-                instrumentalCrossfadeJob?.cancel()
-                instrumentalOffsetSeekJob?.cancel()
-                instrumentalPlayer?.let { inst ->
-                    inst.playWhenReady = false
-                    inst.volume = 0f
+                val newKey = mediaItem?.let { mediaKeyOf(it) }.orEmpty()
+                val matchesConfiguredTrack = newKey.isNotEmpty() && newKey == instrumentalForMediaId
+                if (!matchesConfiguredTrack) {
+                    instrumentalCrossfadeJob?.cancel()
+                    instrumentalOffsetSeekJob?.cancel()
+                    cancelInstGate()
+                    instrumentalPlayer?.let { inst ->
+                        inst.playWhenReady = false
+                        inst.volume = 0f
+                    }
+                    instrumentalEnabled = false
+                    instrumentalForMediaId = null
+                    mainTargetVolume = 1f
+                    instrumentalTargetVolume = 0f
+                    instrumentalBlend = 0f
+                    rawPlayer?.volume = 1f
+                    val host = PlaybackSessionHost.getInstance(applicationContext)
+                    val hostTrack = host.currentTrack.value
+                    if (newKey.isEmpty() || (hostTrack?.id == newKey && hostTrack.instrumentalUri.isNullOrBlank())) {
+                        host.isInstrumentalMode.value = false
+                    }
                 }
-                mainTargetVolume = 1f
-                instrumentalTargetVolume = 0f
-                instrumentalBlend = 0f
-                rawPlayer?.volume = 1f
             }
             rawPlayer?.let { applyReplayGain(it) }
             if (mediaItem == null) return
@@ -567,12 +583,15 @@ class YunmuMediaSessionService : MediaSessionService() {
                         val peak = if (args.containsKey(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_REPLAY_GAIN_PEAK)) {
                             args.getFloat(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_REPLAY_GAIN_PEAK)
                         } else null
+                        val forMediaId = args.getString(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_FOR_MEDIA_ID)
+                            ?.takeIf { it.isNotBlank() }
                         configureInstrumental(
                             uri = uri,
                             offsetMs = offsetMs,
                             enabled = enabled,
                             replayGainDb = gainDb,
                             replayGainPeak = peak,
+                            forMediaId = forMediaId,
                         )
                         Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                     }
@@ -1000,8 +1019,8 @@ class YunmuMediaSessionService : MediaSessionService() {
             .setBufferDurationsMs(
                 /* minBufferMs = */ 10_000,
                 /* maxBufferMs = */ 25_000,
-                /* bufferForPlaybackMs = */ 250,
-                /* bufferForPlaybackAfterRebufferMs = */ 500,
+                /* bufferForPlaybackMs = */ 100,
+                /* bufferForPlaybackAfterRebufferMs = */ 250,
             )
             .setBackBuffer(5_000, /* retainBackBufferFromKeyframe = */ false)
             .setPrioritizeTimeOverSizeThresholds(true)
@@ -1033,6 +1052,8 @@ class YunmuMediaSessionService : MediaSessionService() {
         val enabled = instrumentalEnabled
         val gainDb = instrumentalReplayGainDb
         val peak = instrumentalReplayGainPeak
+        val forMediaId = instrumentalForMediaId
+        cancelInstGate()
         instrumentalPlayer?.removeListener(instrumentalPlayerListener)
         instrumentalPlayer?.removeAnalyticsListener(instrumentalAnalyticsListener)
         instrumentalPlayer?.release()
@@ -1044,6 +1065,7 @@ class YunmuMediaSessionService : MediaSessionService() {
             enabled = enabled,
             replayGainDb = gainDb,
             replayGainPeak = peak,
+            forMediaId = forMediaId,
         )
     }
 
@@ -1053,21 +1075,25 @@ class YunmuMediaSessionService : MediaSessionService() {
         enabled: Boolean,
         replayGainDb: Float? = null,
         replayGainPeak: Float? = null,
+        forMediaId: String? = null,
     ) {
         val clampedOffset = InstrumentalSyncMath.clampOffsetMs(offsetMs)
         if (uri.isNullOrBlank()) {
             releaseInstrumentalPlayer()
             return
         }
+        val resolvedMediaId = forMediaId ?: rawPlayer?.currentMediaItem?.let { mediaKeyOf(it) }?.takeIf { it.isNotBlank() }
         val uriChanged = uri != instrumentalUriString || instrumentalPlayer == null
         val offsetChanged = clampedOffset != instrumentalOffsetMs
         val gainChanged = replayGainDb != instrumentalReplayGainDb || replayGainPeak != instrumentalReplayGainPeak
         instrumentalOffsetMs = clampedOffset
         instrumentalReplayGainDb = replayGainDb
         instrumentalReplayGainPeak = replayGainPeak
+        instrumentalForMediaId = resolvedMediaId
         if (uriChanged) {
             instrumentalCrossfadeJob?.cancel()
             instrumentalSyncJob?.cancel()
+            cancelInstGate()
             instrumentalPlayer?.removeListener(instrumentalPlayerListener)
             instrumentalPlayer?.removeAnalyticsListener(instrumentalAnalyticsListener)
             instrumentalPlayer?.release()
@@ -1087,13 +1113,28 @@ class YunmuMediaSessionService : MediaSessionService() {
             // Release exclusive bit-perfect mixer before preparing the second stream so
             // mismatched sample rates/bit depths mix safely on USB DACs.
             refreshAudioOutputRouteAndTelemetry()
-            val mainPos = rawPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
-            val targetPos = InstrumentalSyncMath.computeTargetInstrumentalPositionMs(mainPos, clampedOffset)
-            lastInstrumentalSeekWallMs = SystemClock.elapsedRealtime()
-            created.setMediaItem(MediaItem.fromUri(Uri.parse(uri)), targetPos)
+            val main = rawPlayer
+            val mainPos = main?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            val baseSpeed = main?.playbackParameters?.speed ?: 1f
+            val mainPlaying = main?.let {
+                it.playWhenReady && it.playbackState != Player.STATE_ENDED && it.playbackState != Player.STATE_IDLE
+            } ?: false
+            val waitingForStart = InstrumentalSyncMath.shouldWaitForStart(mainPos, clampedOffset)
+            val nowMs = SystemClock.elapsedRealtime()
+            val initialPos = if (mainPlaying && !waitingForStart) {
+                val leadMs = InstrumentalSyncMath.computeOvershootSeekLeadMs(
+                    measuredSeekLatencyMs = measuredInstSeekLatencyMs,
+                    baseSpeed = baseSpeed,
+                )
+                InstrumentalSyncMath.computeTargetInstrumentalPositionMs(mainPos + leadMs, clampedOffset)
+            } else {
+                InstrumentalSyncMath.computeTargetInstrumentalPositionMs(mainPos, clampedOffset)
+            }
+            lastInstrumentalSeekWallMs = nowMs
+            created.setMediaItem(MediaItem.fromUri(Uri.parse(uri)), initialPos)
             created.prepare()
             // Never mute Original while the instrumental player is still buffering!
-            // Keep Original at full volume and crossfade in only once STATE_READY arrives.
+            // Keep Original at full volume and crossfade in only once STATE_READY + gate lock arrive.
             instrumentalEnabled = false
             instrumentalBlend = 0f
             mainTargetVolume = 1f
@@ -1101,11 +1142,14 @@ class YunmuMediaSessionService : MediaSessionService() {
             rawPlayer?.volume = 1f
             created.volume = 0f
             applyInstrumentalReplayGain()
-            val mainPlaying = rawPlayer?.let {
-                it.playWhenReady && it.playbackState != Player.STATE_ENDED && it.playbackState != Player.STATE_IDLE
-            } ?: false
-            created.playWhenReady = mainPlaying && !InstrumentalSyncMath.shouldWaitForStart(mainPos, clampedOffset)
-            pendingInstSeekSnap = mainPlaying
+            if (mainPlaying && !waitingForStart) {
+                created.playWhenReady = false
+                instSeekStartedWallMs = nowMs
+                waitingForGateRelease = true
+                instGateRetriesRemaining = 2
+            } else {
+                created.playWhenReady = false
+            }
             startInstrumentalSyncLoop()
             if (enabled) {
                 setInstrumentalEnabled(true)
@@ -1117,7 +1161,8 @@ class YunmuMediaSessionService : MediaSessionService() {
             if (offsetChanged) {
                 syncInstrumentalPlayback(forceSeek = true)
             }
-            if (enabled != instrumentalEnabled) {
+            val alreadyAtTargetBlend = if (enabled) instrumentalBlend >= 0.99f else instrumentalBlend <= 0.01f
+            if (enabled != instrumentalEnabled || !alreadyAtTargetBlend) {
                 setInstrumentalEnabled(enabled)
             }
         }
@@ -1132,10 +1177,12 @@ class YunmuMediaSessionService : MediaSessionService() {
             rawPlayer?.volume = 1f
             return
         }
-        if (enabled == instrumentalEnabled && instrumentalCrossfadeJob?.isActive != true) {
+        val alreadyAtTargetBlend = if (enabled) instrumentalBlend >= 0.99f else instrumentalBlend <= 0.01f
+        if (enabled == instrumentalEnabled && alreadyAtTargetBlend && instrumentalCrossfadeJob?.isActive != true) {
             return
         }
         instrumentalEnabled = enabled
+        val expectedMediaId = instrumentalForMediaId
         if (enabled) {
             // Immediately lock instrumental to exact base playback speed (bypassing Sonic completely)
             // so the audible instrumental stream plays pure and distortion-free.
@@ -1148,38 +1195,69 @@ class YunmuMediaSessionService : MediaSessionService() {
                         targetPitch = main.playbackParameters.pitch,
                         forceImmediate = true,
                     )
+                    val mainPos = main.currentPosition.coerceAtLeast(0L)
+                    val waitingForStart = InstrumentalSyncMath.shouldWaitForStart(mainPos, instrumentalOffsetMs)
+                    val instDuration = inst.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+                    val targetPos = InstrumentalSyncMath.computeTargetInstrumentalPositionMs(
+                        mainPosMs = mainPos,
+                        offsetMs = instrumentalOffsetMs,
+                        instDurationMs = instDuration,
+                    )
+                    val pastEnd = instDuration > 0L && targetPos >= instDuration &&
+                        InstrumentalSyncMath.computeRawInstrumentalPositionMs(mainPos, instrumentalOffsetMs) >= instDuration
+                    val instReady = inst.playbackState == Player.STATE_READY
+                    if (instReady && main.isPlaying && !waitingForStart && !pastEnd &&
+                        !waitingForGateRelease && instGateJob?.isActive != true
+                    ) {
+                        val driftMs = targetPos - inst.currentPosition
+                        when {
+                            driftMs < -45L -> startInstGateWaiter(main, inst)
+                            driftMs > 45L -> startLeadAndGateSeek(main, inst, extraMarginMs = 140L, retries = 2)
+                            else -> syncInstrumentalPlayback(forceSeek = false)
+                        }
+                    } else {
+                        syncInstrumentalPlayback(forceSeek = false)
+                    }
                 }
             }
-            syncInstrumentalPlayback(forceSeek = false)
         }
         instrumentalCrossfadeJob?.cancel()
         val startBlend = instrumentalBlend
         val targetBlend = if (enabled) 1f else 0f
         instrumentalCrossfadeJob = serviceScope.launch {
             if (enabled) {
-                // Never fade Original into silence while a track is still buffering/loading.
+                // Never fade Original into silence while instrumental is buffering or lead-gating.
                 val waitStart = SystemClock.elapsedRealtime()
                 while (isActive && instrumentalEnabled) {
+                    if (expectedMediaId != null && instrumentalForMediaId != expectedMediaId) {
+                        return@launch
+                    }
                     val inst = instrumentalPlayer ?: return@launch
-                    if (inst.playbackState == Player.STATE_READY ||
+                    val readyOrEnded = inst.playbackState == Player.STATE_READY ||
                         inst.playbackState == Player.STATE_ENDED
-                    ) {
+                    val mainPlaying = rawPlayer?.isPlaying == true
+                    val gateSettled = !mainPlaying || (!waitingForGateRelease && instGateJob?.isActive != true)
+                    if (readyOrEnded && gateSettled) {
                         break
                     }
                     if (SystemClock.elapsedRealtime() - waitStart >= 8_000L) {
                         // Still not ready after 8s: stay safely on Original instead of going silent.
+                        cancelInstGate()
                         instrumentalEnabled = false
                         val host = PlaybackSessionHost.getInstance(applicationContext)
                         host.isInstrumentalMode.value = false
                         host.toastMessage.tryEmit(getString(R.string.inst_toast_playback_failed))
                         return@launch
                     }
-                    delay(25L)
+                    delay(20L)
                 }
             }
             val startWall = SystemClock.elapsedRealtime()
             val durationMs = InstrumentalSyncMath.CROSSFADE_DURATION_MS
             while (isActive) {
+                if (enabled && expectedMediaId != null && instrumentalForMediaId != expectedMediaId) {
+                    return@launch
+                }
                 val elapsed = (SystemClock.elapsedRealtime() - startWall).coerceAtLeast(0L)
                 val fraction = (elapsed.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
                 val blend = startBlend + (targetBlend - startBlend) * fraction
@@ -1197,12 +1275,20 @@ class YunmuMediaSessionService : MediaSessionService() {
 
     private fun setInstrumentalOffset(offsetMs: Long) {
         instrumentalOffsetMs = InstrumentalSyncMath.clampOffsetMs(offsetMs)
+        cancelInstGate()
         // Debounce rapid slider previews so ExoPlayer isn't hammered with back-to-back seeks.
         instrumentalOffsetSeekJob?.cancel()
         instrumentalOffsetSeekJob = serviceScope.launch {
             delay(120L)
             syncInstrumentalPlayback(forceSeek = true)
         }
+    }
+
+    private fun cancelInstGate() {
+        instGateJob?.cancel()
+        instGateJob = null
+        waitingForGateRelease = false
+        instGateRetriesRemaining = 0
     }
 
     private fun safeSeekInstrumental(inst: ExoPlayer, positionMs: Long) {
@@ -1214,38 +1300,139 @@ class YunmuMediaSessionService : MediaSessionService() {
         }
     }
 
-    private fun performSingleShotInstSnap() {
-        val main = rawPlayer ?: return
-        val inst = instrumentalPlayer ?: return
-        if (!main.isPlaying || inst.playbackState != Player.STATE_READY) {
-            syncInstrumentalPlayback(forceSeek = false)
-            return
-        }
+    private fun startLeadAndGateSeek(
+        main: ExoPlayer,
+        inst: ExoPlayer,
+        extraMarginMs: Long = 140L,
+        retries: Int = 2,
+    ) {
+        instGateJob?.cancel()
+        instGateJob = null
         val mainPos = main.currentPosition.coerceAtLeast(0L)
-        if (InstrumentalSyncMath.shouldWaitForStart(mainPos, instrumentalOffsetMs)) {
-            syncInstrumentalPlayback(forceSeek = false)
+        val baseSpeed = main.playbackParameters.speed
+        val basePitch = main.playbackParameters.pitch
+        val instDuration = inst.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+        val leadMs = InstrumentalSyncMath.computeOvershootSeekLeadMs(
+            measuredSeekLatencyMs = measuredInstSeekLatencyMs,
+            baseSpeed = baseSpeed,
+            extraMarginMs = extraMarginMs,
+        )
+        val overshootTarget = InstrumentalSyncMath.computeTargetInstrumentalPositionMs(
+            mainPosMs = mainPos + leadMs,
+            offsetMs = instrumentalOffsetMs,
+            instDurationMs = instDuration,
+        )
+        val nowMs = SystemClock.elapsedRealtime()
+        lastInstrumentalSeekWallMs = nowMs
+        instSeekStartedWallMs = nowMs
+        waitingForGateRelease = true
+        instGateRetriesRemaining = retries
+        resetInstrumentalServoState()
+        applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch, forceImmediate = true)
+        inst.playWhenReady = false
+        safeSeekInstrumental(inst, overshootTarget)
+    }
+
+    private fun handleInstGateReady() {
+        val main = rawPlayer ?: run {
+            cancelInstGate()
             return
         }
+        val inst = instrumentalPlayer ?: run {
+            cancelInstGate()
+            return
+        }
+        val nowMs = SystemClock.elapsedRealtime()
+        if (instSeekStartedWallMs > 0L) {
+            val elapsed = (nowMs - instSeekStartedWallMs).coerceIn(40L, 600L)
+            measuredInstSeekLatencyMs = ((measuredInstSeekLatencyMs * 0.7) + (elapsed * 0.3))
+                .toLong()
+                .coerceIn(40L, 600L)
+        }
+        waitingForGateRelease = false
+        val mainPos = main.currentPosition.coerceAtLeast(0L)
+        val mainPlaying = main.playWhenReady &&
+            main.playbackState != Player.STATE_ENDED &&
+            main.playbackState != Player.STATE_IDLE
+        val waitingForStart = InstrumentalSyncMath.shouldWaitForStart(mainPos, instrumentalOffsetMs)
         val instDuration = inst.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
         val targetPos = InstrumentalSyncMath.computeTargetInstrumentalPositionMs(
             mainPosMs = mainPos,
             offsetMs = instrumentalOffsetMs,
             instDurationMs = instDuration,
         )
+        val pastEnd = instDuration > 0L && targetPos >= instDuration &&
+            InstrumentalSyncMath.computeRawInstrumentalPositionMs(mainPos, instrumentalOffsetMs) >= instDuration
         val driftMs = targetPos - inst.currentPosition
-        if (abs(driftMs) in 50L..2_000L) {
-            // In-buffer snap seek compensates for the time main kept playing during the first seek.
-            val leadMs = if (driftMs > 0L) (driftMs / 8L).coerceAtMost(30L) else 0L
-            val snappedPos = InstrumentalSyncMath.computeTargetInstrumentalPositionMs(
-                mainPosMs = mainPos + leadMs,
-                offsetMs = instrumentalOffsetMs,
-                instDurationMs = instDuration,
-            )
-            lastInstrumentalSeekWallMs = SystemClock.elapsedRealtime()
-            resetInstrumentalServoState()
-            safeSeekInstrumental(inst, snappedPos)
-        } else {
-            syncInstrumentalPlayback(forceSeek = false)
+        Log.i(
+            "YunmuMediaSession",
+            "InstGateReady: mainPos=$mainPos instPos=${inst.currentPosition} driftMs=$driftMs offsetMs=$instrumentalOffsetMs seekLatencyMs=$measuredInstSeekLatencyMs retriesLeft=$instGateRetriesRemaining",
+        )
+        if (!mainPlaying || waitingForStart || pastEnd) {
+            inst.playWhenReady = false
+            return
+        }
+        when {
+            driftMs < -8L -> startInstGateWaiter(main, inst)
+            abs(driftMs) <= 45L -> {
+                resetInstrumentalServoState()
+                lastInstrumentalSeekWallMs = nowMs
+                inst.playWhenReady = true
+            }
+            driftMs > 45L && instGateRetriesRemaining > 0 -> {
+                startLeadAndGateSeek(
+                    main = main,
+                    inst = inst,
+                    extraMarginMs = driftMs + 140L,
+                    retries = instGateRetriesRemaining - 1,
+                )
+            }
+            else -> {
+                resetInstrumentalServoState()
+                lastInstrumentalSeekWallMs = nowMs
+                inst.playWhenReady = true
+            }
+        }
+    }
+
+    private fun startInstGateWaiter(main: ExoPlayer, inst: ExoPlayer) {
+        instGateJob?.cancel()
+        waitingForGateRelease = false
+        inst.playWhenReady = false
+        val startedWallMs = SystemClock.elapsedRealtime()
+        instGateJob = serviceScope.launch {
+            while (isActive) {
+                if (rawPlayer !== main || instrumentalPlayer !== inst) break
+                val mainPlaying = main.playWhenReady &&
+                    main.playbackState != Player.STATE_ENDED &&
+                    main.playbackState != Player.STATE_IDLE
+                if (!mainPlaying) {
+                    inst.playWhenReady = false
+                    break
+                }
+                val mainPos = main.currentPosition.coerceAtLeast(0L)
+                val instDuration = inst.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+                val targetPos = InstrumentalSyncMath.computeTargetInstrumentalPositionMs(
+                    mainPosMs = mainPos,
+                    offsetMs = instrumentalOffsetMs,
+                    instDurationMs = instDuration,
+                )
+                val driftMs = targetPos - inst.currentPosition
+                if (driftMs >= -InstrumentalSyncMath.DRIFT_GATE_TOLERANCE_MS ||
+                    SystemClock.elapsedRealtime() - startedWallMs >= 2_000L
+                ) {
+                    resetInstrumentalServoState()
+                    lastInstrumentalSeekWallMs = SystemClock.elapsedRealtime()
+                    inst.playWhenReady = true
+                    Log.i(
+                        "YunmuMediaSession",
+                        "InstGateRelease: mainPos=$mainPos instPos=${inst.currentPosition} driftMs=$driftMs offsetMs=$instrumentalOffsetMs",
+                    )
+                    break
+                }
+                delay(8L)
+            }
+            instGateJob = null
         }
     }
 
@@ -1278,6 +1465,7 @@ class YunmuMediaSessionService : MediaSessionService() {
         val isAudible = instrumentalEnabled || instrumentalBlend > 0.01f
 
         if (waitingForStart) {
+            cancelInstGate()
             if (inst.playWhenReady) {
                 inst.playWhenReady = false
             }
@@ -1295,19 +1483,28 @@ class YunmuMediaSessionService : MediaSessionService() {
                 )
             ) {
                 lastInstrumentalSeekWallMs = nowMs
-                pendingInstSeekSnap = false
                 safeSeekInstrumental(inst, 0L)
             }
             return
         }
 
         if (pastEnd) {
+            cancelInstGate()
             if (inst.playWhenReady) {
                 inst.playWhenReady = false
             }
             resetInstrumentalServoState()
-            pendingInstSeekSnap = false
             applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch, forceImmediate = true)
+            return
+        }
+
+        if (!forceSeek && (waitingForGateRelease || instGateJob?.isActive == true)) {
+            if (!mainPlaying) {
+                cancelInstGate()
+                if (inst.playWhenReady) {
+                    inst.playWhenReady = false
+                }
+            }
             return
         }
 
@@ -1322,14 +1519,25 @@ class YunmuMediaSessionService : MediaSessionService() {
             isAudible = isAudible,
         )
         if (didSeek) {
-            lastInstrumentalSeekWallMs = nowMs
-            resetInstrumentalServoState()
-            pendingInstSeekSnap = mainPlaying && forceSeek
-            applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch, forceImmediate = true)
-            safeSeekInstrumental(inst, targetPos)
+            if (mainPlaying) {
+                startLeadAndGateSeek(main, inst, extraMarginMs = 140L, retries = 2)
+                return
+            } else {
+                cancelInstGate()
+                lastInstrumentalSeekWallMs = nowMs
+                resetInstrumentalServoState()
+                applyInstrumentalSpeedIfChanged(inst, baseSpeed, basePitch, forceImmediate = true)
+                safeSeekInstrumental(inst, targetPos)
+            }
         } else if (main.isPlaying && inst.isPlaying && instReady) {
+            val rawDriftMsLong = targetPos - inst.currentPosition
+            val aheadGateThreshold = if (isAudible) -110L else -45L
+            if (rawDriftMsLong <= aheadGateThreshold && nowMs - lastInstrumentalSeekWallMs >= 600L) {
+                startInstGateWaiter(main, inst)
+                return
+            }
             // Smooth raw drift with an EMA filter to ignore Android AudioTrack HAL burst jitter (±25–40 ms).
-            val rawDriftMs = (targetPos - inst.currentPosition).toDouble()
+            val rawDriftMs = rawDriftMsLong.toDouble()
             smoothedInstDriftMs = if (!hasSmoothedInstDrift) {
                 hasSmoothedInstDrift = true
                 rawDriftMs
@@ -1413,11 +1621,13 @@ class YunmuMediaSessionService : MediaSessionService() {
         instrumentalCrossfadeJob = null
         instrumentalOffsetSeekJob?.cancel()
         instrumentalOffsetSeekJob = null
+        cancelInstGate()
         instrumentalPlayer?.removeListener(instrumentalPlayerListener)
         instrumentalPlayer?.removeAnalyticsListener(instrumentalAnalyticsListener)
         instrumentalPlayer?.release()
         instrumentalPlayer = null
         instrumentalUriString = null
+        instrumentalForMediaId = null
         instrumentalOffsetMs = 0L
         instrumentalEnabled = false
         instrumentalBlend = 0f
@@ -1425,7 +1635,7 @@ class YunmuMediaSessionService : MediaSessionService() {
         instrumentalReplayGainPeak = null
         instrumentalEffectiveGainDb = 0f
         lastInstrumentalSeekWallMs = 0L
-        pendingInstSeekSnap = false
+        instSeekStartedWallMs = 0L
         resetInstrumentalServoState()
         instUnderrunCount = 0
         instUnderrunWindowStartMs = 0L

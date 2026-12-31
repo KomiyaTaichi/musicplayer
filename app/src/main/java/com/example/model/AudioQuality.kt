@@ -75,18 +75,21 @@ data class AudioQualityInfo(
      * Concise label for song list rows, e.g. "FLAC 24/96", "FLAC", "MP3 320k", "AAC 256k".
      */
     val compactLabel: String
-        get() = when {
-            bitDepth != null && bitDepth > 0 && sampleRateHz != null && sampleRateHz > 0 ->
-                "$codecLabel $bitDepth/${formatSampleRateNumber(sampleRateHz)}"
-            sampleRateHz != null && sampleRateHz >= 88_200 ->
-                "$codecLabel ${formatSampleRate(sampleRateHz)}"
-            bitrateKbps != null && bitrateKbps > 0 && (tier == AudioQualityTier.HQ || tier == AudioQualityTier.STANDARD) ->
-                "$codecLabel ${bitrateKbps}k"
-            else -> codecLabel
+        get() {
+            val base = when {
+                bitDepth != null && bitDepth > 0 && sampleRateHz != null && sampleRateHz > 0 ->
+                    "$codecLabel $bitDepth/${formatSampleRateNumber(sampleRateHz)}"
+                bitDepth != null && bitDepth > 0 ->
+                    "$codecLabel ${bitDepth}bit"
+                sampleRateHz != null && sampleRateHz >= 88_200 ->
+                    "$codecLabel ${formatSampleRate(sampleRateHz)}"
+                else -> codecLabel
+            }
+            return if (bitrateKbps != null && bitrateKbps > 0) "$base ${bitrateKbps}k" else base
         }
 
     /**
-     * Detailed label for the cover page metadata header, e.g. "FLAC · 24bit/96kHz" or "MP3 · 320kbps".
+     * Detailed label for cover page and library badges, e.g. "FLAC · 24bit/96kHz · 2850kbps" or "MP3 · 320kbps".
      */
     val detailLabel: String
         get() {
@@ -94,10 +97,12 @@ data class AudioQualityInfo(
                 when {
                     bitDepth != null && bitDepth > 0 && sampleRateHz != null && sampleRateHz > 0 ->
                         add("${bitDepth}bit/${formatSampleRate(sampleRateHz)}")
+                    bitDepth != null && bitDepth > 0 ->
+                        add("${bitDepth}bit")
                     sampleRateHz != null && sampleRateHz > 0 ->
                         add(formatSampleRate(sampleRateHz))
                 }
-                if (bitrateKbps != null && bitrateKbps > 0 && (tier == AudioQualityTier.HQ || tier == AudioQualityTier.STANDARD || isEmpty())) {
+                if (bitrateKbps != null && bitrateKbps > 0) {
                     add("${bitrateKbps}kbps")
                 }
             }
@@ -210,7 +215,10 @@ object AudioQualityClassifier {
     fun hasDetailedSpecs(track: TrackItem): Boolean {
         val info = fromTrack(track) ?: return false
         return when (info.tier) {
-            AudioQualityTier.HIRES, AudioQualityTier.LOSSLESS -> info.sampleRateHz != null
+            AudioQualityTier.HIRES, AudioQualityTier.LOSSLESS ->
+                info.sampleRateHz != null &&
+                    (info.codecLabel in dsdCodecs || info.bitDepth != null) &&
+                    info.bitrateKbps != null
             AudioQualityTier.HQ, AudioQualityTier.STANDARD -> info.bitrateKbps != null
         }
     }

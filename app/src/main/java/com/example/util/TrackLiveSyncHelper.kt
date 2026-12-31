@@ -343,8 +343,16 @@ object TrackLiveSyncHelper {
             if (audioUriStr.startsWith("content://media/", ignoreCase = true)) {
                 msSnapshot = queryMediaStoreSnapshot(context, audioUriStr)
             }
+            val displayNameHint = (msSnapshot?.filePath?.takeIf { it.isNotBlank() } ?: track.filePath)
+                .substringAfterLast('/')
+                .takeIf { it.isNotBlank() }
             extracted = runCatching {
-                EmbeddedMediaMetadataExtractor.extract(context, Uri.parse(audioUriStr), track.id)
+                EmbeddedMediaMetadataExtractor.extract(
+                    context = context,
+                    uri = Uri.parse(audioUriStr),
+                    trackId = track.id,
+                    displayNameHint = displayNameHint,
+                )
             }.getOrNull()
         }
 
@@ -459,15 +467,47 @@ object TrackLiveSyncHelper {
         audioSizeBytes: Long,
         coverCacheVersion: Long,
     ): TrackItem {
-        val freshTitle = extracted?.title?.takeIf { it.isNotBlank() }
-            ?: msSnapshot?.title?.takeIf { it.isNotBlank() }
-            ?: track.title
+        val freshPath = msSnapshot?.filePath?.takeIf { it.isNotBlank() } ?: track.filePath
+        val isWav = TrackDeduplicator.isWavTrack(track) ||
+            extracted?.audioFormat.equals("WAV", ignoreCase = true) ||
+            msSnapshot?.audioFormat.equals("WAV", ignoreCase = true)
+        val safeMsAlbum = if (isWav && TrackDeduplicator.isLikelyFolderNameAlbum(msSnapshot?.album, freshPath)) {
+            null
+        } else {
+            msSnapshot?.album
+        }
 
-        val freshArtist = pickPreferredTag(extracted?.artist, msSnapshot?.artist, track.artist, placeholderArtists)
-        val freshAlbum = pickPreferredTag(extracted?.album, msSnapshot?.album, track.album, placeholderAlbums)
-        val freshAlbumArtist = extracted?.albumArtist?.takeIf { it.isNotBlank() && it != "<unknown>" }
-            ?: msSnapshot?.albumArtist?.takeIf { it.isNotBlank() && it != "<unknown>" }
-            ?: track.albumArtist
+        val freshTitle = if (isWav) {
+            extracted?.title?.takeIf { it.isNotBlank() }
+                ?: track.title.takeIf { it.isNotBlank() }
+                ?: msSnapshot?.title?.takeIf { it.isNotBlank() }
+                ?: track.title
+        } else {
+            extracted?.title?.takeIf { it.isNotBlank() }
+                ?: msSnapshot?.title?.takeIf { it.isNotBlank() }
+                ?: track.title
+        }
+
+        val freshArtist = if (isWav) {
+            pickPreferredTag(extracted?.artist, track.artist, msSnapshot?.artist.orEmpty(), placeholderArtists)
+        } else {
+            pickPreferredTag(extracted?.artist, msSnapshot?.artist, track.artist, placeholderArtists)
+        }
+        val freshAlbum = if (isWav) {
+            pickPreferredTag(extracted?.album, track.album, safeMsAlbum.orEmpty(), placeholderAlbums)
+        } else {
+            pickPreferredTag(extracted?.album, safeMsAlbum, track.album, placeholderAlbums)
+        }
+        val freshAlbumArtist = if (isWav) {
+            extracted?.albumArtist?.takeIf { it.isNotBlank() && it != "<unknown>" }
+                ?: track.albumArtist.takeIf { it.isNotBlank() && it != "<unknown>" }
+                ?: msSnapshot?.albumArtist?.takeIf { it.isNotBlank() && it != "<unknown>" }
+                ?: track.albumArtist
+        } else {
+            extracted?.albumArtist?.takeIf { it.isNotBlank() && it != "<unknown>" }
+                ?: msSnapshot?.albumArtist?.takeIf { it.isNotBlank() && it != "<unknown>" }
+                ?: track.albumArtist
+        }
 
         val freshDuration = when {
             extracted != null && extracted.durationMs > 0L && extracted.durationMs != 180_000L -> extracted.durationMs
@@ -497,7 +537,6 @@ object TrackLiveSyncHelper {
             else -> track.coverUri
         }
 
-        val freshPath = msSnapshot?.filePath?.takeIf { it.isNotBlank() } ?: track.filePath
         val freshFormat = extracted?.audioFormat?.takeIf { it.isNotBlank() }
             ?: msSnapshot?.audioFormat?.takeIf { it.isNotBlank() }
             ?: track.audioFormat
@@ -508,15 +547,33 @@ object TrackLiveSyncHelper {
         }
         val freshSampleRate = if (extracted != null && extracted.sampleRateHz > 0) extracted.sampleRateHz else track.sampleRateHz
         val freshBitDepth = if (extracted != null && extracted.bitDepth > 0) extracted.bitDepth else track.bitDepth
-        val freshTrackNumber = when {
-            extracted != null && extracted.trackNumber > 0 -> extracted.trackNumber
-            msSnapshot != null && msSnapshot.trackNumber > 0 -> msSnapshot.trackNumber
-            else -> track.trackNumber
+        val freshTrackNumber = if (isWav) {
+            when {
+                extracted != null && extracted.trackNumber > 0 -> extracted.trackNumber
+                track.trackNumber > 0 -> track.trackNumber
+                msSnapshot != null && msSnapshot.trackNumber > 0 -> msSnapshot.trackNumber
+                else -> 0
+            }
+        } else {
+            when {
+                extracted != null && extracted.trackNumber > 0 -> extracted.trackNumber
+                msSnapshot != null && msSnapshot.trackNumber > 0 -> msSnapshot.trackNumber
+                else -> track.trackNumber
+            }
         }
-        val freshDiscNumber = when {
-            extracted != null && extracted.discNumber > 0 -> extracted.discNumber
-            msSnapshot != null && msSnapshot.discNumber > 0 -> msSnapshot.discNumber
-            else -> track.discNumber
+        val freshDiscNumber = if (isWav) {
+            when {
+                extracted != null && extracted.discNumber > 0 -> extracted.discNumber
+                track.discNumber > 0 -> track.discNumber
+                msSnapshot != null && msSnapshot.discNumber > 0 -> msSnapshot.discNumber
+                else -> 0
+            }
+        } else {
+            when {
+                extracted != null && extracted.discNumber > 0 -> extracted.discNumber
+                msSnapshot != null && msSnapshot.discNumber > 0 -> msSnapshot.discNumber
+                else -> track.discNumber
+            }
         }
         val freshReplayGainDb = extracted?.replayGainDb ?: track.replayGainDb
         val freshReplayGainPeak = extracted?.replayGainPeak ?: track.replayGainPeak
@@ -654,16 +711,22 @@ object TrackLiveSyncHelper {
      * updated metadata/timestamps, preserving app-specific fields (decoder choice, ReplayGain, etc.).
      */
     internal fun mergeMediaStoreLibraryUpdate(existing: TrackItem, fresh: TrackItem): TrackItem? {
+        val isWav = TrackDeduplicator.isWavTrack(existing) || TrackDeduplicator.isWavTrack(fresh)
         val metaDiffers = fresh.modifiedAtMs > existing.modifiedAtMs ||
             (fresh.fileSizeBytes > 0L && fresh.fileSizeBytes != existing.fileSizeBytes) ||
-            (fresh.title.isNotBlank() && fresh.title != existing.title) ||
-            (normalizeTag(fresh.artist) !in placeholderArtists && fresh.artist != existing.artist) ||
-            (normalizeTag(fresh.album) !in placeholderAlbums && fresh.album != existing.album) ||
-            (fresh.albumArtist.isNotBlank() && fresh.albumArtist != existing.albumArtist) ||
             (fresh.durationMs > 0L && fresh.durationMs != existing.durationMs) ||
-            (fresh.trackNumber > 0 && fresh.trackNumber != existing.trackNumber) ||
-            (fresh.discNumber > 0 && fresh.discNumber != existing.discNumber) ||
-            (fresh.coverUri != null && existing.coverUri?.startsWith("content://media/", ignoreCase = true) == true && fresh.coverUri != existing.coverUri)
+            (fresh.filePath.isNotBlank() && fresh.filePath != existing.filePath) ||
+            (fresh.coverUri != null && existing.coverUri?.startsWith("content://media/", ignoreCase = true) == true && fresh.coverUri != existing.coverUri) ||
+            (
+                !isWav && (
+                    (fresh.title.isNotBlank() && fresh.title != existing.title) ||
+                        (normalizeTag(fresh.artist) !in placeholderArtists && fresh.artist != existing.artist) ||
+                        (normalizeTag(fresh.album) !in placeholderAlbums && fresh.album != existing.album) ||
+                        (fresh.albumArtist.isNotBlank() && fresh.albumArtist != existing.albumArtist) ||
+                        (fresh.trackNumber > 0 && fresh.trackNumber != existing.trackNumber) ||
+                        (fresh.discNumber > 0 && fresh.discNumber != existing.discNumber)
+                    )
+                )
 
         val freshHasExternalLyric = !fresh.ttmlXml.isNullOrBlank() &&
             fresh.lyricsSource.equals(TrackItem.LYRICS_SOURCE_EXTERNAL, ignoreCase = true)
@@ -681,19 +744,59 @@ object TrackLiveSyncHelper {
             !fresh.coverUri.isNullOrBlank() -> fresh.coverUri
             else -> existing.coverUri
         }
+        val mergedTitle = if (isWav) {
+            existing.title.ifBlank { fresh.title }
+        } else {
+            fresh.title.ifBlank { existing.title }
+        }
+        val mergedArtist = if (isWav) {
+            if (normalizeTag(existing.artist) !in placeholderArtists) existing.artist
+            else if (normalizeTag(fresh.artist) !in placeholderArtists) fresh.artist
+            else existing.artist
+        } else {
+            if (normalizeTag(fresh.artist) !in placeholderArtists) fresh.artist else existing.artist
+        }
+        val resolvedPath = fresh.filePath.ifBlank { existing.filePath }
+        val freshAlbumSafe = if (isWav && TrackDeduplicator.isLikelyFolderNameAlbum(fresh.album, resolvedPath)) {
+            ""
+        } else {
+            fresh.album
+        }
+        val mergedAlbum = if (isWav) {
+            if (normalizeTag(existing.album) !in placeholderAlbums) existing.album
+            else if (normalizeTag(freshAlbumSafe) !in placeholderAlbums) freshAlbumSafe
+            else existing.album
+        } else {
+            if (normalizeTag(fresh.album) !in placeholderAlbums) fresh.album else existing.album
+        }
+        val mergedAlbumArtist = if (isWav) {
+            existing.albumArtist.ifBlank { fresh.albumArtist }
+        } else {
+            fresh.albumArtist.ifBlank { existing.albumArtist }
+        }
+        val mergedTrackNumber = if (isWav) {
+            if (existing.trackNumber > 0) existing.trackNumber else fresh.trackNumber
+        } else {
+            if (fresh.trackNumber > 0) fresh.trackNumber else existing.trackNumber
+        }
+        val mergedDiscNumber = if (isWav) {
+            if (existing.discNumber > 0) existing.discNumber else fresh.discNumber
+        } else {
+            if (fresh.discNumber > 0) fresh.discNumber else existing.discNumber
+        }
         return existing.copy(
-            title = fresh.title.ifBlank { existing.title },
-            artist = if (normalizeTag(fresh.artist) !in placeholderArtists) fresh.artist else existing.artist,
-            album = if (normalizeTag(fresh.album) !in placeholderAlbums) fresh.album else existing.album,
-            albumArtist = fresh.albumArtist.ifBlank { existing.albumArtist },
+            title = mergedTitle,
+            artist = mergedArtist,
+            album = mergedAlbum,
+            albumArtist = mergedAlbumArtist,
             durationMs = if (fresh.durationMs > 0L) fresh.durationMs else existing.durationMs,
             fileSizeBytes = if (fresh.fileSizeBytes > 0L) fresh.fileSizeBytes else existing.fileSizeBytes,
             modifiedAtMs = maxOf(existing.modifiedAtMs, fresh.modifiedAtMs),
-            filePath = fresh.filePath.ifBlank { existing.filePath },
+            filePath = resolvedPath,
             audioFormat = fresh.audioFormat.ifBlank { existing.audioFormat },
             bitrateKbps = if (fresh.bitrateKbps > 0) fresh.bitrateKbps else existing.bitrateKbps,
-            trackNumber = if (fresh.trackNumber > 0) fresh.trackNumber else existing.trackNumber,
-            discNumber = if (fresh.discNumber > 0) fresh.discNumber else existing.discNumber,
+            trackNumber = mergedTrackNumber,
+            discNumber = mergedDiscNumber,
             coverUri = updatedCover,
             ttmlXml = if (shouldUpdateLyric) fresh.ttmlXml else existing.ttmlXml,
             lyricsSource = if (shouldUpdateLyric) TrackItem.LYRICS_SOURCE_EXTERNAL else existing.lyricsSource,

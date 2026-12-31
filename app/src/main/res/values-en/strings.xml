@@ -471,7 +471,6 @@
     <string name="player_no_track_title">No track playing</string>
     <string name="player_no_track_subtitle">Add or select music in Library</string>
     <string name="player_switch_to_cover_cd">Switch to cover view</string>
-    <string name="player_ruby_badge">%1$d ruby</string>
     <string name="library_artist_not_in_search">\"%1$s\" is not in current search results</string>
     <string name="library_search_artists_hint">Search artists</string>
     <string name="library_search_albums_hint">Search albums or artists</string>

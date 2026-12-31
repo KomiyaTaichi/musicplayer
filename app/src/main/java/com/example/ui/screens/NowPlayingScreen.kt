@@ -260,7 +260,6 @@ fun NowPlayingScreen(
                             )
                             TrackMetadataHeader(
                                 track = track,
-                                rubyCount = activeDocument?.totalRubyAnnotations ?: 0,
                                 accentColor = accentColor,
                                 isInstrumentalMode = isInstrumentalMode,
                                 onToggleInstrumental = onToggleInstrumental,
@@ -339,7 +338,6 @@ fun NowPlayingScreen(
                 ) {
                     CompactTrackHeader(
                         track = track,
-                        rubyCount = activeDocument?.totalRubyAnnotations ?: 0,
                         accentColor = accentColor,
                         isInstrumentalMode = isInstrumentalMode,
                         onToggleInstrumental = onToggleInstrumental,
@@ -424,7 +422,6 @@ fun NowPlayingScreen(
 
                             TrackMetadataHeader(
                                 track = track,
-                                rubyCount = activeDocument?.totalRubyAnnotations ?: 0,
                                 accentColor = accentColor,
                                 isInstrumentalMode = isInstrumentalMode,
                                 onToggleInstrumental = onToggleInstrumental,
@@ -579,7 +576,6 @@ private fun EmptyCoverArtStage(
 @Composable
 private fun CompactTrackHeader(
     track: TrackItem?,
-    rubyCount: Int,
     accentColor: Color,
     isInstrumentalMode: Boolean = false,
     onToggleInstrumental: () -> Unit = {},
@@ -727,33 +723,16 @@ private fun CompactTrackHeader(
                     repeatDelayMillis = 1500,
                 ),
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ClickableArtistText(
-                    rawArtist = displayArtist,
-                    onArtistClick = onOpenArtist,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    marquee = true,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .padding(horizontal = 2.dp, vertical = 1.dp)
-                        .testTag("compact_artist_link"),
-                )
-                if (rubyCount > 0) {
-                    Text(
-                        text = stringResource(R.string.player_ruby_badge, rubyCount),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accentColor,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(accentColor.copy(alpha = 0.14f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-            }
+            ClickableArtistText(
+                rawArtist = displayArtist,
+                onArtistClick = onOpenArtist,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                marquee = true,
+                modifier = Modifier
+                    .padding(horizontal = 2.dp, vertical = 1.dp)
+                    .testTag("compact_artist_link"),
+            )
             Text(
                 text = displayAlbum,
                 style = MaterialTheme.typography.bodySmall,
@@ -810,7 +789,6 @@ private fun CompactTrackHeader(
 @Composable
 private fun TrackMetadataHeader(
     track: TrackItem?,
-    rubyCount: Int,
     accentColor: Color,
     isInstrumentalMode: Boolean = false,
     onToggleInstrumental: () -> Unit = {},
@@ -864,81 +842,73 @@ private fun TrackMetadataHeader(
     val displayAlbum = track.album.trim().ifEmpty { stringResource(R.string.common_unknown_album) }
     val audioQuality = rememberAudioQuality(track)
 
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.title,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.basicMarquee(
-                    iterations = Int.MAX_VALUE,
-                    initialDelayMillis = 1200,
-                    repeatDelayMillis = 1500,
-                ),
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            ArtistAlbumInlineRow(
-                displayArtist = displayArtist,
-                displayAlbum = displayAlbum,
-                albumArtistHint = LibraryCatalog.resolveTrackAlbumArtist(track),
-                onOpenArtist = onOpenArtist,
-                onOpenAlbum = onOpenAlbum,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            val hasInstrumental = !track.instrumentalUri.isNullOrBlank()
-            if (audioQuality != null || rubyCount > 0 || hasInstrumental) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (audioQuality != null) {
-                        AudioQualityBadge(quality = audioQuality, compact = false, track = track)
-                    }
-                    if (rubyCount > 0) {
-                        Text(
-                            text = stringResource(R.string.player_ruby_badge, rubyCount),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accentColor,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(accentColor.copy(alpha = 0.15f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                    if (hasInstrumental) {
-                        InstrumentalTogglePill(
-                            isInstrumentalMode = isInstrumentalMode,
-                            accentColor = accentColor,
-                            compact = false,
-                            onToggle = onToggleInstrumental,
-                            onOpenSettings = onOpenInstrumentalDialog,
-                            testTag = "cover_instrumental_toggle_pill",
-                        )
-                    }
-                }
+    val hasInstrumental = !track.instrumentalUri.isNullOrBlank()
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        initialDelayMillis = 1200,
+                        repeatDelayMillis = 1500,
+                    ),
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                ArtistAlbumInlineRow(
+                    displayArtist = displayArtist,
+                    displayAlbum = displayAlbum,
+                    albumArtistHint = LibraryCatalog.resolveTrackAlbumArtist(track),
+                    onOpenArtist = onOpenArtist,
+                    onOpenAlbum = onOpenAlbum,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onEnterMvMode)
+                    .testTag("cover_enter_mv_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicVideo,
+                    contentDescription = stringResource(R.string.cd_enter_mv_mode),
+                    tint = accentColor,
+                    modifier = Modifier.size(24.dp),
+                )
             }
         }
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onEnterMvMode)
-                .testTag("cover_enter_mv_button"),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.MusicVideo,
-                contentDescription = stringResource(R.string.cd_enter_mv_mode),
-                tint = accentColor,
-                modifier = Modifier.size(24.dp),
-            )
+        if (audioQuality != null || hasInstrumental) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (audioQuality != null) {
+                    AudioQualityBadge(quality = audioQuality, compact = false, track = track)
+                }
+                if (hasInstrumental) {
+                    InstrumentalTogglePill(
+                        isInstrumentalMode = isInstrumentalMode,
+                        accentColor = accentColor,
+                        compact = false,
+                        onToggle = onToggleInstrumental,
+                        onOpenSettings = onOpenInstrumentalDialog,
+                        testTag = "cover_instrumental_toggle_pill",
+                    )
+                }
+            }
         }
     }
 }

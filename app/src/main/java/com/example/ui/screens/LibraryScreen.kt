@@ -23,6 +23,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -892,9 +894,11 @@ fun LibraryScreen(
                                 .testTag("track_album_link_${track.id}"),
                         )
                         val audioQuality = rememberAudioQuality(track)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             val lyricBadgeKey = remember(track.ttmlXml, track.lyricsSource) {
                                 LyricFormatParser.detectLibraryTtmlBadgeFast(track.ttmlXml, track.lyricsSource)
@@ -908,7 +912,7 @@ fun LibraryScreen(
                                 TagPill(lyricBadgeDisplay, accent)
                             }
                             if (audioQuality != null) {
-                                AudioQualityBadge(quality = audioQuality, compact = true, track = track)
+                                AudioQualityBadge(quality = audioQuality, compact = false, track = track)
                             }
                             Text(
                                 text = TtmlTimeParser.formatTimestamp(track.durationMs),

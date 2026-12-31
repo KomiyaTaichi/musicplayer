@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.model.TrackDeduplicator
 import com.example.model.TrackItem
 import com.example.parser.ExtractedAudioMetadata
 import com.example.util.MediaStoreTrackSnapshot
@@ -365,5 +366,167 @@ class TrackLiveSyncHelperTest {
         )
         assertNull(cleared.ttmlXml)
         assertEquals("", cleared.lyricsSource)
+    }
+
+    @Test
+    fun isWavTrackAndIsLikelyFolderNameAlbum_detectWavAndFolderFallbacks() {
+        val wavByFormat = baseTrack(album = "MyAlbum").copy(
+            audioFormat = "WAV",
+            filePath = "/storage/emulated/0/Music/MyAlbum/track.bin",
+            audioUri = "content://media/external/audio/media/10",
+        )
+        val wavByExt = baseTrack(album = "OST").copy(
+            audioFormat = "",
+            filePath = "/storage/emulated/0/Music/OST/opening.WAV",
+            audioUri = "content://media/external/audio/media/11",
+        )
+        val wavByEncodedUri = baseTrack(album = "Live").copy(
+            audioFormat = "",
+            filePath = "",
+            audioUri = "content://com.android.externalstorage.documents/document/primary%3AMusic%2FLive%2F01.rf64",
+        )
+        val flacTrack = baseTrack(album = "SongFolder").copy(
+            audioFormat = "FLAC",
+            filePath = "/storage/emulated/0/Music/SongFolder/01.flac",
+        )
+
+        assertTrue(TrackDeduplicator.isWavTrack(wavByFormat))
+        assertTrue(TrackDeduplicator.isWavTrack(wavByExt))
+        assertTrue(TrackDeduplicator.isWavTrack(wavByEncodedUri))
+        assertFalse(TrackDeduplicator.isWavTrack(flacTrack))
+
+        assertTrue(TrackDeduplicator.isLikelyFolderNameAlbum("myalbum", wavByFormat.filePath))
+        assertTrue(TrackDeduplicator.isLikelyFolderNameAlbum("  OST  ", wavByExt.filePath))
+        assertFalse(TrackDeduplicator.isLikelyFolderNameAlbum("Real Album", wavByExt.filePath))
+        assertTrue(TrackDeduplicator.isLikelyFolderNameAlbum("System Library", "/Music/System Library/a.wav"))
+        assertFalse(TrackDeduplicator.isLikelyFolderNameAlbum("", wavByExt.filePath))
+        assertFalse(TrackDeduplicator.isLikelyFolderNameAlbum("OST", null))
+    }
+
+    @Test
+    fun mergeMediaStoreLibraryUpdate_preservesWavTagsAndIgnoresFolderNameAlbum() {
+        val existingWav = baseTrack(
+            title = "Real WAV Title",
+            artist = "Real WAV Artist",
+            album = "Real WAV Album",
+            durationMs = 200_000L,
+            modifiedAtMs = 1_000L,
+            fileSizeBytes = 35_000_000L,
+        ).copy(
+            audioFormat = "WAV",
+            albumArtist = "Real Album Artist",
+            trackNumber = 2,
+            discNumber = 1,
+            filePath = "/storage/emulated/0/Music/Downloads/02_song.wav",
+        )
+
+        // MediaStore reports filename title & folder name album with identical file stats -> no update
+        val mediaStoreFolderRow = existingWav.copy(
+            title = "02_song",
+            artist = "<unknown>",
+            album = "Downloads",
+            albumArtist = "",
+            trackNumber = 0,
+            discNumber = 0,
+        )
+        assertNull(TrackLiveSyncHelper.mergeMediaStoreLibraryUpdate(existingWav, mediaStoreFolderRow))
+
+        // When file stats/duration change, keep WAV tags while still refreshing duration/timestamp/size
+        val changedFileRow = mediaStoreFolderRow.copy(
+            durationMs = 205_000L,
+            modifiedAtMs = 9_000L,
+            fileSizeBytes = 36_000_000L,
+        )
+        val updated = TrackLiveSyncHelper.mergeMediaStoreLibraryUpdate(existingWav, changedFileRow)
+        assertNotNull(updated)
+        assertEquals("Real WAV Title", updated!!.title)
+        assertEquals("Real WAV Artist", updated.artist)
+        assertEquals("Real WAV Album", updated.album)
+        assertEquals("Real Album Artist", updated.albumArtist)
+        assertEquals(2, updated.trackNumber)
+        assertEquals(1, updated.discNumber)
+        assertEquals(205_000L, updated.durationMs)
+        assertEquals(9_000L, updated.modifiedAtMs)
+        assertEquals(36_000_000L, updated.fileSizeBytes)
+    }
+
+    @Test
+    fun mergeRefreshedMetadata_forWavPrefersExtractedAndBlocksFolderNameSnapshot() {
+        val existingWav = baseTrack(
+            title = "Embedded Title",
+            artist = "Embedded Artist",
+            album = "Embedded Album",
+            modifiedAtMs = 1_000L,
+            fileSizeBytes = 40_000_000L,
+        ).copy(
+            audioFormat = "WAV",
+            filePath = "/storage/emulated/0/Music/HiResWav/track01.wav",
+        )
+
+        val merged = TrackLiveSyncHelper.mergeRefreshedMetadata(
+            track = existingWav,
+            extracted = ExtractedAudioMetadata(
+                title = "",
+                artist = "",
+                album = "",
+            ),
+            msSnapshot = MediaStoreTrackSnapshot(
+                title = "track01",
+                artist = "Unknown Artist",
+                album = "HiResWav",
+                filePath = "/storage/emulated/0/Music/HiResWav/track01.wav",
+            ),
+            audioModifiedMs = 1_000L,
+            audioSizeBytes = 40_000_000L,
+            coverCacheVersion = 1_000L,
+        )
+        assertEquals("Embedded Title", merged.title)
+        assertEquals("Embedded Artist", merged.artist)
+        assertEquals("Embedded Album", merged.album)
+    }
+
+    @Test
+    fun deduplicatorMergePair_prefersSafExtractedWavTagsOverMediaStoreFolderName() {
+        val mediaStoreWav = baseTrack(
+            title = "01_opening",
+            artist = "<unknown>",
+            album = "MyFolder",
+            durationMs = 195_000L,
+            fileSizeBytes = 32_000_000L,
+        ).copy(
+            id = "ms_42",
+            audioFormat = "WAV",
+            audioUri = "content://media/external/audio/media/42",
+            filePath = "/storage/emulated/0/Music/MyFolder/01_opening.wav",
+            trackNumber = 0,
+            discNumber = 0,
+        )
+        val safWav = baseTrack(
+            title = "Real Opening",
+            artist = "Real Singer",
+            album = "Original Soundtrack",
+            durationMs = 195_000L,
+            fileSizeBytes = 32_000_000L,
+        ).copy(
+            id = "saf_42",
+            audioFormat = "WAV",
+            audioUri = "content://com.android.externalstorage.documents/document/primary%3AMusic%2FMyFolder%2F01_opening.wav",
+            filePath = "/storage/emulated/0/Music/MyFolder/01_opening.wav",
+            albumArtist = "Composer",
+            trackNumber = 1,
+            discNumber = 1,
+        )
+
+        val merged = TrackDeduplicator.deduplicateAndMerge(listOf(mediaStoreWav, safWav)).mergedTracks
+        assertEquals(1, merged.size)
+        val result = merged.first()
+        assertEquals("ms_42", result.id)
+        assertEquals("content://media/external/audio/media/42", result.audioUri)
+        assertEquals("Real Opening", result.title)
+        assertEquals("Real Singer", result.artist)
+        assertEquals("Original Soundtrack", result.album)
+        assertEquals("Composer", result.albumArtist)
+        assertEquals(1, result.trackNumber)
+        assertEquals(1, result.discNumber)
     }
 }

@@ -21,8 +21,10 @@ object InstrumentalSyncMath {
     const val DRIFT_DEADBAND_MS = 25L
     const val DRIFT_ENGAGE_AUDIBLE_MS = 65L
     const val DRIFT_ENGAGE_MUTED_MS = 35L
-    const val DRIFT_HARD_SEEK_MS = 1_500L
+    const val DRIFT_HARD_SEEK_MS = 450L
     const val DRIFT_MUTED_SEEK_MS = 150L
+    const val DRIFT_GATE_TOLERANCE_MS = 18L
+    const val DEFAULT_INST_SEEK_LATENCY_MS = 220L
     const val INSTRUMENTAL_SEEK_COOLDOWN_MS = 5_000L
     const val INSTRUMENTAL_MUTED_SEEK_COOLDOWN_MS = 1_200L
     const val SPEED_UPDATE_COOLDOWN_MS = 900L
@@ -55,6 +57,21 @@ object InstrumentalSyncMath {
         } else {
             raw
         }
+    }
+
+    /**
+     * Computes a lead overshoot target for seeking the instrumental player while the main player
+     * keeps playing, so the instrumental lands slightly ahead and can start cleanly on a zero-latency
+     * playWhenReady gate instead of permanently lagging by seek/buffer latency (~250–500 ms).
+     */
+    fun computeOvershootSeekLeadMs(
+        measuredSeekLatencyMs: Long,
+        baseSpeed: Float,
+        extraMarginMs: Long = 140L,
+    ): Long {
+        val safeSpeed = if (baseSpeed.isFinite() && baseSpeed > 0.1f) baseSpeed else 1f
+        val raw = ((measuredSeekLatencyMs.coerceIn(40L, 600L) + extraMarginMs.coerceAtLeast(0L)) * safeSpeed).toLong()
+        return raw.coerceIn(180L, 750L)
     }
 
     /**

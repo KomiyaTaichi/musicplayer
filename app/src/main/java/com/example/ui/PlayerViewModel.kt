@@ -2443,6 +2443,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (scanPlan.newTracks.isNotEmpty()) {
             scheduleSiblingLyricBackfill(scanPlan.newTracks)
         }
+        scanPlan.modifiedBeforeUpdate.forEach { attemptedBackfillIds.remove(it.beforeTrack.id) }
         val wavBackfillTargets = (scanPlan.newTracks + rawTracks.value)
             .distinctBy { it.id }
             .filter { needsFolderMetadataBackfill(it) }
@@ -3304,15 +3305,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _toastMessage.tryEmit(s(R.string.vm_lyricon_test_sent))
     }
 
-    private fun isWavTrack(track: TrackItem): Boolean {
-        if (track.audioFormat.equals("WAV", ignoreCase = true)) return true
-        val path = track.filePath
-        if (path.endsWith(".wav", ignoreCase = true)) return true
-        val rawUri = track.audioUri?.substringBefore('?')?.substringBefore('#').orEmpty()
-        if (rawUri.endsWith(".wav", ignoreCase = true)) return true
-        val decodedUri = runCatching { Uri.decode(rawUri) }.getOrDefault(rawUri)
-        return decodedUri.endsWith(".wav", ignoreCase = true)
-    }
+    private fun isWavTrack(track: TrackItem): Boolean = TrackDeduplicator.isWavTrack(track)
 
     private fun isPlaceholderArtistValue(value: String): Boolean {
         return value.isBlank() ||
@@ -3392,8 +3385,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         batch.map { track ->
                             async {
                                 semaphore.withPermit {
-                                    attemptedBackfillIds.add(track.id)
-                                    val enriched = buildEnrichedTrack(app, track)
+                                    val enriched = runCatching {
+                                        buildEnrichedTrack(app, track)
+                                    }.onSuccess {
+                                        attemptedBackfillIds.add(track.id)
+                                    }.getOrNull() ?: return@withPermit null
                                     if (enriched != track) track to enriched else null
                                 }
                             }
@@ -4104,19 +4100,27 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun isMediaStoreRowUnchanged(existing: TrackItem, fresh: TrackItem): Boolean {
-        return existing.id == fresh.id &&
+        val isWav = isWavTrack(existing) || isWavTrack(fresh)
+        val tagsMatch = if (isWav) {
+            // Android MediaStore cannot parse WAV ID3 chunks reliably (often returning the parent
+            // folder name as album and the filename as title), so never treat tag diffs as changes.
+            true
+        } else {
             existing.title == fresh.title &&
-            existing.artist == fresh.artist &&
-            existing.album == fresh.album &&
-            existing.albumArtist == fresh.albumArtist &&
+                existing.artist == fresh.artist &&
+                existing.album == fresh.album &&
+                existing.albumArtist == fresh.albumArtist &&
+                existing.trackNumber == fresh.trackNumber &&
+                existing.discNumber == fresh.discNumber
+        }
+        return existing.id == fresh.id &&
+            tagsMatch &&
             existing.durationMs == fresh.durationMs &&
             existing.fileSizeBytes == fresh.fileSizeBytes &&
             existing.modifiedAtMs == fresh.modifiedAtMs &&
             existing.filePath == fresh.filePath &&
             existing.audioFormat == fresh.audioFormat &&
             existing.bitrateKbps == fresh.bitrateKbps &&
-            existing.trackNumber == fresh.trackNumber &&
-            existing.discNumber == fresh.discNumber &&
             (!existing.coverUri.isNullOrBlank() || fresh.coverUri.isNullOrBlank()) &&
             !(
                 !fresh.coverUri.isNullOrBlank() &&

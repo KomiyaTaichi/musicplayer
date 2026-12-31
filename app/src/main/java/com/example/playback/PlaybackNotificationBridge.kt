@@ -23,6 +23,7 @@ object PlaybackNotificationBridge {
     const val EXTRA_INSTRUMENTAL_ENABLED = "extra_instrumental_enabled"
     const val EXTRA_INSTRUMENTAL_REPLAY_GAIN_DB = "extra_instrumental_replay_gain_db"
     const val EXTRA_INSTRUMENTAL_REPLAY_GAIN_PEAK = "extra_instrumental_replay_gain_peak"
+    const val EXTRA_INSTRUMENTAL_FOR_MEDIA_ID = "extra_instrumental_for_media_id"
 
     interface Listener {
         fun onNotificationSkipPrevious()

@@ -159,6 +159,14 @@ object MediaStoreAudioScanner {
                         (cursor.getInt(bitrateCol) / 1000).coerceAtLeast(0)
                     } else 0
                     val audioFormat = AudioQualityClassifier.normalizeCodecLabel(mimeType, displayName).orEmpty()
+                    val isWav = audioFormat.equals("WAV", ignoreCase = true) ||
+                        resolvedFilePath.endsWith(".wav", ignoreCase = true) ||
+                        resolvedFilePath.endsWith(".rf64", ignoreCase = true)
+                    val safeAlbum = if (isWav && TrackDeduplicator.isLikelyFolderNameAlbum(album, resolvedFilePath)) {
+                        "System Library"
+                    } else {
+                        album
+                    }
                     val rawTrackNum = if (trackCol >= 0 && !cursor.isNull(trackCol)) {
                         cursor.getInt(trackCol)
                     } else 0
@@ -169,7 +177,7 @@ object MediaStoreAudioScanner {
                             id = "ms_$id",
                             title = title,
                             artist = artist,
-                            album = album,
+                            album = safeAlbum,
                             albumArtist = albumArtist,
                             durationMs = durationMs.coerceAtLeast(0L),
                             audioUri = contentUri.toString(),

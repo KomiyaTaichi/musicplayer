@@ -387,7 +387,7 @@ class PlaybackSessionHost private constructor(appContext: Context) {
                     )
                 }
                 .distinctUntilChanged()
-                .collect { (_, uri, offsetMs) ->
+                .collect { (trackId, uri, offsetMs) ->
                     val effectiveEnabled = if (uri == null) false else isInstrumentalMode.value
                     if (uri == null && isInstrumentalMode.value) {
                         isInstrumentalMode.value = false
@@ -399,6 +399,7 @@ class PlaybackSessionHost private constructor(appContext: Context) {
                         enabled = effectiveEnabled,
                         replayGainDb = instGainDb,
                         replayGainPeak = instPeak,
+                        forMediaId = trackId,
                     )
                 }
         }
@@ -497,6 +498,9 @@ class PlaybackSessionHost private constructor(appContext: Context) {
         loadedTrackKey = trackKey
         loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(latestTrack)
         val playbackTrack = effectiveTrackForPlayback(latestTrack)
+        if (playbackTrack.instrumentalUri.isNullOrBlank() && isInstrumentalMode.value) {
+            isInstrumentalMode.value = false
+        }
         loadedTrackDurationMs = playbackTrack.durationMs
         playbackController.loadTrack(playbackTrack, autoPlay = autoPlay)
         refreshPreloadedNextTrack(playbackTrack.id)
@@ -537,6 +541,9 @@ class PlaybackSessionHost private constructor(appContext: Context) {
         loadedTrackKey = trackKey
         loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(matched)
         val playbackTrack = effectiveTrackForPlayback(matched)
+        if (playbackTrack.instrumentalUri.isNullOrBlank() && isInstrumentalMode.value) {
+            isInstrumentalMode.value = false
+        }
         loadedTrackDurationMs = playbackTrack.durationMs
         parseAndPublishTtmlAsync(playbackTrack, trackKey)
         saveCheckpointAsync(trackIdOverride = playbackTrack.id, positionOverrideMs = 0L)
@@ -649,6 +656,7 @@ class PlaybackSessionHost private constructor(appContext: Context) {
                 enabled = isInstrumentalMode.value,
                 replayGainDb = instGainDb,
                 replayGainPeak = instPeak,
+                forMediaId = trackId,
             )
         }
     }
@@ -663,6 +671,7 @@ class PlaybackSessionHost private constructor(appContext: Context) {
                 uri = null,
                 offsetMs = 0L,
                 enabled = false,
+                forMediaId = trackId,
             )
         }
     }

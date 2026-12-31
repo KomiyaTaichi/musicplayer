@@ -174,10 +174,21 @@ object TrackDeduplicator {
         }
         val secondary = if (primary === a) b else a
 
-        val bestTitle = pickRichText(primary.title, secondary.title, emptySet())
-        val bestArtist = pickRichText(primary.artist, secondary.artist, placeholderArtists)
-        val bestAlbumArtist = pickRichText(primary.albumArtist, secondary.albumArtist, placeholderArtists)
-        val bestAlbum = pickRichText(primary.album, secondary.album, placeholderAlbums)
+        val isWav = isWavTrack(primary) || isWavTrack(secondary)
+        val primaryIsMediaStoreOnly = isWav && isMediaStoreTrack(primary) && !isMediaStoreTrack(secondary)
+        val tagPrimary = if (primaryIsMediaStoreOnly) secondary else primary
+        val tagSecondary = if (primaryIsMediaStoreOnly) primary else secondary
+
+        val bestTitle = pickRichText(tagPrimary.title, tagSecondary.title, emptySet())
+        val bestArtist = pickRichText(tagPrimary.artist, tagSecondary.artist, placeholderArtists)
+        val bestAlbumArtist = pickRichText(tagPrimary.albumArtist, tagSecondary.albumArtist, placeholderArtists)
+        val secondaryPath = tagSecondary.filePath.ifBlank { tagPrimary.filePath }
+        val albumSecondaryCandidate = if (primaryIsMediaStoreOnly && isLikelyFolderNameAlbum(tagSecondary.album, secondaryPath)) {
+            ""
+        } else {
+            tagSecondary.album
+        }
+        val bestAlbum = pickRichText(tagPrimary.album, albumSecondaryCandidate, placeholderAlbums)
         val (bestLyrics, bestLyricsSource) = pickBestLyricsWithSource(primary, secondary)
         val bestPreferredDecoder = primary.preferredDecoder ?: secondary.preferredDecoder
         val bestDecoderFingerprint = if (primary.preferredDecoder != null) primary.decoderFingerprint else secondary.decoderFingerprint
@@ -213,8 +224,8 @@ object TrackDeduplicator {
         val bestBitrate = maxOf(primary.bitrateKbps, secondary.bitrateKbps)
         val bestSampleRate = maxOf(primary.sampleRateHz, secondary.sampleRateHz)
         val bestBitDepth = maxOf(primary.bitDepth, secondary.bitDepth)
-        val bestTrackNumber = if (primary.trackNumber > 0) primary.trackNumber else secondary.trackNumber
-        val bestDiscNumber = if (primary.discNumber > 0) primary.discNumber else secondary.discNumber
+        val bestTrackNumber = if (tagPrimary.trackNumber > 0) tagPrimary.trackNumber else tagSecondary.trackNumber
+        val bestDiscNumber = if (tagPrimary.discNumber > 0) tagPrimary.discNumber else tagSecondary.discNumber
         val bestReplayGainDb = primary.replayGainDb ?: secondary.replayGainDb
         val bestReplayGainPeak = primary.replayGainPeak ?: secondary.replayGainPeak
 
@@ -252,6 +263,30 @@ object TrackDeduplicator {
     internal fun isMediaStoreTrack(track: TrackItem): Boolean {
         return track.id.startsWith("ms_") ||
             track.audioUri?.startsWith("content://media/", ignoreCase = true) == true
+    }
+
+    internal fun isWavTrack(track: TrackItem): Boolean {
+        if (track.audioFormat.equals("WAV", ignoreCase = true)) return true
+        val path = track.filePath
+        if (path.endsWith(".wav", ignoreCase = true) || path.endsWith(".rf64", ignoreCase = true)) return true
+        val rawUri = track.audioUri?.substringBefore('?')?.substringBefore('#').orEmpty()
+        if (rawUri.endsWith(".wav", ignoreCase = true) || rawUri.endsWith(".rf64", ignoreCase = true)) return true
+        val decodedUri = runCatching { URLDecoder.decode(rawUri, "UTF-8") }.getOrDefault(rawUri)
+        return decodedUri.endsWith(".wav", ignoreCase = true) || decodedUri.endsWith(".rf64", ignoreCase = true)
+    }
+
+    /**
+     * Returns true when [album] matches the immediate parent directory name of [filePath].
+     * Android's MediaStore populates WAV `ALBUM` with the containing folder name when it cannot
+     * parse embedded RIFF/ID3v2 chunks.
+     */
+    internal fun isLikelyFolderNameAlbum(album: String?, filePath: String?): Boolean {
+        val normAlbum = album?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        val normPath = filePath?.trim()?.replace('\\', '/')?.trimEnd('/')?.takeIf { it.isNotEmpty() } ?: return false
+        val parentPath = normPath.substringBeforeLast('/', missingDelimiterValue = "")
+        if (parentPath.isEmpty()) return false
+        val parentName = parentPath.substringAfterLast('/').trim()
+        return parentName.isNotEmpty() && normAlbum.equals(parentName, ignoreCase = true)
     }
 
     private fun normalizeMeta(raw: String): String =

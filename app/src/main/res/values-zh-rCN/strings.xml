@@ -471,7 +471,6 @@
     <string name="player_no_track_title">暂无播放歌曲</string>
     <string name="player_no_track_subtitle">前往曲库添加或选择音乐</string>
     <string name="player_switch_to_cover_cd">切换至封面视图</string>
-    <string name="player_ruby_badge">%1$d 注音</string>
     <string name="library_artist_not_in_search">“%1$s”不在当前的搜索结果中</string>
     <string name="library_search_artists_hint">搜索艺术家</string>
     <string name="library_search_albums_hint">搜索专辑或艺术家</string>

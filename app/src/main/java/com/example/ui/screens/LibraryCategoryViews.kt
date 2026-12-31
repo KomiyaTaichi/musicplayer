@@ -12,6 +12,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1755,25 +1757,14 @@ private fun DetailTrackRow(
                         ),
                 )
             }
-        }
-
-        val audioQuality = rememberAudioQuality(track)
-        Column(
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = TtmlTimeParser.formatTimestamp(track.durationMs),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            val audioQuality = rememberAudioQuality(track)
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 2.dp),
             ) {
-                if (audioQuality != null) {
-                    AudioQualityBadge(quality = audioQuality, compact = true, track = track)
-                }
                 if (lyricBadge.isNotEmpty()) {
                     Box(
                         modifier = Modifier
@@ -1788,6 +1779,14 @@ private fun DetailTrackRow(
                         )
                     }
                 }
+                if (audioQuality != null) {
+                    AudioQualityBadge(quality = audioQuality, compact = false, track = track)
+                }
+                Text(
+                    text = TtmlTimeParser.formatTimestamp(track.durationMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

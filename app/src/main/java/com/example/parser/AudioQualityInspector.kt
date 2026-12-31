@@ -1,6 +1,7 @@
 package com.example.parser
 
 import android.content.Context
+import android.media.AudioFormat
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
@@ -68,6 +69,9 @@ object AudioQualityInspector {
     private fun cacheKey(track: TrackItem): String =
         "${track.id}|${track.audioUri.orEmpty()}|${track.audioFormat}|${track.bitrateKbps}|${track.sampleRateHz}|${track.bitDepth}"
 
+    fun hasCompleteCached(track: TrackItem): Boolean =
+        AudioQualityClassifier.hasDetailedSpecs(track) || cache.containsKey(cacheKey(track))
+
     fun getCached(track: TrackItem): AudioQualityInfo? {
         if (AudioQualityClassifier.hasDetailedSpecs(track)) {
             return AudioQualityClassifier.fromTrack(track)
@@ -91,6 +95,8 @@ object AudioQualityInspector {
                 existingBitrateKbps = track.bitrateKbps.takeIf { it > 0 },
                 existingSampleRateHz = track.sampleRateHz.takeIf { it > 0 },
                 existingBitDepth = track.bitDepth.takeIf { it > 0 },
+                durationMs = track.durationMs,
+                fileSizeBytes = track.fileSizeBytes,
             )
         } else {
             AudioQualityClassifier.fromTrack(track)
@@ -177,6 +183,8 @@ object AudioQualityInspector {
         existingBitrateKbps: Int? = null,
         existingSampleRateHz: Int? = null,
         existingBitDepth: Int? = null,
+        durationMs: Long = 0L,
+        fileSizeBytes: Long = 0L,
     ): AudioQualityInfo? {
         return inspectUriDetailed(
             context = context,
@@ -188,8 +196,8 @@ object AudioQualityInspector {
             existingBitDepth = existingBitDepth,
             existingChannels = null,
             requireChannels = false,
-            durationMs = 0L,
-            fileSizeBytes = 0L,
+            durationMs = durationMs,
+            fileSizeBytes = fileSizeBytes,
         ).info
     }
 
@@ -271,7 +279,11 @@ object AudioQualityInspector {
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 val header = readUpTo(stream, HEADER_READ_BYTES)
                 val parsed = parseContainerHeader(header)
-                if (parsed.format.isNotEmpty()) codecOverride = parsed.format
+                val existingIsLossless = AudioQualityClassifier.normalizeCodecLabel(codecOverride, displayName) in
+                    setOf("FLAC", "ALAC", "WAV", "APE", "AIFF", "DSD")
+                if (parsed.format.isNotEmpty() && !(existingIsLossless && parsed.format == "MP3")) {
+                    codecOverride = parsed.format
+                }
                 if (parsed.sampleRateHz > 0 && sampleRateHz == null) sampleRateHz = parsed.sampleRateHz
                 if (parsed.bitDepth > 0 && bitDepth == null) bitDepth = parsed.bitDepth
                 if (parsed.bitrateKbps > 0 && bitrateKbps == null) bitrateKbps = parsed.bitrateKbps
@@ -284,15 +296,16 @@ object AudioQualityInspector {
             displayName = displayName,
         )
         val isLossless = provisionalCodec in setOf("FLAC", "ALAC", "WAV", "APE", "AIFF", "DSD")
+        val canEstimateBitrate = resolvedFileSizeBytes > 0L && resolvedDurationMs > 0L
         val needsExtractor = provisionalCodec == null ||
-            (isLossless && sampleRateHz == null) ||
-            (!isLossless && bitrateKbps == null) ||
+            (isLossless && (sampleRateHz == null || bitDepth == null)) ||
+            (bitrateKbps == null && !canEstimateBitrate) ||
             (requireChannels && channels == null) ||
             (requireChannels && sampleRateHz == null) ||
             (requireChannels && bitrateKbps == null) ||
             (requireChannels && resolvedDurationMs <= 0L)
 
-        // 3. MediaExtractor fallback for exact sample rate / bitrate / channels / ALAC / MIME on API 24+
+        // 3. MediaExtractor fallback for exact sample rate / bit depth / bitrate / channels / ALAC / MIME on API 24+
         if (needsExtractor) {
             runCatching {
                 val extractor = MediaExtractor()
@@ -310,6 +323,27 @@ object AudioQualityInspector {
                             }
                         } else if (mimeType == null) {
                             mimeType = trackMime
+                        }
+                        if (trackMime.contains("alac", ignoreCase = true) && format.containsKey("csd-0")) {
+                            format.getByteBuffer("csd-0")?.let { csd ->
+                                val csdBytes = ByteArray(csd.remaining())
+                                csd.duplicate().get(csdBytes)
+                                parseAlacConfigFromBytes(csdBytes)?.let { alacSpecs ->
+                                    if (bitDepth == null && alacSpecs.bitDepth > 0) bitDepth = alacSpecs.bitDepth
+                                    if (sampleRateHz == null && alacSpecs.sampleRateHz > 0) sampleRateHz = alacSpecs.sampleRateHz
+                                    if (channels == null && alacSpecs.channels > 0) channels = alacSpecs.channels
+                                    if (bitrateKbps == null && alacSpecs.bitrateKbps > 0) bitrateKbps = alacSpecs.bitrateKbps
+                                }
+                            }
+                        }
+                        if (bitDepth == null && format.containsKey("bits-per-sample")) {
+                            val bps = format.getInteger("bits-per-sample")
+                            if (bps in 8..64) bitDepth = bps
+                        }
+                        if (bitDepth == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                            format.containsKey(MediaFormat.KEY_PCM_ENCODING)
+                        ) {
+                            bitDepth = pcmEncodingToBitDepth(format.getInteger(MediaFormat.KEY_PCM_ENCODING))
                         }
                         if (sampleRateHz == null && format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                             val sr = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
@@ -381,8 +415,8 @@ object AudioQualityInspector {
             }
         }
 
-        // Estimate bitrate for lossless PCM/FLAC if still unavailable and size+duration are known
-        if (requireChannels && bitrateKbps == null && resolvedFileSizeBytes > 0L && resolvedDurationMs > 0L) {
+        // Estimate bitrate for lossless PCM/FLAC/ALAC/DSD (or any format missing bitrate) when size+duration are known
+        if (bitrateKbps == null && resolvedFileSizeBytes > 0L && resolvedDurationMs > 0L) {
             val est = ((resolvedFileSizeBytes * 8L) / resolvedDurationMs).toInt()
             if (est > 0) bitrateKbps = est
         }
@@ -415,22 +449,32 @@ object AudioQualityInspector {
     internal fun parseContainerHeader(header: ByteArray): RawAudioSpecs {
         if (header.size < 12) return RawAudioSpecs()
 
+        // Skip leading ID3v2 tag if present (common on tagged FLAC / WAV rips; avoids misclassifying as MP3)
+        var baseOffset = 0
+        var hadLeadingId3 = false
+        if (header.startsWithAscii("ID3") && header.size >= 10) {
+            hadLeadingId3 = true
+            val id3Size = ((header[6].toInt() and 0x7F) shl 21) or
+                ((header[7].toInt() and 0x7F) shl 14) or
+                ((header[8].toInt() and 0x7F) shl 7) or
+                (header[9].toInt() and 0x7F)
+            val afterId3 = 10 + id3Size
+            if (afterId3 in 10 until header.size) {
+                baseOffset = afterId3
+            }
+        }
+
         // FLAC STREAMINFO block (offset 4: block header, offset 8..41: 34-byte STREAMINFO)
-        if (header[0] == 'f'.code.toByte() && header[1] == 'L'.code.toByte() &&
-            header[2] == 'a'.code.toByte() && header[3] == 'C'.code.toByte()
-        ) {
-            if (header.size >= 26) {
-                val blockType = header[4].toInt() and 0x7F
+        if (header.sliceStartsWithAscii(baseOffset, "fLaC")) {
+            if (header.size >= baseOffset + 26) {
+                val blockType = header[baseOffset + 4].toInt() and 0x7F
                 if (blockType == 0) {
-                    // Bytes 18..20: sample rate (20 bits)
-                    // Byte 20 bit 0..2: channels-1 (3 bits)
-                    // Byte 20 bit 3..4 + Byte 21 bits 4..7: bits per sample - 1 (5 bits)
-                    val sr = ((header[18].toInt() and 0xFF) shl 12) or
-                        ((header[19].toInt() and 0xFF) shl 4) or
-                        ((header[20].toInt() and 0xF0) ushr 4)
-                    val ch = ((header[20].toInt() and 0x0E) ushr 1) + 1
-                    val bps = (((header[20].toInt() and 0x01) shl 4) or
-                        ((header[21].toInt() and 0xF0) ushr 4)) + 1
+                    val sr = ((header[baseOffset + 18].toInt() and 0xFF) shl 12) or
+                        ((header[baseOffset + 19].toInt() and 0xFF) shl 4) or
+                        ((header[baseOffset + 20].toInt() and 0xF0) ushr 4)
+                    val ch = ((header[baseOffset + 20].toInt() and 0x0E) ushr 1) + 1
+                    val bps = (((header[baseOffset + 20].toInt() and 0x01) shl 4) or
+                        ((header[baseOffset + 21].toInt() and 0xF0) ushr 4)) + 1
                     return RawAudioSpecs(
                         format = "FLAC",
                         sampleRateHz = sr.takeIf { it in 8_000..768_000 } ?: 0,
@@ -442,57 +486,94 @@ object AudioQualityInspector {
             return RawAudioSpecs(format = "FLAC")
         }
 
-        // WAV RIFF....WAVE fmt chunk
-        if (header.startsWithAscii("RIFF") && header.sliceStartsWithAscii(8, "WAVE")) {
-            var pos = 12
+        // WAV RIFF / RF64 .... WAVE fmt chunk (supports WAVE_FORMAT_EXTENSIBLE valid bits per sample)
+        if ((header.sliceStartsWithAscii(baseOffset, "RIFF") || header.sliceStartsWithAscii(baseOffset, "RF64")) &&
+            header.sliceStartsWithAscii(baseOffset + 8, "WAVE")
+        ) {
+            var pos = baseOffset + 12
             while (pos + 8 <= header.size) {
                 val chunkId = String(header, pos, 4, Charsets.ISO_8859_1)
-                val chunkSize = ByteBuffer.wrap(header, pos + 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
-                if (chunkSize < 0) break
-                if (chunkId == "fmt " && pos + 24 <= header.size) {
-                    val buf = ByteBuffer.wrap(header, pos + 8, 16).order(ByteOrder.LITTLE_ENDIAN)
-                    buf.short // audioFormat
+                val chunkSize = ByteBuffer.wrap(header, pos + 4, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                if (chunkId == "fmt " && chunkSize >= 16L && pos + 24 <= header.size) {
+                    val buf = ByteBuffer.wrap(header, pos + 8, minOf(chunkSize.toInt(), header.size - (pos + 8)))
+                        .order(ByteOrder.LITTLE_ENDIAN)
+                    val audioFormat = buf.short.toInt() and 0xFFFF
                     val channels = buf.short.toInt() and 0xFFFF
                     val sampleRate = buf.int
                     val byteRate = buf.int
                     buf.short // blockAlign
-                    val bitsPerSample = buf.short.toInt() and 0xFFFF
+                    val containerBits = buf.short.toInt() and 0xFFFF
+                    val validBits = if (audioFormat == 0xFFFE && chunkSize >= 22L && buf.remaining() >= 4) {
+                        buf.short // cbSize
+                        val wValid = buf.short.toInt() and 0xFFFF
+                        if (wValid in 8..containerBits) wValid else containerBits
+                    } else {
+                        containerBits
+                    }
                     val kbps = if (byteRate > 0) (byteRate * 8) / 1000 else {
-                        (sampleRate * channels * bitsPerSample) / 1000
+                        (sampleRate * channels * validBits) / 1000
                     }
                     return RawAudioSpecs(
                         format = "WAV",
                         bitrateKbps = kbps.coerceAtLeast(0),
                         sampleRateHz = sampleRate.takeIf { it in 8_000..768_000 } ?: 0,
-                        bitDepth = bitsPerSample.takeIf { it in 8..64 } ?: 0,
+                        bitDepth = validBits.takeIf { it in 8..64 } ?: 0,
                         channels = channels.takeIf { it in 1..32 } ?: 0,
                     )
                 }
-                val next = pos + 8 + chunkSize + (chunkSize and 1)
-                if (next <= pos) break
-                pos = next
+                val next = pos + 8L + chunkSize + (chunkSize and 1L)
+                if (next <= pos || next > Int.MAX_VALUE) break
+                pos = next.toInt()
             }
             return RawAudioSpecs(format = "WAV")
         }
 
+        // AIFF / AIFC FORM....AIFF COMM chunk
+        if (header.sliceStartsWithAscii(baseOffset, "FORM") &&
+            (header.sliceStartsWithAscii(baseOffset + 8, "AIFF") || header.sliceStartsWithAscii(baseOffset + 8, "AIFC"))
+        ) {
+            var pos = baseOffset + 12
+            while (pos + 8 <= header.size) {
+                val chunkId = String(header, pos, 4, Charsets.ISO_8859_1)
+                val chunkSize = ByteBuffer.wrap(header, pos + 4, 4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                if (chunkId == "COMM" && chunkSize >= 18L && pos + 26 <= header.size) {
+                    val buf = ByteBuffer.wrap(header, pos + 8, 18).order(ByteOrder.BIG_ENDIAN)
+                    val channels = buf.short.toInt() and 0xFFFF
+                    buf.int // numSampleFrames
+                    val sampleSize = buf.short.toInt() and 0xFFFF
+                    val sampleRate = parseIeee80BitExtended(header, pos + 16)
+                    return RawAudioSpecs(
+                        format = "AIFF",
+                        sampleRateHz = sampleRate.takeIf { it in 8_000..768_000 } ?: 0,
+                        bitDepth = sampleSize.takeIf { it in 8..64 } ?: 0,
+                        channels = channels.takeIf { it in 1..32 } ?: 0,
+                    )
+                }
+                val next = pos + 8L + chunkSize + (chunkSize and 1L)
+                if (next <= pos || next > Int.MAX_VALUE) break
+                pos = next.toInt()
+            }
+            return RawAudioSpecs(format = "AIFF")
+        }
+
         // DSF (DSD Stream File)
-        if (header.startsWithAscii("DSD ")) {
-            val sr = if (header.size >= 60 && header.sliceStartsWithAscii(28, "fmt ")) {
-                ByteBuffer.wrap(header, 56, 4).order(ByteOrder.LITTLE_ENDIAN).int.coerceAtLeast(0)
+        if (header.sliceStartsWithAscii(baseOffset, "DSD ")) {
+            val sr = if (header.size >= baseOffset + 60 && header.sliceStartsWithAscii(baseOffset + 28, "fmt ")) {
+                ByteBuffer.wrap(header, baseOffset + 56, 4).order(ByteOrder.LITTLE_ENDIAN).int.coerceAtLeast(0)
             } else 0
-            val ch = if (header.size >= 56 && header.sliceStartsWithAscii(28, "fmt ")) {
-                ByteBuffer.wrap(header, 52, 4).order(ByteOrder.LITTLE_ENDIAN).int.takeIf { it in 1..16 } ?: 0
+            val ch = if (header.size >= baseOffset + 56 && header.sliceStartsWithAscii(baseOffset + 28, "fmt ")) {
+                ByteBuffer.wrap(header, baseOffset + 52, 4).order(ByteOrder.LITTLE_ENDIAN).int.takeIf { it in 1..16 } ?: 0
             } else 0
             return RawAudioSpecs(format = "DSD", sampleRateHz = sr, bitDepth = 1, channels = ch)
         }
 
         // DFF (DSDIFF)
-        if (header.startsWithAscii("FRM8") && header.sliceStartsWithAscii(12, "DSD ")) {
+        if (header.sliceStartsWithAscii(baseOffset, "FRM8") && header.sliceStartsWithAscii(baseOffset + 12, "DSD ")) {
             return RawAudioSpecs(format = "DSD", bitDepth = 1)
         }
 
         // OGG (Opus vs Vorbis)
-        if (header.startsWithAscii("OggS")) {
+        if (header.sliceStartsWithAscii(baseOffset, "OggS")) {
             val opusIdx = indexOfAscii(header, "OpusHead")
             val vorbisIdx = indexOfAscii(header, "\u0001vorbis")
             val isOpus = opusIdx >= 0
@@ -515,8 +596,9 @@ object AudioQualityInspector {
             )
         }
 
-        // MP4 / M4A: distinguish ALAC when "alac" atom appears in header
+        // MP4 / M4A: distinguish ALAC and parse magic cookie for bitDepth / sampleRate / channels
         if (header.sliceStartsWithAscii(4, "ftyp")) {
+            parseAlacConfigFromBytes(header)?.let { return it }
             return if (containsAscii(header, "alac")) {
                 RawAudioSpecs(format = "ALAC")
             } else {
@@ -525,16 +607,89 @@ object AudioQualityInspector {
         }
 
         // Monkey's Audio (APE)
-        if (header.startsWithAscii("MAC ")) {
+        if (header.sliceStartsWithAscii(baseOffset, "MAC ")) {
             return RawAudioSpecs(format = "APE")
         }
 
-        // ID3 / MP3
-        if (header.startsWithAscii("ID3")) {
+        // ID3 / MP3 (only when we didn't find a lossless container after the ID3v2 header)
+        if (hadLeadingId3 && baseOffset > 0) {
             return RawAudioSpecs(format = "MP3")
         }
 
         return RawAudioSpecs()
+    }
+
+    /**
+     * Parses Apple Lossless (`ALACSpecificConfig`) from either a raw 24-byte `csd-0` buffer
+     * or an MP4/moov buffer containing the 36-byte `alac` FullBox.
+     */
+    internal fun parseAlacConfigFromBytes(bytes: ByteArray): RawAudioSpecs? {
+        if (bytes.size == 24) {
+            return parseAlacSpecificConfigAt(bytes, 0)
+        }
+        val needle = "alac".toByteArray(Charsets.ISO_8859_1)
+        var searchFrom = 0
+        while (searchFrom <= bytes.size - needle.size) {
+            val idx = indexOfBytes(bytes, needle, searchFrom)
+            if (idx < 0) break
+            // Expect FullBox: size[4] == 36, "alac"[4], versionFlags[4] == 0, config[24]
+            if (idx >= 4 && idx + 32 <= bytes.size) {
+                val boxSize = ByteBuffer.wrap(bytes, idx - 4, 4).order(ByteOrder.BIG_ENDIAN).int
+                val versionFlags = ByteBuffer.wrap(bytes, idx + 4, 4).order(ByteOrder.BIG_ENDIAN).int
+                if (boxSize == 36 && versionFlags == 0) {
+                    parseAlacSpecificConfigAt(bytes, idx + 8)?.let { return it }
+                }
+            }
+            searchFrom = idx + 1
+        }
+        return null
+    }
+
+    private fun parseAlacSpecificConfigAt(bytes: ByteArray, offset: Int): RawAudioSpecs? {
+        if (offset < 0 || offset + 24 > bytes.size) return null
+        val bitDepth = bytes[offset + 5].toInt() and 0xFF
+        val channels = bytes[offset + 9].toInt() and 0xFF
+        val avgBitRateBps = ByteBuffer.wrap(bytes, offset + 16, 4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
+        val sampleRate = ByteBuffer.wrap(bytes, offset + 20, 4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
+        if (bitDepth !in setOf(8, 16, 20, 24, 32)) return null
+        if (channels !in 1..16) return null
+        if (sampleRate !in 8_000L..768_000L) return null
+        return RawAudioSpecs(
+            format = "ALAC",
+            bitrateKbps = if (avgBitRateBps > 0L) (avgBitRateBps / 1000L).toInt() else 0,
+            sampleRateHz = sampleRate.toInt(),
+            bitDepth = bitDepth,
+            channels = channels,
+        )
+    }
+
+    private fun parseIeee80BitExtended(data: ByteArray, offset: Int): Int {
+        if (offset + 10 > data.size) return 0
+        val expon = ((data[offset].toInt() and 0x7F) shl 8) or (data[offset + 1].toInt() and 0xFF)
+        if (expon == 0) return 0
+        val hiMant = ByteBuffer.wrap(data, offset + 2, 4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
+        val shift = 31 - (expon - 16383)
+        return if (shift in 0..31) (hiMant ushr shift).toInt() else 0
+    }
+
+    private fun pcmEncodingToBitDepth(encoding: Int): Int? = when (encoding) {
+        AudioFormat.ENCODING_PCM_8BIT -> 8
+        AudioFormat.ENCODING_PCM_16BIT -> 16
+        AudioFormat.ENCODING_PCM_24BIT_PACKED -> 24
+        AudioFormat.ENCODING_PCM_32BIT -> 32
+        AudioFormat.ENCODING_PCM_FLOAT -> 32
+        else -> null
+    }
+
+    private fun indexOfBytes(data: ByteArray, needle: ByteArray, startIndex: Int = 0): Int {
+        if (needle.isEmpty() || startIndex < 0 || data.size - startIndex < needle.size) return -1
+        outer@ for (i in startIndex..(data.size - needle.size)) {
+            for (j in needle.indices) {
+                if (data[i + j] != needle[j]) continue@outer
+            }
+            return i
+        }
+        return -1
     }
 
     private fun ByteArray.startsWithAscii(prefix: String): Boolean = sliceStartsWithAscii(0, prefix)

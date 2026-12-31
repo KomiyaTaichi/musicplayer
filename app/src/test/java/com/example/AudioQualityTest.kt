@@ -3,10 +3,13 @@ package com.example
 import com.example.model.AudioQualityClassifier
 import com.example.model.AudioQualityTier
 import com.example.model.TrackDeduplicator
+import com.example.model.TrackItem
 import com.example.parser.AudioQualityInspector
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -110,5 +113,116 @@ class AudioQualityTest {
         assertEquals("/storage/emulated/0/Music/Sub/Song.flac", safPath)
         assertEquals(safPath, sdcardPath)
         assertEquals(safPath, selfPrimaryPath)
+    }
+
+    @Test
+    fun parseContainerHeader_skipsLeadingId3ForFlacAndReadsRf64ExtensibleWavAndAlac() {
+        // 1. ID3v2-prefixed FLAC: 10-byte ID3 header + 4-byte payload, then fLaC 24-bit/48kHz stereo
+        val id3Len = 4
+        val flacBody = ByteArray(42)
+        "fLaC".toByteArray().copyInto(flacBody, 0)
+        flacBody[4] = 0x80.toByte()
+        flacBody[7] = 34
+        // 48000 = 0x0BB80; ch-1 = 1 (001b); bps-1 = 23 (10111b)
+        flacBody[18] = 0x0B
+        flacBody[19] = 0xB8.toByte()
+        flacBody[20] = 0x03
+        flacBody[21] = 0x70
+        val id3Flac = ByteArray(10 + id3Len + flacBody.size)
+        "ID3".toByteArray().copyInto(id3Flac, 0)
+        id3Flac[3] = 3 // v2.3
+        id3Flac[9] = id3Len.toByte()
+        flacBody.copyInto(id3Flac, 10 + id3Len)
+        val parsedId3Flac = AudioQualityInspector.parseContainerHeader(id3Flac)
+        assertEquals("FLAC", parsedId3Flac.format)
+        assertEquals(48_000, parsedId3Flac.sampleRateHz)
+        assertEquals(24, parsedId3Flac.bitDepth)
+        assertEquals(2, parsedId3Flac.channels)
+
+        // 2. RF64 WAVE_FORMAT_EXTENSIBLE (container 32-bit, valid 24-bit, 96kHz stereo)
+        val rf64 = ByteBuffer.allocate(60).order(ByteOrder.LITTLE_ENDIAN)
+        rf64.put("RF64".toByteArray())
+        rf64.putInt(-1)
+        rf64.put("WAVE".toByteArray())
+        rf64.put("fmt ".toByteArray())
+        rf64.putInt(40)
+        rf64.putShort(0xFFFE.toShort()) // WAVE_FORMAT_EXTENSIBLE
+        rf64.putShort(2) // channels
+        rf64.putInt(96_000) // sampleRate
+        rf64.putInt(96_000 * 2 * 4) // byteRate
+        rf64.putShort(8) // blockAlign
+        rf64.putShort(32) // container bitsPerSample
+        rf64.putShort(22) // cbSize
+        rf64.putShort(24) // wValidBitsPerSample
+        val parsedRf64 = AudioQualityInspector.parseContainerHeader(rf64.array())
+        assertEquals("WAV", parsedRf64.format)
+        assertEquals(96_000, parsedRf64.sampleRateHz)
+        assertEquals(24, parsedRf64.bitDepth)
+        assertEquals(2, parsedRf64.channels)
+
+        // 3. ALAC 36-byte FullBox inside moov/ftyp container: 24-bit, 96kHz, stereo
+        val alacBox = ByteBuffer.allocate(36).order(ByteOrder.BIG_ENDIAN)
+        alacBox.putInt(36)
+        alacBox.put("alac".toByteArray())
+        alacBox.putInt(0) // version + flags
+        alacBox.putInt(4096) // frameLength
+        alacBox.put(0) // compatibleVersion
+        alacBox.put(24) // bitDepth
+        alacBox.put(40) // pb
+        alacBox.put(10) // mb
+        alacBox.put(14) // kb
+        alacBox.put(2) // channels
+        alacBox.putShort(255) // maxRun
+        alacBox.putInt(0) // maxFrameBytes
+        alacBox.putInt(2_400_000) // avgBitRate bps
+        alacBox.putInt(96_000) // sampleRate
+        val parsedAlac = AudioQualityInspector.parseAlacConfigFromBytes(alacBox.array())
+        assertNotNull(parsedAlac)
+        assertEquals("ALAC", parsedAlac!!.format)
+        assertEquals(24, parsedAlac.bitDepth)
+        assertEquals(96_000, parsedAlac.sampleRateHz)
+        assertEquals(2, parsedAlac.channels)
+        assertEquals(2400, parsedAlac.bitrateKbps)
+    }
+
+    @Test
+    fun hasDetailedSpecs_requiresBitDepthForLosslessTracksAndLabelsBitDepthAlone() {
+        val flacMissingBitDepth = TrackItem(
+            id = "t1",
+            title = "Song",
+            artist = "Artist",
+            album = "Album",
+            durationMs = 200_000L,
+            audioFormat = "FLAC",
+            sampleRateHz = 48_000,
+            bitDepth = 0,
+        )
+        assertFalse(AudioQualityClassifier.hasDetailedSpecs(flacMissingBitDepth))
+
+        val flacComplete = flacMissingBitDepth.copy(bitDepth = 24, bitrateKbps = 1520)
+        assertTrue(AudioQualityClassifier.hasDetailedSpecs(flacComplete))
+        assertEquals("FLAC 24/48 1520k", AudioQualityClassifier.fromTrack(flacComplete)!!.compactLabel)
+        assertEquals("FLAC · 24bit/48kHz · 1520kbps", AudioQualityClassifier.fromTrack(flacComplete)!!.detailLabel)
+
+        val dsdNoBitDepth = flacMissingBitDepth.copy(
+            audioFormat = "DSD",
+            sampleRateHz = 2_822_400,
+            bitDepth = 0,
+            bitrateKbps = 5644,
+        )
+        assertTrue(AudioQualityClassifier.hasDetailedSpecs(dsdNoBitDepth))
+
+        val flacMissingBitrate = flacComplete.copy(bitrateKbps = 0)
+        assertFalse(AudioQualityClassifier.hasDetailedSpecs(flacMissingBitrate))
+
+        val wavBitDepthOnly = AudioQualityClassifier.classify(
+            rawFormat = "WAV",
+            bitDepth = 24,
+            sampleRateHz = null,
+            bitrateKbps = 2304,
+        )
+        assertNotNull(wavBitDepthOnly)
+        assertEquals("WAV 24bit 2304k", wavBitDepthOnly!!.compactLabel)
+        assertEquals("WAV · 24bit · 2304kbps", wavBitDepthOnly.detailLabel)
     }
 }

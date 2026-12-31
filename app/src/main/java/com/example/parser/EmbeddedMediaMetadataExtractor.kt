@@ -150,7 +150,7 @@ object EmbeddedMediaMetadataExtractor {
 
         val isLossless = audioFormat in setOf("FLAC", "ALAC", "WAV", "APE", "AIFF", "DSD")
         val needsInspectorFallback = audioFormat.isBlank() ||
-            (isLossless && sampleRateHz <= 0) ||
+            (isLossless && (sampleRateHz <= 0 || bitDepth <= 0)) ||
             (!isLossless && bitrateKbps <= 0)
 
         if (needsInspectorFallback) {
@@ -642,13 +642,13 @@ object EmbeddedMediaMetadataExtractor {
                             sig[5] == 't'.code.toByte() &&
                             sig[6] == 'y'.code.toByte() &&
                             sig[7] == 'p'.code.toByte() -> {
-                            val (parsed, isAlac) = parseMp4FromChannel(ch, fileSize, includeCover = includeCover)
+                            val (parsed, mp4Specs) = parseMp4FromChannel(ch, fileSize, includeCover = includeCover)
                             FastTagReadResult(
                                 lyrics = parsed.lyrics,
                                 allLyrics = parsed.allLyrics,
                                 coverBytes = if (includeCover) parsed.coverBytes else null,
                                 replayGain = parsed.replayGain,
-                                headerSpecs = AudioQualityInspector.RawAudioSpecs(format = if (isAlac) "ALAC" else "M4A"),
+                                headerSpecs = mp4Specs,
                                 readOk = true,
                             )
                         }
@@ -965,7 +965,7 @@ object EmbeddedMediaMetadataExtractor {
         ch: FileChannel,
         fileSize: Long,
         includeCover: Boolean,
-    ): Pair<TagParseResult, Boolean> {
+    ): Pair<TagParseResult, AudioQualityInspector.RawAudioSpecs> {
         val headerBuf = ByteBuffer.allocate(16).order(ByteOrder.BIG_ENDIAN)
         var pos = 0L
         while (pos + 8L <= fileSize) {
@@ -991,14 +991,17 @@ object EmbeddedMediaMetadataExtractor {
             }
             if (size < headerLen || pos + size > fileSize) break
             if (type == "moov" && size <= MAX_SCAN_BYTES) {
-                val moovBytes = readChannelBytes(ch, pos, size.toInt()) ?: return TagParseResult() to false
-                val isAlac = indexOfBytes(moovBytes, "alac".toByteArray(Charsets.ISO_8859_1)) >= 0
+                val moovBytes = readChannelBytes(ch, pos, size.toInt())
+                    ?: return TagParseResult() to AudioQualityInspector.RawAudioSpecs(format = "M4A")
+                val alacSpecs = AudioQualityInspector.parseAlacConfigFromBytes(moovBytes)
+                val isAlac = alacSpecs != null || indexOfBytes(moovBytes, "alac".toByteArray(Charsets.ISO_8859_1)) >= 0
                 val parsed = parseMp4Atoms(moovBytes, includeCover = includeCover)
-                return parsed to isAlac
+                val specs = alacSpecs ?: AudioQualityInspector.RawAudioSpecs(format = if (isAlac) "ALAC" else "M4A")
+                return parsed to specs
             }
             pos += size
         }
-        return TagParseResult() to false
+        return TagParseResult() to AudioQualityInspector.RawAudioSpecs(format = "M4A")
     }
 
     internal data class TagParseResult(
@@ -1538,13 +1541,20 @@ object EmbeddedMediaMetadataExtractor {
                 chunkId == "fmt " && chunkSize >= 16L && payloadStart + 16L <= fileSize -> {
                     val fmtBytes = readChannelBytes(ch, payloadStart, minOf(chunkSize, 40L).toInt())
                     if (fmtBytes != null && fmtBytes.size >= 16) {
-                        val buf = ByteBuffer.wrap(fmtBytes, 0, 16).order(ByteOrder.LITTLE_ENDIAN)
-                        buf.short // audioFormat
+                        val buf = ByteBuffer.wrap(fmtBytes, 0, fmtBytes.size).order(ByteOrder.LITTLE_ENDIAN)
+                        val audioFormat = buf.short.toInt() and 0xFFFF
                         val channels = buf.short.toInt() and 0xFFFF
                         val sampleRate = buf.int
                         byteRate = buf.int
                         buf.short // blockAlign
-                        val bitsPerSample = buf.short.toInt() and 0xFFFF
+                        val containerBits = buf.short.toInt() and 0xFFFF
+                        val bitsPerSample = if (audioFormat == 0xFFFE && fmtBytes.size >= 20) {
+                            buf.short // cbSize
+                            val wValid = buf.short.toInt() and 0xFFFF
+                            if (wValid in 8..containerBits) wValid else containerBits
+                        } else {
+                            containerBits
+                        }
                         val kbps = if (byteRate > 0) (byteRate * 8) / 1000 else {
                             (sampleRate * channels * bitsPerSample) / 1000
                         }

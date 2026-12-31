@@ -194,7 +194,7 @@ class InstrumentalFeatureTest {
                 isAudible = true,
             )
         )
-        // While AUDIBLE, small/medium drift (< 800 ms) must NOT hard-seek (PLL speed servo handles it smoothly)
+        // While AUDIBLE, small/medium drift (< 450 ms) must NOT hard-seek
         assertFalse(
             InstrumentalSyncMath.shouldPerformInstrumentalSeek(
                 forceSeek = false,
@@ -205,7 +205,19 @@ class InstrumentalFeatureTest {
                 isAudible = true,
             )
         )
-        // While MUTED, medium drift (>= 280 ms) CAN silently seek once past cooldown so switch starts locked
+        // While AUDIBLE, drift >= 450 ms past cooldown recovers via lead-and-gate seek
+        assertEquals(450L, InstrumentalSyncMath.DRIFT_HARD_SEEK_MS)
+        assertTrue(
+            InstrumentalSyncMath.shouldPerformInstrumentalSeek(
+                forceSeek = false,
+                isReady = true,
+                expectedPosMs = 5_000L,
+                actualPosMs = 4_540L,
+                elapsedSinceLastSeekMs = 5_500L,
+                isAudible = true,
+            )
+        )
+        // While MUTED, medium drift (>= 150 ms) CAN silently seek once past cooldown so switch starts locked
         assertTrue(
             InstrumentalSyncMath.shouldPerformInstrumentalSeek(
                 forceSeek = false,
@@ -214,17 +226,6 @@ class InstrumentalFeatureTest {
                 actualPosMs = 4_600L,
                 elapsedSinceLastSeekMs = 2_500L,
                 isAudible = false,
-            )
-        )
-        // While AUDIBLE, massive drift (>= 1,500 ms) past cooldown still recovers via seek
-        assertTrue(
-            InstrumentalSyncMath.shouldPerformInstrumentalSeek(
-                forceSeek = false,
-                isReady = true,
-                expectedPosMs = 5_000L,
-                actualPosMs = 3_400L,
-                elapsedSinceLastSeekMs = 5_500L,
-                isAudible = true,
             )
         )
         // Explicit user seek (forceSeek = true) always seeks immediately
@@ -237,6 +238,53 @@ class InstrumentalFeatureTest {
                 elapsedSinceLastSeekMs = 0L,
                 isAudible = true,
             )
+        )
+    }
+
+    @Test
+    fun overshootSeekLeadMsScalesWithSpeedAndClampsSafely() {
+        assertEquals(
+            360L,
+            InstrumentalSyncMath.computeOvershootSeekLeadMs(
+                measuredSeekLatencyMs = 220L,
+                baseSpeed = 1.0f,
+                extraMarginMs = 140L,
+            ),
+        )
+        // Scales proportionally with playback speed
+        assertEquals(
+            540L,
+            InstrumentalSyncMath.computeOvershootSeekLeadMs(
+                measuredSeekLatencyMs = 220L,
+                baseSpeed = 1.5f,
+                extraMarginMs = 140L,
+            ),
+        )
+        // Clamps low and high extremes
+        assertEquals(
+            180L,
+            InstrumentalSyncMath.computeOvershootSeekLeadMs(
+                measuredSeekLatencyMs = 0L,
+                baseSpeed = 0.5f,
+                extraMarginMs = 0L,
+            ),
+        )
+        assertEquals(
+            750L,
+            InstrumentalSyncMath.computeOvershootSeekLeadMs(
+                measuredSeekLatencyMs = 900L,
+                baseSpeed = 2.0f,
+                extraMarginMs = 500L,
+            ),
+        )
+        // Non-finite / zero speed falls back to 1.0f safely
+        assertEquals(
+            360L,
+            InstrumentalSyncMath.computeOvershootSeekLeadMs(
+                measuredSeekLatencyMs = 220L,
+                baseSpeed = Float.NaN,
+                extraMarginMs = 140L,
+            ),
         )
     }
 

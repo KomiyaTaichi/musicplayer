@@ -71,14 +71,17 @@ fun rememberAudioQuality(track: TrackItem?): AudioQualityInfo? {
             return@produceState
         }
         val cached = AudioQualityInspector.getCached(track)
-        if (cached != null) {
+        if (cached != null && AudioQualityInspector.hasCompleteCached(track)) {
             value = cached
             return@produceState
+        }
+        if (cached != null) {
+            value = cached
         }
         val inspected = withContext(Dispatchers.IO) {
             AudioQualityInspector.inspect(context, track)
         }
-        value = inspected
+        value = inspected ?: cached
     }
     return state
 }
@@ -184,6 +187,8 @@ fun AudioQualityBadge(
             ),
             color = accent,
             maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = if (tierText != null) Modifier.padding(end = if (compact) 3.dp else 4.dp) else Modifier,
         )
     }
@@ -346,11 +351,11 @@ fun AudioQualityDetailDialog(
                 ) {
                     QualitySpecRow(stringResource(R.string.quality_format_codec), formatLabel)
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    QualitySpecRow(stringResource(R.string.quality_bit_depth), bitDepthLabel)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                     QualitySpecRow(stringResource(R.string.quality_sample_rate), sampleRateLabel)
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                     QualitySpecRow(stringResource(R.string.quality_bitrate), bitrateLabel)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                    QualitySpecRow(stringResource(R.string.quality_bit_depth), bitDepthLabel)
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                     QualitySpecRow(stringResource(R.string.quality_channels), channelLabel)
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))

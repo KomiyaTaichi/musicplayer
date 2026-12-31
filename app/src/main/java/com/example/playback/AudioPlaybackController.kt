@@ -71,6 +71,7 @@ class AudioPlaybackController(
         val enabled: Boolean,
         val replayGainDb: Float?,
         val replayGainPeak: Float?,
+        val forMediaId: String?,
     )
 
     private val notificationListener = object : PlaybackNotificationBridge.Listener {
@@ -110,6 +111,7 @@ class AudioPlaybackController(
             _isPlaying.value = isPlaying
             updateBufferingToPlay(controller)
             if (isPlaying) {
+                _positionMs.value = controller?.currentPosition?.coerceAtLeast(0L) ?: _positionMs.value
                 startTicker()
             } else {
                 stopTicker()
@@ -231,6 +233,7 @@ class AudioPlaybackController(
                             enabled = pending.enabled,
                             replayGainDb = pending.replayGainDb,
                             replayGainPeak = pending.replayGainPeak,
+                            forMediaId = pending.forMediaId,
                         )
                     }
                 }
@@ -543,7 +546,11 @@ class AudioPlaybackController(
             while (isActive) {
                 val ctrl = controller
                 if (ctrl != null) {
-                    _positionMs.value = ctrl.currentPosition.coerceAtLeast(0L)
+                    if (awaitingTransitionToPreloadedId == null &&
+                        (ctrl.isPlaying || ctrl.playbackState == Player.STATE_READY)
+                    ) {
+                        _positionMs.value = ctrl.currentPosition.coerceAtLeast(0L)
+                    }
                     val dur = ctrl.duration
                     if (dur > 0 && dur != C.TIME_UNSET && dur != _durationMs.value) {
                         _durationMs.value = dur
@@ -565,6 +572,7 @@ class AudioPlaybackController(
         enabled: Boolean,
         replayGainDb: Float? = null,
         replayGainPeak: Float? = null,
+        forMediaId: String? = null,
     ) {
         val ctrl = controller
         if (ctrl == null) {
@@ -574,12 +582,16 @@ class AudioPlaybackController(
                 enabled = enabled,
                 replayGainDb = replayGainDb,
                 replayGainPeak = replayGainPeak,
+                forMediaId = forMediaId,
             )
             return
         }
         val args = Bundle().apply {
             if (!uri.isNullOrBlank()) {
                 putString(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_URI, uri)
+            }
+            if (!forMediaId.isNullOrBlank()) {
+                putString(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_FOR_MEDIA_ID, forMediaId)
             }
             putLong(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_OFFSET_MS, offsetMs)
             putBoolean(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_ENABLED, enabled)
