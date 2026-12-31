@@ -7,6 +7,8 @@ import androidx.media3.common.util.UnstableApi
 import com.example.model.AudioOutputFormatter
 import com.example.model.AudioOutputMode
 import com.example.playback.FloatReplayGainAudioProcessor
+import com.example.playback.UsbDacAudioHelper
+import com.example.playback.UsbMixerConfigKey
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -135,5 +137,22 @@ class AudioOutputQualityTest {
         val second = output.short.toInt()
         assertTrue("Expected ~10000, got $first", abs(first - 10000) <= 5)
         assertTrue("Expected ~-10000, got $second", abs(second + 10000) <= 5)
+    }
+
+    @Test
+    fun mixerConfigDeduplicationSkipsIdenticalReapply() {
+        val base = UsbMixerConfigKey(
+            deviceId = 7,
+            sampleRateHz = 96000,
+            channelCount = 2,
+            encoding = C.ENCODING_PCM_24BIT,
+            mixerBehavior = 1,
+        )
+        assertTrue(UsbDacAudioHelper.shouldReapplyMixerAttributes(false, null, base))
+        assertTrue(UsbDacAudioHelper.shouldReapplyMixerAttributes(true, null, base))
+        assertFalse(UsbDacAudioHelper.shouldReapplyMixerAttributes(true, base, base))
+        assertTrue(UsbDacAudioHelper.shouldReapplyMixerAttributes(true, base, base.copy(sampleRateHz = 48000)))
+        assertTrue(UsbDacAudioHelper.shouldReapplyMixerAttributes(true, base, base.copy(deviceId = 8)))
+        assertTrue(UsbDacAudioHelper.shouldReapplyMixerAttributes(true, base, base.copy(encoding = C.ENCODING_PCM_16BIT)))
     }
 }

@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Process-scoped playback, queue, and Lyricon coordinator.
@@ -250,6 +251,7 @@ class PlaybackSessionHost private constructor(appContext: Context) {
     )
 
     private var styleLoadedJob: Job? = null
+    private var ttmlParseJob: Job? = null
 
     init {
         scope.launch {
@@ -449,17 +451,72 @@ class PlaybackSessionHost private constructor(appContext: Context) {
         loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(latestTrack)
         val playbackTrack = effectiveTrackForPlayback(latestTrack)
         loadedTrackDurationMs = playbackTrack.durationMs
-        parseAndPublishTtml(playbackTrack.ttmlXml, playbackTrack.durationMs, trackKey)
         playbackController.loadTrack(playbackTrack, autoPlay = autoPlay)
+        parseAndPublishTtmlAsync(playbackTrack, trackKey)
+        saveCheckpointAsync(trackIdOverride = playbackTrack.id, positionOverrideMs = 0L)
+        onBackgroundTrackSelected?.invoke(playbackTrack)
+        return playbackTrack
+    }
+
+    private fun parseAndPublishTtmlAsync(playbackTrack: TrackItem, trackKey: String) {
+        ttmlParseJob?.cancel()
+        ttmlParseJob = null
+        val rawXml = playbackTrack.ttmlXml
+        if (rawXml.isNullOrBlank()) {
+            failedParseTrackKey = null
+            if (currentDocument.value != null) {
+                currentDocument.value = null
+            }
+            lyriconBridge.syncSong(
+                track = playbackTrack,
+                document = null,
+                config = styleConfig.value,
+                forceImmediatePush = true,
+            )
+            return
+        }
+
+        // Clear the previous song's document and reset Lyricon immediately so old lyrics never linger
+        // while the new track's TTML XML parses off the main thread.
+        if (currentDocument.value != null) {
+            currentDocument.value = null
+        }
         lyriconBridge.syncSong(
             track = playbackTrack,
-            document = currentDocument.value,
+            document = null,
             config = styleConfig.value,
             forceImmediatePush = true,
         )
-        saveCheckpointSync(trackIdOverride = playbackTrack.id, positionOverrideMs = 0L)
-        onBackgroundTrackSelected?.invoke(playbackTrack)
-        return playbackTrack
+
+        val fallbackDurationMs = playbackTrack.durationMs
+        ttmlParseJob = scope.launch {
+            val result = withContext(Dispatchers.Default) {
+                LyricFormatParser.parse(rawXml, fallbackDurationMs)
+            }
+            if (loadedTrackKey != trackKey) return@launch
+            when (result) {
+                is TtmlParseResult.Success -> {
+                    failedParseTrackKey = null
+                    if (currentDocument.value != result.document) {
+                        currentDocument.value = result.document
+                    }
+                    val latestTrack = rawTracks.value.firstOrNull { it.id == playbackTrack.id } ?: playbackTrack
+                    lyriconBridge.syncSong(
+                        track = latestTrack,
+                        document = result.document,
+                        config = styleConfig.value,
+                        forceImmediatePush = playbackController.positionMs.value <= 200L,
+                    )
+                }
+                is TtmlParseResult.Error -> {
+                    failedParseTrackKey = trackKey
+                    if (currentDocument.value != null) {
+                        currentDocument.value = null
+                    }
+                    toastMessage.tryEmit(result.message)
+                }
+            }
+        }
     }
 
     fun effectiveTrackForPlayback(track: TrackItem): TrackItem {
@@ -480,6 +537,8 @@ class PlaybackSessionHost private constructor(appContext: Context) {
         fallbackDurationMs: Long = currentTrack.value?.durationMs ?: 0L,
         trackKey: String? = loadedTrackKey,
     ) {
+        ttmlParseJob?.cancel()
+        ttmlParseJob = null
         if (rawXml.isNullOrBlank()) {
             failedParseTrackKey = null
             if (currentDocument.value != null) {
@@ -560,6 +619,8 @@ class PlaybackSessionHost private constructor(appContext: Context) {
     }
 
     private fun shutdown() {
+        ttmlParseJob?.cancel()
+        ttmlParseJob = null
         lyriconBridge.release()
         playbackController.release()
         scope.cancel()

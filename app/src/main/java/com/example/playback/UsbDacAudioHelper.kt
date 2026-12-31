@@ -35,6 +35,7 @@ class UsbDacAudioHelper(context: Context) {
 
     private val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private var lastConfiguredUsbDevice: AudioDeviceInfo? = null
+    private var lastConfiguredMixerKey: UsbMixerConfigKey? = null
     private var hasConfiguredBitPerfectAttrs: Boolean = false
 
     private val musicPlatformAttributes: PlatformAudioAttributes =
@@ -122,6 +123,7 @@ class UsbDacAudioHelper(context: Context) {
             clearBitPerfectApi34(manager, prevDevice)
         }
         lastConfiguredUsbDevice = null
+        lastConfiguredMixerKey = null
         hasConfiguredBitPerfectAttrs = false
     }
 
@@ -160,6 +162,26 @@ class UsbDacAudioHelper(context: Context) {
             )
         } ?: return null
 
+        val chosenFormat = bestAttrs.format
+        val targetConfig = UsbMixerConfigKey(
+            deviceId = usbDevice.id,
+            sampleRateHz = chosenFormat.sampleRate,
+            channelCount = chosenFormat.channelCount,
+            encoding = chosenFormat.encoding,
+            mixerBehavior = bestAttrs.mixerBehavior,
+        )
+        if (!shouldReapplyMixerAttributes(hasConfiguredBitPerfectAttrs, lastConfiguredMixerKey, targetConfig)) {
+            return UsbDacApplyResult(
+                runtimeStatus = AudioOutputRuntimeStatus.USB_BIT_PERFECT_ACTIVE,
+                preferredUsbDevice = usbDevice,
+                usbConnected = true,
+                usbDeviceName = usbName,
+                bitPerfectActive = true,
+                bitPerfectSampleRateHz = chosenFormat.sampleRate,
+                bitPerfectEncoding = platformEncodingToMedia3(chosenFormat.encoding),
+            )
+        }
+
         val applied = runCatching {
             manager.setPreferredMixerAttributes(musicPlatformAttributes, usbDevice, bestAttrs)
         }.onFailure { err ->
@@ -175,8 +197,8 @@ class UsbDacAudioHelper(context: Context) {
             clearBitPerfectApi34(manager, lastConfiguredUsbDevice!!)
         }
         lastConfiguredUsbDevice = usbDevice
+        lastConfiguredMixerKey = targetConfig
         hasConfiguredBitPerfectAttrs = true
-        val chosenFormat = bestAttrs.format
         return UsbDacApplyResult(
             runtimeStatus = AudioOutputRuntimeStatus.USB_BIT_PERFECT_ACTIVE,
             preferredUsbDevice = usbDevice,
@@ -216,5 +238,19 @@ class UsbDacAudioHelper(context: Context) {
 
     companion object {
         private const val TAG = "UsbDacAudioHelper"
+
+        internal fun shouldReapplyMixerAttributes(
+            hasConfigured: Boolean,
+            current: UsbMixerConfigKey?,
+            target: UsbMixerConfigKey,
+        ): Boolean = !hasConfigured || current != target
     }
 }
+
+internal data class UsbMixerConfigKey(
+    val deviceId: Int,
+    val sampleRateHz: Int,
+    val channelCount: Int,
+    val encoding: Int,
+    val mixerBehavior: Int,
+)
