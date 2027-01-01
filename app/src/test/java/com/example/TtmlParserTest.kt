@@ -5,6 +5,7 @@ import com.example.model.TtmlParseResult
 import com.example.parser.TtmlParser
 import com.example.parser.TtmlTimeParser
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -1570,4 +1571,63 @@ class TtmlParserTest {
         assertEquals(63_898L, l23.backgroundSegments.first { it.text == "味" }.startMs)
         assertEquals(64_294L, l23.backgroundSegments.first { it.text == "味" }.endMs)
     }
+
+    @Test
+    fun parseHarmonyOnlyTransliteration_doesNotLeakIntoRomanization() {
+        val xml = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal"
+                itunes:timing="Word">
+              <head>
+                <metadata>
+                  <ttm:agent type="organization" xml:id="v1"><ttm:name type="full">Snow Man</ttm:name></ttm:agent>
+                  <iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal">
+                    <transliterations>
+                      <transliteration xml:lang="en-Latn">
+                        <text for="L25"><span ttm:role="x-bg"><span begin="2:01.000" end="2:01.500">(チェン</span><span begin="2:01.500" end="2:02.000">シー</span><span begin="2:02.000" end="2:02.500">ジン</span><span begin="2:02.500" end="2:03.000">シェン</span><span begin="2:03.200" end="2:03.700">ロウン</span><span begin="2:03.700" end="2:04.200">フェイ</span><span begin="2:04.200" end="2:04.800">ジュンエン</span><span begin="2:04.800" end="2:05.300">シー)</span></span></text>
+                        <text for="L26"><span ttm:role="x-bg"><span begin="2:06.000" end="2:06.500">(チェン</span><span begin="2:06.500" end="2:07.000">シー)</span></span></text>
+                        <text for="L27"><span ttm:role="x-bg"><span begin="2:08.000" end="2:08.500">(ホン</span><span begin="2:08.500" end="2:09.000">シェン)</span></span></text>
+                      </transliteration>
+                    </transliterations>
+                  </iTunesMetadata>
+                </metadata>
+              </head>
+              <body>
+                <div begin="2:00.000" end="2:10.000">
+                  <p begin="2:00.000" end="2:05.500" itunes:key="L25" ttm:agent="v1"><span begin="2:00.000" end="2:00.500">きみ</span><span begin="2:00.500" end="2:01.000">へと</span><span ttm:role="x-bg" begin="2:01.000" end="2:05.300"><span begin="2:01.000" end="2:01.500">(前</span><span begin="2:01.500" end="2:02.000">世</span><span begin="2:02.000" end="2:02.500">今</span><span begin="2:02.500" end="2:03.000">生</span> <span begin="2:03.200" end="2:03.700">輪</span><span begin="2:03.700" end="2:04.200">迴</span><span begin="2:04.200" end="2:04.800">轉</span><span begin="2:04.800" end="2:05.300">世)</span></span></p>
+                  <p begin="2:06.000" end="2:07.000" itunes:key="L26" ttm:agent="v1" ttm:role="x-bg"><span begin="2:06.000" end="2:06.500">前</span><span begin="2:06.500" end="2:07.000">世</span></p>
+                  <p begin="2:08.000" end="2:09.000" itunes:key="L27" ttm:agent="v1"><span ttm:role="x-bg" begin="2:08.000" end="2:09.000"><span begin="2:08.000" end="2:08.500">(紅</span><span begin="2:08.500" end="2:09.000">綫)</span></span></p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val result = TtmlParser.parse(xml)
+        assertTrue("Expected success but got $result", result is TtmlParseResult.Success)
+        val lines = (result as TtmlParseResult.Success).document.lines
+        assertEquals(3, lines.size)
+
+        // L25: kana-only main vocal + x-bg harmony; romanization must NOT receive x-bg ruby text
+        val l25 = lines[0]
+        assertNull("Expected no leaked romanization on L25, got: ${l25.romanization}", l25.romanization)
+        assertEquals("前世今生 輪迴轉世", l25.backgroundPlainText)
+        assertEquals(
+            listOf("チェン", "シー", "ジン", "シェン", "ロウン", "フェイ", "ジュンエン", "シー"),
+            l25.backgroundSegments.filter { !it.isWhitespace }.map { it.ruby },
+        )
+
+        // L26: standalone <p ttm:role="x-bg"> receives bg ruby tokens without leaking romanization
+        val l26 = lines[1]
+        assertNull("Expected no leaked romanization on L26, got: ${l26.romanization}", l26.romanization)
+        assertEquals(listOf("チェン", "シー"), l26.segments.map { it.ruby })
+
+        // L27: <p> with only <span ttm:role="x-bg"> child is retained with ruby and no leaked romanization
+        val l27 = lines[2]
+        assertNull("Expected no leaked romanization on L27, got: ${l27.romanization}", l27.romanization)
+        assertEquals("紅綫", l27.backgroundPlainText)
+        assertEquals(listOf("ホン", "シェン"), l27.backgroundSegments.map { it.ruby })
+    }
 }
+

@@ -458,8 +458,8 @@ object TtmlParser {
                     } else {
                         if (mainTokens.isNotEmpty() && !transliterationTokensByKey.containsKey(key)) {
                             transliterationTokensByKey[key] = mainTokens
-                        } else if (mainTokens.isEmpty() && !plainTransliterationByKey.containsKey(key)) {
-                            val plain = extractPlainText(textEl)
+                        } else if (mainTokens.isEmpty() && bgTokens.isEmpty() && !plainTransliterationByKey.containsKey(key)) {
+                            val plain = extractTranslationText(textEl).first
                             if (plain.isNotEmpty()) {
                                 plainTransliterationByKey[key] = plain
                             }
@@ -639,7 +639,7 @@ object TtmlParser {
                         agents = agents,
                         itunesBundle = itunesBundle,
                     )
-                    if (line != null && (line.segments.isNotEmpty() || line.plainText.isNotBlank())) {
+                    if (line != null && (line.segments.isNotEmpty() || line.backgroundSegments.isNotEmpty() || line.plainText.isNotBlank())) {
                         outLines.add(line)
                     } else if (outLines.isNotEmpty()) {
                         // Empty <p begin="..."> acts as an explicit blank-line end marker for the preceding line
@@ -734,8 +734,16 @@ object TtmlParser {
                 if (cleaned.isEmpty()) null else token.copy(text = cleaned)
             }
 
-        val rubyAlignedMain = if (mainRubyTokens.isNotEmpty()) {
-            attachTransliterationRuby(timedMain, mainRubyTokens)
+        val effectiveMainRubyTokens = if (mainRubyTokens.isNotEmpty()) {
+            mainRubyTokens
+        } else if (isBackgroundLine && timedBg.isEmpty() && bgRubyTokens.isNotEmpty()) {
+            bgRubyTokens
+        } else {
+            emptyList()
+        }
+
+        val rubyAlignedMain = if (effectiveMainRubyTokens.isNotEmpty()) {
+            attachTransliterationRuby(timedMain, effectiveMainRubyTokens)
         } else {
             timedMain
         }
