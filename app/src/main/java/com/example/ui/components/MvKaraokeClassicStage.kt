@@ -1984,6 +1984,7 @@ private fun KaraokeIntroCard(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
+    val appFontFamily = LocalAppFontFamily.current ?: FontFamily.Default
     val scrollState = rememberScrollState()
 
     BoxWithConstraints(
@@ -2034,8 +2035,9 @@ private fun KaraokeIntroCard(
                 ) {
                     if (data.title.isNotEmpty()) {
                         val textMeasurer = rememberTextMeasurer()
-                        val titleBaseStyle = remember(metrics.titleSp, fontWeight) {
+                        val titleBaseStyle = remember(metrics.titleSp, fontWeight, appFontFamily) {
                             TextStyle(
+                                fontFamily = appFontFamily,
                                 fontSize = metrics.titleSp.sp,
                                 fontWeight = fontWeight,
                                 textAlign = TextAlign.Center,
@@ -2095,6 +2097,7 @@ private fun KaraokeIntroCard(
                         Text(
                             text = data.versionNote,
                             style = TextStyle(
+                                fontFamily = appFontFamily,
                                 fontSize = metrics.versionSp.sp,
                                 lineHeight = (metrics.versionSp * 1.28f).sp,
                                 fontWeight = FontWeight.Medium,
@@ -2125,6 +2128,7 @@ private fun KaraokeIntroCard(
                 Text(
                     text = data.artist,
                     style = TextStyle(
+                        fontFamily = appFontFamily,
                         fontSize = metrics.artistSp.sp,
                         lineHeight = (metrics.artistSp * 1.26f).sp,
                         fontWeight = FontWeight.SemiBold,
@@ -2143,6 +2147,7 @@ private fun KaraokeIntroCard(
                 Text(
                     text = data.tieInNote,
                     style = TextStyle(
+                        fontFamily = appFontFamily,
                         fontSize = metrics.tieInSp.sp,
                         fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center,
@@ -2168,6 +2173,7 @@ private fun KaraokeIntroCard(
                         Text(
                             text = rowItems.joinToString(separator = "  ·  "),
                             style = TextStyle(
+                                fontFamily = appFontFamily,
                                 fontSize = metrics.creditSp.sp,
                                 lineHeight = (metrics.creditSp * 1.32f).sp,
                                 fontWeight = FontWeight.Medium,

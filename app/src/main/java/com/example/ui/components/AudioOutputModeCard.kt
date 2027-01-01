@@ -38,6 +38,7 @@ import com.example.model.AudioOutputRuntimeStatus
 import com.example.model.AudioOutputTelemetry
 import com.example.model.ReplayGainCalculator
 import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.LocalAppFontFamily
 import com.example.ui.theme.MintEmerald
 import com.example.ui.theme.WarmAmber
 
@@ -193,7 +194,9 @@ fun AudioOutputModeCard(
                 }
                 Text(
                     text = pipelineText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = LocalAppFontFamily.current ?: JetBrainsMono,
+                    ),
                     color = onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -211,7 +214,9 @@ fun AudioOutputModeCard(
                         R.string.audio_output_rg_float_active_hint,
                         ReplayGainCalculator.formatGainDb(telemetry.effectiveReplayGainDb),
                     ),
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = LocalAppFontFamily.current ?: JetBrainsMono,
+                    ),
                     color = onSurfaceVariant,
                 )
             }

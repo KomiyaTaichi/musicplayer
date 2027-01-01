@@ -52,6 +52,7 @@ import com.example.model.AudioOutputCategory
 import com.example.model.AudioOutputDevice
 import com.example.model.LyricVisualStyle
 import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.LocalAppFontFamily
 import kotlin.math.roundToInt
 
 @Composable
@@ -316,7 +317,9 @@ private fun DeviceOffsetItemRow(
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = LocalAppFontFamily.current ?: JetBrainsMono,
+                        ),
                         color = onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -431,7 +434,7 @@ private fun DeviceOffsetItemRow(
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = JetBrainsMono,
+                                fontFamily = LocalAppFontFamily.current ?: JetBrainsMono,
                                 fontWeight = FontWeight.SemiBold,
                             ),
                             color = onSurfaceVariant,

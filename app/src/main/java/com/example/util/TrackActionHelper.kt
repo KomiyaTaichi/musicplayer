@@ -14,6 +14,7 @@ import androidx.annotation.StringRes
 import androidx.core.content.FileProvider
 import com.example.R
 import com.example.data.AppLanguageManager
+import com.example.data.CoverCacheStorageManager
 import com.example.model.LyricStyleConfig
 import com.example.model.TrackItem
 import com.example.parser.EmbeddedMediaMetadataExtractor
@@ -394,7 +395,7 @@ object TrackActionHelper {
         val (bytes, mimeType) = readCoverBytesAndMime(context, coverUriString)
             ?: return@withContext localized.getString(R.string.track_action_cover_read_failed)
         val ext = extensionForImageMime(mimeType)
-        val dir = File(context.cacheDir, "shared_covers").apply { if (!exists()) mkdirs() }
+        val dir = CoverCacheStorageManager.resolveSharedCoversDir(context)
         val file = File(dir, "${sanitizeFileName(track.title)}.$ext")
         runCatching {
             FileOutputStream(file).use { it.write(bytes) }

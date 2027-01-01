@@ -58,6 +58,7 @@ import com.example.parser.EmbeddedLyricEntry
 import com.example.parser.EmbeddedMediaMetadataExtractor
 import com.example.parser.LyricFormatParser
 import com.example.parser.TtmlTimeParser
+import com.example.ui.theme.LocalAppFontFamily
 import com.example.util.TrackActionHelper
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -462,7 +463,9 @@ private fun EmbeddedLyricItemBlock(
                         if (entry.tagLabel.isNotBlank()) {
                             Text(
                                 text = entry.tagLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = LocalAppFontFamily.current ?: FontFamily.Monospace,
+                                ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -518,7 +521,7 @@ private fun EmbeddedLyricItemBlock(
             Text(
                 text = previewText,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = LocalAppFontFamily.current ?: FontFamily.Monospace,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
                 ),

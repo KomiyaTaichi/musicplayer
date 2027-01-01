@@ -12,6 +12,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import com.example.data.CoverCacheStorageManager
 import com.example.model.FontWeightAxis
 import com.example.model.GlobalFontConfig
 import com.example.model.GlobalFontMode
@@ -44,8 +45,8 @@ data class ImportedFontInfo(
 
 /**
  * Handles custom font import (zero-permission SAF URIs), SFNT `fvar`/`wght` variable font
- * detection, persistent storage under `filesDir/custom_fonts`, and Compose [FontFamily] /
- * [Typography] construction with live variable-font weight adjustment.
+ * detection, persistent storage under `Android/data/<package>/files/custom_fonts` (outside cache),
+ * and Compose [FontFamily] / [Typography] construction with live variable-font weight adjustment.
  */
 object GlobalFontManager {
     private const val CUSTOM_FONT_DIR = "custom_fonts"
@@ -232,8 +233,7 @@ object GlobalFontManager {
                 val rawExt = displayName.substringAfterLast('.', "").lowercase()
                 val ext = if (rawExt in SUPPORTED_EXTENSIONS) rawExt else "ttf"
 
-                val fontDir = File(context.filesDir, CUSTOM_FONT_DIR)
-                if (!fontDir.exists()) fontDir.mkdirs()
+                val fontDir = CoverCacheStorageManager.resolveCustomFontDir(context, ensureExists = true)
 
                 val tempFile = File(fontDir, "$CUSTOM_FONT_BASENAME.tmp")
                 try {
@@ -261,10 +261,13 @@ object GlobalFontManager {
                         throw IllegalArgumentException("Unsupported or corrupted font file")
                     }
 
-                    // Remove any previous custom font file before replacing
-                    fontDir.listFiles()?.forEach { existing ->
-                        if (existing != tempFile && existing.name.startsWith(CUSTOM_FONT_BASENAME)) {
-                            existing.delete()
+                    // Remove any previous custom font file across both new and legacy directories
+                    for (dir in CoverCacheStorageManager.allKnownCustomFontDirs(context)) {
+                        if (!dir.isDirectory) continue
+                        dir.listFiles()?.forEach { existing ->
+                            if (existing != tempFile && existing.name.startsWith(CUSTOM_FONT_BASENAME)) {
+                                existing.delete()
+                            }
                         }
                     }
 
@@ -288,20 +291,67 @@ object GlobalFontManager {
         }
 
     fun deleteCustomFont(context: Context, path: String?) {
-        val fontDir = File(context.filesDir, CUSTOM_FONT_DIR)
+        val allDirs = CoverCacheStorageManager.allKnownCustomFontDirs(context)
         if (!path.isNullOrBlank()) {
             runCatching {
                 val target = File(path)
-                if (target.exists() && target.canonicalPath.startsWith(fontDir.canonicalPath)) {
+                val targetCanonical = target.canonicalPath
+                val isManaged = allDirs.any { dir ->
+                    targetCanonical.startsWith(dir.canonicalPath)
+                }
+                if (target.exists() && isManaged) {
                     target.delete()
                 }
             }
         }
-        runCatching {
-            fontDir.listFiles()?.forEach { f ->
-                if (f.name.startsWith(CUSTOM_FONT_BASENAME)) f.delete()
+        for (fontDir in allDirs) {
+            runCatching {
+                fontDir.listFiles()?.forEach { f ->
+                    if (f.name.startsWith(CUSTOM_FONT_BASENAME)) f.delete()
+                }
             }
         }
+    }
+
+    /**
+     * One-time migration: moves an existing custom font from legacy `data/data/.../files/custom_fonts`
+     * to `Android/data/<package>/files/custom_fonts` (outside cache). Returns the new path if moved.
+     */
+    fun migrateLegacyFontToExternalIfNeeded(context: Context, config: GlobalFontConfig): String? {
+        val currentPath = config.customFontPath?.takeIf { it.isNotBlank() } ?: return null
+        val source = File(currentPath)
+        if (!source.isFile || source.length() <= 0L) return null
+
+        val legacyDir = File(context.filesDir, CUSTOM_FONT_DIR)
+        val targetDir = CoverCacheStorageManager.resolveCustomFontDir(context, ensureExists = false)
+        val legacyCanonical = runCatching { legacyDir.canonicalPath }.getOrDefault(legacyDir.absolutePath)
+        val targetCanonical = runCatching { targetDir.canonicalPath }.getOrDefault(targetDir.absolutePath)
+        if (targetCanonical == legacyCanonical) return null
+
+        val sourceCanonical = runCatching { source.canonicalPath }.getOrDefault(source.absolutePath)
+        if (!sourceCanonical.startsWith(legacyCanonical)) return null
+
+        return runCatching {
+            if (!targetDir.exists()) targetDir.mkdirs()
+            val dest = File(targetDir, source.name)
+            val tmp = File(targetDir, "${source.name}.tmp")
+            source.copyTo(tmp, overwrite = true)
+            if (tmp.length() != source.length()) {
+                tmp.delete()
+                return@runCatching null
+            }
+            if (dest.exists()) dest.delete()
+            if (!tmp.renameTo(dest)) {
+                tmp.copyTo(dest, overwrite = true)
+                tmp.delete()
+            }
+            if (dest.isFile && dest.length() == source.length()) {
+                source.delete()
+                dest.absolutePath
+            } else {
+                null
+            }
+        }.getOrNull()
     }
 
     private fun resolveDisplayName(context: Context, uri: Uri): String {

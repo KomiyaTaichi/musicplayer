@@ -20,10 +20,17 @@ import com.example.data.AppBackupManager
 import com.example.data.AppDatabase
 import com.example.data.AppLanguageManager
 import com.example.data.BackupSummary
+import com.example.data.CoverCacheLocationConfig
+import com.example.data.CoverCacheLocationType
+import com.example.data.CoverCacheOption
+import com.example.data.CoverCacheStorageManager
+import com.example.data.CoverCacheTaskProgress
 import com.example.data.LaunchRecoveryResult
 import com.example.data.PlayerStateCheckpoint
 import com.example.data.PlayerStateCheckpointStore
 import com.example.data.RecoveryMode
+import com.example.data.StorageBreakdown
+import com.example.data.StorageTaskPhase
 import com.example.data.StylePreferencesRepository
 import com.example.data.TrackRepository
 import com.example.lyricon.LyriconBridge
@@ -686,6 +693,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _restoreSuccessSummary = MutableStateFlow<BackupSummary?>(null)
     val restoreSuccessSummary: StateFlow<BackupSummary?> = _restoreSuccessSummary.asStateFlow()
 
+    private val _storageBreakdown = MutableStateFlow(StorageBreakdown())
+    val storageBreakdown: StateFlow<StorageBreakdown> = _storageBreakdown.asStateFlow()
+
+    private val _coverCacheOptions = MutableStateFlow<List<CoverCacheOption>>(emptyList())
+    val coverCacheOptions: StateFlow<List<CoverCacheOption>> = _coverCacheOptions.asStateFlow()
+
+    private val _storageTaskProgress = MutableStateFlow(CoverCacheTaskProgress())
+    val storageTaskProgress: StateFlow<CoverCacheTaskProgress> = _storageTaskProgress.asStateFlow()
+    private var storageTaskJob: Job? = null
+
     private val _styleConfig = sessionHost.styleConfig
     val styleConfig: StateFlow<LyricStyleConfig> = _styleConfig.asStateFlow()
     private var styleSaveJob: Job? = null
@@ -791,6 +808,31 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 true,
                 mediaStoreObserver,
             )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            CoverCacheStorageManager.performLightweightHousekeeping(app)
+            val currentFont = styleRepository.globalFontConfigFlow.first()
+            val migratedFontPath = GlobalFontManager.migrateLegacyFontToExternalIfNeeded(app, currentFont)
+            if (migratedFontPath != null) {
+                styleRepository.saveCustomFont(
+                    info = com.example.ui.theme.ImportedFontInfo(
+                        displayName = currentFont.customFontName.orEmpty().ifBlank { File(migratedFontPath).name },
+                        path = migratedFontPath,
+                        isVariable = currentFont.customFontIsVariable,
+                        wghtAxis = com.example.model.FontWeightAxis(
+                            min = currentFont.customFontWghtMin,
+                            defaultValue = currentFont.customFontWghtDefault,
+                            max = currentFont.customFontWghtMax,
+                        ),
+                    ),
+                    initialWeight = currentFont.weight,
+                )
+            }
+            val breakdown = CoverCacheStorageManager.computeStorageBreakdown(app)
+            val options = CoverCacheStorageManager.listAvailableOptions(app)
+            _storageBreakdown.value = breakdown
+            _coverCacheOptions.value = options
         }
         viewModelScope.launch {
             while (isActive) {
@@ -2813,15 +2855,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
-    private fun isAutoCoverUri(coverUri: String?, coversDirPath: String): Boolean {
+    private fun isAutoCoverUri(coverUri: String?, app: Application): Boolean {
         if (coverUri.isNullOrBlank()) return true
-        if (coverUri.startsWith("content://media/external/audio/albumart", ignoreCase = true)) return true
-        val base = coverUri.substringBefore('?')
-        if (base.startsWith("file://", ignoreCase = true)) {
-            val path = runCatching { Uri.parse(base).path }.getOrNull().orEmpty()
-            return path.startsWith(coversDirPath)
-        }
-        return false
+        return CoverCacheStorageManager.isManagedCoverUri(app, coverUri)
     }
 
     private suspend fun refreshModifiedTracksCovers(
@@ -2831,7 +2867,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         reloadVersion: Long,
         includeActiveAndAlbumMates: Boolean = true,
     ): Set<String> {
-        val coversDirPath = File(app.filesDir, "covers").absolutePath
         val currentSnapshot = rawTracks.value
         val activeId = _currentTrackId.value
         val activeTrack = activeId?.let { id -> currentSnapshot.firstOrNull { it.id == id && !it.isDemo } }
@@ -2905,7 +2940,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                             val baselineTrack = ref.beforeTrack
                             val audioUriStr = baselineTrack.audioUri?.takeIf { it.isNotBlank() }
                                 ?: return@withPermit null
-                            val preserveCustomCover = !isAutoCoverUri(baselineTrack.coverUri, coversDirPath)
+                            val preserveCustomCover = !isAutoCoverUri(baselineTrack.coverUri, app)
                             val checkMetadata = baselineTrack.id in metadataModifiedIds || baselineTrack.id == activeId
 
                             var working = baselineTrack
@@ -2980,7 +3015,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val safeRefreshed = refreshedPairs.mapNotNull { (baseline, refreshed) ->
                 val latest = latestById[baseline.id] ?: return@mapNotNull null
                 val keepLatestLyrics = !latest.ttmlXml.isNullOrBlank() && latest.ttmlXml != baseline.ttmlXml
-                val keepLatestCustomCover = !isAutoCoverUri(latest.coverUri, coversDirPath) && latest.coverUri != baseline.coverUri
+                val keepLatestCustomCover = !isAutoCoverUri(latest.coverUri, app) && latest.coverUri != baseline.coverUri
                 refreshed.copy(
                     coverUri = if (keepLatestCustomCover) latest.coverUri else refreshed.coverUri,
                     ttmlXml = if (keepLatestLyrics) latest.ttmlXml else refreshed.ttmlXml,
@@ -3027,12 +3062,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         alreadyCheckedIds: Set<String>,
         reloadVersion: Long,
     ) {
-        val coversDirPath = File(app.filesDir, "covers").absolutePath
         val candidates = rawTracks.value.filter { track ->
             !track.isDemo &&
                 track.id !in alreadyCheckedIds &&
                 !track.audioUri.isNullOrBlank() &&
-                isAutoCoverUri(track.coverUri, coversDirPath)
+                isAutoCoverUri(track.coverUri, app)
         }
         if (candidates.isEmpty()) return
 
@@ -3067,7 +3101,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     val latestById = rawTracks.value.associateBy { it.id }
                     val safeBatch = updatedPairs.mapNotNull { (orig, newCoverUri) ->
                         val latest = latestById[orig.id] ?: return@mapNotNull null
-                        if (!isAutoCoverUri(latest.coverUri, coversDirPath)) return@mapNotNull null
+                        if (!isAutoCoverUri(latest.coverUri, app)) return@mapNotNull null
                         if (latest.coverUri == newCoverUri) return@mapNotNull null
                         latest.copy(coverUri = newCoverUri)
                     }
@@ -3939,9 +3973,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             refreshLyric = newSig.lyricFilePath != null || checkSafLyrics
             externalLyricRemoved = false
             if (!refreshMetadata && !refreshLyric) {
-                val coversDirPath = File(app.filesDir, "covers").absolutePath
                 val audioUriStr = track.audioUri?.takeIf { it.isNotBlank() }
-                if (audioUriStr != null && !track.isDemo && isAutoCoverUri(track.coverUri, coversDirPath)) {
+                if (audioUriStr != null && !track.isDemo && isAutoCoverUri(track.coverUri, app)) {
                     val coverCheck = withContext(Dispatchers.IO) {
                         EmbeddedMediaMetadataExtractor.refreshEmbeddedCoverIfChanged(
                             context = app,
@@ -3953,7 +3986,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     }
                     val latest = rawTracks.value.firstOrNull { it.id == track.id }
-                    val stillAuto = latest == null || isAutoCoverUri(latest.coverUri, coversDirPath)
+                    val stillAuto = latest == null || isAutoCoverUri(latest.coverUri, app)
                     if (_currentTrackId.value == track.id && stillAuto && coverCheck.changed && !coverCheck.coverUri.isNullOrBlank()) {
                         val updated = (latest ?: track).copy(coverUri = coverCheck.coverUri)
                         withContext(Dispatchers.IO) {
@@ -4003,8 +4036,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             externalLyricRemoved = genuinelyRemoved
         }
 
-        val coversDirPath = File(app.filesDir, "covers").absolutePath
-        val preserveCustomCover = !isAutoCoverUri(track.coverUri, coversDirPath)
+        val preserveCustomCover = !isAutoCoverUri(track.coverUri, app)
 
         val result = withContext(Dispatchers.IO) {
             TrackLiveSyncHelper.refreshTrackFromSource(
@@ -4053,7 +4085,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         val latest = rawTracks.value.firstOrNull { it.id == track.id }
-        if (latest != null && !isAutoCoverUri(latest.coverUri, coversDirPath) && latest.coverUri != track.coverUri) {
+        if (latest != null && !isAutoCoverUri(latest.coverUri, app) && latest.coverUri != track.coverUri) {
             updated = updated.copy(coverUri = latest.coverUri)
         }
 
@@ -4263,6 +4295,208 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 )
     }
 
+    fun refreshStorageStats() {
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            _storageBreakdown.value = CoverCacheStorageManager.computeStorageBreakdown(app)
+            _coverCacheOptions.value = CoverCacheStorageManager.listAvailableOptions(app)
+        }
+    }
+
+    fun selectCustomCoverCacheFolder(treeUri: Uri) {
+        val app = getApplication<Application>()
+        runCatching {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            app.contentResolver.takePersistableUriPermission(treeUri, flags)
+        }
+        changeCoverCacheLocation(
+            CoverCacheLocationConfig(
+                type = CoverCacheLocationType.CUSTOM_SAF,
+                volumeIndex = 0,
+                customTreeUri = treeUri.toString(),
+            )
+        )
+    }
+
+    fun clearCoverCache() {
+        if (_storageTaskProgress.value.isBusy) return
+        val app = getApplication<Application>()
+        libraryCoverSweepJob?.cancel()
+        storageTaskJob = viewModelScope.launch {
+            _storageTaskProgress.value = CoverCacheTaskProgress(StorageTaskPhase.CLEARING)
+            try {
+                val freedBytes = withContext(Dispatchers.IO) {
+                    CoverCacheStorageManager.clearAllCoverCaches(app)
+                }
+                CoverPaletteExtractor.clearCache()
+                val staleTracks = rawTracks.value.filter { track ->
+                    !track.isDemo &&
+                        !track.coverUri.isNullOrBlank() &&
+                        CoverCacheStorageManager.isManagedCoverUri(app, track.coverUri) &&
+                        !track.coverUri.startsWith("content://media/external/audio/albumart", ignoreCase = true)
+                }.map { it.copy(coverUri = null) }
+                if (staleTracks.isNotEmpty()) {
+                    trackRepository.applyMerge(staleTracks, emptyList())
+                }
+                _coverRefreshVersion.value += 1
+                currentTrack.value?.let { active ->
+                    playbackController.updateCurrentCover(active)
+                }
+                withContext(Dispatchers.IO) {
+                    _storageBreakdown.value = CoverCacheStorageManager.computeStorageBreakdown(app)
+                    _coverCacheOptions.value = CoverCacheStorageManager.listAvailableOptions(app)
+                }
+                _toastMessage.emit(
+                    s(R.string.storage_toast_cleared, CoverCacheStorageManager.formatBytes(freedBytes))
+                )
+            } finally {
+                _storageTaskProgress.value = CoverCacheTaskProgress()
+            }
+        }
+    }
+
+    fun optimizeCoverCache() {
+        if (_storageTaskProgress.value.isBusy) return
+        val app = getApplication<Application>()
+        libraryCoverSweepJob?.cancel()
+        storageTaskJob = viewModelScope.launch {
+            val activeConfig = CoverCacheStorageManager.getActiveConfig(app)
+            val beforeBytes = withContext(Dispatchers.IO) {
+                CoverCacheStorageManager.computeStorageBreakdown(app).totalCoverRelatedBytes
+            }
+            _storageTaskProgress.value = CoverCacheTaskProgress(StorageTaskPhase.OPTIMIZING)
+            try {
+                withContext(Dispatchers.IO) {
+                    CoverCacheStorageManager.clearAllCoverCaches(app, activeConfig.customTreeUri)
+                    CoverCacheStorageManager.installCoilImageLoader(app, forceReinstall = true)
+                }
+                CoverPaletteExtractor.clearCache()
+                val rebuildCount = rebuildManagedCoversAtActiveLocation(app)
+                withContext(Dispatchers.IO) {
+                    CoverCacheStorageManager.performLightweightHousekeeping(app)
+                    val after = CoverCacheStorageManager.computeStorageBreakdown(app)
+                    val options = CoverCacheStorageManager.listAvailableOptions(app)
+                    _storageBreakdown.value = after
+                    _coverCacheOptions.value = options
+                    val freed = (beforeBytes - after.totalCoverRelatedBytes).coerceAtLeast(0L)
+                    _toastMessage.emit(
+                        s(
+                            R.string.storage_toast_optimized,
+                            CoverCacheStorageManager.formatBytes(freed),
+                            rebuildCount,
+                        )
+                    )
+                }
+            } finally {
+                _storageTaskProgress.value = CoverCacheTaskProgress()
+            }
+        }
+    }
+
+    fun changeCoverCacheLocation(config: CoverCacheLocationConfig) {
+        if (_storageTaskProgress.value.isBusy) return
+        val app = getApplication<Application>()
+        val previous = CoverCacheStorageManager.getActiveConfig(app)
+        if (previous.optionId == config.optionId &&
+            (config.type != CoverCacheLocationType.CUSTOM_SAF || previous.customTreeUri == config.customTreeUri)
+        ) {
+            return
+        }
+        libraryCoverSweepJob?.cancel()
+        storageTaskJob = viewModelScope.launch {
+            _storageTaskProgress.value = CoverCacheTaskProgress(StorageTaskPhase.CLEARING)
+            try {
+                withContext(Dispatchers.IO) {
+                    CoverCacheStorageManager.clearAllCoverCaches(app, previous.customTreeUri)
+                    CoverCacheStorageManager.saveActiveConfig(app, config)
+                    CoverCacheStorageManager.installCoilImageLoader(app, forceReinstall = true)
+                }
+                CoverPaletteExtractor.clearCache()
+                val rebuilt = rebuildManagedCoversAtActiveLocation(app)
+                val breakdown = withContext(Dispatchers.IO) {
+                    CoverCacheStorageManager.performLightweightHousekeeping(app)
+                    CoverCacheStorageManager.computeStorageBreakdown(app)
+                }
+                val options = withContext(Dispatchers.IO) {
+                    CoverCacheStorageManager.listAvailableOptions(app)
+                }
+                _storageBreakdown.value = breakdown
+                _coverCacheOptions.value = options
+                val label = options.firstOrNull { it.isSelected }?.displayLabel
+                    ?: CoverCacheStorageManager.formatSafDisplayPath(config.customTreeUri.orEmpty())
+                _toastMessage.emit(
+                    s(R.string.storage_toast_migrated, label, rebuilt)
+                )
+            } finally {
+                _storageTaskProgress.value = CoverCacheTaskProgress()
+            }
+        }
+    }
+
+    private suspend fun rebuildManagedCoversAtActiveLocation(app: Application): Int {
+        val targets = rawTracks.value.filter { track ->
+            !track.isDemo &&
+                !track.audioUri.isNullOrBlank() &&
+                isAutoCoverUri(track.coverUri, app)
+        }
+        val total = targets.size
+        if (total == 0) {
+            _coverRefreshVersion.value += 1
+            currentTrack.value?.let { playbackController.updateCurrentCover(it) }
+            return 0
+        }
+        _storageTaskProgress.value = CoverCacheTaskProgress(
+            phase = StorageTaskPhase.REBUILDING,
+            processed = 0,
+            total = total,
+        )
+        val version = System.currentTimeMillis()
+        var processed = 0
+        var rebuiltCount = 0
+        val updatedTracks = mutableListOf<TrackItem>()
+        for (batch in targets.chunked(12)) {
+            val batchUpdated = withContext(Dispatchers.IO) {
+                batch.mapNotNull { track ->
+                    val audioUriStr = track.audioUri ?: return@mapNotNull null
+                    val check = EmbeddedMediaMetadataExtractor.refreshEmbeddedCoverIfChanged(
+                        context = app,
+                        uri = Uri.parse(audioUriStr),
+                        trackId = track.id,
+                        currentCoverUri = null,
+                        version = version,
+                        forceRebuild = true,
+                    )
+                    if (!check.coverUri.isNullOrBlank()) {
+                        track.copy(coverUri = check.coverUri)
+                    } else if (!track.coverUri.isNullOrBlank() &&
+                        !track.coverUri.startsWith("content://media/external/audio/albumart", ignoreCase = true)
+                    ) {
+                        track.copy(coverUri = null)
+                    } else {
+                        null
+                    }
+                }
+            }
+            updatedTracks.addAll(batchUpdated)
+            rebuiltCount += batchUpdated.count { !it.coverUri.isNullOrBlank() }
+            processed += batch.size
+            _storageTaskProgress.value = CoverCacheTaskProgress(
+                phase = StorageTaskPhase.REBUILDING,
+                processed = processed.coerceAtMost(total),
+                total = total,
+            )
+        }
+        if (updatedTracks.isNotEmpty()) {
+            trackRepository.applyMerge(updatedTracks, emptyList())
+        }
+        _coverRefreshVersion.value += 1
+        currentTrack.value?.let { active ->
+            playbackController.updateCurrentCover(active)
+            lyriconBridge.syncSong(active, _currentDocument.value, styleConfig.value)
+        }
+        return rebuiltCount
+    }
+
     override fun onCleared() {
         runCatching {
             getApplication<Application>().contentResolver.unregisterContentObserver(mediaStoreObserver)
@@ -4272,6 +4506,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         liveMediaStoreRefreshJob?.cancel()
         siblingLyricBackfillJob?.cancel()
         libraryCoverSweepJob?.cancel()
+        storageTaskJob?.cancel()
         sessionHost.detachUi()
         super.onCleared()
     }

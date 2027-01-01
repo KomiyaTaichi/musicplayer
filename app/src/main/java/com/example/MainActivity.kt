@@ -18,11 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.Coil
-import coil.ImageLoader
-import coil.disk.DiskCache
-import coil.memory.MemoryCache
 import com.example.data.AppLanguageManager
+import com.example.data.CoverCacheStorageManager
 import com.example.data.StylePreferencesRepository
 import com.example.model.ScreenOrientationMode
 import com.example.model.ThemeMode
@@ -147,26 +144,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun installCoilImageLoader() {
-        if (coilInitialized) return
-        coilInitialized = true
-        val appContext = applicationContext
-        Coil.setImageLoader(
-            ImageLoader.Builder(appContext)
-                .memoryCache {
-                    MemoryCache.Builder(appContext)
-                        .maxSizePercent(0.15)
-                        .build()
-                }
-                .diskCache {
-                    DiskCache.Builder()
-                        .directory(appContext.cacheDir.resolve("coil_cover_cache"))
-                        .maxSizeBytes(64L * 1024L * 1024L)
-                        .build()
-                }
-                .allowRgb565(true)
-                .respectCacheHeaders(false)
-                .build()
-        )
+        CoverCacheStorageManager.installCoilImageLoader(applicationContext)
     }
 
     private fun installCrashHandler() {
@@ -185,8 +163,5 @@ class MainActivity : ComponentActivity() {
     companion object {
         @Volatile
         private var crashHandlerInstalled = false
-
-        @Volatile
-        private var coilInitialized = false
     }
 }

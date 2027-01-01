@@ -244,6 +244,9 @@ fun YunmuApp(
     val crashRecoveryEnabled by viewModel.crashRecoveryEnabled.collectAsStateWithLifecycle()
     val startupScreenMode by viewModel.startupScreenMode.collectAsStateWithLifecycle()
     val backupBusy by viewModel.backupBusy.collectAsStateWithLifecycle()
+    val storageBreakdown by viewModel.storageBreakdown.collectAsStateWithLifecycle()
+    val coverCacheOptions by viewModel.coverCacheOptions.collectAsStateWithLifecycle()
+    val storageTaskProgress by viewModel.storageTaskProgress.collectAsStateWithLifecycle()
     val restoreSuccessSummary by viewModel.restoreSuccessSummary.collectAsStateWithLifecycle()
     val recoveryNotice by viewModel.recoveryNotice.collectAsStateWithLifecycle()
     val isDarkTheme = darkTheme
@@ -269,6 +272,7 @@ fun YunmuApp(
     val libraryArtistsListState = rememberLazyListState()
     val libraryAlbumsGridState = rememberLazyGridState()
     val libraryFoldersListState = rememberLazyListState()
+    val settingsListState = rememberLazyListState()
     var libraryDetailStack by rememberSaveable(stateSaver = libraryDetailStackSaver) {
         mutableStateOf(emptyList())
     }
@@ -480,6 +484,14 @@ fun YunmuApp(
     ) { uri ->
         if (uri != null) {
             viewModel.addAndScanMusicFolder(uri)
+        }
+    }
+
+    val coverCacheFolderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.selectCustomCoverCacheFolder(uri)
         }
     }
 
@@ -948,6 +960,17 @@ fun YunmuApp(
                                     onImportBackup = {
                                         backupImportPicker.launch(arrayOf("application/json", "*/*"))
                                     },
+                                    storageBreakdown = storageBreakdown,
+                                    coverCacheOptions = coverCacheOptions,
+                                    storageTaskProgress = storageTaskProgress,
+                                    onRefreshStorageStats = viewModel::refreshStorageStats,
+                                    onChangeCoverCacheLocation = viewModel::changeCoverCacheLocation,
+                                    onPickCustomCoverCacheFolder = {
+                                        coverCacheFolderPicker.launch(null)
+                                    },
+                                    onClearCoverCache = viewModel::clearCoverCache,
+                                    onOptimizeCoverCache = viewModel::optimizeCoverCache,
+                                    listState = settingsListState,
                                     authorizedFolderUris = authorizedFolderUris,
                                     scanProgressFlow = viewModel.folderScanProgress,
                                     onScanSystemMediaStore = triggerMediaStoreScan,
@@ -1576,6 +1599,15 @@ private fun LyriconHubPreviewHost(
     backupBusy: Boolean,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
+    storageBreakdown: com.example.data.StorageBreakdown,
+    coverCacheOptions: List<com.example.data.CoverCacheOption>,
+    storageTaskProgress: com.example.data.CoverCacheTaskProgress,
+    onRefreshStorageStats: () -> Unit,
+    onChangeCoverCacheLocation: (com.example.data.CoverCacheLocationConfig) -> Unit,
+    onPickCustomCoverCacheFolder: () -> Unit,
+    onClearCoverCache: () -> Unit,
+    onOptimizeCoverCache: () -> Unit,
+    listState: androidx.compose.foundation.lazy.LazyListState,
     authorizedFolderUris: Set<String>,
     scanProgressFlow: kotlinx.coroutines.flow.StateFlow<FolderScanProgress>,
     onScanSystemMediaStore: () -> Unit,
@@ -1669,6 +1701,15 @@ private fun LyriconHubPreviewHost(
         backupBusy = backupBusy,
         onExportBackup = onExportBackup,
         onImportBackup = onImportBackup,
+        storageBreakdown = storageBreakdown,
+        coverCacheOptions = coverCacheOptions,
+        storageTaskProgress = storageTaskProgress,
+        onRefreshStorageStats = onRefreshStorageStats,
+        onChangeCoverCacheLocation = onChangeCoverCacheLocation,
+        onPickCustomCoverCacheFolder = onPickCustomCoverCacheFolder,
+        onClearCoverCache = onClearCoverCache,
+        onOptimizeCoverCache = onOptimizeCoverCache,
+        listState = listState,
         authorizedFolderUris = authorizedFolderUris,
         scanProgress = scanProgress,
         onScanSystemMediaStore = onScanSystemMediaStore,

@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
+    <external-cache-path name="ext_shared_covers" path="shared_covers/" />
+    <external-cache-path name="ext_shared_media" path="shared_media/" />
+    <external-cache-path name="ext_cover_cache" path="." />
+    <external-files-path name="ext_app_files" path="." />
     <cache-path name="shared_covers" path="shared_covers/" />
     <cache-path name="shared_media" path="shared_media/" />
     <cache-path name="cover_cache" path="." />

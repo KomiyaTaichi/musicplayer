@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,17 +45,22 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -89,6 +96,12 @@ import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppLanguage
+import com.example.data.CoverCacheLocationConfig
+import com.example.data.CoverCacheOption
+import com.example.data.CoverCacheStorageManager
+import com.example.data.CoverCacheTaskProgress
+import com.example.data.StorageBreakdown
+import com.example.data.StorageTaskPhase
 import com.example.data.StylePreferencesRepository
 import com.example.model.AudioDecoderMode
 import com.example.model.LyricStyleConfig
@@ -180,6 +193,15 @@ fun LyriconHubScreen(
     backupBusy: Boolean = false,
     onExportBackup: () -> Unit = {},
     onImportBackup: () -> Unit = {},
+    storageBreakdown: StorageBreakdown = StorageBreakdown(),
+    coverCacheOptions: List<CoverCacheOption> = emptyList(),
+    storageTaskProgress: CoverCacheTaskProgress = CoverCacheTaskProgress(),
+    onRefreshStorageStats: () -> Unit = {},
+    onChangeCoverCacheLocation: (CoverCacheLocationConfig) -> Unit = {},
+    onPickCustomCoverCacheFolder: () -> Unit = {},
+    onClearCoverCache: () -> Unit = {},
+    onOptimizeCoverCache: () -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
     authorizedFolderUris: Set<String> = emptySet(),
     scanProgress: FolderScanProgress = FolderScanProgress(),
     onScanSystemMediaStore: () -> Unit = {},
@@ -230,7 +252,12 @@ fun LyriconHubScreen(
         LyriconConnectionState.DISABLED -> stringResource(R.string.lyricon_state_disabled)
     }
 
+    LaunchedEffect(Unit) {
+        onRefreshStorageStats()
+    }
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -1206,6 +1233,25 @@ fun LyriconHubScreen(
             }
         }
 
+        // Storage Management Card
+        item {
+            StorageManagementCard(
+                breakdown = storageBreakdown,
+                options = coverCacheOptions,
+                taskProgress = storageTaskProgress,
+                accent = accent,
+                onSurface = onSurface,
+                cardBg = cardBg,
+                cardBorder = cardBorder,
+                dividerColor = dividerColor,
+                onRefresh = onRefreshStorageStats,
+                onSelectLocation = onChangeCoverCacheLocation,
+                onPickCustomFolder = onPickCustomCoverCacheFolder,
+                onClearCache = onClearCoverCache,
+                onOptimizeCache = onOptimizeCoverCache,
+            )
+        }
+
         // Realistic Simulated Status Bar Preview (clearly labeled as simulation!)
         item {
             Column(
@@ -1565,6 +1611,363 @@ private fun InfoRow(label: String, value: String) {
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+private fun StorageManagementCard(
+    breakdown: StorageBreakdown,
+    options: List<CoverCacheOption>,
+    taskProgress: CoverCacheTaskProgress,
+    accent: Color,
+    onSurface: Color,
+    cardBg: Color,
+    cardBorder: Color,
+    dividerColor: Color,
+    onRefresh: () -> Unit,
+    onSelectLocation: (CoverCacheLocationConfig) -> Unit,
+    onPickCustomFolder: () -> Unit,
+    onClearCache: () -> Unit,
+    onOptimizeCache: () -> Unit,
+) {
+    var pendingMigrateOption by remember { mutableStateOf<CoverCacheOption?>(null) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(cardBg)
+            .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Storage,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(R.string.settings_storage_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = onSurface,
+                )
+            }
+            IconButton(
+                onClick = onRefresh,
+                enabled = !taskProgress.isBusy,
+                modifier = Modifier.testTag("settings_storage_refresh_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = stringResource(R.string.settings_storage_refresh_cd),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+
+        Text(
+            text = stringResource(R.string.settings_storage_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        InfoRow(
+            label = stringResource(R.string.settings_storage_total_label),
+            value = CoverCacheStorageManager.formatBytes(breakdown.totalTrackedBytes),
+        )
+        InfoRow(
+            label = stringResource(R.string.settings_storage_cover_std_label, breakdown.coverCacheFileCount),
+            value = CoverCacheStorageManager.formatBytes(breakdown.coverCacheBytes),
+        )
+        InfoRow(
+            label = stringResource(R.string.settings_storage_cover_orig_label, breakdown.originalCoverFileCount),
+            value = CoverCacheStorageManager.formatBytes(breakdown.originalCoverBytes),
+        )
+        if (breakdown.legacyCoversBytes > 0L) {
+            InfoRow(
+                label = stringResource(R.string.settings_storage_legacy_label),
+                value = CoverCacheStorageManager.formatBytes(breakdown.legacyCoversBytes),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(WarmAmber.copy(alpha = 0.14f))
+                    .border(1.dp, WarmAmber.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Warning,
+                    contentDescription = null,
+                    tint = WarmAmber,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(
+                        R.string.settings_storage_legacy_warning,
+                        CoverCacheStorageManager.formatBytes(breakdown.legacyCoversBytes),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        InfoRow(
+            label = stringResource(R.string.settings_storage_coil_label),
+            value = CoverCacheStorageManager.formatBytes(breakdown.coilDiskCacheBytes),
+        )
+        if (breakdown.sharedCoversBytes > 0L) {
+            InfoRow(
+                label = stringResource(R.string.settings_storage_shared_label),
+                value = CoverCacheStorageManager.formatBytes(breakdown.sharedCoversBytes),
+            )
+        }
+        if (breakdown.customFontBytes > 0L) {
+            InfoRow(
+                label = stringResource(R.string.settings_storage_fonts_label),
+                value = CoverCacheStorageManager.formatBytes(breakdown.customFontBytes),
+            )
+        }
+        InfoRow(
+            label = stringResource(R.string.settings_storage_db_label),
+            value = CoverCacheStorageManager.formatBytes(breakdown.databaseBytes),
+        )
+
+        if (breakdown.activePathDisplay.isNotBlank()) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_storage_active_path_label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = breakdown.activePathDisplay,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        HorizontalDivider(color = dividerColor)
+
+        Text(
+            text = stringResource(R.string.settings_storage_path_section),
+            style = MaterialTheme.typography.labelLarge,
+            color = onSurface,
+        )
+
+        options.forEach { option ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(enabled = !taskProgress.isBusy && !option.isSelected) {
+                        pendingMigrateOption = option
+                    }
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .testTag("storage_option_${option.id.lowercase(Locale.ROOT)}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RadioButton(
+                    selected = option.isSelected,
+                    onClick = if (!taskProgress.isBusy && !option.isSelected) {
+                        { pendingMigrateOption = option }
+                    } else {
+                        null
+                    },
+                    enabled = !taskProgress.isBusy,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = option.displayLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = onSurface,
+                    )
+                    val detail = if (option.availableBytes > 0L) {
+                        "${option.pathSummary} · ${stringResource(R.string.settings_storage_free_space, CoverCacheStorageManager.formatBytes(option.availableBytes))}"
+                    } else {
+                        option.pathSummary
+                    }
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        OutlinedButton(
+            onClick = onPickCustomFolder,
+            enabled = !taskProgress.isBusy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("settings_storage_pick_custom_button"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.FolderOpen,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.size(8.dp))
+            Text(stringResource(R.string.settings_storage_pick_custom), maxLines = 1)
+        }
+
+        AnimatedVisibility(visible = taskProgress.isBusy) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val statusText = when (taskProgress.phase) {
+                    StorageTaskPhase.CLEARING -> stringResource(R.string.settings_storage_progress_clearing)
+                    StorageTaskPhase.OPTIMIZING -> stringResource(R.string.settings_storage_progress_optimizing)
+                    StorageTaskPhase.REBUILDING -> stringResource(
+                        R.string.settings_storage_progress_rebuilding,
+                        taskProgress.processed,
+                        taskProgress.total,
+                    )
+                    StorageTaskPhase.IDLE -> ""
+                }
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = accent,
+                )
+                if (taskProgress.phase == StorageTaskPhase.REBUILDING && taskProgress.total > 0) {
+                    LinearProgressIndicator(
+                        progress = {
+                            (taskProgress.processed.toFloat() / taskProgress.total.toFloat()).coerceIn(0f, 1f)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedButton(
+                onClick = { showClearConfirm = true },
+                enabled = !taskProgress.isBusy,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("settings_storage_clear_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(stringResource(R.string.settings_storage_clear_button), maxLines = 1)
+            }
+            Button(
+                onClick = onOptimizeCache,
+                enabled = !taskProgress.isBusy,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("settings_storage_optimize_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Sync,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(stringResource(R.string.settings_storage_optimize_button), maxLines = 1)
+            }
+        }
+    }
+
+    pendingMigrateOption?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingMigrateOption = null },
+            title = { Text(stringResource(R.string.settings_storage_migrate_dialog_title)) },
+            text = {
+                Text(stringResource(R.string.settings_storage_migrate_dialog_msg, target.displayLabel))
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingMigrateOption = null
+                        onSelectLocation(
+                            CoverCacheLocationConfig(
+                                type = target.type,
+                                volumeIndex = target.volumeIndex,
+                                customTreeUri = target.customTreeUri,
+                            )
+                        )
+                    },
+                    modifier = Modifier.testTag("settings_storage_migrate_confirm_button"),
+                ) {
+                    Text(stringResource(R.string.settings_storage_migrate_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingMigrateOption = null },
+                    modifier = Modifier.testTag("settings_storage_migrate_cancel_button"),
+                ) {
+                    Text(stringResource(R.string.settings_storage_cancel))
+                }
+            },
+        )
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text(stringResource(R.string.settings_storage_clear_dialog_title)) },
+            text = { Text(stringResource(R.string.settings_storage_clear_dialog_msg)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearConfirm = false
+                        onClearCache()
+                    },
+                    modifier = Modifier.testTag("settings_storage_clear_confirm_button"),
+                ) {
+                    Text(stringResource(R.string.settings_storage_clear_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showClearConfirm = false },
+                    modifier = Modifier.testTag("settings_storage_clear_cancel_button"),
+                ) {
+                    Text(stringResource(R.string.settings_storage_cancel))
+                }
+            },
+        )
     }
 }
 

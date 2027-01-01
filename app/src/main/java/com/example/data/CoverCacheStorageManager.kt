@@ -1,0 +1,957 @@
+package com.example.data
+
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.os.StatFs
+import android.provider.DocumentsContract
+import coil.Coil
+import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import com.example.R
+import java.io.File
+import java.security.MessageDigest
+import java.util.Locale
+
+enum class CoverCacheLocationType {
+    INTERNAL_CACHE,
+    INTERNAL_FILES,
+    EXTERNAL_CACHE,
+    EXTERNAL_FILES,
+    CUSTOM_SAF,
+}
+
+data class CoverCacheLocationConfig(
+    val type: CoverCacheLocationType = CoverCacheLocationType.EXTERNAL_CACHE,
+    val volumeIndex: Int = 0,
+    val customTreeUri: String? = null,
+) {
+    val optionId: String
+        get() = CoverCacheStorageManager.buildOptionId(type, volumeIndex)
+}
+
+data class CoverCacheOption(
+    val id: String,
+    val type: CoverCacheLocationType,
+    val volumeIndex: Int = 0,
+    val displayLabel: String,
+    val pathSummary: String,
+    val availableBytes: Long,
+    val customTreeUri: String? = null,
+    val isSelected: Boolean = false,
+)
+
+data class StorageBreakdown(
+    val coverCacheBytes: Long = 0L,
+    val coverCacheFileCount: Int = 0,
+    val originalCoverBytes: Long = 0L,
+    val originalCoverFileCount: Int = 0,
+    val legacyCoversBytes: Long = 0L,
+    val coilDiskCacheBytes: Long = 0L,
+    val sharedCoversBytes: Long = 0L,
+    val customFontBytes: Long = 0L,
+    val databaseBytes: Long = 0L,
+    val activeLocationId: String = "${CoverCacheLocationType.EXTERNAL_CACHE.name}_0",
+    val activePathDisplay: String = "",
+    val activeVolumeFreeBytes: Long = 0L,
+    val isCustomSaf: Boolean = false,
+) {
+    val totalCoverRelatedBytes: Long
+        get() = coverCacheBytes + originalCoverBytes + legacyCoversBytes + coilDiskCacheBytes + sharedCoversBytes
+
+    val totalTrackedBytes: Long
+        get() = totalCoverRelatedBytes + customFontBytes + databaseBytes
+}
+
+enum class StorageTaskPhase {
+    IDLE,
+    CLEARING,
+    REBUILDING,
+    OPTIMIZING,
+}
+
+data class CoverCacheTaskProgress(
+    val phase: StorageTaskPhase = StorageTaskPhase.IDLE,
+    val processed: Int = 0,
+    val total: Int = 0,
+) {
+    val isBusy: Boolean get() = phase != StorageTaskPhase.IDLE
+}
+
+/**
+ * Centralizes cover art cache storage paths, content-hash deduplication, size limits,
+ * legacy `filesDir/covers` bloat cleanup, and zero-permission SAF custom cache folders.
+ */
+object CoverCacheStorageManager {
+    private const val PREFS_NAME = "yunmu_cover_cache_prefs"
+    private const val KEY_LOCATION_ID = "cover_cache_location_id"
+    private const val KEY_CUSTOM_TREE_URI = "cover_cache_custom_tree_uri"
+    private const val KEY_MIGRATED_TO_EXT_CACHE_V2 = "cover_cache_migrated_external_v2"
+
+    const val COVERS_DIR_NAME = "covers"
+    const val EXTERNAL_PICTURES_SUBDIR = "cover_cache"
+    const val COIL_CACHE_DIR_NAME = "coil_cover_cache"
+    const val SHARED_COVERS_DIR_NAME = "shared_covers"
+    const val SAF_SUBFOLDER_NAME = "FoxMusicPlayer_CoverCache"
+    const val CUSTOM_FONT_DIR_NAME = "custom_fonts"
+    const val DB_NAME = "yunmu_lyrics.db"
+
+    const val STANDARD_COVER_MAX_DIM_PX = 1024
+    const val STANDARD_COVER_JPEG_QUALITY = 86
+    const val STANDARD_COVER_SKIP_REENCODE_BYTES = 160 * 1024
+    const val ORIGINAL_COVER_CACHE_MAX_BYTES = 256L * 1024L * 1024L // 256 MB hard LRU cap
+    const val COIL_DISK_CACHE_MAX_BYTES = 64L * 1024L * 1024L // 64 MB cap
+
+    private const val SHARED_COVER_MAX_AGE_MS = 60L * 60L * 1000L // 1 hour
+
+    @Volatile
+    private var coilInstalled = false
+
+    fun buildOptionId(type: CoverCacheLocationType, volumeIndex: Int = 0): String {
+        return when (type) {
+            CoverCacheLocationType.EXTERNAL_CACHE,
+            CoverCacheLocationType.EXTERNAL_FILES,
+            -> "${type.name}_$volumeIndex"
+            else -> type.name
+        }
+    }
+
+    fun parseOptionId(raw: String?): Pair<CoverCacheLocationType, Int> {
+        val value = raw?.trim().orEmpty()
+        if (value.isEmpty()) return CoverCacheLocationType.EXTERNAL_CACHE to 0
+        when (value) {
+            CoverCacheLocationType.INTERNAL_CACHE.name -> return CoverCacheLocationType.INTERNAL_CACHE to 0
+            CoverCacheLocationType.INTERNAL_FILES.name -> return CoverCacheLocationType.INTERNAL_FILES to 0
+            CoverCacheLocationType.CUSTOM_SAF.name -> return CoverCacheLocationType.CUSTOM_SAF to 0
+        }
+        if (value.startsWith("${CoverCacheLocationType.EXTERNAL_CACHE.name}_")) {
+            val idx = value.removePrefix("${CoverCacheLocationType.EXTERNAL_CACHE.name}_").toIntOrNull() ?: 0
+            return CoverCacheLocationType.EXTERNAL_CACHE to idx.coerceAtLeast(0)
+        }
+        if (value.startsWith("${CoverCacheLocationType.EXTERNAL_FILES.name}_")) {
+            val idx = value.removePrefix("${CoverCacheLocationType.EXTERNAL_FILES.name}_").toIntOrNull() ?: 0
+            return CoverCacheLocationType.EXTERNAL_FILES to idx.coerceAtLeast(0)
+        }
+        return CoverCacheLocationType.EXTERNAL_CACHE to 0
+    }
+
+    fun sha256ShortHex(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        val sb = StringBuilder(16)
+        for (i in 0 until 8) {
+            val b = digest[i].toInt() and 0xFF
+            sb.append(HEX_CHARS[b ushr 4])
+            sb.append(HEX_CHARS[b and 0x0F])
+        }
+        return sb.toString()
+    }
+
+    private const val HEX_CHARS = "0123456789abcdef"
+
+    fun computeSampleSize(width: Int, height: Int, maxDim: Int): Int {
+        if (width <= 0 || height <= 0 || maxDim <= 0) return 1
+        var sample = 1
+        while ((width / sample) > maxDim * 2 || (height / sample) > maxDim * 2) {
+            sample *= 2
+        }
+        return sample.coerceAtLeast(1)
+    }
+
+    fun formatBytes(bytes: Long): String {
+        val safe = bytes.coerceAtLeast(0L)
+        if (safe < 1024L) return "$safe B"
+        val kb = safe / 1024.0
+        if (kb < 1024.0) return String.format(Locale.US, "%.1f KB", kb)
+        val mb = kb / 1024.0
+        if (mb < 1024.0) return String.format(Locale.US, "%.2f MB", mb)
+        val gb = mb / 1024.0
+        return String.format(Locale.US, "%.2f GB", gb)
+    }
+
+    /**
+     * Evicts oldest files (by `lastModified`) until total byte size fits within [maxBytes].
+     */
+    fun enforceLruCapOnFiles(files: List<File>, maxBytes: Long): Long {
+        if (maxBytes <= 0L || files.isEmpty()) return 0L
+        var total = files.sumOf { it.length().coerceAtLeast(0L) }
+        if (total <= maxBytes) return 0L
+        var freed = 0L
+        val sorted = files.sortedBy { it.lastModified() }
+        for (file in sorted) {
+            if (total <= maxBytes) break
+            val len = file.length().coerceAtLeast(0L)
+            if (runCatching { file.delete() }.getOrDefault(false)) {
+                total -= len
+                freed += len
+            }
+        }
+        return freed
+    }
+
+    /**
+     * Resolves the default cache root directory under `Android/data/<package>/cache`.
+     * Falls back to `context.cacheDir` only when external storage is unavailable/unmounted.
+     */
+    fun resolveDefaultCacheBaseDir(context: Context): File {
+        val extPrimary = runCatching { context.getExternalCacheDirs().firstOrNull() }.getOrNull()
+            ?: runCatching { context.externalCacheDir }.getOrNull()
+        if (extPrimary != null && isDirUsable(extPrimary)) {
+            return extPrimary
+        }
+        return context.cacheDir
+    }
+
+    fun resolveSharedCoversDir(context: Context, ensureExists: Boolean = true): File {
+        val dir = File(resolveDefaultCacheBaseDir(context), SHARED_COVERS_DIR_NAME)
+        if (ensureExists && !dir.exists()) {
+            runCatching { dir.mkdirs() }
+        }
+        return dir
+    }
+
+    /**
+     * Resolves the custom font directory under `Android/data/<package>/files/custom_fonts`
+     * (outside `cache` so system cache cleanup never deletes user-imported fonts).
+     * Falls back to `context.filesDir/custom_fonts` only when external storage is unavailable.
+     */
+    fun resolveCustomFontDir(context: Context, ensureExists: Boolean = false): File {
+        val extFiles = runCatching { context.getExternalFilesDir(null) }.getOrNull()
+        val base = if (extFiles != null && isDirUsable(extFiles)) extFiles else context.filesDir
+        val dir = File(base, CUSTOM_FONT_DIR_NAME)
+        if (ensureExists && !dir.exists()) {
+            runCatching { dir.mkdirs() }
+        }
+        return dir
+    }
+
+    fun allKnownCustomFontDirs(context: Context): List<File> {
+        val result = LinkedHashMap<String, File>()
+        fun add(f: File?) {
+            if (f != null) result[f.absolutePath] = f
+        }
+        runCatching { context.getExternalFilesDir(null) }.getOrNull()?.let { ext ->
+            add(File(ext, CUSTOM_FONT_DIR_NAME))
+        }
+        add(File(context.filesDir, CUSTOM_FONT_DIR_NAME))
+        return result.values.toList()
+    }
+
+    fun allKnownSharedCoversDirs(context: Context): List<File> {
+        val result = LinkedHashMap<String, File>()
+        fun add(f: File?) {
+            if (f != null) result[f.absolutePath] = f
+        }
+        add(File(context.cacheDir, SHARED_COVERS_DIR_NAME))
+        runCatching { context.getExternalCacheDirs() }.getOrNull()?.forEach { dir ->
+            if (dir != null) add(File(dir, SHARED_COVERS_DIR_NAME))
+        }
+        return result.values.toList()
+    }
+
+    fun getActiveConfig(context: Context): CoverCacheLocationConfig {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val storedId = prefs.getString(KEY_LOCATION_ID, null)
+        val customTreeUri = prefs.getString(KEY_CUSTOM_TREE_URI, null)?.takeIf { it.isNotBlank() }
+        val migratedToExt = prefs.getBoolean(KEY_MIGRATED_TO_EXT_CACHE_V2, false)
+        val defaultConfig = CoverCacheLocationConfig(CoverCacheLocationType.EXTERNAL_CACHE, 0, null)
+
+        if (storedId == null) {
+            return defaultConfig
+        }
+        val (type, idx) = parseOptionId(storedId)
+        if (!migratedToExt &&
+            (type == CoverCacheLocationType.INTERNAL_CACHE || type == CoverCacheLocationType.INTERNAL_FILES)
+        ) {
+            // One-time migration: move all caches out of data/data to Android/data/<package>/cache.
+            prefs.edit()
+                .putString(KEY_LOCATION_ID, defaultConfig.optionId)
+                .remove(KEY_CUSTOM_TREE_URI)
+                .putBoolean(KEY_MIGRATED_TO_EXT_CACHE_V2, true)
+                .apply()
+            return defaultConfig
+        }
+        if (type == CoverCacheLocationType.INTERNAL_CACHE || type == CoverCacheLocationType.INTERNAL_FILES) {
+            return defaultConfig
+        }
+        if (type == CoverCacheLocationType.CUSTOM_SAF && customTreeUri.isNullOrBlank()) {
+            return defaultConfig
+        }
+        return CoverCacheLocationConfig(type, idx, if (type == CoverCacheLocationType.CUSTOM_SAF) customTreeUri else null)
+    }
+
+    fun saveActiveConfig(context: Context, config: CoverCacheLocationConfig) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString(KEY_LOCATION_ID, config.optionId)
+            .putString(KEY_CUSTOM_TREE_URI, config.customTreeUri)
+            .putBoolean(KEY_MIGRATED_TO_EXT_CACHE_V2, true)
+            .apply()
+    }
+
+    fun listAvailableOptions(context: Context): List<CoverCacheOption> {
+        val localized = AppLanguageManager.wrapContext(context)
+        val active = getActiveConfig(context)
+        val options = mutableListOf<CoverCacheOption>()
+
+        // 1. External Cache directories (Android/data/<pkg>/cache — recommended default, + any SD cards)
+        val extCaches = runCatching { context.getExternalCacheDirs() }.getOrNull().orEmpty()
+        extCaches.forEachIndexed { idx, dir ->
+            if (dir != null && isDirUsable(dir)) {
+                val target = File(dir, COVERS_DIR_NAME)
+                val label = if (idx == 0) {
+                    localized.getString(R.string.storage_loc_external_cache)
+                } else {
+                    localized.getString(R.string.storage_loc_sd_cache, idx)
+                }
+                val id = buildOptionId(CoverCacheLocationType.EXTERNAL_CACHE, idx)
+                options.add(
+                    CoverCacheOption(
+                        id = id,
+                        type = CoverCacheLocationType.EXTERNAL_CACHE,
+                        volumeIndex = idx,
+                        displayLabel = label,
+                        pathSummary = target.absolutePath,
+                        availableBytes = queryFreeBytes(dir),
+                        isSelected = active.optionId == id,
+                    )
+                )
+            }
+        }
+
+        // 4. External Files directories (primary + any removable SD card volumes)
+        val extFiles = runCatching { context.getExternalFilesDirs(Environment.DIRECTORY_PICTURES) }.getOrNull().orEmpty()
+        extFiles.forEachIndexed { idx, dir ->
+            if (dir != null && isDirUsable(dir)) {
+                val target = File(dir, EXTERNAL_PICTURES_SUBDIR)
+                val label = if (idx == 0) {
+                    localized.getString(R.string.storage_loc_external_files)
+                } else {
+                    localized.getString(R.string.storage_loc_sd_files, idx)
+                }
+                val id = buildOptionId(CoverCacheLocationType.EXTERNAL_FILES, idx)
+                options.add(
+                    CoverCacheOption(
+                        id = id,
+                        type = CoverCacheLocationType.EXTERNAL_FILES,
+                        volumeIndex = idx,
+                        displayLabel = label,
+                        pathSummary = target.absolutePath,
+                        availableBytes = queryFreeBytes(dir),
+                        isSelected = active.optionId == id,
+                    )
+                )
+            }
+        }
+
+        // 5. Custom SAF folder (if previously selected)
+        if (active.type == CoverCacheLocationType.CUSTOM_SAF && !active.customTreeUri.isNullOrBlank()) {
+            options.add(
+                CoverCacheOption(
+                    id = CoverCacheLocationType.CUSTOM_SAF.name,
+                    type = CoverCacheLocationType.CUSTOM_SAF,
+                    displayLabel = localized.getString(R.string.storage_loc_custom_folder),
+                    pathSummary = formatSafDisplayPath(active.customTreeUri),
+                    availableBytes = 0L,
+                    customTreeUri = active.customTreeUri,
+                    isSelected = true,
+                )
+            )
+        }
+
+        return options
+    }
+
+    /**
+     * Resolves the real [File] directory for extracted covers.
+     * When [CoverCacheLocationType.CUSTOM_SAF] is active, returns `cacheDir/covers` as the local fallback
+     * for components that require a [File] path (while SAF writes go through the SAF helpers).
+     */
+    fun resolveActiveCoversDir(context: Context, ensureExists: Boolean = true): File {
+        val config = getActiveConfig(context)
+        val dir = resolveCoversDirForConfig(context, config)
+        if (ensureExists && !dir.exists()) {
+            runCatching { dir.mkdirs() }
+        }
+        return dir
+    }
+
+    fun resolveCoversDirForConfig(context: Context, config: CoverCacheLocationConfig): File {
+        val defaultBase = resolveDefaultCacheBaseDir(context)
+        val candidate = when (config.type) {
+            CoverCacheLocationType.INTERNAL_CACHE,
+            CoverCacheLocationType.INTERNAL_FILES,
+            -> File(defaultBase, COVERS_DIR_NAME)
+            CoverCacheLocationType.EXTERNAL_CACHE -> {
+                val base = runCatching { context.getExternalCacheDirs().getOrNull(config.volumeIndex) }.getOrNull()
+                    ?: runCatching { context.externalCacheDir }.getOrNull()
+                if (base != null && isDirUsable(base)) File(base, COVERS_DIR_NAME)
+                else File(defaultBase, COVERS_DIR_NAME)
+            }
+            CoverCacheLocationType.EXTERNAL_FILES -> {
+                val base = runCatching {
+                    context.getExternalFilesDirs(Environment.DIRECTORY_PICTURES).getOrNull(config.volumeIndex)
+                }.getOrNull() ?: runCatching { context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) }.getOrNull()
+                if (base != null && isDirUsable(base)) File(base, EXTERNAL_PICTURES_SUBDIR)
+                else File(defaultBase, COVERS_DIR_NAME)
+            }
+            CoverCacheLocationType.CUSTOM_SAF -> File(defaultBase, COVERS_DIR_NAME)
+        }
+        return candidate
+    }
+
+    fun resolveCoilDiskCacheDir(context: Context, config: CoverCacheLocationConfig = getActiveConfig(context)): File {
+        val defaultBase = resolveDefaultCacheBaseDir(context)
+        val base = when (config.type) {
+            CoverCacheLocationType.INTERNAL_CACHE,
+            CoverCacheLocationType.INTERNAL_FILES,
+            -> defaultBase
+            CoverCacheLocationType.EXTERNAL_CACHE -> {
+                val ext = runCatching { context.getExternalCacheDirs().getOrNull(config.volumeIndex) }.getOrNull()
+                    ?: runCatching { context.externalCacheDir }.getOrNull()
+                if (ext != null && isDirUsable(ext)) ext else defaultBase
+            }
+            CoverCacheLocationType.EXTERNAL_FILES -> {
+                val ext = runCatching {
+                    context.getExternalFilesDirs(Environment.DIRECTORY_PICTURES).getOrNull(config.volumeIndex)
+                }.getOrNull() ?: runCatching { context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) }.getOrNull()
+                if (ext != null && isDirUsable(ext)) ext else defaultBase
+            }
+            CoverCacheLocationType.CUSTOM_SAF -> defaultBase
+        }
+        return File(base, COIL_CACHE_DIR_NAME)
+    }
+
+    fun legacyInternalCoversDir(context: Context): File = File(context.filesDir, COVERS_DIR_NAME)
+
+    fun allKnownCoverDirs(context: Context): List<File> {
+        val result = LinkedHashMap<String, File>()
+        fun add(f: File?) {
+            if (f != null) result[f.absolutePath] = f
+        }
+        add(File(context.cacheDir, COVERS_DIR_NAME))
+        add(File(context.filesDir, COVERS_DIR_NAME))
+        runCatching { context.getExternalCacheDirs() }.getOrNull()?.forEach { dir ->
+            if (dir != null) add(File(dir, COVERS_DIR_NAME))
+        }
+        runCatching { context.getExternalFilesDirs(Environment.DIRECTORY_PICTURES) }.getOrNull()?.forEach { dir ->
+            if (dir != null) add(File(dir, EXTERNAL_PICTURES_SUBDIR))
+        }
+        return result.values.toList()
+    }
+
+    fun allKnownCoilCacheDirs(context: Context): List<File> {
+        val result = LinkedHashMap<String, File>()
+        fun add(f: File?) {
+            if (f != null) result[f.absolutePath] = f
+        }
+        add(File(context.cacheDir, COIL_CACHE_DIR_NAME))
+        add(File(context.filesDir, COIL_CACHE_DIR_NAME))
+        runCatching { context.getExternalCacheDirs() }.getOrNull()?.forEach { dir ->
+            if (dir != null) add(File(dir, COIL_CACHE_DIR_NAME))
+        }
+        runCatching { context.getExternalFilesDirs(Environment.DIRECTORY_PICTURES) }.getOrNull()?.forEach { dir ->
+            if (dir != null) add(File(dir, COIL_CACHE_DIR_NAME))
+        }
+        return result.values.toList()
+    }
+
+    fun isManagedCoverUri(context: Context, coverUri: String?): Boolean {
+        if (coverUri.isNullOrBlank()) return false
+        val base = coverUri.substringBefore('?')
+        if (base.startsWith("content://media/external/audio/albumart", ignoreCase = true)) return true
+        if (base.startsWith("file://", ignoreCase = true)) {
+            val path = runCatching { Uri.parse(base).path }.getOrNull().orEmpty()
+            if (path.isBlank()) return false
+            return allKnownCoverDirs(context).any { dir -> path.startsWith(dir.absolutePath) }
+        }
+        val active = getActiveConfig(context)
+        if (active.type == CoverCacheLocationType.CUSTOM_SAF && !active.customTreeUri.isNullOrBlank()) {
+            val treeAuth = runCatching { Uri.parse(active.customTreeUri).authority }.getOrNull()
+            val uriAuth = runCatching { Uri.parse(base).authority }.getOrNull()
+            if (!treeAuth.isNullOrBlank() && treeAuth == uriAuth && base.contains(SAF_SUBFOLDER_NAME)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun installCoilImageLoader(context: Context, forceReinstall: Boolean = false) {
+        if (coilInstalled && !forceReinstall) return
+        coilInstalled = true
+        val appContext = context.applicationContext
+        val diskDir = resolveCoilDiskCacheDir(appContext)
+        runCatching { diskDir.mkdirs() }
+        Coil.setImageLoader(
+            ImageLoader.Builder(appContext)
+                .memoryCache {
+                    MemoryCache.Builder(appContext)
+                        .maxSizePercent(0.15)
+                        .build()
+                }
+                .diskCache {
+                    DiskCache.Builder()
+                        .directory(diskDir)
+                        .maxSizeBytes(COIL_DISK_CACHE_MAX_BYTES)
+                        .build()
+                }
+                .allowRgb565(true)
+                .respectCacheHeaders(false)
+                .build()
+        )
+    }
+
+    fun computeStorageBreakdown(context: Context): StorageBreakdown {
+        val active = getActiveConfig(context)
+        val activeDir = resolveCoversDirForConfig(context, active)
+        val legacyDir = legacyInternalCoversDir(context)
+
+        var stdBytes = 0L
+        var stdCount = 0
+        var origBytes = 0L
+        var origCount = 0
+        var legacyBytes = 0L
+
+        if (active.type == CoverCacheLocationType.CUSTOM_SAF && !active.customTreeUri.isNullOrBlank()) {
+            val safStats = computeSafFolderUsage(context, Uri.parse(active.customTreeUri))
+            stdBytes = safStats.stdBytes
+            stdCount = safStats.stdCount
+            origBytes = safStats.origBytes
+            origCount = safStats.origCount
+        } else if (activeDir.isDirectory) {
+            activeDir.listFiles()?.forEach { file ->
+                if (file.isFile) {
+                    val len = file.length().coerceAtLeast(0L)
+                    if (file.name.startsWith("orig_")) {
+                        origBytes += len
+                        origCount++
+                    } else {
+                        stdBytes += len
+                        stdCount++
+                    }
+                }
+            }
+        }
+
+        // Count any files sitting in OTHER known cover directories (including legacy filesDir/covers)
+        // so the user always sees bloated leftover caches.
+        val activeCanonical = runCatching { activeDir.canonicalPath }.getOrDefault(activeDir.absolutePath)
+        for (dir in allKnownCoverDirs(context)) {
+            val canonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+            if (active.type != CoverCacheLocationType.CUSTOM_SAF && canonical == activeCanonical) continue
+            legacyBytes += directorySizeBytes(dir)
+        }
+
+        val coilBytes = allKnownCoilCacheDirs(context).sumOf { directorySizeBytes(it) }
+        val sharedBytes = allKnownSharedCoversDirs(context).sumOf { directorySizeBytes(it) }
+        val fontBytes = allKnownCustomFontDirs(context).sumOf { directorySizeBytes(it) }
+        val dbBytes = computeDatabaseBytes(context)
+
+        val displayPath = if (active.type == CoverCacheLocationType.CUSTOM_SAF && !active.customTreeUri.isNullOrBlank()) {
+            formatSafDisplayPath(active.customTreeUri)
+        } else {
+            activeDir.absolutePath
+        }
+        val freeBytes = if (active.type == CoverCacheLocationType.CUSTOM_SAF) {
+            queryFreeBytes(resolveDefaultCacheBaseDir(context))
+        } else {
+            val existingAncestor = activeDir.takeIf { it.exists() } ?: activeDir.parentFile ?: resolveDefaultCacheBaseDir(context)
+            queryFreeBytes(existingAncestor)
+        }
+
+        return StorageBreakdown(
+            coverCacheBytes = stdBytes,
+            coverCacheFileCount = stdCount,
+            originalCoverBytes = origBytes,
+            originalCoverFileCount = origCount,
+            legacyCoversBytes = legacyBytes,
+            coilDiskCacheBytes = coilBytes,
+            sharedCoversBytes = sharedBytes,
+            customFontBytes = fontBytes,
+            databaseBytes = dbBytes,
+            activeLocationId = active.optionId,
+            activePathDisplay = displayPath,
+            activeVolumeFreeBytes = freeBytes,
+            isCustomSaf = active.type == CoverCacheLocationType.CUSTOM_SAF,
+        )
+    }
+
+    /**
+     * Removes stray `tmp_*` files, obsolete `data/data` transient caches (Coil & shared covers),
+     * expired `shared_covers` files, and caps `orig_` cover files at 256 MB.
+     */
+    fun performLightweightHousekeeping(context: Context): Long {
+        var freed = 0L
+        val now = System.currentTimeMillis()
+
+        // 1. Always purge transient Coil disk cache and shared_covers left inside data/data
+        val defaultBase = resolveDefaultCacheBaseDir(context)
+        val defaultCanonical = runCatching { defaultBase.canonicalPath }.getOrDefault(defaultBase.absolutePath)
+        val internalCacheCanonical = runCatching { context.cacheDir.canonicalPath }.getOrDefault(context.cacheDir.absolutePath)
+        if (defaultCanonical != internalCacheCanonical) {
+            freed += deleteDirectoryContents(File(context.cacheDir, COIL_CACHE_DIR_NAME))
+            freed += deleteDirectoryContents(File(context.filesDir, COIL_CACHE_DIR_NAME))
+            freed += deleteDirectoryContents(File(context.cacheDir, SHARED_COVERS_DIR_NAME))
+        }
+
+        // 2. Clean expired shared covers across all volumes
+        for (sharedDir in allKnownSharedCoversDirs(context)) {
+            if (!sharedDir.isDirectory) continue
+            sharedDir.listFiles()?.forEach { file ->
+                if (file.isFile && now - file.lastModified() > SHARED_COVER_MAX_AGE_MS) {
+                    val len = file.length().coerceAtLeast(0L)
+                    if (runCatching { file.delete() }.getOrDefault(false)) freed += len
+                }
+            }
+        }
+
+        // 3. Clean leftover tmp_* files and enforce orig_ cap in all local cover dirs
+        val origFiles = mutableListOf<File>()
+        for (dir in allKnownCoverDirs(context)) {
+            if (!dir.isDirectory) continue
+            dir.listFiles()?.forEach { file ->
+                if (!file.isFile) return@forEach
+                if (file.name.startsWith("tmp_") && now - file.lastModified() > 5L * 60L * 1000L) {
+                    val len = file.length().coerceAtLeast(0L)
+                    if (runCatching { file.delete() }.getOrDefault(false)) freed += len
+                } else if (file.name.startsWith("orig_")) {
+                    origFiles.add(file)
+                }
+            }
+        }
+        freed += enforceLruCapOnFiles(origFiles, ORIGINAL_COVER_CACHE_MAX_BYTES)
+        return freed
+    }
+
+    /**
+     * Clears ALL known local cover cache directories, Coil caches, shared cover temp files,
+     * and (optionally) the custom SAF cache subfolder.
+     */
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    fun clearAllCoverCaches(context: Context, customTreeUriToClear: String? = null): Long {
+        var freed = 0L
+        for (dir in allKnownCoverDirs(context)) {
+            freed += deleteDirectoryContents(dir)
+        }
+        for (dir in allKnownCoilCacheDirs(context)) {
+            freed += deleteDirectoryContents(dir)
+        }
+        for (dir in allKnownSharedCoversDirs(context)) {
+            freed += deleteDirectoryContents(dir)
+        }
+
+        val active = getActiveConfig(context)
+        val safUriStr = customTreeUriToClear ?: if (active.type == CoverCacheLocationType.CUSTOM_SAF) active.customTreeUri else null
+        if (!safUriStr.isNullOrBlank()) {
+            freed += runCatching { clearSafCacheFolder(context, Uri.parse(safUriStr)) }.getOrDefault(0L)
+        }
+
+        runCatching {
+            val loader = Coil.imageLoader(context)
+            loader.memoryCache?.clear()
+            loader.diskCache?.clear()
+        }
+        return freed
+    }
+
+    /**
+     * Deletes unreferenced cover files across all known local cover directories (and `orig_` files).
+     */
+    fun pruneUnreferencedCovers(context: Context, activeCoverUris: Set<String>, includeLegacyOriginals: Boolean = true): Long {
+        val keepPaths = HashSet<String>()
+        for (raw in activeCoverUris) {
+            val base = raw.substringBefore('?')
+            if (base.startsWith("file://", ignoreCase = true)) {
+                runCatching { Uri.parse(base).path }.getOrNull()?.let { path ->
+                    keepPaths.add(runCatching { File(path).canonicalPath }.getOrDefault(path))
+                }
+            }
+        }
+        var freed = 0L
+        for (dir in allKnownCoverDirs(context)) {
+            if (!dir.isDirectory) continue
+            dir.listFiles()?.forEach { file ->
+                if (!file.isFile) return@forEach
+                val isTmp = file.name.startsWith("tmp_")
+                val isOrig = file.name.startsWith("orig_")
+                val canonical = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+                if (isTmp || (includeLegacyOriginals && isOrig) || canonical !in keepPaths) {
+                    val len = file.length().coerceAtLeast(0L)
+                    if (runCatching { file.delete() }.getOrDefault(false)) freed += len
+                }
+            }
+        }
+        return freed
+    }
+
+    fun formatSafDisplayPath(treeUriString: String): String {
+        return runCatching {
+            val uri = Uri.parse(treeUriString)
+            val docId = DocumentsContract.getTreeDocumentId(uri)
+            val readable = when {
+                docId.startsWith("primary:") -> "/storage/emulated/0/${docId.removePrefix("primary:")}"
+                docId.contains(':') -> {
+                    val vol = docId.substringBefore(':')
+                    val sub = docId.substringAfter(':')
+                    "/storage/$vol/$sub"
+                }
+                else -> docId
+            }
+            "$readable/$SAF_SUBFOLDER_NAME"
+        }.getOrDefault(treeUriString)
+    }
+
+    fun findOrCreateSafCacheFolder(context: Context, treeUri: Uri): Uri? {
+        return runCatching {
+            val resolver = context.contentResolver
+            val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val rootUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+            resolver.query(
+                childrenUri,
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                ),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(1)
+                    val mime = cursor.getString(2)
+                    if (name == SAF_SUBFOLDER_NAME && mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        val docId = cursor.getString(0)
+                        return@runCatching DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    }
+                }
+            }
+            DocumentsContract.createDocument(
+                resolver,
+                rootUri,
+                DocumentsContract.Document.MIME_TYPE_DIR,
+                SAF_SUBFOLDER_NAME,
+            )
+        }.getOrNull()
+    }
+
+    fun writeCoverToSaf(
+        context: Context,
+        treeUri: Uri,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+    ): String? {
+        return runCatching {
+            val folderUri = findOrCreateSafCacheFolder(context, treeUri) ?: return@runCatching null
+            val existing = findSafChildByName(context, treeUri, folderUri, fileName)
+            if (existing != null) {
+                return@runCatching existing.toString()
+            }
+            val created = DocumentsContract.createDocument(
+                context.contentResolver,
+                folderUri,
+                mimeType,
+                fileName,
+            ) ?: return@runCatching null
+            context.contentResolver.openOutputStream(created, "w")?.use { out ->
+                out.write(bytes)
+                out.flush()
+            } ?: return@runCatching null
+            created.toString()
+        }.getOrNull()
+    }
+
+    fun findSafCoverUri(
+        context: Context,
+        treeUri: Uri,
+        fileName: String,
+    ): String? {
+        return runCatching {
+            val folderUri = findOrCreateSafCacheFolder(context, treeUri) ?: return@runCatching null
+            findSafChildByName(context, treeUri, folderUri, fileName)?.toString()
+        }.getOrNull()
+    }
+
+    private fun findSafChildByName(
+        context: Context,
+        treeUri: Uri,
+        folderUri: Uri,
+        targetName: String,
+    ): Uri? {
+        val folderDocId = DocumentsContract.getDocumentId(folderUri)
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, folderDocId)
+        return context.contentResolver.query(
+            childrenUri,
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            ),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                if (cursor.getString(1) == targetName) {
+                    val docId = cursor.getString(0)
+                    return@use DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                }
+            }
+            null
+        }
+    }
+
+    private data class SafFolderStats(
+        val stdBytes: Long = 0L,
+        val stdCount: Int = 0,
+        val origBytes: Long = 0L,
+        val origCount: Int = 0,
+    )
+
+    private fun computeSafFolderUsage(context: Context, treeUri: Uri): SafFolderStats {
+        return runCatching {
+            val folderUri = findExistingSafCacheFolder(context, treeUri) ?: return@runCatching SafFolderStats()
+            val folderDocId = DocumentsContract.getDocumentId(folderUri)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, folderDocId)
+            var stdBytes = 0L
+            var stdCount = 0
+            var origBytes = 0L
+            var origCount = 0
+            context.contentResolver.query(
+                childrenUri,
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_SIZE,
+                ),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(0).orEmpty()
+                    val size = if (cursor.isNull(1)) 0L else cursor.getLong(1).coerceAtLeast(0L)
+                    if (name.startsWith("orig_")) {
+                        origBytes += size
+                        origCount++
+                    } else {
+                        stdBytes += size
+                        stdCount++
+                    }
+                }
+            }
+            SafFolderStats(stdBytes, stdCount, origBytes, origCount)
+        }.getOrDefault(SafFolderStats())
+    }
+
+    private fun findExistingSafCacheFolder(context: Context, treeUri: Uri): Uri? {
+        return runCatching {
+            val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+            context.contentResolver.query(
+                childrenUri,
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                ),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) == SAF_SUBFOLDER_NAME &&
+                        cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR
+                    ) {
+                        return@runCatching DocumentsContract.buildDocumentUriUsingTree(treeUri, cursor.getString(0))
+                    }
+                }
+                null
+            }
+        }.getOrNull()
+    }
+
+    private fun clearSafCacheFolder(context: Context, treeUri: Uri): Long {
+        val folderUri = findExistingSafCacheFolder(context, treeUri) ?: return 0L
+        val folderDocId = DocumentsContract.getDocumentId(folderUri)
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, folderDocId)
+        val docsToDelete = mutableListOf<Pair<Uri, Long>>()
+        context.contentResolver.query(
+            childrenUri,
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_SIZE,
+            ),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val docId = cursor.getString(0)
+                val size = if (cursor.isNull(1)) 0L else cursor.getLong(1).coerceAtLeast(0L)
+                docsToDelete.add(DocumentsContract.buildDocumentUriUsingTree(treeUri, docId) to size)
+            }
+        }
+        var freed = 0L
+        for ((docUri, size) in docsToDelete) {
+            if (runCatching { DocumentsContract.deleteDocument(context.contentResolver, docUri) }.getOrDefault(false)) {
+                freed += size
+            }
+        }
+        return freed
+    }
+
+    private fun computeDatabaseBytes(context: Context): Long {
+        val dbFile = context.getDatabasePath(DB_NAME)
+        val walFile = File(dbFile.absolutePath + "-wal")
+        val shmFile = File(dbFile.absolutePath + "-shm")
+        return listOf(dbFile, walFile, shmFile).sumOf { if (it.isFile) it.length().coerceAtLeast(0L) else 0L }
+    }
+
+    private fun directorySizeBytes(dir: File): Long {
+        if (!dir.exists()) return 0L
+        if (dir.isFile) return dir.length().coerceAtLeast(0L)
+        var total = 0L
+        dir.walkTopDown().forEach { entry ->
+            if (entry.isFile) total += entry.length().coerceAtLeast(0L)
+        }
+        return total
+    }
+
+    private fun deleteDirectoryContents(dir: File): Long {
+        if (!dir.exists() || !dir.isDirectory) return 0L
+        var freed = 0L
+        dir.listFiles()?.forEach { child ->
+            freed += deleteRecursively(child)
+        }
+        return freed
+    }
+
+    private fun deleteRecursively(file: File): Long {
+        if (!file.exists()) return 0L
+        if (file.isFile) {
+            val len = file.length().coerceAtLeast(0L)
+            return if (runCatching { file.delete() }.getOrDefault(false)) len else 0L
+        }
+        var freed = 0L
+        file.listFiles()?.forEach { child ->
+            freed += deleteRecursively(child)
+        }
+        runCatching { file.delete() }
+        return freed
+    }
+
+    private fun isDirUsable(dir: File): Boolean {
+        return runCatching {
+            val state = Environment.getExternalStorageState(dir)
+            state == Environment.MEDIA_MOUNTED
+        }.getOrDefault(dir.exists() && dir.canWrite())
+    }
+
+    private fun queryFreeBytes(dir: File): Long {
+        return runCatching {
+            val target = if (dir.exists()) dir else dir.parentFile ?: return@runCatching 0L
+            StatFs(target.absolutePath).availableBytes.coerceAtLeast(0L)
+        }.getOrDefault(0L)
+    }
+}
