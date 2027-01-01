@@ -3,6 +3,7 @@ package com.example
 import com.example.model.TrackItem
 import com.example.playback.AudioAutoAligner
 import com.example.playback.FormatMismatchKind
+import com.example.playback.InstrumentalAuditionMode
 import com.example.playback.InstrumentalSyncMath
 import com.example.playback.StreamAudioFormat
 import com.example.util.InstrumentalCandidateMatcher
@@ -50,6 +51,28 @@ class InstrumentalFeatureTest {
 
         val (mMid, iMid) = InstrumentalSyncMath.computeCrossfadeVolumes(0.5f)
         assertTrue(abs((mMid * mMid + iMid * iMid) - 1f) < 0.001f)
+    }
+
+    @Test
+    fun auditionModeTargetsAndWireDecodingWorkAsExpected() {
+        assertEquals(0f, InstrumentalSyncMath.targetBlendFor(InstrumentalAuditionMode.ORIGINAL), 0.0001f)
+        assertEquals(0.5f, InstrumentalSyncMath.targetBlendFor(InstrumentalAuditionMode.BOTH), 0.0001f)
+        assertEquals(1f, InstrumentalSyncMath.targetBlendFor(InstrumentalAuditionMode.INSTRUMENTAL), 0.0001f)
+
+        assertFalse(InstrumentalSyncMath.isInstrumentalAudible(InstrumentalAuditionMode.ORIGINAL))
+        assertTrue(InstrumentalSyncMath.isInstrumentalAudible(InstrumentalAuditionMode.BOTH))
+        assertTrue(InstrumentalSyncMath.isInstrumentalAudible(InstrumentalAuditionMode.INSTRUMENTAL))
+
+        assertEquals(InstrumentalAuditionMode.BOTH, InstrumentalSyncMath.fromWireName("BOTH", fallbackEnabled = false))
+        assertEquals(InstrumentalAuditionMode.ORIGINAL, InstrumentalSyncMath.fromWireName("ORIGINAL", fallbackEnabled = true))
+        assertEquals(InstrumentalAuditionMode.INSTRUMENTAL, InstrumentalSyncMath.fromWireName(null, fallbackEnabled = true))
+        assertEquals(InstrumentalAuditionMode.ORIGINAL, InstrumentalSyncMath.fromWireName("UNKNOWN", fallbackEnabled = false))
+
+        val (mainVol, instVol) = InstrumentalSyncMath.computeCrossfadeVolumes(
+            InstrumentalSyncMath.targetBlendFor(InstrumentalAuditionMode.BOTH),
+        )
+        assertEquals(mainVol, instVol, 0.0001f)
+        assertTrue(mainVol > 0.7f && mainVol < 0.72f)
     }
 
     @Test

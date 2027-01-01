@@ -678,6 +678,8 @@
     <string name="vm_comma_separator">", "</string>
     <string name="inst_label_original">Original</string>
     <string name="inst_label_instrumental">Inst</string>
+    <string name="inst_label_both">Both</string>
+    <string name="inst_both_mode_hint">Playing Original and Instrumental together for beat alignment. Restores automatically on close.</string>
     <string name="inst_dialog_title_linked">Original / Instrumental</string>
     <string name="inst_dialog_title_pick">Link Instrumental</string>
     <string name="inst_picker_hint">Candidates are detected automatically as suggestions only and are never auto-linked.</string>

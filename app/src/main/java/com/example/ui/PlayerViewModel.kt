@@ -1012,10 +1012,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     val isInstrumentalMode: StateFlow<Boolean> = sessionHost.isInstrumentalMode.asStateFlow()
+    val instrumentalAuditionMode: StateFlow<com.example.playback.InstrumentalAuditionMode> =
+        sessionHost.instrumentalAuditionMode.asStateFlow()
 
     fun toggleInstrumentalMode() = sessionHost.toggleInstrumentalMode()
 
     fun setInstrumentalMode(enabled: Boolean) = sessionHost.setInstrumentalMode(enabled)
+
+    fun setInstrumentalAuditionMode(mode: com.example.playback.InstrumentalAuditionMode) =
+        sessionHost.setInstrumentalAuditionMode(mode)
+
+    fun exitInstrumentalBothMode() = sessionHost.exitInstrumentalBothMode()
 
     fun previewInstrumentalOffset(offsetMs: Long) = sessionHost.previewInstrumentalOffset(offsetMs)
 

@@ -73,7 +73,7 @@ class YunmuMediaSessionService : MediaSessionService() {
     private var instrumentalUriString: String? = null
     private var instrumentalForMediaId: String? = null
     private var instrumentalOffsetMs: Long = 0L
-    private var instrumentalEnabled: Boolean = false
+    private var instrumentalAuditionMode: InstrumentalAuditionMode = InstrumentalAuditionMode.ORIGINAL
     private var instrumentalBlend: Float = 0f
     private var mainTargetVolume: Float = 1f
     private var instrumentalTargetVolume: Float = 0f
@@ -286,9 +286,9 @@ class YunmuMediaSessionService : MediaSessionService() {
             } else {
                 // Unrecoverable instrumental failure: restore Original cleanly so playback never goes silent.
                 val host = PlaybackSessionHost.getInstance(applicationContext)
-                host.isInstrumentalMode.value = false
+                host.forceResetInstrumentalToOriginal()
                 host.toastMessage.tryEmit(getString(R.string.inst_toast_playback_failed))
-                instrumentalEnabled = false
+                instrumentalAuditionMode = InstrumentalAuditionMode.ORIGINAL
                 instrumentalBlend = 0f
                 mainTargetVolume = 1f
                 instrumentalTargetVolume = 0f
@@ -398,7 +398,7 @@ class YunmuMediaSessionService : MediaSessionService() {
                         inst.playWhenReady = false
                         inst.volume = 0f
                     }
-                    instrumentalEnabled = false
+                    instrumentalAuditionMode = InstrumentalAuditionMode.ORIGINAL
                     instrumentalForMediaId = null
                     mainTargetVolume = 1f
                     instrumentalTargetVolume = 0f
@@ -407,7 +407,9 @@ class YunmuMediaSessionService : MediaSessionService() {
                     val host = PlaybackSessionHost.getInstance(applicationContext)
                     val hostTrack = host.currentTrack.value
                     if (newKey.isEmpty() || (hostTrack?.id == newKey && hostTrack.instrumentalUri.isNullOrBlank())) {
-                        host.isInstrumentalMode.value = false
+                        host.forceResetInstrumentalToOriginal()
+                    } else if (host.instrumentalAuditionMode.value == InstrumentalAuditionMode.BOTH) {
+                        host.exitInstrumentalBothMode()
                     }
                 }
             }
@@ -579,6 +581,10 @@ class YunmuMediaSessionService : MediaSessionService() {
                             ?.takeIf { it.isNotBlank() }
                         val offsetMs = args.getLong(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_OFFSET_MS, 0L)
                         val enabled = args.getBoolean(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_ENABLED, false)
+                        val auditionMode = InstrumentalSyncMath.fromWireName(
+                            args.getString(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_AUDITION_MODE),
+                            fallbackEnabled = enabled,
+                        )
                         val gainDb = if (args.containsKey(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_REPLAY_GAIN_DB)) {
                             args.getFloat(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_REPLAY_GAIN_DB)
                         } else null
@@ -590,7 +596,7 @@ class YunmuMediaSessionService : MediaSessionService() {
                         configureInstrumental(
                             uri = uri,
                             offsetMs = offsetMs,
-                            enabled = enabled,
+                            auditionMode = auditionMode,
                             replayGainDb = gainDb,
                             replayGainPeak = peak,
                             forMediaId = forMediaId,
@@ -599,7 +605,11 @@ class YunmuMediaSessionService : MediaSessionService() {
                     }
                     PlaybackNotificationBridge.ACTION_SET_INSTRUMENTAL_ENABLED -> {
                         val enabled = args.getBoolean(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_ENABLED, false)
-                        setInstrumentalEnabled(enabled)
+                        val auditionMode = InstrumentalSyncMath.fromWireName(
+                            args.getString(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_AUDITION_MODE),
+                            fallbackEnabled = enabled,
+                        )
+                        setInstrumentalAuditionMode(auditionMode)
                         Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                     }
                     PlaybackNotificationBridge.ACTION_SET_INSTRUMENTAL_OFFSET -> {
@@ -1058,7 +1068,7 @@ class YunmuMediaSessionService : MediaSessionService() {
     private fun rebuildInstrumentalPlayerIfActive() {
         val uri = instrumentalUriString ?: return
         val offset = instrumentalOffsetMs
-        val enabled = instrumentalEnabled
+        val auditionMode = instrumentalAuditionMode
         val gainDb = instrumentalReplayGainDb
         val peak = instrumentalReplayGainPeak
         val forMediaId = instrumentalForMediaId
@@ -1071,7 +1081,7 @@ class YunmuMediaSessionService : MediaSessionService() {
         configureInstrumental(
             uri = uri,
             offsetMs = offset,
-            enabled = enabled,
+            auditionMode = auditionMode,
             replayGainDb = gainDb,
             replayGainPeak = peak,
             forMediaId = forMediaId,
@@ -1081,7 +1091,7 @@ class YunmuMediaSessionService : MediaSessionService() {
     private fun configureInstrumental(
         uri: String?,
         offsetMs: Long,
-        enabled: Boolean,
+        auditionMode: InstrumentalAuditionMode,
         replayGainDb: Float? = null,
         replayGainPeak: Float? = null,
         forMediaId: String? = null,
@@ -1157,13 +1167,13 @@ class YunmuMediaSessionService : MediaSessionService() {
             if (!prepared) {
                 releaseInstrumentalPlayer()
                 val host = PlaybackSessionHost.getInstance(applicationContext)
-                host.isInstrumentalMode.value = false
+                host.forceResetInstrumentalToOriginal()
                 host.toastMessage.tryEmit(getString(R.string.inst_toast_playback_failed))
                 return
             }
             // Never mute Original while the instrumental player is still buffering!
             // Keep Original at full volume and crossfade in only once STATE_READY + gate lock arrive.
-            instrumentalEnabled = false
+            instrumentalAuditionMode = InstrumentalAuditionMode.ORIGINAL
             instrumentalBlend = 0f
             mainTargetVolume = 1f
             instrumentalTargetVolume = 0f
@@ -1179,8 +1189,8 @@ class YunmuMediaSessionService : MediaSessionService() {
                 created.playWhenReady = false
             }
             startInstrumentalSyncLoop()
-            if (enabled) {
-                setInstrumentalEnabled(true)
+            if (auditionMode != InstrumentalAuditionMode.ORIGINAL) {
+                setInstrumentalAuditionMode(auditionMode)
             }
         } else {
             if (gainChanged) {
@@ -1189,29 +1199,33 @@ class YunmuMediaSessionService : MediaSessionService() {
             if (offsetChanged || mediaIdChanged) {
                 syncInstrumentalPlayback(forceSeek = true)
             }
-            val alreadyAtTargetBlend = if (enabled) instrumentalBlend >= 0.99f else instrumentalBlend <= 0.01f
-            if (enabled != instrumentalEnabled || !alreadyAtTargetBlend) {
-                setInstrumentalEnabled(enabled)
+            val targetBlend = InstrumentalSyncMath.targetBlendFor(auditionMode)
+            val alreadyAtTargetBlend = abs(instrumentalBlend - targetBlend) <= 0.01f
+            if (auditionMode != instrumentalAuditionMode || !alreadyAtTargetBlend) {
+                setInstrumentalAuditionMode(auditionMode)
             }
         }
     }
 
-    private fun setInstrumentalEnabled(enabled: Boolean) {
+    private fun setInstrumentalAuditionMode(mode: InstrumentalAuditionMode) {
         if (instrumentalPlayer == null) {
-            instrumentalEnabled = false
+            instrumentalAuditionMode = InstrumentalAuditionMode.ORIGINAL
             instrumentalBlend = 0f
             mainTargetVolume = 1f
             instrumentalTargetVolume = 0f
             rawPlayer?.volume = 1f
             return
         }
-        val alreadyAtTargetBlend = if (enabled) instrumentalBlend >= 0.99f else instrumentalBlend <= 0.01f
-        if (enabled == instrumentalEnabled && alreadyAtTargetBlend && instrumentalCrossfadeJob?.isActive != true) {
+        val targetBlend = InstrumentalSyncMath.targetBlendFor(mode)
+        val alreadyAtTargetBlend = abs(instrumentalBlend - targetBlend) <= 0.01f
+        if (mode == instrumentalAuditionMode && alreadyAtTargetBlend && instrumentalCrossfadeJob?.isActive != true) {
             return
         }
-        instrumentalEnabled = enabled
+        val wasAudible = InstrumentalSyncMath.isInstrumentalAudible(instrumentalAuditionMode)
+        val willBeAudible = InstrumentalSyncMath.isInstrumentalAudible(mode)
+        instrumentalAuditionMode = mode
         val expectedMediaId = instrumentalForMediaId
-        if (enabled) {
+        if (willBeAudible && !wasAudible) {
             // Immediately lock instrumental to exact base playback speed (bypassing Sonic completely)
             // so the audible instrumental stream plays pure and distortion-free.
             resetInstrumentalServoState()
@@ -1251,12 +1265,11 @@ class YunmuMediaSessionService : MediaSessionService() {
         }
         instrumentalCrossfadeJob?.cancel()
         val startBlend = instrumentalBlend
-        val targetBlend = if (enabled) 1f else 0f
         instrumentalCrossfadeJob = serviceScope.launch {
-            if (enabled) {
-                // Never fade Original into silence while instrumental is buffering or lead-gating.
+            if (willBeAudible) {
+                // Never fade Original down while instrumental is buffering or lead-gating.
                 val waitStart = SystemClock.elapsedRealtime()
-                while (isActive && instrumentalEnabled) {
+                while (isActive && InstrumentalSyncMath.isInstrumentalAudible(instrumentalAuditionMode)) {
                     if (expectedMediaId != null && instrumentalForMediaId != expectedMediaId) {
                         return@launch
                     }
@@ -1271,9 +1284,9 @@ class YunmuMediaSessionService : MediaSessionService() {
                     if (SystemClock.elapsedRealtime() - waitStart >= 8_000L) {
                         // Still not ready after 8s: stay safely on Original instead of going silent.
                         cancelInstGate()
-                        instrumentalEnabled = false
+                        instrumentalAuditionMode = InstrumentalAuditionMode.ORIGINAL
                         val host = PlaybackSessionHost.getInstance(applicationContext)
-                        host.isInstrumentalMode.value = false
+                        host.forceResetInstrumentalToOriginal()
                         host.toastMessage.tryEmit(getString(R.string.inst_toast_playback_failed))
                         return@launch
                     }
@@ -1283,7 +1296,7 @@ class YunmuMediaSessionService : MediaSessionService() {
             val startWall = SystemClock.elapsedRealtime()
             val durationMs = InstrumentalSyncMath.CROSSFADE_DURATION_MS
             while (isActive) {
-                if (enabled && expectedMediaId != null && instrumentalForMediaId != expectedMediaId) {
+                if (willBeAudible && expectedMediaId != null && instrumentalForMediaId != expectedMediaId) {
                     return@launch
                 }
                 val elapsed = (SystemClock.elapsedRealtime() - startWall).coerceAtLeast(0L)
@@ -1500,7 +1513,8 @@ class YunmuMediaSessionService : MediaSessionService() {
         )
         val pastEnd = instDuration > 0L && targetPos >= instDuration &&
             InstrumentalSyncMath.computeRawInstrumentalPositionMs(mainPos, instrumentalOffsetMs) >= instDuration
-        val isAudible = instrumentalEnabled || instrumentalBlend > 0.01f
+        val isAudible = InstrumentalSyncMath.isInstrumentalAudible(instrumentalAuditionMode) ||
+            instrumentalBlend > 0.01f
 
         if (waitingForStart) {
             cancelInstGate()
@@ -1678,7 +1692,7 @@ class YunmuMediaSessionService : MediaSessionService() {
         instrumentalUriString = null
         instrumentalForMediaId = null
         instrumentalOffsetMs = 0L
-        instrumentalEnabled = false
+        instrumentalAuditionMode = InstrumentalAuditionMode.ORIGINAL
         instrumentalBlend = 0f
         instrumentalReplayGainDb = null
         instrumentalReplayGainPeak = null

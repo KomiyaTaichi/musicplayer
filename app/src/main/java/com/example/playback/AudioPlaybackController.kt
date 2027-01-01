@@ -68,7 +68,7 @@ class AudioPlaybackController(
     private data class PendingInstrumentalState(
         val uri: String?,
         val offsetMs: Long,
-        val enabled: Boolean,
+        val auditionMode: InstrumentalAuditionMode,
         val replayGainDb: Float?,
         val replayGainPeak: Float?,
         val forMediaId: String?,
@@ -230,7 +230,7 @@ class AudioPlaybackController(
                         sendInstrumentalState(
                             uri = pending.uri,
                             offsetMs = pending.offsetMs,
-                            enabled = pending.enabled,
+                            auditionMode = pending.auditionMode,
                             replayGainDb = pending.replayGainDb,
                             replayGainPeak = pending.replayGainPeak,
                             forMediaId = pending.forMediaId,
@@ -569,7 +569,7 @@ class AudioPlaybackController(
     fun sendInstrumentalState(
         uri: String?,
         offsetMs: Long,
-        enabled: Boolean,
+        auditionMode: InstrumentalAuditionMode,
         replayGainDb: Float? = null,
         replayGainPeak: Float? = null,
         forMediaId: String? = null,
@@ -579,7 +579,7 @@ class AudioPlaybackController(
             pendingInstrumentalState = PendingInstrumentalState(
                 uri = uri,
                 offsetMs = offsetMs,
-                enabled = enabled,
+                auditionMode = auditionMode,
                 replayGainDb = replayGainDb,
                 replayGainPeak = replayGainPeak,
                 forMediaId = forMediaId,
@@ -594,7 +594,11 @@ class AudioPlaybackController(
                 putString(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_FOR_MEDIA_ID, forMediaId)
             }
             putLong(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_OFFSET_MS, offsetMs)
-            putBoolean(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_ENABLED, enabled)
+            putBoolean(
+                PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_ENABLED,
+                auditionMode == InstrumentalAuditionMode.INSTRUMENTAL,
+            )
+            putString(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_AUDITION_MODE, auditionMode.name)
             if (replayGainDb != null && replayGainDb.isFinite()) {
                 putFloat(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_REPLAY_GAIN_DB, replayGainDb)
             }
@@ -608,10 +612,14 @@ class AudioPlaybackController(
         )
     }
 
-    fun sendInstrumentalEnabled(enabled: Boolean) {
+    fun sendInstrumentalAuditionMode(mode: InstrumentalAuditionMode) {
         val ctrl = controller ?: return
         val args = Bundle().apply {
-            putBoolean(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_ENABLED, enabled)
+            putBoolean(
+                PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_ENABLED,
+                mode == InstrumentalAuditionMode.INSTRUMENTAL,
+            )
+            putString(PlaybackNotificationBridge.EXTRA_INSTRUMENTAL_AUDITION_MODE, mode.name)
         }
         ctrl.sendCustomCommand(
             SessionCommand(PlaybackNotificationBridge.ACTION_SET_INSTRUMENTAL_ENABLED, Bundle.EMPTY),

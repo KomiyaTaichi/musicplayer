@@ -177,12 +177,32 @@ object InstrumentalSyncMath {
         return (safeBase * (1f + delta)).coerceIn(0.25f, 4f)
     }
 
+    fun targetBlendFor(mode: InstrumentalAuditionMode): Float = when (mode) {
+        InstrumentalAuditionMode.ORIGINAL -> 0f
+        InstrumentalAuditionMode.BOTH -> 0.5f
+        InstrumentalAuditionMode.INSTRUMENTAL -> 1f
+    }
+
+    fun isInstrumentalAudible(mode: InstrumentalAuditionMode): Boolean =
+        mode != InstrumentalAuditionMode.ORIGINAL
+
+    fun fromWireName(raw: String?, fallbackEnabled: Boolean): InstrumentalAuditionMode {
+        return InstrumentalAuditionMode.entries.firstOrNull { it.name == raw }
+            ?: if (fallbackEnabled) InstrumentalAuditionMode.INSTRUMENTAL else InstrumentalAuditionMode.ORIGINAL
+    }
+
     /**
      * Android 14+ exclusive `MIXER_BEHAVIOR_BIT_PERFECT` bypasses software mixing, so two
      * concurrent AudioTracks (especially with mismatched sample rates or bit depths) cannot
      * safely crossfade while bit-perfect mode is engaged.
      */
     fun shouldBypassBitPerfectForDualStream(dualStreamActive: Boolean): Boolean = dualStreamActive
+}
+
+enum class InstrumentalAuditionMode {
+    ORIGINAL,
+    BOTH,
+    INSTRUMENTAL,
 }
 
 data class StreamAudioFormat(

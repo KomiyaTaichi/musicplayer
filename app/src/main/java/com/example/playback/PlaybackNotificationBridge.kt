@@ -21,6 +21,7 @@ object PlaybackNotificationBridge {
     const val EXTRA_INSTRUMENTAL_URI = "extra_instrumental_uri"
     const val EXTRA_INSTRUMENTAL_OFFSET_MS = "extra_instrumental_offset_ms"
     const val EXTRA_INSTRUMENTAL_ENABLED = "extra_instrumental_enabled"
+    const val EXTRA_INSTRUMENTAL_AUDITION_MODE = "extra_instrumental_audition_mode"
     const val EXTRA_INSTRUMENTAL_REPLAY_GAIN_DB = "extra_instrumental_replay_gain_db"
     const val EXTRA_INSTRUMENTAL_REPLAY_GAIN_PEAK = "extra_instrumental_replay_gain_peak"
     const val EXTRA_INSTRUMENTAL_FOR_MEDIA_ID = "extra_instrumental_for_media_id"

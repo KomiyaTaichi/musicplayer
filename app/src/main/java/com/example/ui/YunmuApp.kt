@@ -137,6 +137,7 @@ fun YunmuApp(
     val document by viewModel.currentDocument.collectAsStateWithLifecycle()
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
     val isInstrumentalMode by viewModel.isInstrumentalMode.collectAsStateWithLifecycle()
+    val instrumentalAuditionMode by viewModel.instrumentalAuditionMode.collectAsStateWithLifecycle()
     val durationMs by viewModel.durationMs.collectAsStateWithLifecycle()
     val styleConfig by viewModel.styleConfig.collectAsStateWithLifecycle()
     val authorizedFolderUris by viewModel.authorizedFolderUris.collectAsStateWithLifecycle()
@@ -997,11 +998,11 @@ fun YunmuApp(
                 InstrumentalLinkDialog(
                     track = targetTrack,
                     libraryTracks = libraryTracks,
-                    isInstrumentalMode = isInstrumentalMode,
+                    auditionMode = instrumentalAuditionMode,
                     audioOutputTelemetry = audioOutputTelemetry,
                     accentColor = palette.activeStart,
                     isCurrentTrack = currentTrack?.id == targetTrack.id,
-                    onSetInstrumentalMode = viewModel::setInstrumentalMode,
+                    onSetAuditionMode = viewModel::setInstrumentalAuditionMode,
                     onPreviewOffset = viewModel::previewInstrumentalOffset,
                     onCommitOffset = { offset ->
                         viewModel.commitInstrumentalOffset(targetTrack.id, offset)
@@ -1023,9 +1024,13 @@ fun YunmuApp(
                     onUnlink = {
                         viewModel.unlinkInstrumental(targetTrack.id)
                     },
-                    onDismiss = { instrumentalDialogTrackId = null },
+                    onDismiss = {
+                        viewModel.exitInstrumentalBothMode()
+                        instrumentalDialogTrackId = null
+                    },
                 )
             } else {
+                viewModel.exitInstrumentalBothMode()
                 instrumentalDialogTrackId = null
             }
         }

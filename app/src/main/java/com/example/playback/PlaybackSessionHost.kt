@@ -231,6 +231,8 @@ class PlaybackSessionHost private constructor(appContext: Context) {
     private var onBackgroundTrackSelected: ((TrackItem) -> Unit)? = null
 
     val isInstrumentalMode: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    val instrumentalAuditionMode: MutableStateFlow<InstrumentalAuditionMode> =
+        MutableStateFlow(InstrumentalAuditionMode.ORIGINAL)
 
     val playbackController: AudioPlaybackController = AudioPlaybackController(
         context = applicationContext,
@@ -378,6 +380,7 @@ class PlaybackSessionHost private constructor(appContext: Context) {
 
         // Keep the lazy companion instrumental player synchronized with the active track.
         scope.launch {
+            var lastObservedTrackId: String? = null
             currentTrack
                 .map { track ->
                     Triple(
@@ -388,15 +391,31 @@ class PlaybackSessionHost private constructor(appContext: Context) {
                 }
                 .distinctUntilChanged()
                 .collect { (trackId, uri, offsetMs) ->
-                    val effectiveEnabled = if (uri == null) false else isInstrumentalMode.value
-                    if (uri == null && isInstrumentalMode.value) {
-                        isInstrumentalMode.value = false
+                    val trackChanged = lastObservedTrackId != null && trackId != lastObservedTrackId
+                    lastObservedTrackId = trackId
+                    if (trackChanged && instrumentalAuditionMode.value == InstrumentalAuditionMode.BOTH) {
+                        instrumentalAuditionMode.value = if (isInstrumentalMode.value) {
+                            InstrumentalAuditionMode.INSTRUMENTAL
+                        } else {
+                            InstrumentalAuditionMode.ORIGINAL
+                        }
+                    }
+                    val effectiveMode = if (uri == null) {
+                        InstrumentalAuditionMode.ORIGINAL
+                    } else {
+                        instrumentalAuditionMode.value
+                    }
+                    if (uri == null) {
+                        if (isInstrumentalMode.value) isInstrumentalMode.value = false
+                        if (instrumentalAuditionMode.value != InstrumentalAuditionMode.ORIGINAL) {
+                            instrumentalAuditionMode.value = InstrumentalAuditionMode.ORIGINAL
+                        }
                     }
                     val (instGainDb, instPeak) = resolveInstrumentalReplayGain(uri)
                     playbackController.sendInstrumentalState(
                         uri = uri,
                         offsetMs = offsetMs,
-                        enabled = effectiveEnabled,
+                        auditionMode = effectiveMode,
                         replayGainDb = instGainDb,
                         replayGainPeak = instPeak,
                         forMediaId = trackId,
@@ -498,8 +517,14 @@ class PlaybackSessionHost private constructor(appContext: Context) {
         loadedTrackKey = trackKey
         loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(latestTrack)
         val playbackTrack = effectiveTrackForPlayback(latestTrack)
-        if (playbackTrack.instrumentalUri.isNullOrBlank() && isInstrumentalMode.value) {
-            isInstrumentalMode.value = false
+        if (playbackTrack.instrumentalUri.isNullOrBlank()) {
+            forceResetInstrumentalToOriginal()
+        } else if (instrumentalAuditionMode.value == InstrumentalAuditionMode.BOTH) {
+            instrumentalAuditionMode.value = if (isInstrumentalMode.value) {
+                InstrumentalAuditionMode.INSTRUMENTAL
+            } else {
+                InstrumentalAuditionMode.ORIGINAL
+            }
         }
         loadedTrackDurationMs = playbackTrack.durationMs
         playbackController.loadTrack(playbackTrack, autoPlay = autoPlay)
@@ -541,8 +566,14 @@ class PlaybackSessionHost private constructor(appContext: Context) {
         loadedTrackKey = trackKey
         loadedTrackCanonicalPath = TrackDeduplicator.canonicalPathOf(matched)
         val playbackTrack = effectiveTrackForPlayback(matched)
-        if (playbackTrack.instrumentalUri.isNullOrBlank() && isInstrumentalMode.value) {
-            isInstrumentalMode.value = false
+        if (playbackTrack.instrumentalUri.isNullOrBlank()) {
+            forceResetInstrumentalToOriginal()
+        } else if (instrumentalAuditionMode.value == InstrumentalAuditionMode.BOTH) {
+            instrumentalAuditionMode.value = if (isInstrumentalMode.value) {
+                InstrumentalAuditionMode.INSTRUMENTAL
+            } else {
+                InstrumentalAuditionMode.ORIGINAL
+            }
         }
         loadedTrackDurationMs = playbackTrack.durationMs
         parseAndPublishTtmlAsync(playbackTrack, trackKey)
@@ -625,8 +656,41 @@ class PlaybackSessionHost private constructor(appContext: Context) {
     fun setInstrumentalMode(enabled: Boolean) {
         val hasLink = !currentTrack.value?.instrumentalUri.isNullOrBlank()
         val target = enabled && hasLink
+        val targetMode = if (target) {
+            InstrumentalAuditionMode.INSTRUMENTAL
+        } else {
+            InstrumentalAuditionMode.ORIGINAL
+        }
         isInstrumentalMode.value = target
-        playbackController.sendInstrumentalEnabled(target)
+        instrumentalAuditionMode.value = targetMode
+        playbackController.sendInstrumentalAuditionMode(targetMode)
+    }
+
+    fun setInstrumentalAuditionMode(mode: InstrumentalAuditionMode) {
+        val hasLink = !currentTrack.value?.instrumentalUri.isNullOrBlank()
+        val effectiveMode = if (hasLink) mode else InstrumentalAuditionMode.ORIGINAL
+        instrumentalAuditionMode.value = effectiveMode
+        if (effectiveMode != InstrumentalAuditionMode.BOTH) {
+            isInstrumentalMode.value = effectiveMode == InstrumentalAuditionMode.INSTRUMENTAL
+        }
+        playbackController.sendInstrumentalAuditionMode(effectiveMode)
+    }
+
+    fun exitInstrumentalBothMode() {
+        if (instrumentalAuditionMode.value == InstrumentalAuditionMode.BOTH) {
+            val restore = if (isInstrumentalMode.value) {
+                InstrumentalAuditionMode.INSTRUMENTAL
+            } else {
+                InstrumentalAuditionMode.ORIGINAL
+            }
+            instrumentalAuditionMode.value = restore
+            playbackController.sendInstrumentalAuditionMode(restore)
+        }
+    }
+
+    fun forceResetInstrumentalToOriginal() {
+        isInstrumentalMode.value = false
+        instrumentalAuditionMode.value = InstrumentalAuditionMode.ORIGINAL
     }
 
     fun toggleInstrumentalMode() {
@@ -653,7 +717,7 @@ class PlaybackSessionHost private constructor(appContext: Context) {
             playbackController.sendInstrumentalState(
                 uri = uri,
                 offsetMs = clamped,
-                enabled = isInstrumentalMode.value,
+                auditionMode = instrumentalAuditionMode.value,
                 replayGainDb = instGainDb,
                 replayGainPeak = instPeak,
                 forMediaId = trackId,
@@ -666,11 +730,11 @@ class PlaybackSessionHost private constructor(appContext: Context) {
             trackRepository.updateInstrumentalLink(trackId, null, null, 0L)
         }
         if (currentTrack.value?.id == trackId) {
-            isInstrumentalMode.value = false
+            forceResetInstrumentalToOriginal()
             playbackController.sendInstrumentalState(
                 uri = null,
                 offsetMs = 0L,
-                enabled = false,
+                auditionMode = InstrumentalAuditionMode.ORIGINAL,
                 forMediaId = trackId,
             )
         }

@@ -678,6 +678,8 @@
     <string name="vm_comma_separator">，</string>
     <string name="inst_label_original">原唱</string>
     <string name="inst_label_instrumental">伴奏</string>
+    <string name="inst_label_both">原唱+伴奏</string>
+    <string name="inst_both_mode_hint">正在同時播放原唱與伴奏以方便對拍，關閉視窗後會自動切回原模式。</string>
     <string name="inst_dialog_title_linked">原唱／伴奏設定</string>
     <string name="inst_dialog_title_pick">關聯選擇</string>
     <string name="inst_picker_hint">系統僅自動偵測候選曲目，不會自動關聯。</string>

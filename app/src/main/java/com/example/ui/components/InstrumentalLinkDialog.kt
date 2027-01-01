@@ -100,6 +100,7 @@ import com.example.parser.AudioQualityInspector
 import com.example.parser.TtmlTimeParser
 import com.example.playback.AndroidAudioAutoAligner
 import com.example.playback.FormatMismatchKind
+import com.example.playback.InstrumentalAuditionMode
 import com.example.playback.InstrumentalSyncMath
 import com.example.playback.StreamAudioFormat
 import com.example.util.InstrumentalCandidateMatcher
@@ -114,11 +115,11 @@ import kotlin.math.roundToLong
 fun InstrumentalLinkDialog(
     track: TrackItem,
     libraryTracks: List<TrackItem>,
-    isInstrumentalMode: Boolean,
+    auditionMode: InstrumentalAuditionMode,
     audioOutputTelemetry: AudioOutputTelemetry,
     accentColor: Color,
     isCurrentTrack: Boolean = true,
-    onSetInstrumentalMode: (Boolean) -> Unit,
+    onSetAuditionMode: (InstrumentalAuditionMode) -> Unit,
     onPreviewOffset: (Long) -> Unit,
     onCommitOffset: (Long) -> Unit,
     onLinkLibraryTrack: (TrackItem) -> Unit,
@@ -380,7 +381,7 @@ fun InstrumentalLinkDialog(
                             instDetails = instDetails,
                             isInspectingLinked = isInspectingLinked,
                             isCurrentTrack = isCurrentTrack,
-                            isInstrumentalMode = isInstrumentalMode,
+                            auditionMode = auditionMode,
                             offsetMs = sliderOffsetMs,
                             mainFormat = mainFormat,
                             instFormat = instFormat,
@@ -391,7 +392,7 @@ fun InstrumentalLinkDialog(
                             autoAlignMessage = autoAlignMessage,
                             autoAlignIsError = autoAlignIsError,
                             accentColor = accentColor,
-                            onSetInstrumentalMode = onSetInstrumentalMode,
+                            onSetAuditionMode = onSetAuditionMode,
                             onAutoAlign = {
                                 val mainUri = track.audioUri ?: return@LinkedInstrumentalContent
                                 val instUri = track.instrumentalUri
@@ -535,7 +536,7 @@ private fun LinkedInstrumentalContent(
     instDetails: AudioQualityInspector.AudioQualityDetails?,
     isInspectingLinked: Boolean,
     isCurrentTrack: Boolean,
-    isInstrumentalMode: Boolean,
+    auditionMode: InstrumentalAuditionMode,
     offsetMs: Long,
     mainFormat: StreamAudioFormat,
     instFormat: StreamAudioFormat,
@@ -546,7 +547,7 @@ private fun LinkedInstrumentalContent(
     autoAlignMessage: String?,
     autoAlignIsError: Boolean,
     accentColor: Color,
-    onSetInstrumentalMode: (Boolean) -> Unit,
+    onSetAuditionMode: (InstrumentalAuditionMode) -> Unit,
     onAutoAlign: () -> Unit,
     onSliderChange: (Long) -> Unit,
     onSliderCommit: () -> Unit,
@@ -649,51 +650,48 @@ private fun LinkedInstrumentalContent(
         }
     }
 
-    // Audition switcher: Original <-> Instrumental (shown when editing active playback track)
+    // Audition switcher: Original / Both / Instrumental (shown when editing active playback track)
     if (isCurrentTrack) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            val originalSelected = !isInstrumentalMode
-            Box(
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .minimumInteractiveComponentSize()
-                    .heightIn(min = 44.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (originalSelected) accentColor else Color.Transparent)
-                    .clickable { onSetInstrumentalMode(false) }
-                    .testTag("inst_dialog_mode_original"),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.inst_label_original),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (originalSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = if (originalSelected) FontWeight.SemiBold else FontWeight.Normal,
+                AuditionSegmentButton(
+                    label = stringResource(R.string.inst_label_original),
+                    selected = auditionMode == InstrumentalAuditionMode.ORIGINAL,
+                    accentColor = accentColor,
+                    onClick = { onSetAuditionMode(InstrumentalAuditionMode.ORIGINAL) },
+                    testTag = "inst_dialog_mode_original",
+                    modifier = Modifier.weight(1f),
+                )
+                AuditionSegmentButton(
+                    label = stringResource(R.string.inst_label_both),
+                    selected = auditionMode == InstrumentalAuditionMode.BOTH,
+                    accentColor = accentColor,
+                    onClick = { onSetAuditionMode(InstrumentalAuditionMode.BOTH) },
+                    testTag = "inst_dialog_mode_both",
+                    modifier = Modifier.weight(1.2f),
+                )
+                AuditionSegmentButton(
+                    label = stringResource(R.string.inst_label_instrumental),
+                    selected = auditionMode == InstrumentalAuditionMode.INSTRUMENTAL,
+                    accentColor = accentColor,
+                    onClick = { onSetAuditionMode(InstrumentalAuditionMode.INSTRUMENTAL) },
+                    testTag = "inst_dialog_mode_instrumental",
+                    modifier = Modifier.weight(1f),
                 )
             }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .minimumInteractiveComponentSize()
-                    .heightIn(min = 44.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (isInstrumentalMode) accentColor else Color.Transparent)
-                    .clickable { onSetInstrumentalMode(true) }
-                    .testTag("inst_dialog_mode_instrumental"),
-                contentAlignment = Alignment.Center,
-            ) {
+            if (auditionMode == InstrumentalAuditionMode.BOTH) {
                 Text(
-                    text = stringResource(R.string.inst_label_instrumental),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (isInstrumentalMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = if (isInstrumentalMode) FontWeight.SemiBold else FontWeight.Normal,
+                    text = stringResource(R.string.inst_both_mode_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accentColor,
+                    modifier = Modifier.testTag("inst_both_mode_hint"),
                 )
             }
         }
@@ -926,6 +924,38 @@ private fun LinkedInstrumentalContent(
                 showManualOffsetDialog = false
                 onManualOffsetCommit(newOffset)
             },
+        )
+    }
+}
+
+@Composable
+private fun AuditionSegmentButton(
+    label: String,
+    selected: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) accentColor else Color.Transparent)
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 6.dp)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
