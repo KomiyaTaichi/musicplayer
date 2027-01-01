@@ -711,6 +711,7 @@
     <string name="inst_format_row_inst">伴奏：%1$s</string>
     <string name="inst_usb_bit_perfect_paused">双音轨无缝切换期间已暂停 USB 独占直出，改以高精度浮点混音；切回普通曲目后会自动恢复。</string>
     <string name="inst_reason_marker">伴奏标记</string>
+    <string name="inst_reason_original_marker">原唱</string>
     <string name="inst_reason_folder">同文件夹</string>
     <string name="inst_reason_duration">时长相近</string>
     <string name="inst_reason_title">歌名相符</string>

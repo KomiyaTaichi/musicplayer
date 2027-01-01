@@ -12,6 +12,7 @@ object InstrumentalCandidateMatcher {
         val track: TrackItem,
         val score: Int,
         val reason: MatchReason,
+        val isCandidateInstrumental: Boolean = true,
     )
 
     enum class MatchReason {
@@ -174,7 +175,14 @@ object InstrumentalCandidateMatcher {
                 else -> continue
             }
 
-            candidates.add(Candidate(track = candidate, score = score, reason = reason))
+            candidates.add(
+                Candidate(
+                    track = candidate,
+                    score = score,
+                    reason = reason,
+                    isCandidateInstrumental = candidateIsInstrumental,
+                )
+            )
         }
 
         return candidates

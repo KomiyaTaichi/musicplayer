@@ -150,8 +150,10 @@ class InstrumentalFeatureTest {
         )
         assertEquals(2, candidates.size)
         assertEquals("i1", candidates[0].track.id)
+        assertTrue(candidates[0].isCandidateInstrumental)
         assertEquals(InstrumentalCandidateMatcher.MatchReason.SAME_FOLDER_TAGGED, candidates[0].reason)
         assertEquals("i2", candidates[1].track.id)
+        assertTrue(candidates[1].isCandidateInstrumental)
         assertTrue(candidates.none { it.track.id == "v1" || it.track.id == "u1" })
 
         // Reverse match: Instrumental -> Original
@@ -161,6 +163,7 @@ class InstrumentalFeatureTest {
         )
         assertTrue(reverseCandidates.isNotEmpty())
         assertEquals("v1", reverseCandidates[0].track.id)
+        assertFalse(reverseCandidates[0].isCandidateInstrumental)
     }
 
     @Test

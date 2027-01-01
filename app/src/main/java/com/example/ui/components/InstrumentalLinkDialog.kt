@@ -4,9 +4,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -132,15 +132,32 @@ fun InstrumentalLinkDialog(
     val hasLink = !track.instrumentalUri.isNullOrBlank()
     var showPicker by remember(track.id, hasLink) { mutableStateOf(!hasLink) }
     var searchQuery by remember(track.id) { mutableStateOf("") }
-    var sliderOffsetMs by remember(track.id, track.instrumentalOffsetMs) {
+    var sliderOffsetMs by remember(track.id) {
         mutableLongStateOf(InstrumentalSyncMath.clampOffsetMs(track.instrumentalOffsetMs))
     }
+    var pendingCommittedOffsetMs by remember(track.id) { mutableStateOf<Long?>(null) }
+    var isDraggingSlider by remember(track.id) { mutableStateOf(false) }
     var isAutoAligning by remember(track.id) { mutableStateOf(false) }
     var autoAlignMessage by remember(track.id, track.instrumentalUri) { mutableStateOf<String?>(null) }
     var autoAlignIsError by remember(track.id, track.instrumentalUri) { mutableStateOf(false) }
 
-    LaunchedEffect(track.instrumentalOffsetMs) {
-        sliderOffsetMs = InstrumentalSyncMath.clampOffsetMs(track.instrumentalOffsetMs)
+    LaunchedEffect(track.id, track.instrumentalOffsetMs) {
+        val incoming = InstrumentalSyncMath.clampOffsetMs(track.instrumentalOffsetMs)
+        val pending = pendingCommittedOffsetMs
+        if (pending != null) {
+            if (incoming == pending) {
+                pendingCommittedOffsetMs = null
+            }
+        } else if (!isDraggingSlider) {
+            sliderOffsetMs = incoming
+        }
+    }
+
+    LaunchedEffect(track.id, pendingCommittedOffsetMs) {
+        if (pendingCommittedOffsetMs != null) {
+            kotlinx.coroutines.delay(1_000L)
+            pendingCommittedOffsetMs = null
+        }
     }
 
     val candidates by remember(track, libraryTracks) {
@@ -292,18 +309,28 @@ fun InstrumentalLinkDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(
-            modifier = Modifier
-                .padding(horizontal = 20.dp, vertical = 24.dp)
-                .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .heightIn(max = 680.dp)
-                .testTag("instrumental_link_dialog"),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
         ) {
+            val isLandscape = maxWidth >= 580.dp && (!constraints.hasBoundedHeight || maxWidth > maxHeight)
+            val dialogMaxHeight = if (isLandscape && constraints.hasBoundedHeight) {
+                (maxHeight - 24.dp).coerceAtLeast(300.dp)
+            } else {
+                680.dp
+            }
+            Surface(
+                modifier = Modifier
+                    .padding(horizontal = if (isLandscape) 16.dp else 20.dp, vertical = if (isLandscape) 12.dp else 24.dp)
+                    .fillMaxWidth()
+                    .widthIn(max = if (isLandscape) 760.dp else 520.dp)
+                    .heightIn(max = dialogMaxHeight)
+                    .testTag("instrumental_link_dialog"),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+            ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 // Header
                 Row(
@@ -409,6 +436,7 @@ fun InstrumentalLinkDialog(
                                     isAutoAligning = false
                                     if (result != null) {
                                         sliderOffsetMs = result.offsetMs
+                                        pendingCommittedOffsetMs = result.offsetMs
                                         onCommitOffset(result.offsetMs)
                                         val confidencePct = (result.confidence * 100f).roundToInt().coerceIn(0, 100)
                                         val offsetText = InstrumentalSyncMath.formatOffsetLabel(result.offsetMs)
@@ -425,30 +453,33 @@ fun InstrumentalLinkDialog(
                                 }
                             },
                             onSliderChange = { newOffset ->
+                                isDraggingSlider = true
                                 sliderOffsetMs = newOffset
                             },
                             onSliderCommit = {
-                                onCommitOffset(sliderOffsetMs)
-                                if (isCurrentTrack) {
-                                    onPreviewOffset(sliderOffsetMs)
-                                }
+                                val committed = InstrumentalSyncMath.clampOffsetMs(sliderOffsetMs)
+                                isDraggingSlider = false
+                                sliderOffsetMs = committed
+                                pendingCommittedOffsetMs = committed
+                                onCommitOffset(committed)
                             },
                             onStepOffset = { delta ->
-                                val next = InstrumentalSyncMath.clampOffsetMs(sliderOffsetMs + delta)
+                                val base = pendingCommittedOffsetMs ?: sliderOffsetMs
+                                val next = InstrumentalSyncMath.clampOffsetMs(base + delta)
                                 sliderOffsetMs = next
+                                pendingCommittedOffsetMs = next
                                 onCommitOffset(next)
                             },
                             onResetOffset = {
                                 sliderOffsetMs = 0L
+                                pendingCommittedOffsetMs = 0L
                                 onCommitOffset(0L)
                             },
                             onManualOffsetCommit = { manualOffset ->
                                 val clamped = InstrumentalSyncMath.clampOffsetMs(manualOffset)
                                 sliderOffsetMs = clamped
+                                pendingCommittedOffsetMs = clamped
                                 onCommitOffset(clamped)
-                                if (isCurrentTrack) {
-                                    onPreviewOffset(clamped)
-                                }
                             },
                         )
                     } else {
@@ -523,6 +554,7 @@ fun InstrumentalLinkDialog(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -884,14 +916,12 @@ private fun LinkedInstrumentalContent(
                 .height(48.dp)
                 .testTag("inst_offset_slider"),
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            listOf(-500L, -50L, -10L).forEach { delta ->
+            listOf(-500L, -250L, -100L, -50L, -25L, -10L, -5L, -1L).forEach { delta ->
                 OffsetStepChip(
                     label = "${delta}ms",
                     onClick = { onStepOffset(delta) },
@@ -905,7 +935,7 @@ private fun LinkedInstrumentalContent(
                 accentColor = accentColor,
                 testTag = "inst_step_reset",
             )
-            listOf(10L, 50L, 500L).forEach { delta ->
+            listOf(1L, 5L, 10L, 25L, 50L, 100L, 250L, 500L).forEach { delta ->
                 OffsetStepChip(
                     label = "+${delta}ms",
                     onClick = { onStepOffset(delta) },
@@ -1114,7 +1144,7 @@ private fun OffsetStepChip(
         Box(
             modifier = Modifier
                 .heightIn(min = 36.dp)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -1122,6 +1152,8 @@ private fun OffsetStepChip(
                 style = MaterialTheme.typography.labelMedium,
                 color = if (highlighted) accentColor else MaterialTheme.colorScheme.onSurface,
                 fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -1194,15 +1226,22 @@ private fun PickerContent(
             )
         } else {
             candidates.forEach { candidate ->
+                val markerLabel = stringResource(
+                    if (candidate.isCandidateInstrumental) {
+                        R.string.inst_reason_marker
+                    } else {
+                        R.string.inst_reason_original_marker
+                    }
+                )
                 val badgeLabel = when (candidate.reason) {
                     InstrumentalCandidateMatcher.MatchReason.SAME_FOLDER_TAGGED ->
-                        "${stringResource(R.string.inst_reason_folder)} · ${stringResource(R.string.inst_reason_marker)}"
+                        "${stringResource(R.string.inst_reason_folder)} · $markerLabel"
                     InstrumentalCandidateMatcher.MatchReason.SAME_TITLE_TAGGED ->
-                        "${stringResource(R.string.inst_reason_title)} · ${stringResource(R.string.inst_reason_marker)}"
+                        "${stringResource(R.string.inst_reason_title)} · $markerLabel"
                     InstrumentalCandidateMatcher.MatchReason.SAME_FOLDER_SIMILAR ->
                         "${stringResource(R.string.inst_reason_folder)} · ${stringResource(R.string.inst_reason_duration)}"
                     InstrumentalCandidateMatcher.MatchReason.SAME_ALBUM_OR_ARTIST_TAGGED ->
-                        stringResource(R.string.inst_reason_marker)
+                        markerLabel
                 }
                 SelectableTrackRow(
                     track = candidate.track,

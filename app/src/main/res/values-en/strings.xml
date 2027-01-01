@@ -711,6 +711,7 @@
     <string name="inst_format_row_inst">Inst: %1$s</string>
     <string name="inst_usb_bit_perfect_paused">USB bit-perfect is paused during dual-stream switching and uses float mixing. It resumes automatically on unlinked tracks.</string>
     <string name="inst_reason_marker">Inst tag</string>
+    <string name="inst_reason_original_marker">Original</string>
     <string name="inst_reason_folder">Same folder</string>
     <string name="inst_reason_duration">Similar length</string>
     <string name="inst_reason_title">Title match</string>

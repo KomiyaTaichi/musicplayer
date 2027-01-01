@@ -35,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -233,6 +234,9 @@ class PlaybackSessionHost private constructor(appContext: Context) {
     val isInstrumentalMode: MutableStateFlow<Boolean> = MutableStateFlow(false)
     val instrumentalAuditionMode: MutableStateFlow<InstrumentalAuditionMode> =
         MutableStateFlow(InstrumentalAuditionMode.ORIGINAL)
+    private var lastCommittedOffsetTrackId: String? = null
+    private var lastCommittedOffsetMs: Long? = null
+    private var instrumentalOffsetPersistJob: Job? = null
 
     val playbackController: AudioPlaybackController = AudioPlaybackController(
         context = applicationContext,
@@ -411,10 +415,24 @@ class PlaybackSessionHost private constructor(appContext: Context) {
                             instrumentalAuditionMode.value = InstrumentalAuditionMode.ORIGINAL
                         }
                     }
+                    val pendingOffset = if (trackId != null && trackId == lastCommittedOffsetTrackId) {
+                        lastCommittedOffsetMs
+                    } else {
+                        null
+                    }
+                    val effectiveOffsetMs = if (pendingOffset != null) {
+                        if (offsetMs == pendingOffset) {
+                            lastCommittedOffsetTrackId = null
+                            lastCommittedOffsetMs = null
+                        }
+                        pendingOffset
+                    } else {
+                        offsetMs
+                    }
                     val (instGainDb, instPeak) = resolveInstrumentalReplayGain(uri)
                     playbackController.sendInstrumentalState(
                         uri = uri,
-                        offsetMs = offsetMs,
+                        offsetMs = effectiveOffsetMs,
                         auditionMode = effectiveMode,
                         replayGainDb = instGainDb,
                         replayGainPeak = instPeak,
@@ -709,6 +727,12 @@ class PlaybackSessionHost private constructor(appContext: Context) {
 
     fun linkInstrumental(trackId: String, uri: String, title: String, offsetMs: Long = 0L) {
         val clamped = InstrumentalSyncMath.clampOffsetMs(offsetMs)
+        if (trackId == lastCommittedOffsetTrackId) {
+            instrumentalOffsetPersistJob?.cancel()
+            instrumentalOffsetPersistJob = null
+            lastCommittedOffsetTrackId = null
+            lastCommittedOffsetMs = null
+        }
         scope.launch {
             trackRepository.updateInstrumentalLink(trackId, uri, title, clamped)
         }
@@ -726,6 +750,12 @@ class PlaybackSessionHost private constructor(appContext: Context) {
     }
 
     fun unlinkInstrumental(trackId: String) {
+        if (trackId == lastCommittedOffsetTrackId) {
+            instrumentalOffsetPersistJob?.cancel()
+            instrumentalOffsetPersistJob = null
+            lastCommittedOffsetTrackId = null
+            lastCommittedOffsetMs = null
+        }
         scope.launch {
             trackRepository.updateInstrumentalLink(trackId, null, null, 0L)
         }
@@ -745,12 +775,20 @@ class PlaybackSessionHost private constructor(appContext: Context) {
         val existing = rawTracks.value.firstOrNull { it.id == trackId }
             ?: currentTrack.value?.takeIf { it.id == trackId }
             ?: return
-        val uri = existing.instrumentalUri?.takeIf { it.isNotBlank() } ?: return
-        scope.launch {
-            trackRepository.updateInstrumentalLink(trackId, uri, existing.instrumentalTitle, clamped)
-        }
+        existing.instrumentalUri?.takeIf { it.isNotBlank() } ?: return
+        lastCommittedOffsetTrackId = trackId
+        lastCommittedOffsetMs = clamped
         if (currentTrack.value?.id == trackId) {
             playbackController.sendInstrumentalOffset(clamped)
+        }
+        instrumentalOffsetPersistJob?.cancel()
+        instrumentalOffsetPersistJob = scope.launch {
+            delay(180L)
+            val latest = rawTracks.value.firstOrNull { it.id == trackId }
+                ?: currentTrack.value?.takeIf { it.id == trackId }
+                ?: existing
+            val latestUri = latest.instrumentalUri?.takeIf { it.isNotBlank() } ?: return@launch
+            trackRepository.updateInstrumentalLink(trackId, latestUri, latest.instrumentalTitle, clamped)
         }
     }
 
