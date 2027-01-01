@@ -795,12 +795,12 @@
     <string name="settings_storage_mode_rebuild_desc">Clear existing caches, switch to the new path, and rebuild deduplicated, compressed covers.</string>
     <string name="settings_storage_migrate_confirm_move">Move &amp; Switch</string>
     <string name="settings_storage_migrate_confirm">Clear &amp; Rebuild</string>
-    <string name="settings_storage_clear_dialog_title">Clear Cover Cache</string>
-    <string name="settings_storage_clear_dialog_msg">This clears cached cover thumbnails, originals, and image decode caches (your audio files and lyrics are kept). Continue?</string>
-    <string name="settings_storage_clear_confirm">Clear Now</string>
+    <string name="settings_storage_clear_dialog_title">Optimize &amp; Rebuild Cover Cache</string>
+    <string name="settings_storage_clear_dialog_msg">Unchanged covers are kept, only missing or updated covers are rebuilt, and outdated or legacy caches are removed automatically (your audio files and lyrics are kept). Continue?</string>
+    <string name="settings_storage_clear_confirm">Optimize Now</string>
     <string name="settings_storage_cancel">Cancel</string>
     <string name="storage_toast_cleared">Cleared cover cache (%1$s freed)</string>
-    <string name="storage_toast_optimized">Optimized: freed %1$s and rebuilt %2$d deduplicated covers</string>
+    <string name="storage_toast_optimized">Optimized: cleared %1$s of stale cache, updated %2$d covers</string>
     <string name="storage_toast_moved">Moved %2$d cache files to \"%1$s\"</string>
     <string name="storage_toast_moved_partial">Moved %2$d cache files to \"%1$s\" (%3$d failed and kept at old path)</string>
     <string name="storage_toast_migrated">Switched to \"%1$s\" and rebuilt %2$d covers</string>

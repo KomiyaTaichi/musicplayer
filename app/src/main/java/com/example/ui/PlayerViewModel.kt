@@ -96,6 +96,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 enum class AppDestination {
     PLAYER,
@@ -4410,35 +4412,50 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
     fun optimizeCoverCache() {
         if (_storageTaskProgress.value.isBusy) return
         val app = getApplication<Application>()
         libraryCoverSweepJob?.cancel()
         storageTaskJob = viewModelScope.launch {
             val activeConfig = CoverCacheStorageManager.getActiveConfig(app)
-            val beforeBytes = withContext(Dispatchers.IO) {
-                CoverCacheStorageManager.computeStorageBreakdown(app).totalCoverRelatedBytes
-            }
             _storageTaskProgress.value = CoverCacheTaskProgress(StorageTaskPhase.OPTIMIZING)
             try {
-                withContext(Dispatchers.IO) {
-                    CoverCacheStorageManager.clearAllCoverCaches(app, activeConfig.customTreeUri)
-                    CoverCacheStorageManager.installCoilImageLoader(app, forceReinstall = true)
+                val result = rebuildManagedCoversAtActiveLocation(
+                    app = app,
+                    incrementalOptimize = true,
+                )
+                val pruneResult = withContext(Dispatchers.IO) {
+                    val pruned = CoverCacheStorageManager.pruneStaleCoverCaches(
+                        context = app,
+                        activeConfig = activeConfig,
+                        activeCoverFileNames = result.session?.activeFileNames.orEmpty(),
+                        activeContentHashes = result.session?.activeHashes.orEmpty(),
+                        safFolderUri = result.session?.safFolderUri,
+                        knownSafFileNames = result.session?.existingByFileName?.keys,
+                    )
+                    if (result.changedCount > 0 || pruned.deletedActiveCount > 0) {
+                        runCatching {
+                            val loader = coil.Coil.imageLoader(app)
+                            loader.memoryCache?.clear()
+                            loader.diskCache?.clear()
+                        }
+                    }
+                    pruned
                 }
-                CoverPaletteExtractor.clearCache()
-                val rebuildCount = rebuildManagedCoversAtActiveLocation(app)
+                if (result.changedCount > 0 || pruneResult.deletedActiveCount > 0) {
+                    CoverPaletteExtractor.clearCache()
+                }
                 withContext(Dispatchers.IO) {
-                    CoverCacheStorageManager.performLightweightHousekeeping(app)
                     val after = CoverCacheStorageManager.computeStorageBreakdown(app)
                     val options = CoverCacheStorageManager.listAvailableOptions(app)
                     _storageBreakdown.value = after
                     _coverCacheOptions.value = options
-                    val freed = (beforeBytes - after.totalCoverRelatedBytes).coerceAtLeast(0L)
                     _toastMessage.emit(
                         s(
                             R.string.storage_toast_optimized,
-                            CoverCacheStorageManager.formatBytes(freed),
-                            rebuildCount,
+                            CoverCacheStorageManager.formatBytes(pruneResult.freedBytes),
+                            result.rebuiltCount,
                         )
                     )
                 }
@@ -4535,7 +4552,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         CoverCacheStorageManager.installCoilImageLoader(app, forceReinstall = true)
                     }
                     CoverPaletteExtractor.clearCache()
-                    val rebuilt = rebuildManagedCoversAtActiveLocation(app)
+                    val rebuilt = rebuildManagedCoversAtActiveLocation(app).rebuiltCount
                     val breakdown = withContext(Dispatchers.IO) {
                         CoverCacheStorageManager.performLightweightHousekeeping(app)
                         CoverCacheStorageManager.computeStorageBreakdown(app)
@@ -4557,17 +4574,29 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private suspend fun rebuildManagedCoversAtActiveLocation(app: Application): Int {
+    private data class RebuildCoversResult(
+        val rebuiltCount: Int,
+        val changedCount: Int,
+        val session: EmbeddedMediaMetadataExtractor.CoverRebuildSession?,
+    )
+
+    private suspend fun rebuildManagedCoversAtActiveLocation(
+        app: Application,
+        incrementalOptimize: Boolean = false,
+    ): RebuildCoversResult {
         val targets = rawTracks.value.filter { track ->
             !track.isDemo &&
                 !track.audioUri.isNullOrBlank() &&
                 isAutoCoverUri(track.coverUri, app)
         }
         val total = targets.size
+        val session = withContext(Dispatchers.IO) {
+            EmbeddedMediaMetadataExtractor.createRebuildSession(app)
+        }
         if (total == 0) {
             _coverRefreshVersion.value += 1
             currentTrack.value?.let { playbackController.updateCurrentCover(it) }
-            return 0
+            return RebuildCoversResult(rebuiltCount = 0, changedCount = 0, session = session)
         }
         _storageTaskProgress.value = CoverCacheTaskProgress(
             phase = StorageTaskPhase.REBUILDING,
@@ -4575,50 +4604,77 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             total = total,
         )
         val version = System.currentTimeMillis()
-        var processed = 0
-        var rebuiltCount = 0
-        val updatedTracks = mutableListOf<TrackItem>()
-        for (batch in targets.chunked(12)) {
-            val batchUpdated = withContext(Dispatchers.IO) {
-                batch.mapNotNull { track ->
-                    val audioUriStr = track.audioUri ?: return@mapNotNull null
-                    val check = EmbeddedMediaMetadataExtractor.refreshEmbeddedCoverIfChanged(
-                        context = app,
-                        uri = Uri.parse(audioUriStr),
-                        trackId = track.id,
-                        currentCoverUri = null,
-                        version = version,
-                        forceRebuild = true,
-                    )
-                    if (!check.coverUri.isNullOrBlank()) {
-                        track.copy(coverUri = check.coverUri)
-                    } else if (!track.coverUri.isNullOrBlank() &&
-                        !track.coverUri.startsWith("content://media/external/audio/albumart", ignoreCase = true)
-                    ) {
-                        track.copy(coverUri = null)
-                    } else {
-                        null
+        val parallelism = CoverCacheStorageManager.computeRebuildParallelism(
+            Runtime.getRuntime().availableProcessors(),
+        )
+        val semaphore = Semaphore(parallelism)
+        val processedCount = AtomicInteger(0)
+        val changedCount = AtomicInteger(0)
+        val lastProgressPushMs = AtomicLong(0L)
+        val updatedTracks = coroutineScope {
+            targets.map { track ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        val audioUriStr = track.audioUri ?: return@withPermit null
+                        val check = EmbeddedMediaMetadataExtractor.refreshEmbeddedCoverIfChanged(
+                            context = app,
+                            uri = Uri.parse(audioUriStr),
+                            trackId = track.id,
+                            currentCoverUri = if (incrementalOptimize) track.coverUri else null,
+                            version = version,
+                            forceRebuild = !incrementalOptimize,
+                            session = session,
+                        )
+                        if (check.changed) {
+                            changedCount.incrementAndGet()
+                        }
+                        val done = processedCount.incrementAndGet()
+                        val now = System.currentTimeMillis()
+                        val lastPush = lastProgressPushMs.get()
+                        if (done == total || total <= 40 || now - lastPush >= 50L) {
+                            if (lastProgressPushMs.compareAndSet(lastPush, now) || done == total) {
+                                _storageTaskProgress.value = CoverCacheTaskProgress(
+                                    phase = StorageTaskPhase.REBUILDING,
+                                    processed = done.coerceAtMost(total),
+                                    total = total,
+                                )
+                            }
+                        }
+                        if (incrementalOptimize && !check.changed) {
+                            null
+                        } else if (!check.coverUri.isNullOrBlank()) {
+                            track.copy(coverUri = check.coverUri)
+                        } else if (!track.coverUri.isNullOrBlank() &&
+                            !track.coverUri.startsWith("content://media/external/audio/albumart", ignoreCase = true)
+                        ) {
+                            track.copy(coverUri = null)
+                        } else {
+                            null
+                        }
                     }
                 }
-            }
-            updatedTracks.addAll(batchUpdated)
-            rebuiltCount += batchUpdated.count { !it.coverUri.isNullOrBlank() }
-            processed += batch.size
-            _storageTaskProgress.value = CoverCacheTaskProgress(
-                phase = StorageTaskPhase.REBUILDING,
-                processed = processed.coerceAtMost(total),
-                total = total,
-            )
+            }.awaitAll().filterNotNull()
+        }
+        val activeCount = if (incrementalOptimize) {
+            changedCount.get()
+        } else {
+            updatedTracks.count { !it.coverUri.isNullOrBlank() }
         }
         if (updatedTracks.isNotEmpty()) {
             trackRepository.applyMerge(updatedTracks, emptyList())
         }
-        _coverRefreshVersion.value += 1
-        currentTrack.value?.let { active ->
-            playbackController.updateCurrentCover(active)
-            lyriconBridge.syncSong(active, _currentDocument.value, styleConfig.value)
+        if (!incrementalOptimize || changedCount.get() > 0) {
+            _coverRefreshVersion.value += 1
+            currentTrack.value?.let { active ->
+                playbackController.updateCurrentCover(active)
+                lyriconBridge.syncSong(active, _currentDocument.value, styleConfig.value)
+            }
         }
-        return rebuiltCount
+        return RebuildCoversResult(
+            rebuiltCount = activeCount,
+            changedCount = changedCount.get(),
+            session = session,
+        )
     }
 
     override fun onCleared() {

@@ -795,12 +795,12 @@
     <string name="settings_storage_mode_rebuild_desc">清除原有快取，切換至新路徑並重新建立去重與壓縮後的封面快取。</string>
     <string name="settings_storage_migrate_confirm_move">移動並切換</string>
     <string name="settings_storage_migrate_confirm">清除並重建</string>
-    <string name="settings_storage_clear_dialog_title">清除封面快取</string>
-    <string name="settings_storage_clear_dialog_msg">將清除所有已快取的封面縮圖、原圖與圖片解碼快取（不會刪除音訊檔或歌詞）。是否繼續？</string>
-    <string name="settings_storage_clear_confirm">立即清除</string>
+    <string name="settings_storage_clear_dialog_title">最佳化並重建封面快取</string>
+    <string name="settings_storage_clear_dialog_msg">將保留未變更的現有封面，僅補齊或更新缺漏與變動的封面，並自動清除過時與舊版殘留快取（不會刪除音訊檔或歌詞）。是否繼續？</string>
+    <string name="settings_storage_clear_confirm">開始最佳化</string>
     <string name="settings_storage_cancel">取消</string>
     <string name="storage_toast_cleared">已清除封面快取，釋放 %1$s</string>
-    <string name="storage_toast_optimized">最佳化完成：釋放 %1$s，已重建 %2$d 首去重封面</string>
+    <string name="storage_toast_optimized">最佳化完成：清理 %1$s 過時快取，更新 %2$d 首封面</string>
     <string name="storage_toast_moved">已將 %2$d 個快取檔移至「%1$s」</string>
     <string name="storage_toast_moved_partial">已將 %2$d 個快取檔移至「%1$s」（%3$d 個失敗，已保留於原處）</string>
     <string name="storage_toast_migrated">已切換至「%1$s」並重建 %2$d 首封面快取</string>

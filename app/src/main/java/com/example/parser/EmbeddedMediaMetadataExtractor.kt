@@ -484,6 +484,84 @@ object EmbeddedMediaMetadataExtractor {
     }
 
     /**
+     * Reusable in-memory state for a bulk cover cache rebuild.
+     * Pre-indexes existing local/SAF entries once so rebuilds run in O(N) with O(1) hash dedup,
+     * zero redundant SharedPreferences reads, and zero per-track Coil eviction locks.
+     */
+    class CoverRebuildSession internal constructor(
+        internal val config: com.example.data.CoverCacheLocationConfig,
+        internal val localDir: File,
+        internal val safTreeUri: Uri?,
+        internal val safFolderUri: Uri?,
+        internal val existingByFileName: ConcurrentHashMap<String, String>,
+        internal val savedByHash: ConcurrentHashMap<String, String> = ConcurrentHashMap(),
+        internal val activeFileNames: MutableSet<String> = ConcurrentHashMap.newKeySet(),
+        internal val activeHashes: MutableSet<String> = ConcurrentHashMap.newKeySet(),
+        internal val skipCoilEviction: Boolean = true,
+    ) {
+        internal fun recordActive(fileName: String, contentHash: String? = null) {
+            if (fileName.isNotBlank()) {
+                activeFileNames.add(fileName)
+            }
+            if (!contentHash.isNullOrBlank()) {
+                activeHashes.add(contentHash)
+            }
+        }
+
+        internal fun recordUriIfManaged(coverUri: String?, contentHash: String? = null) {
+            if (coverUri.isNullOrBlank()) return
+            val base = coverUri.substringBefore('?')
+            val candidateName = when {
+                base.startsWith("file://", ignoreCase = true) -> {
+                    val path = runCatching { Uri.parse(base).path }.getOrNull().orEmpty()
+                    if (path.startsWith(localDir.absolutePath)) path.substringAfterLast('/') else null
+                }
+                base.startsWith("content://", ignoreCase = true) && safTreeUri != null -> {
+                    existingByFileName.entries.firstOrNull { it.value == base }?.key
+                }
+                else -> null
+            }
+            if (!candidateName.isNullOrBlank()) {
+                recordActive(candidateName, contentHash)
+            } else if (!contentHash.isNullOrBlank()) {
+                activeHashes.add(contentHash)
+            }
+        }
+    }
+
+    fun createRebuildSession(context: Context): CoverRebuildSession {
+        val config = CoverCacheStorageManager.getActiveConfig(context)
+        val localDir = CoverCacheStorageManager.resolveCoversDirForConfig(context, config).apply {
+            if (config.type != CoverCacheLocationType.CUSTOM_SAF && !exists()) {
+                runCatching { mkdirs() }
+            }
+        }
+        val existing = ConcurrentHashMap<String, String>()
+        var safTreeUri: Uri? = null
+        var safFolderUri: Uri? = null
+        if (config.type == CoverCacheLocationType.CUSTOM_SAF && !config.customTreeUri.isNullOrBlank()) {
+            val tree = Uri.parse(config.customTreeUri)
+            safTreeUri = tree
+            val (folder, entries) = CoverCacheStorageManager.listSafCacheFileUris(context, tree)
+            safFolderUri = folder
+            existing.putAll(entries)
+        } else if (localDir.isDirectory) {
+            localDir.listFiles()?.forEach { file ->
+                if (file.isFile && file.length() > 0L && !file.name.startsWith("tmp_")) {
+                    existing[file.name] = Uri.fromFile(file).toString()
+                }
+            }
+        }
+        return CoverRebuildSession(
+            config = config,
+            localDir = localDir,
+            safTreeUri = safTreeUri,
+            safFolderUri = safFolderUri,
+            existingByFileName = existing,
+        )
+    }
+
+    /**
      * Directly reads embedded artwork bytes from [uri] (bypassing MediaStore's albumart
      * thumbnail cache and file timestamp checks) and compares them against any locally cached
      * cover file. Rewrites the cache file and returns a cache-busted URI whenever:
@@ -497,43 +575,72 @@ object EmbeddedMediaMetadataExtractor {
         currentCoverUri: String?,
         version: Long,
         forceRebuild: Boolean = false,
+        session: CoverRebuildSession? = null,
     ): CoverRefreshResult {
         val bytes = readEmbeddedCoverBytes(context, uri)
             ?: run {
-                if (forceRebuild) {
+                if (forceRebuild && session?.skipCoilEviction != true) {
                     evictCoverUriFromCoil(context, currentCoverUri)
+                }
+                if (!forceRebuild) {
+                    session?.recordUriIfManaged(currentCoverUri)
                 }
                 return CoverRefreshResult(currentCoverUri, changed = false)
             }
 
         val contentHash = CoverCacheStorageManager.sha256ShortHex(bytes)
         val baseCurrent = currentCoverUri?.substringBefore('?')
-        val config = CoverCacheStorageManager.getActiveConfig(context)
+        val config = session?.config ?: CoverCacheStorageManager.getActiveConfig(context)
         val expectedHashPrefix = "cover_$contentHash."
 
         // Instant O(1) dedup check: if current cover URI already points to this exact content hash
         // inside the active cache location, no rewrite is needed.
         if (!forceRebuild && !baseCurrent.isNullOrBlank() && baseCurrent.contains(expectedHashPrefix)) {
             if (config.type == CoverCacheLocationType.CUSTOM_SAF && !config.customTreeUri.isNullOrBlank()) {
-                return CoverRefreshResult(currentCoverUri, changed = false)
-            }
-            if (baseCurrent.startsWith("file://", ignoreCase = true)) {
-                val path = runCatching { Uri.parse(baseCurrent).path }.getOrNull().orEmpty()
-                val activeDir = CoverCacheStorageManager.resolveActiveCoversDir(context, ensureExists = false)
-                if (path.startsWith(activeDir.absolutePath) && File(path).let { it.isFile && it.length() > 0L }) {
+                if (session == null) {
                     return CoverRefreshResult(currentCoverUri, changed = false)
+                }
+                val matchedEntry = session.existingByFileName.entries.firstOrNull {
+                    it.key.startsWith(expectedHashPrefix) && it.value == baseCurrent
+                }
+                if (matchedEntry != null) {
+                    session.recordActive(matchedEntry.key, contentHash)
+                    return CoverRefreshResult(currentCoverUri, changed = false)
+                }
+            } else if (baseCurrent.startsWith("file://", ignoreCase = true)) {
+                val path = runCatching { Uri.parse(baseCurrent).path }.getOrNull().orEmpty()
+                val activeDir = session?.localDir
+                    ?: CoverCacheStorageManager.resolveActiveCoversDir(context, ensureExists = false)
+                if (path.startsWith(activeDir.absolutePath)) {
+                    val fileName = path.substringAfterLast('/')
+                    val existsInActive = if (session != null) {
+                        session.existingByFileName.containsKey(fileName)
+                    } else {
+                        File(path).let { it.isFile && it.length() > 0L }
+                    }
+                    if (existsInActive) {
+                        session?.recordActive(fileName, contentHash)
+                        return CoverRefreshResult(currentCoverUri, changed = false)
+                    }
                 }
             }
         }
 
-        val savedBase = saveCoverToFiles(context, trackId, bytes)
-            ?: return CoverRefreshResult(currentCoverUri, changed = false)
+        val savedBase = saveCoverToFiles(
+            context = context,
+            trackId = trackId,
+            bytes = bytes,
+            precomputedHash = contentHash,
+            session = session,
+        ) ?: return CoverRefreshResult(currentCoverUri, changed = false)
 
         if (baseCurrent == savedBase && !forceRebuild) {
             return CoverRefreshResult(currentCoverUri, changed = false)
         }
 
-        evictCoverUriFromCoil(context, currentCoverUri)
+        if (session?.skipCoilEviction != true) {
+            evictCoverUriFromCoil(context, currentCoverUri)
+        }
         val bustedUri = if (version > 0L && savedBase.startsWith("file://")) "$savedBase?v=$version" else savedBase
         return CoverRefreshResult(bustedUri, changed = true)
     }
@@ -2141,10 +2248,14 @@ object EmbeddedMediaMetadataExtractor {
             if (w <= 0 || h <= 0) return@runCatching rawBytes to rawExt
 
             val maxDim = CoverCacheStorageManager.STANDARD_COVER_MAX_DIM_PX
+            if (CoverCacheStorageManager.shouldSkipReencode(rawExt, rawBytes.size, w, h, maxDim)) {
+                return@runCatching rawBytes to rawExt
+            }
             val sample = CoverCacheStorageManager.computeSampleSize(w, h, maxDim)
             val decodeOpts = BitmapFactory.Options().apply {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.RGB_565
+                inMutable = false
             }
             val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
                 ?: return@runCatching rawBytes to rawExt
@@ -2158,7 +2269,7 @@ object EmbeddedMediaMetadataExtractor {
             } else {
                 decoded
             }
-            val baos = ByteArrayOutputStream(64 * 1024)
+            val baos = ByteArrayOutputStream(96 * 1024)
             val compressedOk = scaled.compress(
                 Bitmap.CompressFormat.JPEG,
                 CoverCacheStorageManager.STANDARD_COVER_JPEG_QUALITY,
@@ -2174,36 +2285,116 @@ object EmbeddedMediaMetadataExtractor {
         }.getOrDefault(rawBytes to rawExt)
     }
 
-    private fun saveCoverToFiles(context: Context, @Suppress("UNUSED_PARAMETER") trackId: String, bytes: ByteArray): String? {
+    private fun saveCoverToFiles(
+        context: Context,
+        @Suppress("UNUSED_PARAMETER") trackId: String,
+        bytes: ByteArray,
+        precomputedHash: String? = null,
+        session: CoverRebuildSession? = null,
+    ): String? {
         if (bytes.isEmpty()) return null
-        val contentHash = CoverCacheStorageManager.sha256ShortHex(bytes)
+        val contentHash = precomputedHash ?: CoverCacheStorageManager.sha256ShortHex(bytes)
+        session?.savedByHash?.get(contentHash)?.let {
+            session.recordUriIfManaged(it, contentHash)
+            return it
+        }
+
         val dedupKey = "cover_$contentHash"
-        val config = CoverCacheStorageManager.getActiveConfig(context)
+        val config = session?.config ?: CoverCacheStorageManager.getActiveConfig(context)
         val lock = coverWriteLocks.getOrPut(dedupKey) { Any() }
 
         synchronized(lock) {
-            if (config.type == CoverCacheLocationType.CUSTOM_SAF && !config.customTreeUri.isNullOrBlank()) {
-                val treeUri = Uri.parse(config.customTreeUri)
-                // Check if either .jpg or .png already exists in the SAF cache subfolder
-                for (candidateExt in listOf("jpg", "png")) {
-                    val existing = CoverCacheStorageManager.findSafCoverUri(context, treeUri, "$dedupKey.$candidateExt")
-                    if (!existing.isNullOrBlank()) return existing
-                }
-                val (finalBytes, ext) = compressStandardCoverIfLarge(bytes)
-                val mime = if (ext == "png") "image/png" else "image/jpeg"
-                val written = CoverCacheStorageManager.writeCoverToSaf(context, treeUri, "$dedupKey.$ext", mime, finalBytes)
-                if (!written.isNullOrBlank()) return written
+            session?.savedByHash?.get(contentHash)?.let {
+                session.recordUriIfManaged(it, contentHash)
+                return it
             }
 
-            val dir = CoverCacheStorageManager.resolveActiveCoversDir(context)
-            for (candidateExt in listOf("jpg", "png")) {
-                val existing = File(dir, "$dedupKey.$candidateExt")
-                if (existing.isFile && existing.length() > 0L) {
-                    return Uri.fromFile(existing).toString()
+            if (config.type == CoverCacheLocationType.CUSTOM_SAF && !config.customTreeUri.isNullOrBlank()) {
+                val treeUri = session?.safTreeUri ?: Uri.parse(config.customTreeUri)
+                if (session != null && session.safFolderUri != null) {
+                    for (candidateExt in listOf("jpg", "png")) {
+                        val name = "$dedupKey.$candidateExt"
+                        val cachedUri = session.existingByFileName[name]
+                        if (!cachedUri.isNullOrBlank()) {
+                            session.savedByHash[contentHash] = cachedUri
+                            session.recordActive(name, contentHash)
+                            return cachedUri
+                        }
+                    }
+                    val (finalBytes, ext) = compressStandardCoverIfLarge(bytes)
+                    val fileName = "$dedupKey.$ext"
+                    val mime = if (ext == "png") "image/png" else "image/jpeg"
+                    val written = CoverCacheStorageManager.writeCoverToSafFolder(
+                        context = context,
+                        folderUri = session.safFolderUri,
+                        fileName = fileName,
+                        mimeType = mime,
+                        bytes = finalBytes,
+                    )
+                    if (!written.isNullOrBlank()) {
+                        session.existingByFileName[fileName] = written
+                        session.savedByHash[contentHash] = written
+                        session.recordActive(fileName, contentHash)
+                        return written
+                    }
+                } else {
+                    for (candidateExt in listOf("jpg", "png")) {
+                        val name = "$dedupKey.$candidateExt"
+                        val existing = CoverCacheStorageManager.findSafCoverUri(context, treeUri, name)
+                        if (!existing.isNullOrBlank()) {
+                            session?.savedByHash?.put(contentHash, existing)
+                            session?.recordActive(name, contentHash)
+                            return existing
+                        }
+                    }
+                    val (finalBytes, ext) = compressStandardCoverIfLarge(bytes)
+                    val fileName = "$dedupKey.$ext"
+                    val mime = if (ext == "png") "image/png" else "image/jpeg"
+                    val written = CoverCacheStorageManager.writeCoverToSaf(context, treeUri, fileName, mime, finalBytes)
+                    if (!written.isNullOrBlank()) {
+                        session?.savedByHash?.put(contentHash, written)
+                        session?.recordActive(fileName, contentHash)
+                        return written
+                    }
+                }
+            }
+
+            val dir = session?.localDir ?: CoverCacheStorageManager.resolveActiveCoversDir(context)
+            if (session != null) {
+                for (candidateExt in listOf("jpg", "png")) {
+                    val name = "$dedupKey.$candidateExt"
+                    val cachedUri = session.existingByFileName[name]
+                    if (!cachedUri.isNullOrBlank()) {
+                        session.savedByHash[contentHash] = cachedUri
+                        session.recordActive(name, contentHash)
+                        return cachedUri
+                    }
+                }
+            } else {
+                for (candidateExt in listOf("jpg", "png")) {
+                    val existing = File(dir, "$dedupKey.$candidateExt")
+                    if (existing.isFile && existing.length() > 0L) {
+                        return Uri.fromFile(existing).toString()
+                    }
                 }
             }
             val (finalBytes, ext) = compressStandardCoverIfLarge(bytes)
-            return saveRawBytesToFile(context, dir, dedupKey, ext, finalBytes)
+            val saved = saveRawBytesToFile(
+                context = context,
+                dir = dir,
+                key = dedupKey,
+                ext = ext,
+                bytes = finalBytes,
+                fastRebuildMode = session != null,
+                skipCoilEviction = session?.skipCoilEviction == true,
+            )
+            if (!saved.isNullOrBlank() && session != null) {
+                val fileName = "$dedupKey.$ext"
+                session.existingByFileName[fileName] = saved
+                session.savedByHash[contentHash] = saved
+                session.recordActive(fileName, contentHash)
+            }
+            return saved
         }
     }
 
@@ -2213,13 +2404,20 @@ object EmbeddedMediaMetadataExtractor {
         key: String,
         ext: String,
         bytes: ByteArray,
+        fastRebuildMode: Boolean = false,
+        skipCoilEviction: Boolean = false,
     ): String? {
         if (bytes.isEmpty()) return null
         val outFile = File(dir, "$key.$ext")
-        val prevModifiedMs = if (outFile.exists()) outFile.lastModified() else 0L
+        val existedBefore = !fastRebuildMode && outFile.exists()
+        val prevModifiedMs = if (existedBefore) outFile.lastModified() else 0L
         var tempFile: File? = null
         return try {
-            tempFile = File.createTempFile("tmp_${key}_", ".$ext", dir)
+            tempFile = if (fastRebuildMode) {
+                File(dir, "tmp_$key.$ext")
+            } else {
+                File.createTempFile("tmp_${key}_", ".$ext", dir)
+            }
             FileOutputStream(tempFile).use { out ->
                 out.write(bytes)
                 out.flush()
@@ -2231,11 +2429,15 @@ object EmbeddedMediaMetadataExtractor {
                     tempFile.delete()
                 }
             }
-            val nowMs = System.currentTimeMillis()
-            if (outFile.lastModified() <= prevModifiedMs) {
-                runCatching { outFile.setLastModified(maxOf(nowMs, prevModifiedMs + 1_000L)) }
+            if (existedBefore) {
+                val nowMs = System.currentTimeMillis()
+                if (outFile.lastModified() <= prevModifiedMs) {
+                    runCatching { outFile.setLastModified(maxOf(nowMs, prevModifiedMs + 1_000L)) }
+                }
             }
-            evictCoverFromCoil(context, outFile)
+            if (!skipCoilEviction) {
+                evictCoverFromCoil(context, outFile)
+            }
             Uri.fromFile(outFile).toString()
         } catch (_: Throwable) {
             null

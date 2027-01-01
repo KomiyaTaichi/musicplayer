@@ -133,4 +133,41 @@ class CoverCacheStorageTest {
             ),
         )
     }
+
+    @Test
+    fun computeRebuildParallelism_staysBounded() {
+        assertEquals(2, CoverCacheStorageManager.computeRebuildParallelism(1))
+        assertEquals(2, CoverCacheStorageManager.computeRebuildParallelism(2))
+        assertEquals(2, CoverCacheStorageManager.computeRebuildParallelism(4))
+        assertEquals(4, CoverCacheStorageManager.computeRebuildParallelism(8))
+        assertEquals(6, CoverCacheStorageManager.computeRebuildParallelism(12))
+        assertEquals(6, CoverCacheStorageManager.computeRebuildParallelism(24))
+    }
+
+    @Test
+    fun shouldSkipReencode_skipsCompactJpegsButReencodesLargeOrPng() {
+        // Already tiny cover (<= 160 KB) skips regardless of format
+        assertTrue(CoverCacheStorageManager.shouldSkipReencode("png", 120 * 1024, 1500, 1500))
+        // Compact JPEG within 1024x1024 and <= 350 KB skips decode/re-encode
+        assertTrue(CoverCacheStorageManager.shouldSkipReencode("jpg", 280 * 1024, 1000, 1000))
+        // JPEG larger than 1024px must still be downscaled
+        assertFalse(CoverCacheStorageManager.shouldSkipReencode("jpg", 280 * 1024, 1400, 1400))
+        // JPEG over 350 KB must still be compressed
+        assertFalse(CoverCacheStorageManager.shouldSkipReencode("jpg", 600 * 1024, 1000, 1000))
+        // PNG over 160 KB must still be compressed to JPEG
+        assertFalse(CoverCacheStorageManager.shouldSkipReencode("png", 280 * 1024, 1000, 1000))
+    }
+
+    @Test
+    fun shouldKeepCoverFileName_keepsActiveAndMatchingOrigPrunesStale() {
+        val activeFiles = setOf("cover_aaa111.jpg", "cover_bbb222.png")
+        val activeHashes = setOf("aaa111", "bbb222")
+
+        assertTrue(CoverCacheStorageManager.shouldKeepCoverFileName("cover_aaa111.jpg", activeFiles, activeHashes))
+        assertTrue(CoverCacheStorageManager.shouldKeepCoverFileName("orig_bbb222.png", activeFiles, activeHashes))
+        assertFalse(CoverCacheStorageManager.shouldKeepCoverFileName("cover_old999.jpg", activeFiles, activeHashes))
+        assertFalse(CoverCacheStorageManager.shouldKeepCoverFileName("orig_old999.png", activeFiles, activeHashes))
+        assertFalse(CoverCacheStorageManager.shouldKeepCoverFileName("orig_track_12.png", activeFiles, activeHashes))
+        assertFalse(CoverCacheStorageManager.shouldKeepCoverFileName("tmp_cover_aaa111.jpg", activeFiles, activeHashes))
+    }
 }

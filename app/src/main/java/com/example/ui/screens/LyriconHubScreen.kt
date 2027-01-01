@@ -1767,7 +1767,10 @@ private fun StorageManagementCard(
             it.type == CoverCacheLocationType.EXTERNAL_FILES && it.volumeIndex == 0
         }
         if (breakdown.activePathDisplay.isNotBlank()) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = if (breakdown.isCustomSaf) {
                         stringResource(R.string.storage_loc_custom_folder)
@@ -1777,23 +1780,26 @@ private fun StorageManagementCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                val pathDetail = if (breakdown.activeVolumeFreeBytes > 0L) {
-                    "${breakdown.activePathDisplay} · ${
-                        stringResource(
-                            R.string.settings_storage_free_space,
-                            CoverCacheStorageManager.formatBytes(breakdown.activeVolumeFreeBytes),
-                        )
-                    }"
-                } else {
-                    breakdown.activePathDisplay
-                }
                 Text(
-                    text = pathDetail,
+                    text = breakdown.activePathDisplay,
                     style = MaterialTheme.typography.bodySmall,
                     color = onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
                 )
+                if (breakdown.activeVolumeFreeBytes > 0L) {
+                    Text(
+                        text = stringResource(
+                            R.string.settings_storage_free_space,
+                            CoverCacheStorageManager.formatBytes(breakdown.activeVolumeFreeBytes),
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
 
@@ -1886,42 +1892,21 @@ private fun StorageManagementCard(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Button(
+            onClick = { showClearConfirm = true },
+            enabled = !taskProgress.isBusy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("settings_storage_optimize_button"),
         ) {
-            OutlinedButton(
-                onClick = { showClearConfirm = true },
-                enabled = !taskProgress.isBusy,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("settings_storage_clear_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.size(6.dp))
-                Text(stringResource(R.string.settings_storage_clear_button), maxLines = 1)
-            }
-            Button(
-                onClick = onOptimizeCache,
-                enabled = !taskProgress.isBusy,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("settings_storage_optimize_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Sync,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.size(6.dp))
-                Text(stringResource(R.string.settings_storage_optimize_button), maxLines = 1)
-            }
+            Icon(
+                imageVector = Icons.Rounded.Sync,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.size(8.dp))
+            Text(stringResource(R.string.settings_storage_optimize_button), maxLines = 1)
         }
     }
 
@@ -2052,7 +2037,7 @@ private fun StorageManagementCard(
                 Button(
                     onClick = {
                         showClearConfirm = false
-                        onClearCache()
+                        onOptimizeCache()
                     },
                     modifier = Modifier.testTag("settings_storage_clear_confirm_button"),
                 ) {

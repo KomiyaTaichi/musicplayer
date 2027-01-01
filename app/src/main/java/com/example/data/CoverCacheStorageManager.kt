@@ -172,6 +172,34 @@ object CoverCacheStorageManager {
         return sample.coerceAtLeast(1)
     }
 
+    /**
+     * Bounds parallel cover rebuild workers to balance flash I/O + JPEG decode throughput
+     * against peak memory and UI responsiveness.
+     */
+    fun computeRebuildParallelism(availableProcessors: Int): Int {
+        return (availableProcessors / 2).coerceIn(2, 6)
+    }
+
+    /**
+     * Returns true when an already-compact JPEG cover can be stored directly without
+     * decoding, scaling, and re-encoding it during cache rebuild.
+     */
+    fun shouldSkipReencode(
+        rawExt: String,
+        rawBytesSize: Int,
+        width: Int,
+        height: Int,
+        maxDim: Int = STANDARD_COVER_MAX_DIM_PX,
+    ): Boolean {
+        if (rawBytesSize <= STANDARD_COVER_SKIP_REENCODE_BYTES) return true
+        return rawExt == "jpg" &&
+            width in 1..maxDim &&
+            height in 1..maxDim &&
+            rawBytesSize <= STANDARD_COVER_SKIP_JPEG_MAX_BYTES
+    }
+
+    const val STANDARD_COVER_SKIP_JPEG_MAX_BYTES = 350 * 1024
+
     fun formatBytes(bytes: Long): String {
         val safe = bytes.coerceAtLeast(0L)
         if (safe < 1024L) return "$safe B"
@@ -639,6 +667,122 @@ object CoverCacheStorageManager {
         }
         freed += enforceLruCapOnFiles(origFiles, ORIGINAL_COVER_CACHE_MAX_BYTES)
         return freed
+    }
+
+    /**
+     * Determines whether a cached cover file name in the active cover directory should be kept
+     * during an incremental optimize/rebuild pass.
+     */
+    internal fun shouldKeepCoverFileName(
+        fileName: String,
+        activeCoverFileNames: Set<String>,
+        activeContentHashes: Set<String>,
+    ): Boolean {
+        if (fileName.isBlank() || fileName.startsWith("tmp_")) return false
+        if (fileName in activeCoverFileNames) return true
+        if (fileName.startsWith("orig_")) {
+            val hash = fileName.removePrefix("orig_").substringBeforeLast('.')
+            return hash.isNotEmpty() && hash in activeContentHashes
+        }
+        return false
+    }
+
+    data class PruneCacheResult(
+        val freedBytes: Long,
+        val deletedActiveCount: Int,
+    )
+
+    /**
+     * Deletes outdated/unreferenced cover files in the active cover directory (keeping active
+     * `cover_<hash>` files and matching `orig_<hash>` files), purges legacy/other-path leftover
+     * cover directories and shared temp covers, and runs lightweight housekeeping.
+     */
+    fun pruneStaleCoverCaches(
+        context: Context,
+        activeConfig: CoverCacheLocationConfig,
+        activeCoverFileNames: Set<String>,
+        activeContentHashes: Set<String>,
+        safFolderUri: Uri? = null,
+        knownSafFileNames: Set<String>? = null,
+    ): PruneCacheResult {
+        var freed = 0L
+        var deletedActiveCount = 0
+
+        val activeIsSaf = activeConfig.type == CoverCacheLocationType.CUSTOM_SAF &&
+            !activeConfig.customTreeUri.isNullOrBlank()
+        val activeLocalDir = resolveCoversDirForConfig(context, activeConfig)
+        val activeLocalCanonical = runCatching { activeLocalDir.canonicalPath }
+            .getOrDefault(activeLocalDir.absolutePath)
+
+        // 1. Prune stale files in the active cache directory
+        if (activeIsSaf) {
+            val hasPotentialStale = knownSafFileNames == null ||
+                knownSafFileNames.any { !shouldKeepCoverFileName(it, activeCoverFileNames, activeContentHashes) }
+            if (hasPotentialStale) {
+                runCatching {
+                    val treeUri = Uri.parse(activeConfig.customTreeUri)
+                    val folderUri = safFolderUri ?: findOrCreateSafCacheFolder(context, treeUri)
+                    if (folderUri != null) {
+                        val folderDocId = DocumentsContract.getDocumentId(folderUri)
+                        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, folderDocId)
+                        val staleDocs = mutableListOf<Pair<Uri, Long>>()
+                        context.contentResolver.query(
+                            childrenUri,
+                            arrayOf(
+                                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                                DocumentsContract.Document.COLUMN_SIZE,
+                            ),
+                            null,
+                            null,
+                            null,
+                        )?.use { cursor ->
+                            while (cursor.moveToNext()) {
+                                val mime = cursor.getString(2).orEmpty()
+                                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
+                                val docId = cursor.getString(0) ?: continue
+                                val name = cursor.getString(1).orEmpty()
+                                val size = cursor.getLong(3).coerceAtLeast(0L)
+                                if (!shouldKeepCoverFileName(name, activeCoverFileNames, activeContentHashes)) {
+                                    staleDocs.add(DocumentsContract.buildDocumentUriUsingTree(treeUri, docId) to size)
+                                }
+                            }
+                        }
+                        for ((docUri, size) in staleDocs) {
+                            if (runCatching { DocumentsContract.deleteDocument(context.contentResolver, docUri) }.getOrDefault(false)) {
+                                freed += size
+                                deletedActiveCount += 1
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (activeLocalDir.isDirectory) {
+            activeLocalDir.listFiles()?.forEach { file ->
+                if (file.isFile && !shouldKeepCoverFileName(file.name, activeCoverFileNames, activeContentHashes)) {
+                    val len = file.length().coerceAtLeast(0L)
+                    if (runCatching { file.delete() }.getOrDefault(false)) {
+                        freed += len
+                        deletedActiveCount += 1
+                    }
+                }
+            }
+        }
+
+        // 2. Always purge legacy / other-path leftover cover directories
+        for (dir in allKnownCoverDirs(context)) {
+            val canonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+            if (!activeIsSaf && canonical == activeLocalCanonical) continue
+            freed += deleteDirectoryContents(dir)
+        }
+
+        // 3. Purge temporary shared covers and enforce orig_ cap / tmp cleanup
+        for (dir in allKnownSharedCoversDirs(context)) {
+            freed += deleteDirectoryContents(dir)
+        }
+        freed += performLightweightHousekeeping(context)
+        return PruneCacheResult(freedBytes = freed, deletedActiveCount = deletedActiveCount)
     }
 
     /**
@@ -1174,6 +1318,56 @@ object CoverCacheStorageManager {
             if (existing != null) {
                 return@runCatching existing.toString()
             }
+            writeCoverToSafFolder(context, folderUri, fileName, mimeType, bytes)
+        }.getOrNull()
+    }
+
+    /**
+     * Creates/finds the SAF cache subfolder once and indexes all existing child document URIs
+     * in a single directory query so bulk rebuilds run in O(N) instead of O(N²).
+     */
+    fun listSafCacheFileUris(context: Context, treeUri: Uri): Pair<Uri?, Map<String, String>> {
+        val folderUri = findOrCreateSafCacheFolder(context, treeUri) ?: return null to emptyMap()
+        val existing = LinkedHashMap<String, String>()
+        runCatching {
+            val folderDocId = DocumentsContract.getDocumentId(folderUri)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, folderDocId)
+            context.contentResolver.query(
+                childrenUri,
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                ),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val mime = cursor.getString(2).orEmpty()
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
+                    val docId = cursor.getString(0) ?: continue
+                    val name = cursor.getString(1).orEmpty()
+                    if (name.isBlank()) continue
+                    existing[name] = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId).toString()
+                }
+            }
+        }
+        return folderUri to existing
+    }
+
+    /**
+     * Writes a cover file directly into an already-resolved SAF cache [folderUri] without
+     * rescanning the directory. Callers should consult a pre-indexed map first to avoid duplicates.
+     */
+    fun writeCoverToSafFolder(
+        context: Context,
+        folderUri: Uri,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+    ): String? {
+        return runCatching {
             val created = DocumentsContract.createDocument(
                 context.contentResolver,
                 folderUri,
