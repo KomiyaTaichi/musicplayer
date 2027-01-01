@@ -34,8 +34,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.VerticalAlignmentLine
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -257,11 +260,109 @@ internal fun Modifier.breakSpace(isSpace: Boolean): Modifier {
     return if (isSpace) this.then(BreakSpaceModifier(true)) else this
 }
 
+private val RubyBaseStartLine = VerticalAlignmentLine(::minOf)
+private val RubyBaseEndLine = VerticalAlignmentLine(::maxOf)
+private val RubyTextStartLine = VerticalAlignmentLine(::minOf)
+private val RubyTextEndLine = VerticalAlignmentLine(::maxOf)
+
+private fun forwardRubyLines(placeable: Placeable, xOffset: Int = 0): Map<AlignmentLine, Int> {
+    val baseStart = placeable[RubyBaseStartLine]
+    val baseEnd = placeable[RubyBaseEndLine]
+    val rubyStart = placeable[RubyTextStartLine]
+    val rubyEnd = placeable[RubyTextEndLine]
+    val map = LinkedHashMap<AlignmentLine, Int>(4)
+    if (baseStart != AlignmentLine.Unspecified && baseEnd != AlignmentLine.Unspecified) {
+        map[RubyBaseStartLine] = baseStart + xOffset
+        map[RubyBaseEndLine] = baseEnd + xOffset
+    }
+    if (rubyStart != AlignmentLine.Unspecified && rubyEnd != AlignmentLine.Unspecified) {
+        map[RubyTextStartLine] = rubyStart + xOffset
+        map[RubyTextEndLine] = rubyEnd + xOffset
+    }
+    return map
+}
+
 internal data class WrapItemSpec(
     val index: Int,
     val width: Int,
     val isBreakSpace: Boolean,
+    val baseStart: Int = 0,
+    val baseWidth: Int = width,
+    val hasRuby: Boolean = false,
+    val rubyStart: Int = 0,
+    val rubyWidth: Int = 0,
 )
+
+internal data class PlacedRowLayout(
+    val placeXs: List<Int>,
+    val rowWidth: Int,
+)
+
+/**
+ * Computes horizontal placement offsets (`placeXs`) for a single packed row of items so that:
+ * - Adjacent base glyphs advance tightly by their actual [WrapItemSpec.baseWidth] instead of
+ *   being pushed apart by wider ruby annotations.
+ * - Ruby annotations wider than their base text overhang cleanly into free space above/below
+ *   neighboring non-ruby characters (including across narrow non-ruby characters).
+ * - Any two items that both carry visible ruby keep at least [rubyGapPx] clearance between their
+ *   ruby bounds so adjacent ruby texts never collide.
+ * - Leading and trailing ruby overhang are folded into `[0, rowWidth]` so nothing clips at row edges.
+ */
+internal fun layoutPackedRowWithRubyOverhang(
+    rowItems: List<WrapItemSpec>,
+    rubyGapPx: Int = 0,
+): PlacedRowLayout {
+    if (rowItems.isEmpty()) return PlacedRowLayout(emptyList(), 0)
+
+    val safeRubyGap = rubyGapPx.coerceAtLeast(0)
+    var baseCursor = 0
+    var rubyCursor = 0
+    var hasSeenRuby = false
+    var minVisualLeft = 0
+    var maxVisualRight = 0
+    val placeXs = IntArray(rowItems.size)
+
+    for (i in rowItems.indices) {
+        val item = rowItems[i]
+        var baseLeft = baseCursor
+
+        if (item.hasRuby && item.rubyWidth > 0) {
+            val rubyOffsetFromBase = item.rubyStart - item.baseStart
+            if (hasSeenRuby) {
+                val minBaseLeftForRuby = rubyCursor - rubyOffsetFromBase
+                if (minBaseLeftForRuby > baseLeft) {
+                    baseLeft = minBaseLeftForRuby
+                }
+            }
+            val rubyLeft = baseLeft + rubyOffsetFromBase
+            val rubyRight = rubyLeft + item.rubyWidth
+            rubyCursor = maxOf(rubyCursor, rubyRight + safeRubyGap)
+            hasSeenRuby = true
+
+            if (rubyLeft < minVisualLeft) minVisualLeft = rubyLeft
+            if (rubyRight > maxVisualRight) maxVisualRight = rubyRight
+        }
+
+        val baseRight = baseLeft + item.baseWidth
+        baseCursor = baseRight
+        if (baseLeft < minVisualLeft) minVisualLeft = baseLeft
+        if (baseRight > maxVisualRight) maxVisualRight = baseRight
+
+        placeXs[i] = baseLeft - item.baseStart
+    }
+
+    val shiftRight = if (minVisualLeft < 0) -minVisualLeft else 0
+    if (shiftRight > 0) {
+        for (i in placeXs.indices) {
+            placeXs[i] += shiftRight
+        }
+    }
+    val rowWidth = (maxVisualRight + shiftRight).coerceAtLeast(0)
+    return PlacedRowLayout(
+        placeXs = placeXs.toList(),
+        rowWidth = rowWidth,
+    )
+}
 
 /**
  * Packs measured items into visual rows while preferring to break long lines at
@@ -271,9 +372,12 @@ internal data class WrapItemSpec(
 internal fun packIntoSpacePreferredRows(
     items: List<WrapItemSpec>,
     maxWidth: Int,
+    rubyGapPx: Int = 0,
 ): List<List<Int>> {
     if (items.isEmpty()) return emptyList()
     if (maxWidth <= 0) return listOf(items.map { it.index })
+
+    val hasAnyRuby = items.any { it.hasRuby && it.rubyWidth > 0 }
 
     // Split into alternating phrase groups and break-space separator runs
     data class Chunk(val items: List<WrapItemSpec>, val isSpace: Boolean)
@@ -288,14 +392,19 @@ internal fun packIntoSpacePreferredRows(
     }
 
     val rows = mutableListOf<List<Int>>()
-    val currentRow = mutableListOf<Int>()
+    val currentRow = mutableListOf<WrapItemSpec>()
     var currentRowWidth = 0
     val pendingSpaces = mutableListOf<WrapItemSpec>()
     var pendingSpaceWidth = 0
 
+    fun measureCandidateWidth(extra: List<WrapItemSpec>): Int {
+        if (!hasAnyRuby) return currentRowWidth + extra.sumOf { it.width }
+        return layoutPackedRowWithRubyOverhang(currentRow + extra, rubyGapPx).rowWidth
+    }
+
     fun flushRow() {
         if (currentRow.isNotEmpty()) {
-            rows.add(currentRow.toList())
+            rows.add(currentRow.map { it.index })
             currentRow.clear()
             currentRowWidth = 0
         }
@@ -312,32 +421,52 @@ internal fun packIntoSpacePreferredRows(
             continue
         }
 
-        val phraseWidth = chunk.items.sumOf { it.width }
-        val fitsWithPending = currentRowWidth + pendingSpaceWidth + phraseWidth <= maxWidth
+        val phraseWidth = if (!hasAnyRuby) {
+            chunk.items.sumOf { it.width }
+        } else {
+            layoutPackedRowWithRubyOverhang(chunk.items, rubyGapPx).rowWidth
+        }
+        val fitsWithPending = if (!hasAnyRuby) {
+            currentRowWidth + pendingSpaceWidth + phraseWidth <= maxWidth
+        } else {
+            measureCandidateWidth(pendingSpaces + chunk.items) <= maxWidth
+        }
 
         if (currentRow.isNotEmpty() && fitsWithPending) {
-            pendingSpaces.forEach { currentRow.add(it.index) }
-            currentRowWidth += pendingSpaceWidth
+            currentRow.addAll(pendingSpaces)
+            currentRow.addAll(chunk.items)
+            currentRowWidth = if (!hasAnyRuby) {
+                currentRowWidth + pendingSpaceWidth + phraseWidth
+            } else {
+                layoutPackedRowWithRubyOverhang(currentRow, rubyGapPx).rowWidth
+            }
             pendingSpaces.clear()
             pendingSpaceWidth = 0
-            chunk.items.forEach { currentRow.add(it.index) }
-            currentRowWidth += phraseWidth
         } else {
             // Break cleanly at the space boundary before this phrase
             if (currentRow.isNotEmpty()) {
                 flushRow()
             }
             if (phraseWidth <= maxWidth) {
-                chunk.items.forEach { currentRow.add(it.index) }
+                currentRow.addAll(chunk.items)
                 currentRowWidth = phraseWidth
             } else {
                 // Single space-free phrase is wider than the screen: wrap item-by-item
                 for (item in chunk.items) {
-                    if (currentRow.isNotEmpty() && currentRowWidth + item.width > maxWidth) {
+                    val fitsItem = if (!hasAnyRuby) {
+                        currentRowWidth + item.width <= maxWidth
+                    } else {
+                        measureCandidateWidth(listOf(item)) <= maxWidth
+                    }
+                    if (currentRow.isNotEmpty() && !fitsItem) {
                         flushRow()
                     }
-                    currentRow.add(item.index)
-                    currentRowWidth += item.width
+                    currentRow.add(item)
+                    currentRowWidth = if (!hasAnyRuby) {
+                        currentRowWidth + item.width
+                    } else {
+                        layoutPackedRowWithRubyOverhang(currentRow, rubyGapPx).rowWidth
+                    }
                 }
             }
         }
@@ -352,6 +481,7 @@ internal fun SpacePreferredWrapLayout(
     horizontalAlignment: Alignment.Horizontal,
     rowSpacing: Dp,
     alignTop: Boolean = false,
+    rubyHorizontalGap: Dp = 1.dp,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -363,17 +493,40 @@ internal fun SpacePreferredWrapLayout(
         val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
         val placeables = measurables.map { it.measure(childConstraints) }
         val specs = measurables.mapIndexed { idx, measurable ->
+            val p = placeables[idx]
             val isSpace = (measurable.parentData as? WrapTokenParentData)?.isBreakSpace == true
+            val rawBaseStart = p[RubyBaseStartLine]
+            val rawBaseEnd = p[RubyBaseEndLine]
+            val hasBaseBounds = rawBaseStart != AlignmentLine.Unspecified &&
+                rawBaseEnd != AlignmentLine.Unspecified &&
+                rawBaseEnd >= rawBaseStart
+            val baseStart = if (hasBaseBounds) rawBaseStart else 0
+            val baseWidth = if (hasBaseBounds) rawBaseEnd - rawBaseStart else p.width
+            val rawRubyStart = p[RubyTextStartLine]
+            val rawRubyEnd = p[RubyTextEndLine]
+            val hasRuby = !isSpace &&
+                rawRubyStart != AlignmentLine.Unspecified &&
+                rawRubyEnd != AlignmentLine.Unspecified &&
+                rawRubyEnd > rawRubyStart
             WrapItemSpec(
                 index = idx,
-                width = placeables[idx].width,
+                width = p.width,
                 isBreakSpace = isSpace,
+                baseStart = baseStart,
+                baseWidth = baseWidth,
+                hasRuby = hasRuby,
+                rubyStart = if (hasRuby) rawRubyStart else 0,
+                rubyWidth = if (hasRuby) rawRubyEnd - rawRubyStart else 0,
             )
         }
 
-        val rows = packIntoSpacePreferredRows(specs, maxWidth)
+        val rubyGapPx = rubyHorizontalGap.roundToPx().coerceAtLeast(0)
+        val rows = packIntoSpacePreferredRows(specs, maxWidth, rubyGapPx = rubyGapPx)
         val spacingPx = rowSpacing.roundToPx()
-        val rowWidths = rows.map { row -> row.sumOf { placeables[it].width } }
+        val rowLayouts = rows.map { row ->
+            layoutPackedRowWithRubyOverhang(row.map { specs[it] }, rubyGapPx = rubyGapPx)
+        }
+        val rowWidths = rowLayouts.map { it.rowWidth }
         val rowHeights = rows.map { row -> row.maxOfOrNull { placeables[it].height } ?: 0 }
 
         val layoutWidth = if (constraints.hasBoundedWidth) {
@@ -390,18 +543,18 @@ internal fun SpacePreferredWrapLayout(
         layout(layoutWidth, totalHeight) {
             var y = 0
             rows.forEachIndexed { rIdx, row ->
-                val rowWidth = rowWidths[rIdx]
+                val rowLayout = rowLayouts[rIdx]
+                val rowWidth = rowLayout.rowWidth
                 val rowHeight = rowHeights[rIdx]
-                var x = when (horizontalAlignment) {
+                val xOffset = when (horizontalAlignment) {
                     Alignment.CenterHorizontally -> ((layoutWidth - rowWidth) / 2).coerceAtLeast(0)
                     Alignment.End -> (layoutWidth - rowWidth).coerceAtLeast(0)
                     else -> 0
                 }
-                row.forEach { itemIdx ->
+                row.forEachIndexed { iIdx, itemIdx ->
                     val p = placeables[itemIdx]
                     val itemY = if (alignTop) y else y + (rowHeight - p.height)
-                    p.placeRelative(x = x, y = itemY)
-                    x += p.width
+                    p.placeRelative(x = xOffset + rowLayout.placeXs[iIdx], y = itemY)
                 }
                 y += rowHeight + spacingPx
             }
@@ -469,16 +622,17 @@ internal fun computeAdaptiveLyricFontSizeSp(
         } else if (showRuby && seg.hasRuby) {
             val baseEm = textVisualWidthEm(seg.text)
             val rubyEm = textVisualWidthEm(seg.ruby.orEmpty()) * rubySizeRatio.coerceIn(0.25f, 1.0f)
-            val atomEm = maxOf(baseEm, rubyEm) + 0.16f
+            val atomEm = maxOf(baseEm, rubyEm * 0.85f) + 0.04f
             tokens.add(EmToken(atomEm, isSpace = false))
-            if (atomEm > maxAtomEm) maxAtomEm = atomEm
+            val widestEm = maxOf(baseEm, rubyEm)
+            if (widestEm > maxAtomEm) maxAtomEm = widestEm
         } else {
             val units = splitIntoFloatUnits(seg.text)
             for (u in units) {
                 if (u.isWhitespace || isBreakSpaceText(u.text)) {
                     tokens.add(EmToken(textVisualWidthEm(u.text).coerceAtLeast(0.30f), isSpace = true))
                 } else {
-                    val atomEm = textVisualWidthEm(u.text) + 0.06f
+                    val atomEm = textVisualWidthEm(u.text) + 0.01f
                     tokens.add(EmToken(atomEm, isSpace = false))
                     if (atomEm > maxAtomEm) maxAtomEm = atomEm
                 }
@@ -692,7 +846,7 @@ fun RubyLyricLineContent(
             }
         }
         val baseFontSp = effectiveFontSizeSp.sp
-        val rubyFloorSp = if (isStandaloneBg) 6f else 10f
+        val rubyFloorSp = 6f
         val rubyFontSp = (effectiveFontSizeSp * requestedLineRubyRatio)
             .coerceIn(rubyFloorSp, effectiveFontSizeSp.coerceAtLeast(rubyFloorSp))
             .sp
@@ -1351,7 +1505,7 @@ private fun BaseTextToken(
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Visible,
-        modifier = modifier.padding(horizontal = 1.dp, vertical = 1.dp),
+        modifier = modifier.padding(vertical = 1.dp),
     )
 }
 
@@ -1375,7 +1529,7 @@ private fun RubyAnnotationText(
     }
     if (!visible) {
         Text(
-            text = " ",
+            text = "",
             style = TextStyle(
                 fontFamily = appFontFamily,
                 color = Color.Transparent,
@@ -1387,7 +1541,7 @@ private fun RubyAnnotationText(
             textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+            modifier = Modifier.padding(vertical = 2.dp),
         )
         return
     }
@@ -1409,7 +1563,7 @@ private fun RubyAnnotationText(
         maxLines = if (keepRubySingleLine) 1 else 2,
         softWrap = !keepRubySingleLine,
         overflow = TextOverflow.Visible,
-        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+        modifier = Modifier.padding(vertical = 2.dp),
     )
 }
 
@@ -1569,7 +1723,10 @@ private fun RubyAtom(
     val rubyWeight = if (isActiveLine || keepRubyWeightSteady) FontWeight.SemiBold else FontWeight.Normal
 
     @Composable
-    fun AtomColumn(isSungLayer: Boolean) {
+    fun AtomColumn(
+        isSungLayer: Boolean,
+        atomModifier: Modifier = Modifier,
+    ) {
         val baseColor = when {
             isSungLayer && !karaokeSweep -> lerp(awakeBaseColor, sweepAccent, clampedSungMix)
             isSungLayer -> sweepAccent
@@ -1606,17 +1763,56 @@ private fun RubyAtom(
                 shadow = activeBaseShadow,
             )
         }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = if (showRubySlot) Arrangement.spacedBy(rubySpacing) else Arrangement.Top,
-            modifier = Modifier.padding(horizontal = if (hasRuby) 1.5.dp else 0.dp),
-        ) {
-            if (rubyPosition == RubyPosition.UNDER) {
+        Layout(
+            content = {
                 baseComposable()
-                rubyComposable()
+                if (showRubySlot) {
+                    rubyComposable()
+                }
+            },
+            modifier = atomModifier,
+        ) { measurables, constraints ->
+            val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+            val baseP = measurables[0].measure(childConstraints)
+            val rubyP = if (measurables.size > 1) measurables[1].measure(childConstraints) else null
+            val layoutWidth = maxOf(baseP.width, rubyP?.width ?: 0)
+            val baseX = (layoutWidth - baseP.width) / 2
+            val rubyX = if (rubyP != null) (layoutWidth - rubyP.width) / 2 else 0
+            val baseY: Int
+            val rubyY: Int
+            val totalHeight: Int
+            if (rubyP == null) {
+                baseY = 0
+                rubyY = 0
+                totalHeight = baseP.height
             } else {
-                rubyComposable()
-                baseComposable()
+                val gapPx = rubySpacing.roundToPx()
+                if (rubyPosition == RubyPosition.UNDER) {
+                    baseY = 0
+                    rubyY = (baseP.height + gapPx).coerceAtLeast(0)
+                    totalHeight = maxOf(baseP.height, rubyY + rubyP.height)
+                } else {
+                    rubyY = 0
+                    baseY = (rubyP.height + gapPx).coerceAtLeast(0)
+                    totalHeight = maxOf(rubyP.height, baseY + baseP.height)
+                }
+            }
+            val lines: Map<AlignmentLine, Int> = if (hasRuby && rubyP != null && rubyP.width > 0) {
+                mapOf(
+                    RubyBaseStartLine to baseX,
+                    RubyBaseEndLine to (baseX + baseP.width),
+                    RubyTextStartLine to rubyX,
+                    RubyTextEndLine to (rubyX + rubyP.width),
+                )
+            } else {
+                mapOf(
+                    RubyBaseStartLine to baseX,
+                    RubyBaseEndLine to (baseX + baseP.width),
+                )
+            }
+            layout(layoutWidth, totalHeight, alignmentLines = lines) {
+                baseP.placeRelative(x = baseX, y = baseY)
+                rubyP?.placeRelative(x = rubyX, y = rubyY)
             }
         }
     }
@@ -1671,26 +1867,40 @@ private fun RubyAtom(
         }
     }
 
-    Box(
-        contentAlignment = Alignment.Center,
+    Layout(
+        content = {
+            when {
+                !isActiveLine -> AtomColumn(isSungLayer = false)
+                !karaokeSweep || clampedProgress >= 1f -> AtomColumn(isSungLayer = true)
+                clampedProgress <= 0f -> AtomColumn(isSungLayer = false)
+                else -> {
+                    AtomColumn(isSungLayer = false, atomModifier = unsungSweepModifier)
+                    AtomColumn(isSungLayer = true, atomModifier = sweepModifier)
+                }
+            }
+        },
         modifier = Modifier.graphicsLayer {
             clip = false
             translationY = liftPx
             scaleX = wordScale
             scaleY = wordScale
         },
-    ) {
-        when {
-            !isActiveLine -> AtomColumn(isSungLayer = false)
-            !karaokeSweep || clampedProgress >= 1f -> AtomColumn(isSungLayer = true)
-            clampedProgress <= 0f -> AtomColumn(isSungLayer = false)
-            else -> {
-                Box(modifier = unsungSweepModifier) {
-                    AtomColumn(isSungLayer = false)
-                }
-                Box(modifier = sweepModifier) {
-                    AtomColumn(isSungLayer = true)
-                }
+    ) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(constraints) }
+        val width = placeables.maxOfOrNull { it.width } ?: 0
+        val height = placeables.maxOfOrNull { it.height } ?: 0
+        val first = placeables.firstOrNull()
+        val lines = if (first != null) {
+            forwardRubyLines(first, xOffset = (width - first.width) / 2)
+        } else {
+            emptyMap()
+        }
+        layout(width, height, alignmentLines = lines) {
+            placeables.forEach { p ->
+                p.placeRelative(
+                    x = (width - p.width) / 2,
+                    y = (height - p.height) / 2,
+                )
             }
         }
     }
