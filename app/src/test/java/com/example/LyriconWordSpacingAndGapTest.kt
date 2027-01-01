@@ -413,15 +413,26 @@ class LyriconWordSpacingAndGapTest {
                 lyriconPushTranslation = true,
             ),
         )
-        assertEquals(2, richWithRuby.size)
-        val first = richWithRuby[0]
-        assertEquals(1_000L, first.begin)
-        assertEquals(4_200L, first.end)
-        assertEquals(3_200L, first.duration)
-        assertEquals("夢(ゆめ)の中", first.text)
-        assertEquals("響(ひび)いて", first.secondary)
-        assertEquals("在夢裡 (迴響著)", first.translation)
-        val secWords = first.secondaryWords.orEmpty()
+        assertEquals(3, richWithRuby.size)
+        // Before harmony starts (1000..2200), secondary must be null so Lyricon displays main translation
+        val preHarmony = richWithRuby[0]
+        assertEquals(1_000L, preHarmony.begin)
+        assertEquals(2_200L, preHarmony.end)
+        assertEquals(1_200L, preHarmony.duration)
+        assertEquals("夢(ゆめ)の中", preHarmony.text)
+        assertNull(preHarmony.secondary)
+        assertTrue(preHarmony.secondaryWords.isNullOrEmpty())
+        assertEquals("在夢裡", preHarmony.translation)
+
+        // Once harmony starts (2200..4200), secondary harmony and combined translation appear
+        val duringHarmony = richWithRuby[1]
+        assertEquals(2_200L, duringHarmony.begin)
+        assertEquals(4_200L, duringHarmony.end)
+        assertEquals(2_000L, duringHarmony.duration)
+        assertEquals("夢(ゆめ)の中", duringHarmony.text)
+        assertEquals("響(ひび)いて", duringHarmony.secondary)
+        assertEquals("在夢裡 (迴響著)", duringHarmony.translation)
+        val secWords = duringHarmony.secondaryWords.orEmpty()
         assertEquals(2, secWords.size)
         assertEquals("響(ひび)", secWords[0].text)
         assertEquals(2_200L, secWords[0].begin)
@@ -429,12 +440,12 @@ class LyriconWordSpacingAndGapTest {
         assertEquals(4_200L, secWords[1].end)
 
         // Background-only line promotes harmony into primary text so Lyricon never drops it
-        val second = richWithRuby[1]
+        val second = richWithRuby[2]
         assertEquals("Whoa", second.text)
         assertNull(second.secondary)
         assertEquals("喔", second.translation)
 
-        // With translation disabled, secondary harmony text is still pushed
+        // With translation disabled, no split is needed and secondary harmony text is pushed right away
         val richNoTrans = LyriconBridge.buildRichLyricLinesWithCountdowns(
             document = doc,
             config = com.example.model.LyricStyleConfig(
@@ -443,10 +454,62 @@ class LyriconWordSpacingAndGapTest {
                 lyriconPushTranslation = false,
             ),
         )
+        assertEquals(2, richNoTrans.size)
         assertEquals("夢の中", richNoTrans[0].text)
         assertEquals("響いて", richNoTrans[0].secondary)
         assertTrue(richNoTrans[0].secondaryWords.isNullOrEmpty())
         assertNull(richNoTrans[0].translation)
         assertEquals("夢の中 (響いて)", LyriconBridge.formatLinePreviewText(harmonyLine, includeRuby = false))
+
+        // Harmony without its own translation, starting after main lyric: main translation stays visible before harmony
+        val mainOnlyTransLine = harmonyLine.copy(backgroundTranslation = null)
+        val mainOnlyDoc = com.example.model.TtmlDocument(
+            metadata = com.example.model.TtmlMetadata(title = "Main Only Trans"),
+            lines = listOf(mainOnlyTransLine),
+        )
+        val mainOnlyRich = LyriconBridge.buildRichLyricLinesWithCountdowns(
+            document = mainOnlyDoc,
+            config = com.example.model.LyricStyleConfig(
+                lyriconWordByWord = true,
+                lyriconPushTranslation = true,
+            ),
+        )
+        assertEquals(2, mainOnlyRich.size)
+        assertEquals(1_000L, mainOnlyRich[0].begin)
+        assertEquals(2_200L, mainOnlyRich[0].end)
+        assertNull(mainOnlyRich[0].secondary)
+        assertEquals("在夢裡", mainOnlyRich[0].translation)
+        assertEquals(2_200L, mainOnlyRich[1].begin)
+        assertEquals(4_200L, mainOnlyRich[1].end)
+        assertEquals("響いて", mainOnlyRich[1].secondary)
+        assertEquals("在夢裡", mainOnlyRich[1].translation)
+    }
+
+    @Test
+    fun buildRichLyricLines_harmonyStartingWithMainLine_doesNotEmitEmptyPreHarmonySegment() {
+        val simultaneousLine = com.example.model.LyricLine(
+            index = 0,
+            startMs = 2_000L,
+            endMs = 4_000L,
+            segments = listOf(com.example.model.LyricSegment("Hello", 2_000L, 4_000L)),
+            translation = "你好",
+            backgroundSegments = listOf(com.example.model.LyricSegment("Ooh", 2_000L, 4_500L)),
+            backgroundTranslation = null,
+            isWordTimed = true,
+        )
+        val doc = com.example.model.TtmlDocument(
+            metadata = com.example.model.TtmlMetadata(title = "Simultaneous"),
+            lines = listOf(simultaneousLine),
+        )
+        val rich = LyriconBridge.buildRichLyricLinesWithCountdowns(
+            document = doc,
+            config = com.example.model.LyricStyleConfig(lyriconWordByWord = true, lyriconPushTranslation = true),
+            songTitle = "",
+        )
+        assertEquals(1, rich.size)
+        assertEquals(2_000L, rich[0].begin)
+        assertEquals(4_500L, rich[0].end)
+        assertEquals("Ooh", rich[0].secondary)
+        assertEquals("你好", rich[0].translation)
     }
 }

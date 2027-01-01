@@ -2852,21 +2852,21 @@ private fun rememberSmoothPlaybackPositionMs(
         }
         val driftMs = rawPosMs.toDouble() - predictedMs
         when {
-            !clockAdvancingRef[0] || jumpedBackward || abs(driftMs) > 120.0 || driftMs < -60.0 -> {
+            !clockAdvancingRef[0] || jumpedBackward || abs(driftMs) > 180.0 -> {
                 anchorPosMsRef[0] = rawPosMs.toDouble()
                 anchorNanosRef[0] = nowNanos
                 smoothPosState.doubleValue = rawPosMs.toDouble()
             }
-            driftMs < -20.0 -> {
-                // Pull back promptly when extrapolation ran ahead of the actual audio clock
-                val corrected = predictedMs + driftMs * 0.65
+            driftMs < -45.0 -> {
+                // Pull back gently if extrapolation drifted well ahead of the audio clock
+                val corrected = predictedMs + driftMs * 0.45
                 anchorPosMsRef[0] = corrected
                 anchorNanosRef[0] = nowNanos
                 smoothPosState.doubleValue = corrected
             }
             else -> {
-                // Smoothly absorb normal polling jitter between 32 ms ticks
-                anchorPosMsRef[0] = predictedMs + driftMs * 0.25
+                // Smoothly PLL-absorb normal polling jitter between 32 ms ticks without stepping backward
+                anchorPosMsRef[0] = predictedMs + driftMs * 0.22
                 anchorNanosRef[0] = nowNanos
             }
         }
@@ -2882,9 +2882,16 @@ private fun rememberSmoothPlaybackPositionMs(
                 } else {
                     val elapsedMs = (System.nanoTime() - anchorNanosRef[0]) / 1_000_000.0
                     val extrapolated = anchorPosMsRef[0] + elapsedMs
-                    // Cap forward lead to just over one 32 ms polling interval so stalls never sprint ahead
-                    val maxAllowed = lastRaw + 45.0
-                    smoothPosState.doubleValue = extrapolated.coerceAtMost(maxAllowed).coerceAtLeast(0.0)
+                    // Allow generous headroom past 32 ms polling jitter so frame drops never freeze the sweep edge
+                    val maxAllowed = lastRaw + 150.0
+                    val candidate = extrapolated.coerceAtMost(maxAllowed).coerceAtLeast(0.0)
+                    val prev = smoothPosState.doubleValue
+                    // Suppress tiny backward micro-jitter during continuous playback while still honoring real seeks
+                    smoothPosState.doubleValue = if (candidate < prev && prev - candidate < 12.0) {
+                        prev
+                    } else {
+                        candidate
+                    }
                 }
             }
         }
@@ -2921,8 +2928,8 @@ internal fun computeEffectiveAtomFeatherPx(
     return requestedFeatherPx.coerceIn(1f, maxForSpan)
 }
 
-internal val FEATHER_SUNG_POSITIONS = floatArrayOf(0f, 0.2f, 0.4f, 0.5f, 0.6f, 0.8f, 1f)
-internal val FEATHER_UNSUNG_POSITIONS = floatArrayOf(0f, 0.08f, 0.175f, 0.27f, 0.35f, 1f)
+internal val FEATHER_SUNG_POSITIONS = floatArrayOf(0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1f)
+internal val FEATHER_UNSUNG_POSITIONS = floatArrayOf(0f, 0.05f, 0.1f, 0.15f, 0.2f, 0.275f, 0.35f, 1f)
 
 internal fun computeFeatherSungAlpha(t: Float): Float {
     val u = t.coerceIn(0f, 1f)
@@ -2943,16 +2950,18 @@ private fun argbWhiteWithAlpha(alpha: Float): Int {
 /**
  * Reusable zero-allocation-per-frame feathered sweep mask cache.
  * Uses immutable smoothstep [android.graphics.LinearGradient] shaders translated via
- * `canvas.translate(...)` instead of mutating `setLocalMatrix` in place, which avoids
- * HWUI RenderThread shader/layer desynchronization and leading-edge seam artifacts.
+ * `canvas.translate(...)` inside constant-size offscreen layer bounds so HWUI reuses
+ * its pooled FBO texture across every frame instead of reallocating as the edge moves.
  */
 internal class FeatheredSweepCache {
     private val maskPaint = android.graphics.Paint().apply {
         isAntiAlias = false
+        isDither = true
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
     }
     private val inverseMaskPaint = android.graphics.Paint().apply {
         isAntiAlias = false
+        isDither = true
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
     }
     private val layerPaint = android.graphics.Paint()
@@ -3107,17 +3116,18 @@ internal fun ContentDrawScope.drawFeatheredSweep(
     )
     // Keep extraPadPx strictly on saveLayer bounds for glow halos — NEVER in the sweep travel
     // range, otherwise blurred syllables waste most of their duration sweeping empty air.
-    val (fadeStartX, fadeEndX) = computeKaraokeFeatherRange(
+    val (fadeStartX, _) = computeKaraokeFeatherRange(
         progress = clamped,
         widthPx = size.width,
         bleedPx = strokeBleedPx,
         featherPx = drawFeatherPx,
     )
     val layerBleed = strokeBleedPx + extraPadPx
-    val guardPad = maxOf(extraPadPx, 2f)
+    // Keep offscreen saveLayer bounds CONSTANT across all frames of this atom so HWUI
+    // pools and reuses the exact same FBO texture instead of reallocating every frame.
     val left = kotlin.math.floor(-layerBleed - 2f)
     val top = kotlin.math.floor(-layerBleed - 2f)
-    val right = kotlin.math.ceil((fadeEndX + guardPad).coerceAtMost(size.width + layerBleed + 2f))
+    val right = kotlin.math.ceil(size.width + layerBleed + 2f)
     val bottom = kotlin.math.ceil(size.height + layerBleed + 2f)
     if (right <= left) return
 
@@ -3177,8 +3187,8 @@ internal fun ContentDrawScope.drawUnsungFeatheredSweep(
         featherPx = drawFeatherPx,
     )
     val layerBleed = strokeBleedPx + extraPadPx
-    val guardPad = maxOf(extraPadPx, 2f)
-    val left = kotlin.math.floor((fadeStartX - guardPad).coerceAtLeast(-layerBleed - 2f))
+    // Keep offscreen saveLayer bounds CONSTANT across all frames so HWUI reuses the FBO.
+    val left = kotlin.math.floor(-layerBleed - 2f)
     val top = kotlin.math.floor(-layerBleed - 2f)
     val right = kotlin.math.ceil(size.width + layerBleed + 2f)
     val bottom = kotlin.math.ceil(size.height + layerBleed + 2f)

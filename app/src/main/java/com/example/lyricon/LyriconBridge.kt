@@ -267,6 +267,7 @@ class LyriconBridge(private val context: Context) {
             append('|').append(config.showRomanization)
             append('|').append(document?.lines?.size ?: 0)
             append('|').append(document?.lines?.count { it.backgroundSegments.isNotEmpty() } ?: 0)
+            append('|').append(document?.lines?.count { !it.distinctTranslation.isNullOrBlank() } ?: 0)
             append('|').append(document?.lines?.firstOrNull()?.startMs ?: -1L)
             append('|').append(document?.rawXml?.length ?: 0)
             append('|').append(document?.rawXml?.hashCode() ?: 0)
@@ -512,6 +513,7 @@ class LyriconBridge(private val context: Context) {
 
         val isFirstRealLineForTrack = previewText.isNotEmpty() && !useTitlePlaceholder && !hasPushedRealLyricLineForTrack
         val textChanged = previewText != _status.value.lastPushedText
+        val translationChanged = previewTranslation != _status.value.lastPushedTranslation
         val shouldSeekNow = shouldForceSeekOnPlaybackPush(
             songPushed = needsSongPush,
             resumed = resumed,
@@ -520,7 +522,7 @@ class LyriconBridge(private val context: Context) {
             pendingForceSeek = pendingForceSeek,
             isFirstRealLineForTrack = isFirstRealLineForTrack,
         )
-        val shouldPush = shouldSeekNow || keepaliveDue || kotlin.math.abs(positionMs - lastPositionSentMs) >= POSITION_PUSH_DELTA_MS || textChanged
+        val shouldPush = shouldSeekNow || keepaliveDue || kotlin.math.abs(positionMs - lastPositionSentMs) >= POSITION_PUSH_DELTA_MS || textChanged || translationChanged
 
         if (shouldPush) {
             val currentProvider = provider
@@ -565,7 +567,7 @@ class LyriconBridge(private val context: Context) {
                 }
             }
             _status.update { current ->
-                if (previewText.isNotEmpty() && (textChanged || resumed || exitedGap || isFirstRealLineForTrack)) {
+                if (previewText.isNotEmpty() && (textChanged || translationChanged || resumed || exitedGap || isFirstRealLineForTrack)) {
                     current.copy(
                         lastPushedText = previewText,
                         lastPushedTranslation = previewTranslation,
@@ -846,6 +848,11 @@ class LyriconBridge(private val context: Context) {
                     emptyList()
                 }
 
+                val mainTranslationText = if (config.lyriconPushTranslation) {
+                    line.distinctTranslation?.trim()?.takeIf { it.isNotEmpty() }
+                } else {
+                    null
+                }
                 val translationText = if (config.lyriconPushTranslation) {
                     resolveCombinedTranslation(line)
                 } else {
@@ -853,22 +860,65 @@ class LyriconBridge(private val context: Context) {
                 }
                 val romaText = if (config.showRomanization) line.romanization else null
 
-                result.add(
-                    RichLyricLine(
-                        begin = richLineBegin,
-                        end = richLineEnd,
-                        duration = (richLineEnd - richLineBegin).coerceAtLeast(1L),
-                        isAlignedRight = line.isRightAligned,
-                        metadata = null,
-                        text = mainText,
-                        words = mainWordList,
-                        secondary = secondaryText,
-                        secondaryWords = secondaryWordList,
-                        translation = translationText,
-                        translationWords = emptyList(),
-                        roma = romaText,
+                // Many Lyricon status-bar renderers reserve the subtitle row for `secondary`
+                // whenever `secondary` is non-null, hiding `translation` even before the backing
+                // vocal begins. Emit a lead-only segment [richLineBegin, bgStartMs) with no
+                // `secondary` so the main translation stays visible until harmony actually starts.
+                val splitForPreHarmonyTranslation = secondaryText != null &&
+                    mainTranslationText != null &&
+                    bgStartMs > richLineBegin
+
+                if (splitForPreHarmonyTranslation) {
+                    result.add(
+                        RichLyricLine(
+                            begin = richLineBegin,
+                            end = bgStartMs,
+                            duration = (bgStartMs - richLineBegin).coerceAtLeast(1L),
+                            isAlignedRight = line.isRightAligned,
+                            metadata = null,
+                            text = mainText,
+                            words = mainWordList,
+                            secondary = null,
+                            secondaryWords = emptyList(),
+                            translation = mainTranslationText,
+                            translationWords = emptyList(),
+                            roma = romaText,
+                        )
                     )
-                )
+                    result.add(
+                        RichLyricLine(
+                            begin = bgStartMs,
+                            end = richLineEnd,
+                            duration = (richLineEnd - bgStartMs).coerceAtLeast(1L),
+                            isAlignedRight = line.isRightAligned,
+                            metadata = null,
+                            text = mainText,
+                            words = mainWordList,
+                            secondary = secondaryText,
+                            secondaryWords = secondaryWordList,
+                            translation = translationText,
+                            translationWords = emptyList(),
+                            roma = romaText,
+                        )
+                    )
+                } else {
+                    result.add(
+                        RichLyricLine(
+                            begin = richLineBegin,
+                            end = richLineEnd,
+                            duration = (richLineEnd - richLineBegin).coerceAtLeast(1L),
+                            isAlignedRight = line.isRightAligned,
+                            metadata = null,
+                            text = mainText,
+                            words = mainWordList,
+                            secondary = secondaryText,
+                            secondaryWords = secondaryWordList,
+                            translation = translationText,
+                            translationWords = emptyList(),
+                            roma = romaText,
+                        )
+                    )
+                }
                 prevMaxEnd = maxOf(prevMaxEnd, richLineEnd)
             }
             return result

@@ -97,6 +97,7 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppLanguage
 import com.example.data.CoverCacheLocationConfig
+import com.example.data.CoverCacheMigrationMode
 import com.example.data.CoverCacheOption
 import com.example.data.CoverCacheStorageManager
 import com.example.data.CoverCacheTaskProgress
@@ -196,8 +197,10 @@ fun LyriconHubScreen(
     storageBreakdown: StorageBreakdown = StorageBreakdown(),
     coverCacheOptions: List<CoverCacheOption> = emptyList(),
     storageTaskProgress: CoverCacheTaskProgress = CoverCacheTaskProgress(),
+    pendingCustomCoverCacheTarget: CoverCacheOption? = null,
+    onDismissPendingCustomCoverCacheTarget: () -> Unit = {},
     onRefreshStorageStats: () -> Unit = {},
-    onChangeCoverCacheLocation: (CoverCacheLocationConfig) -> Unit = {},
+    onChangeCoverCacheLocation: (CoverCacheLocationConfig, CoverCacheMigrationMode) -> Unit = { _, _ -> },
     onPickCustomCoverCacheFolder: () -> Unit = {},
     onClearCoverCache: () -> Unit = {},
     onOptimizeCoverCache: () -> Unit = {},
@@ -1239,6 +1242,8 @@ fun LyriconHubScreen(
                 breakdown = storageBreakdown,
                 options = coverCacheOptions,
                 taskProgress = storageTaskProgress,
+                pendingExternalTarget = pendingCustomCoverCacheTarget,
+                onDismissPendingExternalTarget = onDismissPendingCustomCoverCacheTarget,
                 accent = accent,
                 onSurface = onSurface,
                 cardBg = cardBg,
@@ -1619,19 +1624,27 @@ private fun StorageManagementCard(
     breakdown: StorageBreakdown,
     options: List<CoverCacheOption>,
     taskProgress: CoverCacheTaskProgress,
+    pendingExternalTarget: CoverCacheOption?,
+    onDismissPendingExternalTarget: () -> Unit,
     accent: Color,
     onSurface: Color,
     cardBg: Color,
     cardBorder: Color,
     dividerColor: Color,
     onRefresh: () -> Unit,
-    onSelectLocation: (CoverCacheLocationConfig) -> Unit,
+    onSelectLocation: (CoverCacheLocationConfig, CoverCacheMigrationMode) -> Unit,
     onPickCustomFolder: () -> Unit,
     onClearCache: () -> Unit,
     onOptimizeCache: () -> Unit,
 ) {
     var pendingMigrateOption by remember { mutableStateOf<CoverCacheOption?>(null) }
+    var selectedMigrationMode by remember { mutableStateOf(CoverCacheMigrationMode.MOVE) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    val activeMigrateTarget = pendingMigrateOption ?: pendingExternalTarget
+    val dismissMigrateDialog = {
+        pendingMigrateOption = null
+        onDismissPendingExternalTarget()
+    }
 
     Column(
         modifier = Modifier
@@ -1781,22 +1794,24 @@ private fun StorageManagementCard(
                     .heightIn(min = 52.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable(enabled = !taskProgress.isBusy && !option.isSelected) {
+                        selectedMigrationMode = CoverCacheMigrationMode.MOVE
                         pendingMigrateOption = option
                     }
-                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
                     .testTag("storage_option_${option.id.lowercase(Locale.ROOT)}"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                RadioButton(
-                    selected = option.isSelected,
-                    onClick = if (!taskProgress.isBusy && !option.isSelected) {
-                        { pendingMigrateOption = option }
-                    } else {
-                        null
-                    },
-                    enabled = !taskProgress.isBusy,
-                )
+                Box(
+                    modifier = Modifier.size(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    RadioButton(
+                        selected = option.isSelected,
+                        onClick = null,
+                        enabled = !taskProgress.isBusy,
+                    )
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = option.displayLabel,
@@ -1843,6 +1858,15 @@ private fun StorageManagementCard(
             ) {
                 val statusText = when (taskProgress.phase) {
                     StorageTaskPhase.CLEARING -> stringResource(R.string.settings_storage_progress_clearing)
+                    StorageTaskPhase.MOVING -> if (taskProgress.total > 0) {
+                        stringResource(
+                            R.string.settings_storage_progress_moving,
+                            taskProgress.processed,
+                            taskProgress.total,
+                        )
+                    } else {
+                        stringResource(R.string.settings_storage_progress_moving_indeterminate)
+                    }
                     StorageTaskPhase.OPTIMIZING -> stringResource(R.string.settings_storage_progress_optimizing)
                     StorageTaskPhase.REBUILDING -> stringResource(
                         R.string.settings_storage_progress_rebuilding,
@@ -1856,7 +1880,7 @@ private fun StorageManagementCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = accent,
                 )
-                if (taskProgress.phase == StorageTaskPhase.REBUILDING && taskProgress.total > 0) {
+                if ((taskProgress.phase == StorageTaskPhase.REBUILDING || taskProgress.phase == StorageTaskPhase.MOVING) && taskProgress.total > 0) {
                     LinearProgressIndicator(
                         progress = {
                             (taskProgress.processed.toFloat() / taskProgress.total.toFloat()).coerceIn(0f, 1f)
@@ -1908,33 +1932,116 @@ private fun StorageManagementCard(
         }
     }
 
-    pendingMigrateOption?.let { target ->
+    activeMigrateTarget?.let { target ->
         AlertDialog(
-            onDismissRequest = { pendingMigrateOption = null },
+            onDismissRequest = dismissMigrateDialog,
             title = { Text(stringResource(R.string.settings_storage_migrate_dialog_title)) },
             text = {
-                Text(stringResource(R.string.settings_storage_migrate_dialog_msg, target.displayLabel))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.settings_storage_migrate_dialog_msg, target.displayLabel))
+                    val modeOptions = listOf(
+                        Triple(
+                            CoverCacheMigrationMode.MOVE,
+                            R.string.settings_storage_mode_move_title,
+                            R.string.settings_storage_mode_move_desc,
+                        ),
+                        Triple(
+                            CoverCacheMigrationMode.CLEAR_AND_REBUILD,
+                            R.string.settings_storage_mode_rebuild_title,
+                            R.string.settings_storage_mode_rebuild_desc,
+                        ),
+                    )
+                    modeOptions.forEach { (mode, titleRes, descRes) ->
+                        val isModeSelected = selectedMigrationMode == mode
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isModeSelected) {
+                                        accent.copy(alpha = 0.12f)
+                                    } else {
+                                        Color.Transparent
+                                    }
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isModeSelected) accent.copy(alpha = 0.55f) else dividerColor,
+                                    shape = RoundedCornerShape(12.dp),
+                                )
+                                .clickable { selectedMigrationMode = mode }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .testTag(
+                                    if (mode == CoverCacheMigrationMode.MOVE) {
+                                        "settings_storage_migrate_mode_move"
+                                    } else {
+                                        "settings_storage_migrate_mode_rebuild"
+                                    }
+                                ),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .size(22.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                RadioButton(
+                                    selected = isModeSelected,
+                                    onClick = null,
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(titleRes),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = onSurface,
+                                )
+                                Text(
+                                    text = stringResource(descRes),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        pendingMigrateOption = null
+                        val mode = selectedMigrationMode
+                        dismissMigrateDialog()
                         onSelectLocation(
                             CoverCacheLocationConfig(
                                 type = target.type,
                                 volumeIndex = target.volumeIndex,
                                 customTreeUri = target.customTreeUri,
-                            )
+                            ),
+                            mode,
                         )
                     },
                     modifier = Modifier.testTag("settings_storage_migrate_confirm_button"),
                 ) {
-                    Text(stringResource(R.string.settings_storage_migrate_confirm))
+                    Text(
+                        stringResource(
+                            if (selectedMigrationMode == CoverCacheMigrationMode.MOVE) {
+                                R.string.settings_storage_migrate_confirm_move
+                            } else {
+                                R.string.settings_storage_migrate_confirm
+                            }
+                        )
+                    )
                 }
             },
             dismissButton = {
                 TextButton(
-                    onClick = { pendingMigrateOption = null },
+                    onClick = dismissMigrateDialog,
                     modifier = Modifier.testTag("settings_storage_migrate_cancel_button"),
                 ) {
                     Text(stringResource(R.string.settings_storage_cancel))

@@ -105,4 +105,32 @@ class CoverCacheStorageTest {
         assertEquals("1.00 MB", CoverCacheStorageManager.formatBytes(1024L * 1024L))
         assertEquals("2.00 GB", CoverCacheStorageManager.formatBytes(2L * 1024L * 1024L * 1024L))
     }
+
+    @Test
+    fun resolveMovedCoverUri_remapsFileAndPreservesQuery() {
+        val map = mapOf(
+            "abc123.jpg" to "file:///storage/emulated/0/Android/data/com.komiya.music/files/Pictures/cover_cache/abc123.jpg",
+        )
+        assertEquals(
+            "file:///storage/emulated/0/Android/data/com.komiya.music/files/Pictures/cover_cache/abc123.jpg?v=999",
+            CoverCacheStorageManager.resolveMovedCoverUri(
+                currentCoverUri = "file:///storage/emulated/0/Android/data/com.komiya.music/cache/covers/abc123.jpg?v=999",
+                movedUriByFileName = map,
+            ),
+        )
+        assertEquals(
+            null,
+            CoverCacheStorageManager.resolveMovedCoverUri(
+                currentCoverUri = "content://media/external/audio/albumart/42",
+                movedUriByFileName = map,
+            ),
+        )
+        assertEquals(
+            null,
+            CoverCacheStorageManager.resolveMovedCoverUri(
+                currentCoverUri = "file:///storage/emulated/0/Android/data/com.komiya.music/cache/covers/other.jpg",
+                movedUriByFileName = map,
+            ),
+        )
+    }
 }

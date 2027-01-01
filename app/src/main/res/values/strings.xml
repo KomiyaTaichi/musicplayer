@@ -782,16 +782,25 @@
     <string name="settings_storage_optimize_button">最佳化並重建</string>
     <string name="settings_storage_refresh_cd">重新整理存儲空間統計</string>
     <string name="settings_storage_progress_clearing">正在清除舊快取…</string>
+    <string name="settings_storage_progress_moving_indeterminate">正在準備移動快取…</string>
+    <string name="settings_storage_progress_moving">正在移動快取至新路徑（%1$d / %2$d）…</string>
     <string name="settings_storage_progress_optimizing">正在清理並最佳化…</string>
     <string name="settings_storage_progress_rebuilding">正在於新路徑重建封面快取（%1$d / %2$d）…</string>
     <string name="settings_storage_migrate_dialog_title">變更封面快取路徑</string>
-    <string name="settings_storage_migrate_dialog_msg">將清除原有的所有封面快取，切換至「%1$s」並重新建立去重與壓縮後的封面快取。是否繼續？</string>
-    <string name="settings_storage_migrate_confirm">切換並重建</string>
+    <string name="settings_storage_migrate_dialog_msg">即將切換至「%1$s」，請選擇如何處理現有封面等快取：</string>
+    <string name="settings_storage_mode_move_title">移動現有快取（較快）</string>
+    <string name="settings_storage_mode_move_desc">將封面縮圖、原圖與圖片解碼快取移至新路徑並移除舊檔，免重新提取。</string>
+    <string name="settings_storage_mode_rebuild_title">清除後重建</string>
+    <string name="settings_storage_mode_rebuild_desc">清除原有快取，切換至新路徑並重新建立去重與壓縮後的封面快取。</string>
+    <string name="settings_storage_migrate_confirm_move">移動並切換</string>
+    <string name="settings_storage_migrate_confirm">清除並重建</string>
     <string name="settings_storage_clear_dialog_title">清除封面快取</string>
     <string name="settings_storage_clear_dialog_msg">將清除所有已快取的封面縮圖、原圖與圖片解碼快取（不會刪除音訊檔或歌詞）。是否繼續？</string>
     <string name="settings_storage_clear_confirm">立即清除</string>
     <string name="settings_storage_cancel">取消</string>
     <string name="storage_toast_cleared">已清除封面快取，釋放 %1$s</string>
     <string name="storage_toast_optimized">最佳化完成：釋放 %1$s，已重建 %2$d 首去重封面</string>
+    <string name="storage_toast_moved">已將 %2$d 個快取檔移至「%1$s」</string>
+    <string name="storage_toast_moved_partial">已將 %2$d 個快取檔移至「%1$s」（%3$d 個失敗，已保留於原處）</string>
     <string name="storage_toast_migrated">已切換至「%1$s」並重建 %2$d 首封面快取</string>
 </resources>

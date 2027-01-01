@@ -64,12 +64,25 @@ data class StorageBreakdown(
         get() = totalCoverRelatedBytes + customFontBytes + databaseBytes
 }
 
+enum class CoverCacheMigrationMode {
+    MOVE,
+    CLEAR_AND_REBUILD,
+}
+
 enum class StorageTaskPhase {
     IDLE,
     CLEARING,
+    MOVING,
     REBUILDING,
     OPTIMIZING,
 }
+
+data class MoveCacheResult(
+    val movedFileCount: Int = 0,
+    val movedBytes: Long = 0L,
+    val failedFileCount: Int = 0,
+    val remappedCoverUrisByFileName: Map<String, String> = emptyMap(),
+)
 
 data class CoverCacheTaskProgress(
     val phase: StorageTaskPhase = StorageTaskPhase.IDLE,
@@ -652,6 +665,413 @@ object CoverCacheStorageManager {
             loader.diskCache?.clear()
         }
         return freed
+    }
+
+    /**
+     * Moves existing cover caches (and Coil disk cache for file-backed destinations) from
+     * [fromConfig] (plus any leftover local cover directories) to [toConfig].
+     * Source files are only deleted after a verified copy completes so no data is lost on error.
+     */
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    fun moveCoverCaches(
+        context: Context,
+        fromConfig: CoverCacheLocationConfig,
+        toConfig: CoverCacheLocationConfig,
+        onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> },
+    ): MoveCacheResult {
+        val targetIsSaf = toConfig.type == CoverCacheLocationType.CUSTOM_SAF && !toConfig.customTreeUri.isNullOrBlank()
+        val fromIsSaf = fromConfig.type == CoverCacheLocationType.CUSTOM_SAF && !fromConfig.customTreeUri.isNullOrBlank()
+        val targetLocalCoversDir = resolveCoversDirForConfig(context, toConfig).apply {
+            if (!targetIsSaf && !exists()) runCatching { mkdirs() }
+        }
+        val targetLocalCanonical = runCatching { targetLocalCoversDir.canonicalPath }
+            .getOrDefault(targetLocalCoversDir.absolutePath)
+        val targetCoilDir = resolveCoilDiskCacheDir(context, toConfig).apply {
+            if (!exists()) runCatching { mkdirs() }
+        }
+        val targetCoilCanonical = runCatching { targetCoilDir.canonicalPath }
+            .getOrDefault(targetCoilDir.absolutePath)
+
+        // Collect all source cover files (local + optional old SAF)
+        val localSourceFiles = mutableListOf<File>()
+        for (dir in allKnownCoverDirs(context)) {
+            if (!dir.isDirectory) continue
+            val canonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+            if (!targetIsSaf && canonical == targetLocalCanonical) continue
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile) {
+                    if (f.name.startsWith("tmp_")) {
+                        runCatching { f.delete() }
+                    } else {
+                        localSourceFiles.add(f)
+                    }
+                }
+            }
+        }
+        // Prefer newest file when duplicates exist across legacy/active local dirs
+        val sortedLocalSources = localSourceFiles.sortedByDescending { it.lastModified() }
+
+        val fromSafUri = if (fromIsSaf) Uri.parse(fromConfig.customTreeUri) else null
+        val targetSafUri = if (targetIsSaf) Uri.parse(toConfig.customTreeUri) else null
+        val sameSafTree = fromSafUri != null && targetSafUri != null && fromSafUri == targetSafUri
+        val safSourceDocs = if (fromSafUri != null && !sameSafTree) {
+            listSafCacheDocuments(context, fromSafUri)
+        } else {
+            emptyList()
+        }
+
+        // Collect Coil disk cache files to move
+        val coilSourceFiles = mutableListOf<Pair<File, String>>() // (sourceFile, relativePath)
+        for (dir in allKnownCoilCacheDirs(context)) {
+            if (!dir.isDirectory) continue
+            val canonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+            if (canonical == targetCoilCanonical) continue
+            dir.walkTopDown().forEach { entry ->
+                if (entry.isFile) {
+                    val rel = entry.relativeTo(dir).path
+                    coilSourceFiles.add(entry to rel)
+                }
+            }
+        }
+
+        val totalWork = (sortedLocalSources.size + safSourceDocs.size + coilSourceFiles.size).coerceAtLeast(0)
+        if (totalWork > 0) {
+            onProgress(0, totalWork)
+        }
+
+        var processed = 0
+        var movedCount = 0
+        var movedBytes = 0L
+        var failedCount = 0
+        val movedUriByName = LinkedHashMap<String, String>()
+
+        // 1. Move local cover files
+        for (src in sortedLocalSources) {
+            val fileName = src.name
+            val srcLen = src.length().coerceAtLeast(0L)
+            if (movedUriByName.containsKey(fileName)) {
+                // Duplicate older copy already migrated from a newer source file
+                runCatching { src.delete() }
+            } else if (targetSafUri != null) {
+                val movedUri = copyFileToSaf(context, targetSafUri, src)
+                if (!movedUri.isNullOrBlank()) {
+                    movedUriByName[fileName] = movedUri
+                    if (runCatching { src.delete() }.getOrDefault(false)) {
+                        movedCount++
+                        movedBytes += srcLen
+                    } else {
+                        movedCount++
+                        movedBytes += srcLen
+                    }
+                } else {
+                    failedCount++
+                }
+            } else {
+                val dest = File(targetLocalCoversDir, fileName)
+                val ok = copyFileVerified(src, dest)
+                if (ok) {
+                    movedUriByName[fileName] = Uri.fromFile(dest).toString()
+                    movedCount++
+                    movedBytes += dest.length().coerceAtLeast(srcLen)
+                    runCatching { src.delete() }
+                } else {
+                    failedCount++
+                }
+            }
+            processed++
+            onProgress(processed, totalWork)
+        }
+
+        // 2. Move old SAF cover files (when switching away from a SAF folder)
+        for (doc in safSourceDocs) {
+            val fileName = doc.displayName
+            if (fileName.startsWith("tmp_")) {
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, doc.uri) }
+                processed++
+                onProgress(processed, totalWork)
+                continue
+            }
+            if (movedUriByName.containsKey(fileName)) {
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, doc.uri) }
+                processed++
+                onProgress(processed, totalWork)
+                continue
+            }
+            if (targetSafUri != null) {
+                val copiedUri = copySafDocToSaf(context, targetSafUri, doc)
+                if (!copiedUri.isNullOrBlank()) {
+                    movedUriByName[fileName] = copiedUri
+                    movedCount++
+                    movedBytes += doc.sizeBytes
+                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, doc.uri) }
+                } else {
+                    failedCount++
+                }
+            } else {
+                val dest = File(targetLocalCoversDir, fileName)
+                val ok = copySafDocToFile(context, doc, dest)
+                if (ok) {
+                    movedUriByName[fileName] = Uri.fromFile(dest).toString()
+                    movedCount++
+                    movedBytes += dest.length().coerceAtLeast(0L)
+                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, doc.uri) }
+                } else {
+                    failedCount++
+                }
+            }
+            processed++
+            onProgress(processed, totalWork)
+        }
+
+        // 3. Move Coil disk cache files
+        for ((src, rel) in coilSourceFiles) {
+            val dest = File(targetCoilDir, rel)
+            val ok = copyFileVerified(src, dest)
+            if (ok) {
+                movedCount++
+                movedBytes += dest.length().coerceAtLeast(0L)
+                runCatching { src.delete() }
+            } else {
+                failedCount++
+            }
+            processed++
+            onProgress(processed, totalWork)
+        }
+
+        // Remove empty leftover subdirectories in non-target Coil dirs
+        for (dir in allKnownCoilCacheDirs(context)) {
+            if (!dir.isDirectory) continue
+            val canonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+            if (canonical == targetCoilCanonical) continue
+            pruneEmptyDirs(dir)
+        }
+
+        runCatching {
+            Coil.imageLoader(context).memoryCache?.clear()
+        }
+
+        return MoveCacheResult(
+            movedFileCount = movedCount,
+            movedBytes = movedBytes,
+            failedFileCount = failedCount,
+            remappedCoverUrisByFileName = movedUriByName,
+        )
+    }
+
+    /**
+     * Pure helper that remaps a track's managed cover URI to its moved destination URI
+     * while preserving any cache-busting `?v=...` query suffix.
+     */
+    fun resolveMovedCoverUri(
+        currentCoverUri: String?,
+        movedUriByFileName: Map<String, String>,
+        targetLocalDir: File? = null,
+    ): String? {
+        if (currentCoverUri.isNullOrBlank()) return null
+        val base = currentCoverUri.substringBefore('?')
+        val query = if (currentCoverUri.contains('?')) {
+            "?" + currentCoverUri.substringAfter('?')
+        } else {
+            ""
+        }
+        if (base.startsWith("content://media/external/audio/albumart", ignoreCase = true)) {
+            return null
+        }
+        val rawName = when {
+            base.startsWith("file://", ignoreCase = true) -> {
+                val path = runCatching { Uri.parse(base).path }.getOrNull() ?: base.removePrefix("file://")
+                path.substringAfterLast('/').substringAfterLast('\\')
+            }
+            base.startsWith("content://", ignoreCase = true) -> {
+                val lastSeg = runCatching { Uri.parse(base).lastPathSegment }.getOrNull().orEmpty()
+                lastSeg.substringAfterLast('/').substringAfterLast(':')
+            }
+            else -> return null
+        }.takeIf { it.isNotBlank() } ?: return null
+
+        val mapped = movedUriByFileName[rawName]
+        if (!mapped.isNullOrBlank()) {
+            val candidate = "$mapped$query"
+            return if (candidate != currentCoverUri) candidate else null
+        }
+        if (targetLocalDir != null) {
+            val file = File(targetLocalDir, rawName)
+            if (file.isFile) {
+                val candidate = "${Uri.fromFile(file)}$query"
+                return if (candidate != currentCoverUri) candidate else null
+            }
+        }
+        return null
+    }
+
+    private data class SafCacheDoc(
+        val uri: Uri,
+        val displayName: String,
+        val mimeType: String,
+        val sizeBytes: Long,
+    )
+
+    private fun listSafCacheDocuments(context: Context, treeUri: Uri): List<SafCacheDoc> {
+        return runCatching {
+            val folderUri = findExistingSafCacheFolder(context, treeUri) ?: return@runCatching emptyList()
+            val folderDocId = DocumentsContract.getDocumentId(folderUri)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, folderDocId)
+            val result = mutableListOf<SafCacheDoc>()
+            context.contentResolver.query(
+                childrenUri,
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    DocumentsContract.Document.COLUMN_SIZE,
+                ),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val mime = cursor.getString(2).orEmpty()
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
+                    val docId = cursor.getString(0) ?: continue
+                    val name = cursor.getString(1).orEmpty()
+                    if (name.isBlank()) continue
+                    val size = if (cursor.isNull(3)) 0L else cursor.getLong(3).coerceAtLeast(0L)
+                    result.add(
+                        SafCacheDoc(
+                            uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId),
+                            displayName = name,
+                            mimeType = mime.ifBlank { inferMimeType(name) },
+                            sizeBytes = size,
+                        )
+                    )
+                }
+            }
+            result
+        }.getOrDefault(emptyList())
+    }
+
+    private fun inferMimeType(fileName: String): String {
+        return when (fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            else -> "image/jpeg"
+        }
+    }
+
+    private fun copyFileVerified(src: File, dest: File): Boolean {
+        return runCatching {
+            val srcCanonical = src.canonicalPath
+            val destCanonical = dest.canonicalPath
+            if (srcCanonical == destCanonical) return@runCatching true
+            dest.parentFile?.let { if (!it.exists()) it.mkdirs() }
+            if (dest.isFile && dest.length() == src.length() && dest.length() > 0L) {
+                return@runCatching true
+            }
+            val temp = File(dest.parentFile, "tmp_${dest.name}.${System.nanoTime()}")
+            src.inputStream().use { input ->
+                temp.outputStream().use { output ->
+                    input.copyTo(output, bufferSize = 32 * 1024)
+                    output.flush()
+                }
+            }
+            if (temp.length() != src.length()) {
+                temp.delete()
+                return@runCatching false
+            }
+            if (dest.exists() && !dest.delete()) {
+                temp.delete()
+                return@runCatching false
+            }
+            if (!temp.renameTo(dest)) {
+                temp.copyTo(dest, overwrite = true)
+                temp.delete()
+            }
+            dest.isFile && dest.length() == src.length()
+        }.getOrDefault(false)
+    }
+
+    private fun copyFileToSaf(context: Context, treeUri: Uri, src: File): String? {
+        return runCatching {
+            val folderUri = findOrCreateSafCacheFolder(context, treeUri) ?: return@runCatching null
+            val existing = findSafChildByName(context, treeUri, folderUri, src.name)
+            if (existing != null) {
+                return@runCatching existing.toString()
+            }
+            val created = DocumentsContract.createDocument(
+                context.contentResolver,
+                folderUri,
+                inferMimeType(src.name),
+                src.name,
+            ) ?: return@runCatching null
+            src.inputStream().use { input ->
+                context.contentResolver.openOutputStream(created, "w")?.use { output ->
+                    input.copyTo(output, bufferSize = 32 * 1024)
+                    output.flush()
+                } ?: return@runCatching null
+            }
+            created.toString()
+        }.getOrNull()
+    }
+
+    private fun copySafDocToFile(context: Context, doc: SafCacheDoc, dest: File): Boolean {
+        return runCatching {
+            dest.parentFile?.let { if (!it.exists()) it.mkdirs() }
+            if (dest.isFile && dest.length() > 0L && (doc.sizeBytes <= 0L || dest.length() == doc.sizeBytes)) {
+                return@runCatching true
+            }
+            val temp = File(dest.parentFile, "tmp_${dest.name}.${System.nanoTime()}")
+            var copiedBytes = 0L
+            context.contentResolver.openInputStream(doc.uri)?.use { input ->
+                temp.outputStream().use { output ->
+                    copiedBytes = input.copyTo(output, bufferSize = 32 * 1024)
+                    output.flush()
+                }
+            } ?: return@runCatching false
+            if (copiedBytes <= 0L && doc.sizeBytes > 0L) {
+                temp.delete()
+                return@runCatching false
+            }
+            if (dest.exists() && !dest.delete()) {
+                temp.delete()
+                return@runCatching false
+            }
+            if (!temp.renameTo(dest)) {
+                temp.copyTo(dest, overwrite = true)
+                temp.delete()
+            }
+            dest.isFile
+        }.getOrDefault(false)
+    }
+
+    private fun copySafDocToSaf(context: Context, targetTreeUri: Uri, doc: SafCacheDoc): String? {
+        return runCatching {
+            val folderUri = findOrCreateSafCacheFolder(context, targetTreeUri) ?: return@runCatching null
+            val existing = findSafChildByName(context, targetTreeUri, folderUri, doc.displayName)
+            if (existing != null) return@runCatching existing.toString()
+            val created = DocumentsContract.createDocument(
+                context.contentResolver,
+                folderUri,
+                doc.mimeType,
+                doc.displayName,
+            ) ?: return@runCatching null
+            context.contentResolver.openInputStream(doc.uri)?.use { input ->
+                context.contentResolver.openOutputStream(created, "w")?.use { output ->
+                    input.copyTo(output, bufferSize = 32 * 1024)
+                    output.flush()
+                } ?: return@runCatching null
+            } ?: return@runCatching null
+            created.toString()
+        }.getOrNull()
+    }
+
+    private fun pruneEmptyDirs(dir: File) {
+        if (!dir.isDirectory) return
+        dir.listFiles()?.forEach { child ->
+            if (child.isDirectory) pruneEmptyDirs(child)
+        }
+        if (dir.listFiles().isNullOrEmpty()) {
+            runCatching { dir.delete() }
+        }
     }
 
     /**

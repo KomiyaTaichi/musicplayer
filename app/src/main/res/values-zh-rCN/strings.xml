@@ -782,16 +782,25 @@
     <string name="settings_storage_optimize_button">优化并重建</string>
     <string name="settings_storage_refresh_cd">刷新存储空间统计</string>
     <string name="settings_storage_progress_clearing">正在清除旧缓存…</string>
+    <string name="settings_storage_progress_moving_indeterminate">正在准备移动缓存…</string>
+    <string name="settings_storage_progress_moving">正在移动缓存至新路径（%1$d / %2$d）…</string>
     <string name="settings_storage_progress_optimizing">正在清理并优化…</string>
     <string name="settings_storage_progress_rebuilding">正在新路径重建封面缓存（%1$d / %2$d）…</string>
     <string name="settings_storage_migrate_dialog_title">变更封面缓存路径</string>
-    <string name="settings_storage_migrate_dialog_msg">将清除原有的所有封面缓存，切换至“%1$s”并重新建立去重压缩后的封面缓存。是否继续？</string>
-    <string name="settings_storage_migrate_confirm">切换并重建</string>
+    <string name="settings_storage_migrate_dialog_msg">即将切换至“%1$s”，请选择如何处理现有封面等缓存：</string>
+    <string name="settings_storage_mode_move_title">移动现有缓存（较快）</string>
+    <string name="settings_storage_mode_move_desc">将封面缩略图、原图与图片解码缓存移至新路径并移除旧文件，免重新提取。</string>
+    <string name="settings_storage_mode_rebuild_title">清除后重建</string>
+    <string name="settings_storage_mode_rebuild_desc">清除原有缓存，切换至新路径并重新建立去重压缩后的封面缓存。</string>
+    <string name="settings_storage_migrate_confirm_move">移动并切换</string>
+    <string name="settings_storage_migrate_confirm">清除并重建</string>
     <string name="settings_storage_clear_dialog_title">清除封面缓存</string>
     <string name="settings_storage_clear_dialog_msg">将清除所有已缓存的封面缩略图、原图与图片解码缓存（不会删除音频文件或歌词）。是否继续？</string>
     <string name="settings_storage_clear_confirm">立即清除</string>
     <string name="settings_storage_cancel">取消</string>
     <string name="storage_toast_cleared">已清除封面缓存，释放 %1$s</string>
     <string name="storage_toast_optimized">优化完成：释放 %1$s，已重建 %2$d 首去重封面</string>
+    <string name="storage_toast_moved">已将 %2$d 个缓存文件移至“%1$s”</string>
+    <string name="storage_toast_moved_partial">已将 %2$d 个缓存文件移至“%1$s”（%3$d 个失败，已保留于原处）</string>
     <string name="storage_toast_migrated">已切换至“%1$s”并重建 %2$d 首封面缓存</string>
 </resources>

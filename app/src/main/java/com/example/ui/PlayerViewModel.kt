@@ -22,6 +22,7 @@ import com.example.data.AppLanguageManager
 import com.example.data.BackupSummary
 import com.example.data.CoverCacheLocationConfig
 import com.example.data.CoverCacheLocationType
+import com.example.data.CoverCacheMigrationMode
 import com.example.data.CoverCacheOption
 import com.example.data.CoverCacheStorageManager
 import com.example.data.CoverCacheTaskProgress
@@ -701,6 +702,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _storageTaskProgress = MutableStateFlow(CoverCacheTaskProgress())
     val storageTaskProgress: StateFlow<CoverCacheTaskProgress> = _storageTaskProgress.asStateFlow()
+
+    private val _pendingCustomCoverCacheTarget = MutableStateFlow<CoverCacheOption?>(null)
+    val pendingCustomCoverCacheTarget: StateFlow<CoverCacheOption?> = _pendingCustomCoverCacheTarget.asStateFlow()
     private var storageTaskJob: Job? = null
 
     private val _styleConfig = sessionHost.styleConfig
@@ -4303,7 +4307,37 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun selectCustomCoverCacheFolder(treeUri: Uri) {
+    fun requestCustomCoverCacheFolder(treeUri: Uri) {
+        val app = getApplication<Application>()
+        runCatching {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            app.contentResolver.takePersistableUriPermission(treeUri, flags)
+        }
+        val previous = CoverCacheStorageManager.getActiveConfig(app)
+        val uriStr = treeUri.toString()
+        if (previous.type == CoverCacheLocationType.CUSTOM_SAF && previous.customTreeUri == uriStr) {
+            return
+        }
+        _pendingCustomCoverCacheTarget.value = CoverCacheOption(
+            id = CoverCacheLocationType.CUSTOM_SAF.name,
+            type = CoverCacheLocationType.CUSTOM_SAF,
+            volumeIndex = 0,
+            displayLabel = s(R.string.storage_loc_custom_folder),
+            pathSummary = CoverCacheStorageManager.formatSafDisplayPath(uriStr),
+            availableBytes = 0L,
+            customTreeUri = uriStr,
+            isSelected = false,
+        )
+    }
+
+    fun dismissPendingCustomCoverCacheTarget() {
+        _pendingCustomCoverCacheTarget.value = null
+    }
+
+    fun selectCustomCoverCacheFolder(
+        treeUri: Uri,
+        mode: CoverCacheMigrationMode = CoverCacheMigrationMode.MOVE,
+    ) {
         val app = getApplication<Application>()
         runCatching {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -4314,7 +4348,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 type = CoverCacheLocationType.CUSTOM_SAF,
                 volumeIndex = 0,
                 customTreeUri = treeUri.toString(),
-            )
+            ),
+            mode = mode,
         )
     }
 
@@ -4393,9 +4428,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun changeCoverCacheLocation(config: CoverCacheLocationConfig) {
+    fun changeCoverCacheLocation(
+        config: CoverCacheLocationConfig,
+        mode: CoverCacheMigrationMode = CoverCacheMigrationMode.MOVE,
+    ) {
         if (_storageTaskProgress.value.isBusy) return
         val app = getApplication<Application>()
+        _pendingCustomCoverCacheTarget.value = null
         val previous = CoverCacheStorageManager.getActiveConfig(app)
         if (previous.optionId == config.optionId &&
             (config.type != CoverCacheLocationType.CUSTOM_SAF || previous.customTreeUri == config.customTreeUri)
@@ -4404,29 +4443,94 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         libraryCoverSweepJob?.cancel()
         storageTaskJob = viewModelScope.launch {
-            _storageTaskProgress.value = CoverCacheTaskProgress(StorageTaskPhase.CLEARING)
             try {
-                withContext(Dispatchers.IO) {
-                    CoverCacheStorageManager.clearAllCoverCaches(app, previous.customTreeUri)
-                    CoverCacheStorageManager.saveActiveConfig(app, config)
-                    CoverCacheStorageManager.installCoilImageLoader(app, forceReinstall = true)
+                if (mode == CoverCacheMigrationMode.MOVE) {
+                    _storageTaskProgress.value = CoverCacheTaskProgress(StorageTaskPhase.MOVING)
+                    val moveResult = withContext(Dispatchers.IO) {
+                        val result = CoverCacheStorageManager.moveCoverCaches(
+                            context = app,
+                            fromConfig = previous,
+                            toConfig = config,
+                            onProgress = { processed, total ->
+                                _storageTaskProgress.value = CoverCacheTaskProgress(
+                                    phase = StorageTaskPhase.MOVING,
+                                    processed = processed,
+                                    total = total,
+                                )
+                            },
+                        )
+                        CoverCacheStorageManager.saveActiveConfig(app, config)
+                        CoverCacheStorageManager.installCoilImageLoader(app, forceReinstall = true)
+                        result
+                    }
+                    val targetLocalDir = if (config.type == CoverCacheLocationType.CUSTOM_SAF) {
+                        null
+                    } else {
+                        CoverCacheStorageManager.resolveCoversDirForConfig(app, config)
+                    }
+                    val remappedTracks = rawTracks.value.mapNotNull { track ->
+                        if (track.isDemo || track.coverUri.isNullOrBlank()) return@mapNotNull null
+                        val updatedUri = CoverCacheStorageManager.resolveMovedCoverUri(
+                            currentCoverUri = track.coverUri,
+                            movedUriByFileName = moveResult.remappedCoverUrisByFileName,
+                            targetLocalDir = targetLocalDir,
+                        )
+                        if (updatedUri != null) track.copy(coverUri = updatedUri) else null
+                    }
+                    if (remappedTracks.isNotEmpty()) {
+                        trackRepository.applyMerge(remappedTracks, emptyList())
+                    }
+                    _coverRefreshVersion.value += 1
+                    currentTrack.value?.let { active ->
+                        playbackController.updateCurrentCover(active)
+                        lyriconBridge.syncSong(active, _currentDocument.value, styleConfig.value)
+                    }
+                    val breakdown = withContext(Dispatchers.IO) {
+                        CoverCacheStorageManager.performLightweightHousekeeping(app)
+                        CoverCacheStorageManager.computeStorageBreakdown(app)
+                    }
+                    val options = withContext(Dispatchers.IO) {
+                        CoverCacheStorageManager.listAvailableOptions(app)
+                    }
+                    _storageBreakdown.value = breakdown
+                    _coverCacheOptions.value = options
+                    val label = options.firstOrNull { it.isSelected }?.displayLabel
+                        ?: CoverCacheStorageManager.formatSafDisplayPath(config.customTreeUri.orEmpty())
+                    val toast = if (moveResult.failedFileCount > 0) {
+                        s(
+                            R.string.storage_toast_moved_partial,
+                            label,
+                            moveResult.movedFileCount,
+                            moveResult.failedFileCount,
+                        )
+                    } else {
+                        s(R.string.storage_toast_moved, label, moveResult.movedFileCount)
+                    }
+                    _toastMessage.emit(toast)
+                } else {
+                    _storageTaskProgress.value = CoverCacheTaskProgress(StorageTaskPhase.CLEARING)
+                    withContext(Dispatchers.IO) {
+                        CoverCacheStorageManager.clearAllCoverCaches(app, previous.customTreeUri)
+                        CoverCacheStorageManager.saveActiveConfig(app, config)
+                        CoverCacheStorageManager.installCoilImageLoader(app, forceReinstall = true)
+                    }
+                    CoverPaletteExtractor.clearCache()
+                    val rebuilt = rebuildManagedCoversAtActiveLocation(app)
+                    val breakdown = withContext(Dispatchers.IO) {
+                        CoverCacheStorageManager.performLightweightHousekeeping(app)
+                        CoverCacheStorageManager.computeStorageBreakdown(app)
+                    }
+                    val options = withContext(Dispatchers.IO) {
+                        CoverCacheStorageManager.listAvailableOptions(app)
+                    }
+                    _storageBreakdown.value = breakdown
+                    _coverCacheOptions.value = options
+                    val label = options.firstOrNull { it.isSelected }?.displayLabel
+                        ?: CoverCacheStorageManager.formatSafDisplayPath(config.customTreeUri.orEmpty())
+                    _toastMessage.emit(
+                        s(R.string.storage_toast_migrated, label, rebuilt)
+                    )
                 }
-                CoverPaletteExtractor.clearCache()
-                val rebuilt = rebuildManagedCoversAtActiveLocation(app)
-                val breakdown = withContext(Dispatchers.IO) {
-                    CoverCacheStorageManager.performLightweightHousekeeping(app)
-                    CoverCacheStorageManager.computeStorageBreakdown(app)
-                }
-                val options = withContext(Dispatchers.IO) {
-                    CoverCacheStorageManager.listAvailableOptions(app)
-                }
-                _storageBreakdown.value = breakdown
-                _coverCacheOptions.value = options
-                val label = options.firstOrNull { it.isSelected }?.displayLabel
-                    ?: CoverCacheStorageManager.formatSafDisplayPath(config.customTreeUri.orEmpty())
-                _toastMessage.emit(
-                    s(R.string.storage_toast_migrated, label, rebuilt)
-                )
             } finally {
                 _storageTaskProgress.value = CoverCacheTaskProgress()
             }

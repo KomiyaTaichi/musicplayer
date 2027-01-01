@@ -247,6 +247,7 @@ fun YunmuApp(
     val storageBreakdown by viewModel.storageBreakdown.collectAsStateWithLifecycle()
     val coverCacheOptions by viewModel.coverCacheOptions.collectAsStateWithLifecycle()
     val storageTaskProgress by viewModel.storageTaskProgress.collectAsStateWithLifecycle()
+    val pendingCustomCoverCacheTarget by viewModel.pendingCustomCoverCacheTarget.collectAsStateWithLifecycle()
     val restoreSuccessSummary by viewModel.restoreSuccessSummary.collectAsStateWithLifecycle()
     val recoveryNotice by viewModel.recoveryNotice.collectAsStateWithLifecycle()
     val isDarkTheme = darkTheme
@@ -491,7 +492,7 @@ fun YunmuApp(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
         if (uri != null) {
-            viewModel.selectCustomCoverCacheFolder(uri)
+            viewModel.requestCustomCoverCacheFolder(uri)
         }
     }
 
@@ -963,6 +964,8 @@ fun YunmuApp(
                                     storageBreakdown = storageBreakdown,
                                     coverCacheOptions = coverCacheOptions,
                                     storageTaskProgress = storageTaskProgress,
+                                    pendingCustomCoverCacheTarget = pendingCustomCoverCacheTarget,
+                                    onDismissPendingCustomCoverCacheTarget = viewModel::dismissPendingCustomCoverCacheTarget,
                                     onRefreshStorageStats = viewModel::refreshStorageStats,
                                     onChangeCoverCacheLocation = viewModel::changeCoverCacheLocation,
                                     onPickCustomCoverCacheFolder = {
@@ -1602,8 +1605,10 @@ private fun LyriconHubPreviewHost(
     storageBreakdown: com.example.data.StorageBreakdown,
     coverCacheOptions: List<com.example.data.CoverCacheOption>,
     storageTaskProgress: com.example.data.CoverCacheTaskProgress,
+    pendingCustomCoverCacheTarget: com.example.data.CoverCacheOption?,
+    onDismissPendingCustomCoverCacheTarget: () -> Unit,
     onRefreshStorageStats: () -> Unit,
-    onChangeCoverCacheLocation: (com.example.data.CoverCacheLocationConfig) -> Unit,
+    onChangeCoverCacheLocation: (com.example.data.CoverCacheLocationConfig, com.example.data.CoverCacheMigrationMode) -> Unit,
     onPickCustomCoverCacheFolder: () -> Unit,
     onClearCoverCache: () -> Unit,
     onOptimizeCoverCache: () -> Unit,
@@ -1704,6 +1709,8 @@ private fun LyriconHubPreviewHost(
         storageBreakdown = storageBreakdown,
         coverCacheOptions = coverCacheOptions,
         storageTaskProgress = storageTaskProgress,
+        pendingCustomCoverCacheTarget = pendingCustomCoverCacheTarget,
+        onDismissPendingCustomCoverCacheTarget = onDismissPendingCustomCoverCacheTarget,
         onRefreshStorageStats = onRefreshStorageStats,
         onChangeCoverCacheLocation = onChangeCoverCacheLocation,
         onPickCustomCoverCacheFolder = onPickCustomCoverCacheFolder,
