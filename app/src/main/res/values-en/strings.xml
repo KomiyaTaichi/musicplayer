@@ -760,11 +760,11 @@
     <string name="storage_loc_internal_files">Internal App Data (Legacy default)</string>
     <string name="storage_loc_external_cache">External App Cache (Android/data, Default)</string>
     <string name="storage_loc_sd_cache">SD Card %1$d Cache</string>
-    <string name="storage_loc_external_files">External Pictures (Android/data Pictures)</string>
+    <string name="storage_loc_external_files">Default Path (Android/data/files)</string>
     <string name="storage_loc_sd_files">SD Card %1$d Pictures</string>
     <string name="storage_loc_custom_folder">Custom Folder (SAF)</string>
     <string name="settings_storage_title">Storage Management</string>
-    <string name="settings_storage_desc">Caches default to Android/data/cache and custom fonts are stored in Android/data/files (outside cache so they are never cleared as cache). Only the database and settings stay in data/data.</string>
+    <string name="settings_storage_desc">Cover art and custom fonts default to Android/data/files (outside cache so they are never wiped by system cache cleaners). Temporary shared files use Android/data/cache, and only the database and settings stay in data/data.</string>
     <string name="settings_storage_total_label">Tracked Storage</string>
     <string name="settings_storage_cover_std_label">Standard Covers (%1$d files)</string>
     <string name="settings_storage_cover_orig_label">Original Covers (%1$d files · 256 MB cap)</string>
@@ -778,6 +778,7 @@
     <string name="settings_storage_free_space">%1$s free</string>
     <string name="settings_storage_path_section">Cover Cache Location</string>
     <string name="settings_storage_pick_custom">Choose Custom Folder</string>
+    <string name="settings_storage_restore_default">Restore Default Path</string>
     <string name="settings_storage_clear_button">Clear Cache</string>
     <string name="settings_storage_optimize_button">Optimize &amp; Rebuild</string>
     <string name="settings_storage_refresh_cd">Refresh storage stats</string>

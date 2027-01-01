@@ -23,7 +23,7 @@ enum class CoverCacheLocationType {
 }
 
 data class CoverCacheLocationConfig(
-    val type: CoverCacheLocationType = CoverCacheLocationType.EXTERNAL_CACHE,
+    val type: CoverCacheLocationType = CoverCacheLocationType.EXTERNAL_FILES,
     val volumeIndex: Int = 0,
     val customTreeUri: String? = null,
 ) {
@@ -52,7 +52,7 @@ data class StorageBreakdown(
     val sharedCoversBytes: Long = 0L,
     val customFontBytes: Long = 0L,
     val databaseBytes: Long = 0L,
-    val activeLocationId: String = "${CoverCacheLocationType.EXTERNAL_CACHE.name}_0",
+    val activeLocationId: String = "${CoverCacheLocationType.EXTERNAL_FILES.name}_0",
     val activePathDisplay: String = "",
     val activeVolumeFreeBytes: Long = 0L,
     val isCustomSaf: Boolean = false,
@@ -101,6 +101,7 @@ object CoverCacheStorageManager {
     private const val KEY_LOCATION_ID = "cover_cache_location_id"
     private const val KEY_CUSTOM_TREE_URI = "cover_cache_custom_tree_uri"
     private const val KEY_MIGRATED_TO_EXT_CACHE_V2 = "cover_cache_migrated_external_v2"
+    private const val KEY_MIGRATED_TO_EXT_FILES_V3 = "cover_cache_migrated_external_files_v3"
 
     const val COVERS_DIR_NAME = "covers"
     const val EXTERNAL_PICTURES_SUBDIR = "cover_cache"
@@ -132,7 +133,7 @@ object CoverCacheStorageManager {
 
     fun parseOptionId(raw: String?): Pair<CoverCacheLocationType, Int> {
         val value = raw?.trim().orEmpty()
-        if (value.isEmpty()) return CoverCacheLocationType.EXTERNAL_CACHE to 0
+        if (value.isEmpty()) return CoverCacheLocationType.EXTERNAL_FILES to 0
         when (value) {
             CoverCacheLocationType.INTERNAL_CACHE.name -> return CoverCacheLocationType.INTERNAL_CACHE to 0
             CoverCacheLocationType.INTERNAL_FILES.name -> return CoverCacheLocationType.INTERNAL_FILES to 0
@@ -146,7 +147,7 @@ object CoverCacheStorageManager {
             val idx = value.removePrefix("${CoverCacheLocationType.EXTERNAL_FILES.name}_").toIntOrNull() ?: 0
             return CoverCacheLocationType.EXTERNAL_FILES to idx.coerceAtLeast(0)
         }
-        return CoverCacheLocationType.EXTERNAL_CACHE to 0
+        return CoverCacheLocationType.EXTERNAL_FILES to 0
     }
 
     fun sha256ShortHex(bytes: ByteArray): String {
@@ -266,25 +267,16 @@ object CoverCacheStorageManager {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val storedId = prefs.getString(KEY_LOCATION_ID, null)
         val customTreeUri = prefs.getString(KEY_CUSTOM_TREE_URI, null)?.takeIf { it.isNotBlank() }
-        val migratedToExt = prefs.getBoolean(KEY_MIGRATED_TO_EXT_CACHE_V2, false)
-        val defaultConfig = CoverCacheLocationConfig(CoverCacheLocationType.EXTERNAL_CACHE, 0, null)
+        val defaultConfig = CoverCacheLocationConfig(CoverCacheLocationType.EXTERNAL_FILES, 0, null)
 
         if (storedId == null) {
             return defaultConfig
         }
         val (type, idx) = parseOptionId(storedId)
-        if (!migratedToExt &&
-            (type == CoverCacheLocationType.INTERNAL_CACHE || type == CoverCacheLocationType.INTERNAL_FILES)
+        if (type == CoverCacheLocationType.INTERNAL_CACHE ||
+            type == CoverCacheLocationType.INTERNAL_FILES ||
+            type == CoverCacheLocationType.EXTERNAL_CACHE
         ) {
-            // One-time migration: move all caches out of data/data to Android/data/<package>/cache.
-            prefs.edit()
-                .putString(KEY_LOCATION_ID, defaultConfig.optionId)
-                .remove(KEY_CUSTOM_TREE_URI)
-                .putBoolean(KEY_MIGRATED_TO_EXT_CACHE_V2, true)
-                .apply()
-            return defaultConfig
-        }
-        if (type == CoverCacheLocationType.INTERNAL_CACHE || type == CoverCacheLocationType.INTERNAL_FILES) {
             return defaultConfig
         }
         if (type == CoverCacheLocationType.CUSTOM_SAF && customTreeUri.isNullOrBlank()) {
@@ -299,65 +291,78 @@ object CoverCacheStorageManager {
             .putString(KEY_LOCATION_ID, config.optionId)
             .putString(KEY_CUSTOM_TREE_URI, config.customTreeUri)
             .putBoolean(KEY_MIGRATED_TO_EXT_CACHE_V2, true)
+            .putBoolean(KEY_MIGRATED_TO_EXT_FILES_V3, true)
             .apply()
+    }
+
+    /**
+     * One-time migration moving any existing cover/Coil files out of cache directories
+     * (`Android/data/<pkg>/cache` or legacy `data/data`) into `Android/data/<pkg>/files/Pictures/cover_cache`
+     * so users upgrading from earlier versions do not lose their cached covers.
+     */
+    fun migrateDefaultCacheToExternalFilesIfNeeded(context: Context): MoveCacheResult? {
+        val appContext = context.applicationContext
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_MIGRATED_TO_EXT_FILES_V3, false)) {
+            return null
+        }
+        val active = getActiveConfig(appContext)
+        if (active.type == CoverCacheLocationType.CUSTOM_SAF && !active.customTreeUri.isNullOrBlank()) {
+            prefs.edit().putBoolean(KEY_MIGRATED_TO_EXT_FILES_V3, true).apply()
+            return null
+        }
+        val defaultConfig = CoverCacheLocationConfig(CoverCacheLocationType.EXTERNAL_FILES, 0, null)
+        val hasLeftoverLocalFiles = allKnownCoverDirs(appContext).any { dir ->
+            val targetCanonical = runCatching { resolveCoversDirForConfig(appContext, defaultConfig).canonicalPath }
+                .getOrDefault("")
+            val canonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+            canonical != targetCanonical && dir.isDirectory && !dir.listFiles().isNullOrEmpty()
+        } || allKnownCoilCacheDirs(appContext).any { dir ->
+            val targetCanonical = runCatching { resolveCoilDiskCacheDir(appContext, defaultConfig).canonicalPath }
+                .getOrDefault("")
+            val canonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+            canonical != targetCanonical && dir.isDirectory && !dir.listFiles().isNullOrEmpty()
+        }
+
+        val moveResult = if (hasLeftoverLocalFiles) {
+            moveCoverCaches(
+                context = appContext,
+                fromConfig = CoverCacheLocationConfig(CoverCacheLocationType.EXTERNAL_CACHE, 0, null),
+                toConfig = defaultConfig,
+            )
+        } else {
+            null
+        }
+        saveActiveConfig(appContext, defaultConfig)
+        if (hasLeftoverLocalFiles) {
+            installCoilImageLoader(appContext, forceReinstall = true)
+        }
+        return moveResult
+    }
+
+    fun resolveDefaultOption(context: Context): CoverCacheOption {
+        val localized = AppLanguageManager.wrapContext(context)
+        val active = getActiveConfig(context)
+        val defaultConfig = CoverCacheLocationConfig(CoverCacheLocationType.EXTERNAL_FILES, 0, null)
+        val target = resolveCoversDirForConfig(context, defaultConfig)
+        val freeDir = target.takeIf { it.exists() } ?: target.parentFile ?: resolveDefaultCacheBaseDir(context)
+        return CoverCacheOption(
+            id = defaultConfig.optionId,
+            type = CoverCacheLocationType.EXTERNAL_FILES,
+            volumeIndex = 0,
+            displayLabel = localized.getString(R.string.storage_loc_external_files),
+            pathSummary = target.absolutePath,
+            availableBytes = queryFreeBytes(freeDir),
+            isSelected = active.optionId == defaultConfig.optionId,
+        )
     }
 
     fun listAvailableOptions(context: Context): List<CoverCacheOption> {
         val localized = AppLanguageManager.wrapContext(context)
         val active = getActiveConfig(context)
-        val options = mutableListOf<CoverCacheOption>()
+        val options = mutableListOf(resolveDefaultOption(context))
 
-        // 1. External Cache directories (Android/data/<pkg>/cache — recommended default, + any SD cards)
-        val extCaches = runCatching { context.getExternalCacheDirs() }.getOrNull().orEmpty()
-        extCaches.forEachIndexed { idx, dir ->
-            if (dir != null && isDirUsable(dir)) {
-                val target = File(dir, COVERS_DIR_NAME)
-                val label = if (idx == 0) {
-                    localized.getString(R.string.storage_loc_external_cache)
-                } else {
-                    localized.getString(R.string.storage_loc_sd_cache, idx)
-                }
-                val id = buildOptionId(CoverCacheLocationType.EXTERNAL_CACHE, idx)
-                options.add(
-                    CoverCacheOption(
-                        id = id,
-                        type = CoverCacheLocationType.EXTERNAL_CACHE,
-                        volumeIndex = idx,
-                        displayLabel = label,
-                        pathSummary = target.absolutePath,
-                        availableBytes = queryFreeBytes(dir),
-                        isSelected = active.optionId == id,
-                    )
-                )
-            }
-        }
-
-        // 4. External Files directories (primary + any removable SD card volumes)
-        val extFiles = runCatching { context.getExternalFilesDirs(Environment.DIRECTORY_PICTURES) }.getOrNull().orEmpty()
-        extFiles.forEachIndexed { idx, dir ->
-            if (dir != null && isDirUsable(dir)) {
-                val target = File(dir, EXTERNAL_PICTURES_SUBDIR)
-                val label = if (idx == 0) {
-                    localized.getString(R.string.storage_loc_external_files)
-                } else {
-                    localized.getString(R.string.storage_loc_sd_files, idx)
-                }
-                val id = buildOptionId(CoverCacheLocationType.EXTERNAL_FILES, idx)
-                options.add(
-                    CoverCacheOption(
-                        id = id,
-                        type = CoverCacheLocationType.EXTERNAL_FILES,
-                        volumeIndex = idx,
-                        displayLabel = label,
-                        pathSummary = target.absolutePath,
-                        availableBytes = queryFreeBytes(dir),
-                        isSelected = active.optionId == id,
-                    )
-                )
-            }
-        }
-
-        // 5. Custom SAF folder (if previously selected)
+        // Optional Custom SAF folder (only shown when actively selected)
         if (active.type == CoverCacheLocationType.CUSTOM_SAF && !active.customTreeUri.isNullOrBlank()) {
             options.add(
                 CoverCacheOption(

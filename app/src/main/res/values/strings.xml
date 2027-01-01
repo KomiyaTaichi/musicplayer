@@ -760,11 +760,11 @@
     <string name="storage_loc_internal_files">內部應用資料（舊版預設路徑）</string>
     <string name="storage_loc_external_cache">外部應用快取（Android/data，推薦預設）</string>
     <string name="storage_loc_sd_cache">SD 卡 %1$d 快取目錄</string>
-    <string name="storage_loc_external_files">外部圖片目錄（Android/data Pictures）</string>
+    <string name="storage_loc_external_files">預設路徑（Android/data/files）</string>
     <string name="storage_loc_sd_files">SD 卡 %1$d 圖片目錄</string>
     <string name="storage_loc_custom_folder">自訂資料夾（SAF）</string>
     <string name="settings_storage_title">存儲空間管理</string>
-    <string name="settings_storage_desc">快取預設寫入 Android/data/cache，自訂字體存於 Android/data/files（獨立於快取外，不被系統當作快取清除）；data/data 僅保留資料庫與設定等關鍵資料。</string>
+    <string name="settings_storage_desc">封面圖與自訂字體預設皆存於 Android/data/files（獨立於快取外，不會被系統誤清）；暫存分享檔使用 Android/data/cache，data/data 僅保留資料庫與設定等關鍵資料。</string>
     <string name="settings_storage_total_label">目前追蹤佔用</string>
     <string name="settings_storage_cover_std_label">封面縮圖快取（%1$d 檔）</string>
     <string name="settings_storage_cover_orig_label">原圖封面快取（%1$d 檔 · 上限 256 MB）</string>
@@ -778,6 +778,7 @@
     <string name="settings_storage_free_space">可用 %1$s</string>
     <string name="settings_storage_path_section">封面圖快取位置</string>
     <string name="settings_storage_pick_custom">選取自訂資料夾</string>
+    <string name="settings_storage_restore_default">還原預設路徑</string>
     <string name="settings_storage_clear_button">清除快取</string>
     <string name="settings_storage_optimize_button">最佳化並重建</string>
     <string name="settings_storage_refresh_cd">重新整理存儲空間統計</string>

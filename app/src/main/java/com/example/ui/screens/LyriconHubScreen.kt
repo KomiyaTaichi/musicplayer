@@ -97,6 +97,7 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppLanguage
 import com.example.data.CoverCacheLocationConfig
+import com.example.data.CoverCacheLocationType
 import com.example.data.CoverCacheMigrationMode
 import com.example.data.CoverCacheOption
 import com.example.data.CoverCacheStorageManager
@@ -1762,15 +1763,32 @@ private fun StorageManagementCard(
             value = CoverCacheStorageManager.formatBytes(breakdown.databaseBytes),
         )
 
+        val defaultOption = options.firstOrNull {
+            it.type == CoverCacheLocationType.EXTERNAL_FILES && it.volumeIndex == 0
+        }
         if (breakdown.activePathDisplay.isNotBlank()) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = stringResource(R.string.settings_storage_active_path_label),
+                    text = if (breakdown.isCustomSaf) {
+                        stringResource(R.string.storage_loc_custom_folder)
+                    } else {
+                        stringResource(R.string.storage_loc_external_files)
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val pathDetail = if (breakdown.activeVolumeFreeBytes > 0L) {
+                    "${breakdown.activePathDisplay} · ${
+                        stringResource(
+                            R.string.settings_storage_free_space,
+                            CoverCacheStorageManager.formatBytes(breakdown.activeVolumeFreeBytes),
+                        )
+                    }"
+                } else {
+                    breakdown.activePathDisplay
+                }
                 Text(
-                    text = breakdown.activePathDisplay,
+                    text = pathDetail,
                     style = MaterialTheme.typography.bodySmall,
                     color = onSurface,
                     maxLines = 2,
@@ -1787,53 +1805,6 @@ private fun StorageManagementCard(
             color = onSurface,
         )
 
-        options.forEach { option ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(enabled = !taskProgress.isBusy && !option.isSelected) {
-                        selectedMigrationMode = CoverCacheMigrationMode.MOVE
-                        pendingMigrateOption = option
-                    }
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                    .testTag("storage_option_${option.id.lowercase(Locale.ROOT)}"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    modifier = Modifier.size(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    RadioButton(
-                        selected = option.isSelected,
-                        onClick = null,
-                        enabled = !taskProgress.isBusy,
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = option.displayLabel,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = onSurface,
-                    )
-                    val detail = if (option.availableBytes > 0L) {
-                        "${option.pathSummary} · ${stringResource(R.string.settings_storage_free_space, CoverCacheStorageManager.formatBytes(option.availableBytes))}"
-                    } else {
-                        option.pathSummary
-                    }
-                    Text(
-                        text = detail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-
         OutlinedButton(
             onClick = onPickCustomFolder,
             enabled = !taskProgress.isBusy,
@@ -1849,6 +1820,28 @@ private fun StorageManagementCard(
             )
             Spacer(modifier = Modifier.size(8.dp))
             Text(stringResource(R.string.settings_storage_pick_custom), maxLines = 1)
+        }
+
+        if (breakdown.isCustomSaf && defaultOption != null) {
+            OutlinedButton(
+                onClick = {
+                    selectedMigrationMode = CoverCacheMigrationMode.MOVE
+                    pendingMigrateOption = defaultOption
+                },
+                enabled = !taskProgress.isBusy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("settings_storage_restore_default_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Restore,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(stringResource(R.string.settings_storage_restore_default), maxLines = 1)
+            }
         }
 
         AnimatedVisibility(visible = taskProgress.isBusy) {

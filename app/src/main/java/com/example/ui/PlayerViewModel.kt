@@ -833,6 +833,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     initialWeight = currentFont.weight,
                 )
             }
+            val migratedCoverResult = CoverCacheStorageManager.migrateDefaultCacheToExternalFilesIfNeeded(app)
+            if (migratedCoverResult != null && migratedCoverResult.remappedCoverUrisByFileName.isNotEmpty()) {
+                val targetLocalDir = CoverCacheStorageManager.resolveCoversDirForConfig(
+                    app,
+                    CoverCacheLocationConfig(CoverCacheLocationType.EXTERNAL_FILES, 0, null),
+                )
+                val remapped = rawTracks.value.mapNotNull { track ->
+                    if (track.isDemo || track.coverUri.isNullOrBlank()) return@mapNotNull null
+                    val updated = CoverCacheStorageManager.resolveMovedCoverUri(
+                        currentCoverUri = track.coverUri,
+                        movedUriByFileName = migratedCoverResult.remappedCoverUrisByFileName,
+                        targetLocalDir = targetLocalDir,
+                    )
+                    if (updated != null) track.copy(coverUri = updated) else null
+                }
+                if (remapped.isNotEmpty()) {
+                    trackRepository.applyMerge(remapped, emptyList())
+                    _coverRefreshVersion.value += 1
+                }
+            }
             val breakdown = CoverCacheStorageManager.computeStorageBreakdown(app)
             val options = CoverCacheStorageManager.listAvailableOptions(app)
             _storageBreakdown.value = breakdown

@@ -60,11 +60,11 @@ class CoverCacheStorageTest {
             ),
         )
         assertEquals(
-            CoverCacheLocationType.EXTERNAL_CACHE to 0,
+            CoverCacheLocationType.EXTERNAL_FILES to 0,
             CoverCacheStorageManager.parseOptionId(null),
         )
         assertEquals(
-            CoverCacheLocationType.EXTERNAL_CACHE to 0,
+            CoverCacheLocationType.EXTERNAL_FILES to 0,
             CoverCacheStorageManager.parseOptionId("UNKNOWN"),
         )
     }
