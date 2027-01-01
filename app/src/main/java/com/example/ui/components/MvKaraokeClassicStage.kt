@@ -3288,7 +3288,7 @@ private fun KaraokeWordAtom(
     val safeRuby = ruby
     val hasVisibleRuby = showRubyText && !safeRuby.isNullOrBlank()
     val baseLineHeight = (baseFontSize.value * 1.18f).sp
-    val rubyLineHeight = (rubyFontSize.value * 1.32f).sp
+    val rubyLineHeight = (rubyFontSize.value * 1.42f).sp
     val platformStyle = remember { PlatformTextStyle(includeFontPadding = true) }
     val lineHeightStyle = remember {
         LineHeightStyle(
@@ -3418,7 +3418,7 @@ private fun KaraokeWordAtom(
                         style = rubyStyle.copy(color = Color.Transparent),
                         maxLines = 1,
                         softWrap = false,
-                        modifier = Modifier.padding(horizontal = 1.dp),
+                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
                     )
                 } else {
                     val keepSingle = safeRuby.length <= 10
@@ -3432,7 +3432,7 @@ private fun KaraokeWordAtom(
                         layer = layer,
                         maxLines = if (keepSingle) 1 else 2,
                         softWrap = !keepSingle,
-                        modifier = Modifier.padding(horizontal = 2.dp),
+                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
                     )
                 }
             }
@@ -3454,19 +3454,23 @@ private fun KaraokeWordAtom(
 
     // Treat ruby and base text as a single unified wipe unit.
     // Fast path (0f blur & 0f feather): pure GPU hardware clipRect with zero saveLayer overhead.
+    val minGlyphPadPx = remember(density, rubyFontSize) {
+        with(density) { maxOf(rubyFontSize.value * 0.30f, 6f).dp.toPx() }
+    }
     val sweepModifier = Modifier.drawWithContent {
         val p = progressProvider()
         if (useFastClip || featherCache == null) {
             drawClippedSweep(
                 progress = p,
                 strokeBleedPx = strokeBleedPx,
+                extraPadPx = minGlyphPadPx,
             )
         } else {
             drawFeatheredSweep(
                 progress = p,
                 strokeBleedPx = strokeBleedPx,
                 featherPx = effectiveFeatherPx,
-                extraPadPx = blurPx * 2.6f,
+                extraPadPx = maxOf(blurPx * 2.6f, minGlyphPadPx),
                 cache = featherCache,
             )
         }

@@ -1952,7 +1952,12 @@ private fun MvRubyAtom(
         }
     }
 
-    val extraPadPx = maxOf(blurPx * 2.6f, effectiveSharedShadow.blurRadius * 1.4f).coerceAtMost(72f)
+    val glyphSafePadPx = remember(density, rubyFontSize, baseFontSize) {
+        with(density) {
+            maxOf(rubyFontSize.value * 0.30f, baseFontSize.value * 0.14f, 6f).dp.toPx()
+        }
+    }
+    val extraPadPx = maxOf(blurPx * 2.6f, effectiveSharedShadow.blurRadius * 1.4f, glyphSafePadPx).coerceAtMost(96f)
 
     // Treat ruby and base text as a single unified horizontal wipe unit (identical to Karaoke).
     val sweepModifier = Modifier.drawWithContent {

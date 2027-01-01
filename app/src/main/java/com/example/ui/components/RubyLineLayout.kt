@@ -37,8 +37,10 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -996,18 +998,30 @@ fun RubyLyricLineContent(
                         shrinkTowards = Alignment.Top,
                     ),
             ) {
+                val harmonyTopPad = (bgFontSizeValue * 0.14f + 4f).coerceIn(6f, 18f).dp
+                val harmonyBottomPad = (bgFontSizeValue * 0.08f + 2f).coerceIn(4f, 12f).dp
+                val harmonySidePad = (bgFontSizeValue * 0.08f + 2f).coerceIn(4f, 12f).dp
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            top = harmonyTopPad,
+                            bottom = harmonyBottomPad,
+                            start = harmonySidePad,
+                            end = harmonySidePad,
+                        ),
                     horizontalAlignment = columnAlign,
                 ) {
-                    Spacer(modifier = Modifier.height(4.dp))
                     SpacePreferredWrapLayout(
                         horizontalAlignment = columnAlign,
                         rowSpacing = 2.dp,
                         alignTop = bgHasRuby && effectiveRubyPosition == RubyPosition.UNDER,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .graphicsLayer { alpha = bgVocalAlpha },
+                            .graphicsLayer {
+                                clip = false
+                                alpha = bgVocalAlpha
+                            },
                     ) {
                         val effectiveBgAtomActive = (isActive && isHarmonyStarted) || (!isActive && isPast && lastActiveWake > 0.5f)
                         line.backgroundSegments.forEach { bgSeg ->
@@ -1315,20 +1329,26 @@ private fun BaseTextToken(
     shadow: Shadow?,
     modifier: Modifier = Modifier,
 ) {
+    val baseLineHeight = (baseFontSize.value * 1.20f).sp
     Text(
         text = text,
         style = TextStyle(
             color = color,
             fontSize = baseFontSize,
-            lineHeight = TextUnit.Unspecified,
+            lineHeight = baseLineHeight,
             fontWeight = fontWeight,
             shadow = shadow,
+            platformStyle = PlatformTextStyle(includeFontPadding = true),
+            lineHeightStyle = LineHeightStyle(
+                alignment = LineHeightStyle.Alignment.Center,
+                trim = LineHeightStyle.Trim.None,
+            ),
         ),
         textAlign = TextAlign.Center,
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Visible,
-        modifier = modifier,
+        modifier = modifier.padding(horizontal = 1.dp, vertical = 1.dp),
     )
 }
 
@@ -1341,16 +1361,28 @@ private fun RubyAnnotationText(
     fontWeight: FontWeight,
     shadow: Shadow?,
 ) {
+    val rubyLineHeight = (rubyFontSize.value * 1.42f).sp
+    val cjkSafePlatformStyle = remember { PlatformTextStyle(includeFontPadding = true) }
+    val unclippedLineHeightStyle = remember {
+        LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.None,
+        )
+    }
     if (!visible) {
         Text(
             text = " ",
-            color = Color.Transparent,
-            fontSize = rubyFontSize,
-            lineHeight = TextUnit.Unspecified,
+            style = TextStyle(
+                color = Color.Transparent,
+                fontSize = rubyFontSize,
+                lineHeight = rubyLineHeight,
+                platformStyle = cjkSafePlatformStyle,
+                lineHeightStyle = unclippedLineHeightStyle,
+            ),
             textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.padding(horizontal = 1.dp),
+            modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
         )
         return
     }
@@ -1361,15 +1393,17 @@ private fun RubyAnnotationText(
         style = TextStyle(
             color = color,
             fontSize = rubyFontSize,
-            lineHeight = TextUnit.Unspecified,
+            lineHeight = rubyLineHeight,
             fontWeight = fontWeight,
             shadow = shadow,
+            platformStyle = cjkSafePlatformStyle,
+            lineHeightStyle = unclippedLineHeightStyle,
         ),
         textAlign = TextAlign.Center,
         maxLines = if (keepRubySingleLine) 1 else 2,
         softWrap = !keepRubySingleLine,
         overflow = TextOverflow.Visible,
-        modifier = Modifier.padding(horizontal = 1.dp),
+        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
     )
 }
 
@@ -1587,7 +1621,12 @@ private fun RubyAtom(
         unsungBaseShadow?.blurRadius ?: 0f,
         unsungRubyShadow?.blurRadius ?: 0f,
     ) * 2.0f
-    val extraPadPx = maxOf(blurPx * 3.5f, shadowPadPx)
+    val glyphSafePadPx = remember(density, rubyFontSize, baseFontSize) {
+        with(density) {
+            maxOf(rubyFontSize.value * 0.35f, baseFontSize.value * 0.16f, 6f).dp.toPx()
+        }
+    }
+    val extraPadPx = maxOf(blurPx * 3.5f, shadowPadPx, glyphSafePadPx)
 
     // Treat ruby and base text as a single unified horizontal wipe unit (identical to Karaoke).
     val sweepModifier = Modifier.drawWithContent {
@@ -1629,6 +1668,7 @@ private fun RubyAtom(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier.graphicsLayer {
+            clip = false
             translationY = liftPx
             scaleX = wordScale
             scaleY = wordScale
