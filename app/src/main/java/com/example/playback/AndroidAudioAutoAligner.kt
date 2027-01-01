@@ -25,15 +25,18 @@ import kotlin.math.sqrt
  * counts, and bit depths) to capture:
  * 1. Three 10 ms RMS envelopes (`full`, `low < 180 Hz`, `high > 4.5 kHz`) for vocal-resistant
  *    coarse alignment.
- * 2. A boxcar-averaged, drift-free `4 kHz` mono waveform (`0.25 ms` resolution) for zero-phase
- *    sub-millisecond fine alignment without `MediaExtractor.seekTo()` inaccuracy.
- * 3. MP3/AAC encoder priming delay metadata (`encoder-delay`) for ExoPlayer gapless parity.
+ * 2. A boxcar-averaged, drift-free `4 kHz` mid waveform (`(L + R) / 2`) AND stereo side waveform
+ *    (`(L - R) / 2`, which cancels center-panned lead vocals) for sub-millisecond alignment.
+ * 3. Real container encoder priming delay metadata (`MP3 Xing/LAME`, `M4A iTunSMPB / elst`,
+ *    `OpusHead preSkip`, with `MediaFormat` `encoder-delay` fallback) for ExoPlayer gapless parity.
  */
 object AndroidAudioAutoAligner {
 
+    private const val TAG = "AndroidAudioAutoAligner"
     private const val KEY_ENCODER_DELAY = "encoder-delay"
     private const val LOW_BAND_CUTOFF_HZ = 180.0
     private const val HIGH_BAND_CUTOFF_HZ = 4_500.0
+    private const val MIN_SIDE_RMS_THRESHOLD = 0.005
 
     suspend fun alignTracks(
         context: Context,
@@ -56,20 +59,22 @@ object AndroidAudioAutoAligner {
             Log.i(
                 TAG,
                 "alignTracks: mainFrames=${mainSig.fullRms.size}, instFrames=${instSig.fullRms.size}, " +
-                    "mainDelay=${mainSig.encoderDelayMs}ms, instDelay=${instSig.encoderDelayMs}ms -> " +
-                    "result=${result?.offsetMs}ms corr=${result?.correlation} conf=${result?.confidence} wave=${result?.refinedWithWaveform}",
+                    "mainSide=${mainSig.sidePcm4k.isNotEmpty()}, instSide=${instSig.sidePcm4k.isNotEmpty()}, " +
+                    "mainDelay=${mainSig.encoderDelayMs}ms(${mainSig.encoderDelaySource}), " +
+                    "instDelay=${instSig.encoderDelayMs}ms(${instSig.encoderDelaySource}) -> " +
+                    "result=${result?.offsetMs}ms ch=${result?.alignChannel} corr=${result?.correlation} " +
+                    "conf=${result?.confidence} wave=${result?.refinedWithWaveform}",
             )
             result
         }
     }
-
-    private const val TAG = "AndroidAudioAutoAligner"
 
     private suspend fun decodeMultiBandSignature(
         context: Context,
         uri: Uri,
         maxWindowMs: Long,
     ): AudioAutoAligner.MultiBandTrackSignature? {
+        val containerDelay = GaplessDelayParser.parseFromUri(context, uri)
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -93,12 +98,9 @@ object AndroidAudioAutoAligner {
             val mime = selectedFormat.getString(MediaFormat.KEY_MIME) ?: return null
             extractor.selectTrack(audioTrackIndex)
 
-            val isMp3 = mime.equals(MediaFormat.MIMETYPE_AUDIO_MPEG, ignoreCase = true)
-            var encoderDelaySamples = if (isMp3) {
-                selectedFormat.getIntegerOrDefault(KEY_ENCODER_DELAY, 0)
-            } else {
-                0
-            }
+            val isOpus = mime.contains("opus", ignoreCase = true)
+            val opusCodecDelayHandledByDecoder = isOpus && hasPositiveCodecDelayCsd1(selectedFormat)
+            var mediaFormatDelaySamples = selectedFormat.getIntegerOrDefault(KEY_ENCODER_DELAY, 0)
 
             codec = MediaCodec.createDecoderByType(mime)
             codec.configure(selectedFormat, null, null, 0)
@@ -121,6 +123,7 @@ object AndroidAudioAutoAligner {
                 lowRms = FloatArray(maxFrames),
                 highRms = FloatArray(maxFrames),
                 pcm4k = FloatArray(maxPcmSamples),
+                sidePcm4k = FloatArray(maxPcmSamples),
                 targetSampleRateHz = targetSr,
             )
             state.reconfigure(sampleRate)
@@ -129,6 +132,7 @@ object AndroidAudioAutoAligner {
             var inputDone = false
             var outputDone = false
             var tryAgainCount = 0
+            var firstOutputPtsUs: Long? = null
 
             while (!outputDone && state.writtenFrames < maxFrames) {
                 coroutineContext.ensureActive()
@@ -139,7 +143,8 @@ object AndroidAudioAutoAligner {
                         val inBuf = codec.getInputBuffer(inIdx)
                         if (inBuf != null) {
                             val size = extractor.readSampleData(inBuf, 0)
-                            val ptsUs = extractor.sampleTime.coerceAtLeast(0L)
+                            val rawPtsUs = extractor.sampleTime
+                            val ptsUs = rawPtsUs.coerceAtLeast(0L)
                             if (size < 0 || ptsUs > maxWindowMs * 1_000L + 1_000_000L) {
                                 codec.queueInputBuffer(
                                     inIdx,
@@ -167,11 +172,9 @@ object AndroidAudioAutoAligner {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                             pcmEncoding = outFmt.getIntegerOrDefault(MediaFormat.KEY_PCM_ENCODING, pcmEncoding)
                         }
-                        if (isMp3) {
-                            val fmtDelay = outFmt.getIntegerOrDefault(KEY_ENCODER_DELAY, 0)
-                            if (encoderDelaySamples <= 0 && fmtDelay > 0) {
-                                encoderDelaySamples = fmtDelay
-                            }
+                        val fmtDelay = outFmt.getIntegerOrDefault(KEY_ENCODER_DELAY, 0)
+                        if (mediaFormatDelaySamples <= 0 && fmtDelay > 0) {
+                            mediaFormatDelaySamples = fmtDelay
                         }
                         state.reconfigure(sampleRate)
                     }
@@ -180,6 +183,9 @@ object AndroidAudioAutoAligner {
                         val outBuf = codec.getOutputBuffer(outIdx)
                         val isCodecConfig = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
                         if (!isCodecConfig && outBuf != null && bufferInfo.size > 0) {
+                            if (firstOutputPtsUs == null) {
+                                firstOutputPtsUs = bufferInfo.presentationTimeUs
+                            }
                             outBuf.position(bufferInfo.offset)
                             outBuf.limit(bufferInfo.offset + bufferInfo.size)
                             outBuf.order(ByteOrder.LITTLE_ENDIAN)
@@ -206,11 +212,19 @@ object AndroidAudioAutoAligner {
             }
 
             if (state.writtenFrames < 120) return null
-            // Cap MP3 priming delay sanity check at 100 ms to avoid corrupted tag jumps.
-            val validDelayMs = if (isMp3 && encoderDelaySamples in 1..(sampleRate / 10)) {
-                (encoderDelaySamples * 1_000.0) / sampleRate.toDouble()
+
+            val resolvedDelay = resolveEncoderDelayMs(
+                containerDelay = containerDelay,
+                mediaFormatDelaySamples = mediaFormatDelaySamples,
+                sampleRate = sampleRate,
+                opusCodecDelayHandledByDecoder = opusCodecDelayHandledByDecoder,
+                firstOutputPtsUs = firstOutputPtsUs ?: 0L,
+            )
+
+            val sideOut = if (state.hasUsefulSideEnergy()) {
+                state.sidePcm4k.copyOf(state.writtenPcmSamples)
             } else {
-                0.0
+                FloatArray(0)
             }
 
             return AudioAutoAligner.MultiBandTrackSignature(
@@ -220,7 +234,9 @@ object AndroidAudioAutoAligner {
                 frameMs = AudioAutoAligner.DEFAULT_FRAME_MS,
                 pcm4k = state.pcm4k.copyOf(state.writtenPcmSamples),
                 waveformSampleRateHz = targetSr,
-                encoderDelayMs = validDelayMs,
+                encoderDelayMs = resolvedDelay.first,
+                sidePcm4k = sideOut,
+                encoderDelaySource = resolvedDelay.second,
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -233,11 +249,48 @@ object AndroidAudioAutoAligner {
         }
     }
 
+    private fun resolveEncoderDelayMs(
+        containerDelay: GaplessDelayParser.DelayInfo,
+        mediaFormatDelaySamples: Int,
+        sampleRate: Int,
+        opusCodecDelayHandledByDecoder: Boolean,
+        firstOutputPtsUs: Long,
+    ): Pair<Double, String> {
+        // If MediaCodec already emitted a positive initial PTS matching trimming, avoid double-counting.
+        if (firstOutputPtsUs > 1_000L && firstOutputPtsUs < 150_000L) {
+            return 0.0 to "decoder_pts"
+        }
+        val containerMs = if (containerDelay.source == GaplessDelayParser.Source.OPUS_PRESKIP &&
+            opusCodecDelayHandledByDecoder
+        ) {
+            0.0
+        } else {
+            containerDelay.delayMs(sampleRate)
+        }
+        if (containerMs > 0.0) {
+            return containerMs to containerDelay.source.name.lowercase()
+        }
+        if (mediaFormatDelaySamples in 1..(sampleRate / 8)) {
+            return ((mediaFormatDelaySamples * 1_000.0) / sampleRate.toDouble()) to "media_format"
+        }
+        return 0.0 to "none"
+    }
+
+    private fun hasPositiveCodecDelayCsd1(format: MediaFormat): Boolean {
+        if (!format.containsKey("csd-1")) return false
+        val buf = format.getByteBuffer("csd-1") ?: return false
+        if (buf.remaining() < 8) return false
+        val dup = buf.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+        val delayNs = dup.long
+        return delayNs > 0L && delayNs < 125_000_000L
+    }
+
     private class SignatureDecoderState(
         val fullRms: FloatArray,
         val lowRms: FloatArray,
         val highRms: FloatArray,
         val pcm4k: FloatArray,
+        val sidePcm4k: FloatArray,
         private val targetSampleRateHz: Int,
     ) {
         var writtenFrames = 0
@@ -258,8 +311,12 @@ object AndroidAudioAutoAligner {
         private var frameSampleCount = 0
 
         private var dsPhase = 0.0
-        private var dsSum = 0.0
+        private var dsMidSum = 0.0
+        private var dsSideSum = 0.0
         private var dsCount = 0
+
+        private var sideTotalSumSq = 0.0
+        private var sideTotalSamples = 0L
 
         fun reconfigure(sampleRate: Int) {
             val sr = sampleRate.coerceAtLeast(8_000)
@@ -267,6 +324,11 @@ object AndroidAudioAutoAligner {
             lowAlpha = 1.0 - exp(-2.0 * PI * LOW_BAND_CUTOFF_HZ / sr.toDouble())
             highAlpha = 1.0 - exp(-2.0 * PI * HIGH_BAND_CUTOFF_HZ / sr.toDouble())
             phaseStep = targetSampleRateHz.toDouble() / sr.toDouble()
+        }
+
+        fun hasUsefulSideEnergy(): Boolean {
+            if (sideTotalSamples < 4_000L) return false
+            return sqrt(sideTotalSumSq / sideTotalSamples.toDouble()) >= MIN_SIDE_RMS_THRESHOLD
         }
 
         fun consume(
@@ -284,10 +346,16 @@ object AndroidAudioAutoAligner {
             val frameBytes = bytesPerSample * channelCount
             while (buffer.remaining() >= frameBytes && writtenFrames < fullRms.size) {
                 var mono = 0.0
+                var ch0 = 0.0
+                var ch1 = 0.0
                 for (ch in 0 until channelCount) {
-                    mono += readNormalizedSample(buffer, encoding)
+                    val s = readNormalizedSample(buffer, encoding)
+                    if (ch == 0) ch0 = s
+                    if (ch == 1) ch1 = s
+                    mono += s
                 }
                 mono /= channelCount
+                val side = if (channelCount >= 2) (ch0 - ch1) * 0.5 else 0.0
 
                 // Simple 1-pole IIR band splitting for vocal-resistant coarse envelopes
                 lowState += lowAlpha * (mono - lowState)
@@ -314,16 +382,25 @@ object AndroidAudioAutoAligner {
                     frameSampleCount = 0
                 }
 
-                // Boxcar-averaged fractional downsampling to exact 4 kHz grid (drift-free across 44.1/48/96 kHz)
+                // Boxcar-averaged fractional downsampling of both mid & side to exact 4 kHz grid
                 if (writtenPcmSamples < pcm4k.size) {
-                    dsSum += mono
+                    dsMidSum += mono
+                    dsSideSum += side
                     dsCount++
                     dsPhase += phaseStep
                     if (dsPhase >= 1.0) {
                         dsPhase -= 1.0
-                        pcm4k[writtenPcmSamples] = if (dsCount > 0) (dsSum / dsCount).toFloat() else mono.toFloat()
+                        val midVal = if (dsCount > 0) dsMidSum / dsCount else mono
+                        val sideVal = if (dsCount > 0) dsSideSum / dsCount else side
+                        pcm4k[writtenPcmSamples] = midVal.toFloat()
+                        sidePcm4k[writtenPcmSamples] = sideVal.toFloat()
+                        if (channelCount >= 2) {
+                            sideTotalSumSq += sideVal * sideVal
+                            sideTotalSamples++
+                        }
                         writtenPcmSamples++
-                        dsSum = 0.0
+                        dsMidSum = 0.0
+                        dsSideSum = 0.0
                         dsCount = 0
                     }
                 }

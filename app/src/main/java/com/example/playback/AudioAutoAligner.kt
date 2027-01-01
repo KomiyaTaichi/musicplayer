@@ -27,7 +27,7 @@ import kotlin.math.sqrt
  */
 object AudioAutoAligner {
     const val DEFAULT_FRAME_MS = 10
-    const val MAX_SAMPLE_WINDOW_MS = 60_000L
+    const val MAX_SAMPLE_WINDOW_MS = 90_000L
     const val WAVEFORM_SAMPLE_RATE_HZ = 4_000
 
     private const val FINE_SEARCH_RADIUS_MS = 40L
@@ -43,6 +43,8 @@ object AudioAutoAligner {
     private const val WAVEFORM_ONSET_AGREE_MS = 18.0
     private const val BANDPASS_LOW_CUT_HZ = 55.0
     private const val BANDPASS_HIGH_CUT_HZ = 195.0
+    private const val SIDE_BANDPASS_LOW_CUT_HZ = 140.0
+    private const val SIDE_BANDPASS_HIGH_CUT_HZ = 1_600.0
     private const val NORM_RMS_FLOOR = 0.02f
     private const val OVERLAP_REF_FRAMES = 2_000f
 
@@ -52,6 +54,7 @@ object AudioAutoAligner {
         val confidence: Float,
         val usedFrames: Int,
         val refinedWithWaveform: Boolean = false,
+        val alignChannel: String = "mid",
     )
 
     data class MultiBandTrackSignature(
@@ -62,6 +65,8 @@ object AudioAutoAligner {
         val pcm4k: FloatArray = FloatArray(0),
         val waveformSampleRateHz: Int = WAVEFORM_SAMPLE_RATE_HZ,
         val encoderDelayMs: Double = 0.0,
+        val sidePcm4k: FloatArray = FloatArray(0),
+        val encoderDelaySource: String = "none",
     )
 
     /**
@@ -164,6 +169,8 @@ object AudioAutoAligner {
                 instPcm = inst.pcm4k,
                 sampleRateHz = srGlobal,
                 maxOffsetMs = maxOffsetMs,
+                mainSidePcm = main.sidePcm4k,
+                instSidePcm = inst.sidePcm4k,
             )
             if (gcc != null) {
                 val compensatedMs = gcc.offsetMs + main.encoderDelayMs - inst.encoderDelayMs
@@ -175,6 +182,7 @@ object AudioAutoAligner {
                     confidence = gcc.confidence,
                     usedFrames = minLen,
                     refinedWithWaveform = true,
+                    alignChannel = gcc.channel,
                 )
             }
         }
@@ -318,6 +326,7 @@ object AudioAutoAligner {
             confidence = finalConfidence.coerceIn(0f, 1f),
             usedFrames = minLen,
             refinedWithWaveform = winner.usedWaveform,
+            alignChannel = winner.channel,
         )
     }
 
@@ -338,6 +347,7 @@ object AudioAutoAligner {
         val sidelobeSharpness: Float,
         val coarseScore: Float,
         val rankScore: Float,
+        val channel: String = "mid",
     )
 
     private data class WaveMatch(
@@ -367,6 +377,7 @@ object AudioAutoAligner {
         var sidelobeSharpness = 0f
         var fineOnsetCorr = 0f
 
+        var alignChannel = "mid"
         if (hasWaveform) {
             val fineOnset = refineWithFineOnsetBins(
                 mainBins = mainFineOnsetBins,
@@ -393,6 +404,7 @@ object AudioAutoAligner {
                 waveCorr = waveEval.absCorr
                 sidelobeSharpness = waveEval.sharpness
                 twoWindowAgreed = waveEval.twoWindowAgreed
+                alignChannel = waveEval.channel
                 usedWaveform = true
                 finalCorrelation = maxOf(finalCorrelation, waveEval.absCorr)
                 finalConfidence = maxOf(
@@ -422,6 +434,7 @@ object AudioAutoAligner {
             sidelobeSharpness = sidelobeSharpness,
             coarseScore = candidate.score,
             rankScore = coarsePart + fineBonus,
+            channel = alignChannel,
         )
     }
 
@@ -430,6 +443,7 @@ object AudioAutoAligner {
         val absCorr: Float,
         val sharpness: Float,
         val twoWindowAgreed: Boolean,
+        val channel: String = "mid",
     )
 
     private fun verifyWaveformForCandidate(
@@ -440,11 +454,75 @@ object AudioAutoAligner {
         coarseOffsetMs: Long,
         fineOnsetOffsetMs: Double?,
     ): VerifiedWaveformResult? {
+        val midEval = verifyWaveformOnChannel(
+            mainPcm = main.pcm4k,
+            instPcm = inst.pcm4k,
+            mainLowRms = main.lowRms,
+            instLowRms = inst.lowRms,
+            frameMs = frameMs,
+            sampleRateHz = sampleRateHz,
+            coarseOffsetMs = coarseOffsetMs,
+            fineOnsetOffsetMs = fineOnsetOffsetMs,
+            lowCutHz = BANDPASS_LOW_CUT_HZ,
+            highCutHz = BANDPASS_HIGH_CUT_HZ,
+            channel = "mid",
+        )
+        val hasSide = main.sidePcm4k.size >= sampleRateHz * 2 && inst.sidePcm4k.size >= sampleRateHz * 2
+        val sideEval = if (hasSide) {
+            verifyWaveformOnChannel(
+                mainPcm = main.sidePcm4k,
+                instPcm = inst.sidePcm4k,
+                mainLowRms = main.fullRms,
+                instLowRms = inst.fullRms,
+                frameMs = frameMs,
+                sampleRateHz = sampleRateHz,
+                coarseOffsetMs = coarseOffsetMs,
+                fineOnsetOffsetMs = null,
+                lowCutHz = SIDE_BANDPASS_LOW_CUT_HZ,
+                highCutHz = SIDE_BANDPASS_HIGH_CUT_HZ,
+                channel = "side",
+            )
+        } else {
+            null
+        }
+        return when {
+            midEval == null -> sideEval
+            sideEval == null -> midEval
+            abs(midEval.offsetMs - sideEval.offsetMs) <= 3.0 -> {
+                val wMid = midEval.absCorr.toDouble().coerceAtLeast(0.1)
+                val wSide = sideEval.absCorr.toDouble().coerceAtLeast(0.1) * 1.2
+                VerifiedWaveformResult(
+                    offsetMs = (midEval.offsetMs * wMid + sideEval.offsetMs * wSide) / (wMid + wSide),
+                    absCorr = maxOf(midEval.absCorr, sideEval.absCorr),
+                    sharpness = maxOf(midEval.sharpness, sideEval.sharpness),
+                    twoWindowAgreed = true,
+                    channel = "mid+side",
+                )
+            }
+            sideEval.twoWindowAgreed && !midEval.twoWindowAgreed -> sideEval
+            sideEval.absCorr > midEval.absCorr + 0.08f -> sideEval
+            else -> midEval
+        }
+    }
+
+    private fun verifyWaveformOnChannel(
+        mainPcm: FloatArray,
+        instPcm: FloatArray,
+        mainLowRms: FloatArray,
+        instLowRms: FloatArray,
+        frameMs: Int,
+        sampleRateHz: Int,
+        coarseOffsetMs: Long,
+        fineOnsetOffsetMs: Double?,
+        lowCutHz: Double,
+        highCutHz: Double,
+        channel: String,
+    ): VerifiedWaveformResult? {
         val radiusSamples = ((FINE_SEARCH_RADIUS_MS * sampleRateHz) / 1000L).toInt()
         val coarseLagSamples = ((coarseOffsetMs.toDouble() * sampleRateHz) / 1000.0).roundToLong().toInt()
         val overlapSamples = minOf(
-            main.pcm4k.size - max(0, -coarseLagSamples),
-            inst.pcm4k.size - max(0, coarseLagSamples),
+            mainPcm.size - max(0, -coarseLagSamples),
+            instPcm.size - max(0, coarseLagSamples),
         )
         val windowSamples = minOf(
             FINE_WINDOW_SECONDS * sampleRateHz,
@@ -453,27 +531,29 @@ object AudioAutoAligner {
         if (windowSamples < sampleRateHz * 2) return null
 
         val activeWindows = findTopActiveWindows(
-            mainLowRms = main.lowRms,
-            instLowRms = inst.lowRms,
+            mainLowRms = mainLowRms,
+            instLowRms = instLowRms,
             frameMs = frameMs,
             coarseOffsetMs = coarseOffsetMs,
             windowMs = (windowSamples * 1000L) / sampleRateHz,
-            mainTotalSamples = main.pcm4k.size,
-            instTotalSamples = inst.pcm4k.size,
+            mainTotalSamples = mainPcm.size,
+            instTotalSamples = instPcm.size,
             sampleRateHz = sampleRateHz,
             windowSamples = windowSamples,
         )
         if (activeWindows.isEmpty()) return null
 
         val primaryMatch = matchWaveformWindow(
-            mainPcm = main.pcm4k,
-            instPcm = inst.pcm4k,
+            mainPcm = mainPcm,
+            instPcm = instPcm,
             mainStart = activeWindows[0].first,
             instBaseStart = activeWindows[0].second,
             windowSamples = windowSamples,
             radiusSamples = radiusSamples,
             coarseLagSamples = coarseLagSamples,
             sampleRateHz = sampleRateHz,
+            lowCutHz = lowCutHz,
+            highCutHz = highCutHz,
         ) ?: return null
 
         if (primaryMatch.match.absCorr < MIN_WAVEFORM_CORR_FOR_LOCK) return null
@@ -482,14 +562,16 @@ object AudioAutoAligner {
         var bestMatch = primaryMatch
         if (activeWindows.size >= 2) {
             val secondaryMatch = matchWaveformWindow(
-                mainPcm = main.pcm4k,
-                instPcm = inst.pcm4k,
+                mainPcm = mainPcm,
+                instPcm = instPcm,
                 mainStart = activeWindows[1].first,
                 instBaseStart = activeWindows[1].second,
                 windowSamples = windowSamples,
                 radiusSamples = radiusSamples,
                 coarseLagSamples = coarseLagSamples,
                 sampleRateHz = sampleRateHz,
+                lowCutHz = lowCutHz,
+                highCutHz = highCutHz,
             )
             if (secondaryMatch != null) {
                 val deltaMs = abs(secondaryMatch.offsetMs - primaryMatch.offsetMs)
@@ -511,7 +593,6 @@ object AudioAutoAligner {
                     bestMatch = when {
                         primaryDominates && !secondaryDominates -> primaryMatch
                         secondaryDominates && !primaryDominates -> secondaryMatch
-                        // Only let a weak/noisy second window slide without killing a strong primary lock.
                         primaryStrong && !secondaryStrong -> primaryMatch
                         else -> return null
                     }
@@ -519,12 +600,10 @@ object AudioAutoAligner {
             }
         }
 
-        // Reject ambiguous harmonic locks where another cycle inside ±40 ms scores nearly as high.
         val passesSidelobe = bestMatch.match.sidelobeMargin >= MIN_SIDELOBE_MARGIN ||
             (agreed && bestMatch.match.absCorr >= 0.50f)
         if (!passesSidelobe) return null
 
-        // Cross-check against the polarity-independent 2 ms onset envelope.
         if (fineOnsetOffsetMs != null) {
             val onsetDeltaMs = abs(bestMatch.offsetMs - fineOnsetOffsetMs)
             if (onsetDeltaMs > WAVEFORM_ONSET_AGREE_MS) {
@@ -539,6 +618,7 @@ object AudioAutoAligner {
             absCorr = bestMatch.match.absCorr,
             sharpness = bestMatch.match.sharpness,
             twoWindowAgreed = agreed,
+            channel = channel,
         )
     }
 
@@ -556,6 +636,8 @@ object AudioAutoAligner {
         radiusSamples: Int,
         coarseLagSamples: Int,
         sampleRateHz: Int,
+        lowCutHz: Double,
+        highCutHz: Double,
     ): WindowWaveResult? {
         val safeMainStart = mainStart.coerceIn(0, mainPcm.size - windowSamples)
         val safeInstStart = (instBaseStart - radiusSamples).coerceAtLeast(0)
@@ -566,14 +648,14 @@ object AudioAutoAligner {
         val mainBand = zeroPhaseBandPass(
             mainPcm.copyOfRange(safeMainStart, safeMainStart + windowSamples),
             sampleRateHz = sampleRateHz,
-            lowCutHz = BANDPASS_LOW_CUT_HZ,
-            highCutHz = BANDPASS_HIGH_CUT_HZ,
+            lowCutHz = lowCutHz,
+            highCutHz = highCutHz,
         )
         val instBand = zeroPhaseBandPass(
             instPcm.copyOfRange(safeInstStart, safeInstEnd),
             sampleRateHz = sampleRateHz,
-            lowCutHz = BANDPASS_LOW_CUT_HZ,
-            highCutHz = BANDPASS_HIGH_CUT_HZ,
+            lowCutHz = lowCutHz,
+            highCutHz = highCutHz,
         )
 
         val centerShift = coarseLagSamples - (safeInstStart - safeMainStart)

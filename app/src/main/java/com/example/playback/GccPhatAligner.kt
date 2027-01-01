@@ -13,31 +13,81 @@ import kotlin.math.sqrt
  * Global phase-whitened cross-correlator (GCC-PHAT-beta) for aligning an original vocal track
  * with a linked instrumental stem.
  *
- * Unlike RMS-envelope alignment, GCC-PHAT normalizes frequency magnitudes so it is naturally
- * robust to:
- * - Loudness/gain mismatch and brickwall mastering compression.
- * - Repetitive drum/beat loops (e.g., 120 BPM ±500 ms ambiguities).
- * - Phase-inverted instrumental stems (`-1x`).
- * - Sustained vocal energy in the midrange (via band-limited weighting `35..460 Hz`).
+ * Improvements over naive mono GCC-PHAT:
+ * - **Stereo side-channel (`L - R`) vocal cancellation**: runs a dedicated high-resolution
+ *   (`2 kHz` FFT, `100..920 Hz`) correlator on the stereo side signal whenever both tracks carry
+ *   real stereo energy, cancelling center-panned lead vocals by 15–30 dB.
+ * - **Vocal-resistant mid-channel (`L + R`) bass lock**: focuses the mid channel on `35..340 Hz`
+ *   (`1 kHz` FFT) so kick/bass/snare body dominate over upper vocal formants.
+ * - **Multi-window zero-phase sub-millisecond refinement**: searches `±40 ms` across the two
+ *   loudest well-separated overlapping sections (instead of a single center window) at full
+ *   `4 kHz` (`0.25 ms` grid + parabolic interpolation), and cross-checks polarity and agreement.
+ * - **Dual-channel consensus**: fuses `mid` and `side` when they agree within `±3 ms`, or selects
+ *   the decisively stronger consistent channel when loud vocals corrupt `mid`.
  */
 internal object GccPhatAligner {
 
-    private const val DECIMATE_FACTOR = 4 // 4,000 Hz -> 1,000 Hz (1 ms resolution)
-    private const val MIN_FREQ_HZ = 35.0
-    private const val MAX_FREQ_HZ = 460.0
+    private const val MID_DECIMATE_FACTOR = 4   // 4,000 Hz -> 1,000 Hz (Nyquist 500 Hz)
+    private const val SIDE_DECIMATE_FACTOR = 2  // 4,000 Hz -> 2,000 Hz (Nyquist 1,000 Hz)
+
+    private const val MID_MIN_FREQ_HZ = 35.0
+    private const val MID_MAX_FREQ_HZ = 340.0
+    private const val SIDE_MIN_FREQ_HZ = 100.0
+    private const val SIDE_MAX_FREQ_HZ = 920.0
+
     private const val PHAT_BETA = 0.78
-    private const val MIN_Z_SCORE = 6.5
-    private const val MIN_PEAK_TO_SIDELOBE_RATIO = 1.38
+    private const val MIN_Z_SCORE = 6.2
+    private const val MIN_PEAK_TO_SIDELOBE_RATIO = 1.35
     private const val EXCLUSION_MS = 12
-    private const val FINE_SEARCH_RADIUS_MS = 20L
-    private const val FINE_BAND_LOW_HZ = 40.0
-    private const val FINE_BAND_HIGH_HZ = 420.0
+
+    private const val FINE_SEARCH_RADIUS_MS = 40L
+    private const val FINE_WINDOW_SECONDS = 16
+    private const val FINE_MID_LOW_HZ = 45.0
+    private const val FINE_MID_HIGH_HZ = 240.0
+    private const val FINE_SIDE_LOW_HZ = 140.0
+    private const val FINE_SIDE_HIGH_HZ = 1_600.0
+    private const val FINE_MIN_ABS_CORR = 0.25
+    private const val FINE_TWO_WINDOW_AGREE_MS = 2.5
+    private const val CHANNEL_AGREE_MS = 3.0
+    private const val MIN_SIDE_RMS = 0.005
 
     data class GccResult(
         val offsetMs: Double,
         val zScore: Double,
         val peakRatio: Double,
         val confidence: Float,
+        val channel: String = "mid",
+        val twoWindowAgreed: Boolean = false,
+    )
+
+    private data class ChannelSpec(
+        val name: String,
+        val decimateFactor: Int,
+        val minFreqHz: Double,
+        val maxFreqHz: Double,
+        val fineLowHz: Double,
+        val fineHighHz: Double,
+        val isVocalCancelled: Boolean,
+    )
+
+    private val MID_SPEC = ChannelSpec(
+        name = "mid",
+        decimateFactor = MID_DECIMATE_FACTOR,
+        minFreqHz = MID_MIN_FREQ_HZ,
+        maxFreqHz = MID_MAX_FREQ_HZ,
+        fineLowHz = FINE_MID_LOW_HZ,
+        fineHighHz = FINE_MID_HIGH_HZ,
+        isVocalCancelled = false,
+    )
+
+    private val SIDE_SPEC = ChannelSpec(
+        name = "side",
+        decimateFactor = SIDE_DECIMATE_FACTOR,
+        minFreqHz = SIDE_MIN_FREQ_HZ,
+        maxFreqHz = SIDE_MAX_FREQ_HZ,
+        fineLowHz = FINE_SIDE_LOW_HZ,
+        fineHighHz = FINE_SIDE_HIGH_HZ,
+        isVocalCancelled = true,
     )
 
     fun estimateOffset(
@@ -45,15 +95,82 @@ internal object GccPhatAligner {
         instPcm: FloatArray,
         sampleRateHz: Int,
         maxOffsetMs: Long,
+        mainSidePcm: FloatArray = FloatArray(0),
+        instSidePcm: FloatArray = FloatArray(0),
     ): GccResult? {
         if (sampleRateHz < 1_000) return null
-        if (mainPcm.size < sampleRateHz * 2 || instPcm.size < sampleRateHz * 2) return null
 
-        val lowSr = sampleRateHz / DECIMATE_FACTOR
+        val midResult = if (mainPcm.size >= sampleRateHz * 2 && instPcm.size >= sampleRateHz * 2) {
+            estimateSingleChannel(mainPcm, instPcm, sampleRateHz, maxOffsetMs, MID_SPEC)
+        } else {
+            null
+        }
+
+        val sideUsable = mainSidePcm.size >= sampleRateHz * 2 &&
+            instSidePcm.size >= sampleRateHz * 2 &&
+            computeRms(mainSidePcm) >= MIN_SIDE_RMS &&
+            computeRms(instSidePcm) >= MIN_SIDE_RMS
+        val sideResult = if (sideUsable) {
+            estimateSingleChannel(mainSidePcm, instSidePcm, sampleRateHz, maxOffsetMs, SIDE_SPEC)
+        } else {
+            null
+        }
+
+        return fuseChannelResults(midResult, sideResult)
+    }
+
+    private fun fuseChannelResults(mid: GccResult?, side: GccResult?): GccResult? {
+        if (mid == null) return side
+        if (side == null) return mid
+
+        val deltaMs = abs(mid.offsetMs - side.offsetMs)
+        if (deltaMs <= CHANNEL_AGREE_MS) {
+            val wMid = mid.confidence.toDouble().coerceAtLeast(0.1)
+            val wSide = (side.confidence.toDouble().coerceAtLeast(0.1)) * 1.25 // favor vocal-free side
+            val blendedOffset = (mid.offsetMs * wMid + side.offsetMs * wSide) / (wMid + wSide)
+            val boostedConf = (maxOf(mid.confidence, side.confidence) + 0.08f).coerceIn(0f, 1f)
+            return GccResult(
+                offsetMs = blendedOffset,
+                zScore = maxOf(mid.zScore, side.zScore),
+                peakRatio = maxOf(mid.peakRatio, side.peakRatio),
+                confidence = boostedConf,
+                channel = "mid+side",
+                twoWindowAgreed = true,
+            )
+        }
+
+        // Disagreement: prefer a decisively stronger, multi-window-consistent channel.
+        val midQuality = channelQualityScore(mid, vocalBonus = 0.0)
+        val sideQuality = channelQualityScore(side, vocalBonus = 0.14)
+        return when {
+            side.twoWindowAgreed && !mid.twoWindowAgreed -> side
+            mid.twoWindowAgreed && !side.twoWindowAgreed -> mid
+            sideQuality >= midQuality + 0.12 -> side
+            midQuality >= sideQuality + 0.12 -> mid
+            // Both mediocre and contradictory: let Stage 1+2 multi-peak search arbitrate.
+            else -> null
+        }
+    }
+
+    private fun channelQualityScore(result: GccResult, vocalBonus: Double): Double {
+        val agreeBonus = if (result.twoWindowAgreed) 0.25 else 0.0
+        val zPart = ((result.zScore - 6.0) / 16.0).coerceIn(0.0, 1.0) * 0.40
+        val rPart = ((result.peakRatio - 1.2) / 2.5).coerceIn(0.0, 1.0) * 0.35
+        return zPart + rPart + agreeBonus + vocalBonus
+    }
+
+    private fun estimateSingleChannel(
+        mainPcm: FloatArray,
+        instPcm: FloatArray,
+        sampleRateHz: Int,
+        maxOffsetMs: Long,
+        spec: ChannelSpec,
+    ): GccResult? {
+        val lowSr = sampleRateHz / spec.decimateFactor
         if (lowSr < 250) return null
 
-        val mainLow = decimateBoxcar(mainPcm, DECIMATE_FACTOR)
-        val instLow = decimateBoxcar(instPcm, DECIMATE_FACTOR)
+        val mainLow = decimateBoxcar(mainPcm, spec.decimateFactor)
+        val instLow = decimateBoxcar(instPcm, spec.decimateFactor)
         removeMeanInPlace(mainLow)
         removeMeanInPlace(instLow)
 
@@ -78,12 +195,11 @@ internal object GccPhatAligner {
         val cRe = DoubleArray(nFft)
         val cIm = DoubleArray(nFft)
         val freqPerBin = lowSr.toDouble() / nFft.toDouble()
-        val minBin = max(1, (MIN_FREQ_HZ / freqPerBin).toInt())
-        val maxBin = ((MAX_FREQ_HZ / freqPerBin).toInt()).coerceAtMost(nFft / 2 - 1)
+        val minBin = max(1, (spec.minFreqHz / freqPerBin).toInt())
+        val effectiveMaxFreq = minOf(spec.maxFreqHz, lowSr * 0.46)
+        val maxBin = ((effectiveMaxFreq / freqPerBin).toInt()).coerceAtMost(nFft / 2 - 1)
         if (maxBin <= minBin) return null
 
-        // Cross-power spectrum Y * conj(X) with partial PHAT whitening inside the musical band.
-        // Only compute conjugate-symmetric half and mirror it.
         var maxMag = 0.0
         for (k in minBin..maxBin) {
             val re = yRe[k] * xRe[k] + yIm[k] * xIm[k]
@@ -99,7 +215,6 @@ internal object GccPhatAligner {
             val mag = sqrt(re * re + im * im)
             if (mag <= magFloor) continue
 
-            // Gentle cosine taper at band edges to avoid ringing
             val bandPos = (k - minBin).toDouble() / (maxBin - minBin).coerceAtLeast(1)
             val edgeWeight = when {
                 bandPos < 0.08 -> 0.5 * (1.0 - cos(PI * bandPos / 0.08))
@@ -119,7 +234,6 @@ internal object GccPhatAligner {
 
         fft(cRe, cIm, inverse = true)
 
-        // Scan lags in [-maxLagLow, +maxLagLow] using |cRe| so phase-inverted stems work equally well.
         var bestLag = 0
         var bestAbs = -1.0
         var sum = 0.0
@@ -154,16 +268,15 @@ internal object GccPhatAligner {
         }
         val peakRatio = if (secondAbs > 1e-12) bestAbs / secondAbs else 10.0
 
-        // Reject ambiguous periodic signals (e.g., pure sine waves) or uncorrelated audio.
         if (zScore < MIN_Z_SCORE || peakRatio < MIN_PEAK_TO_SIDELOBE_RATIO) {
             return null
         }
 
-        // Parabolic interpolation on the 1 kHz GCC peak
+        // Parabolic interpolation on the GCC peak
         var refinedLagLow = bestLag.toDouble()
-        val prevIdx = if (bestLag - 1 >= 0) bestLag - 1 else nFft + bestLag - 1
-        val nextIdx = if (bestLag + 1 >= 0) bestLag + 1 else nFft + bestLag + 1
         if (bestLag > -maxLagLow && bestLag < maxLagLow) {
+            val prevIdx = if (bestLag - 1 >= 0) bestLag - 1 else nFft + bestLag - 1
+            val nextIdx = if (bestLag + 1 >= 0) bestLag + 1 else nFft + bestLag + 1
             val y0 = abs(cRe[prevIdx])
             val y1 = bestAbs
             val y2 = abs(cRe[nextIdx])
@@ -175,32 +288,63 @@ internal object GccPhatAligner {
 
         val coarseOffsetMs = (refinedLagLow * 1_000.0) / lowSr.toDouble()
 
-        // Sub-millisecond refinement on the full 4 kHz signal in a tight ±20 ms window.
-        val refinedOffsetMs = refineAtFullRate(
+        val fine = refineMultiWindowAtFullRate(
             mainPcm = mainPcm,
             instPcm = instPcm,
             sampleRateHz = sampleRateHz,
             centerOffsetMs = coarseOffsetMs,
-        ) ?: coarseOffsetMs
+            fineLowHz = spec.fineLowHz,
+            fineHighHz = spec.fineHighHz,
+        )
+
+        // If two well-separated windows actively contradicted each other on a weak GCC peak,
+        // avoid returning a misleading Stage-0 short-circuit result.
+        if (fine != null && fine.rejectedByConflict && zScore < 9.5) {
+            return null
+        }
+
+        val finalOffsetMs = fine?.offsetMs ?: coarseOffsetMs
+        val twoWindowAgreed = fine?.twoWindowAgreed == true
 
         val zNorm = ((zScore - 4.0) / 14.0).coerceIn(0.0, 1.0)
         val rNorm = ((peakRatio - 1.1) / 2.2).coerceIn(0.0, 1.0)
-        val confidence = (0.55 * zNorm + 0.45 * rNorm).toFloat().coerceIn(0f, 1f)
+        val agreeBoost = if (twoWindowAgreed) 0.06 else 0.0
+        val vocalBoost = if (spec.isVocalCancelled && twoWindowAgreed) 0.04 else 0.0
+        val confidence = (0.52 * zNorm + 0.42 * rNorm + agreeBoost + vocalBoost)
+            .toFloat()
+            .coerceIn(0f, 1f)
 
         return GccResult(
-            offsetMs = refinedOffsetMs,
+            offsetMs = finalOffsetMs,
             zScore = zScore,
             peakRatio = peakRatio,
             confidence = confidence,
+            channel = spec.name,
+            twoWindowAgreed = twoWindowAgreed,
         )
     }
 
-    private fun refineAtFullRate(
+    private data class FineWindowMatch(
+        val offsetMs: Double,
+        val absCorr: Double,
+        val polarity: Int,
+        val sidelobeMargin: Double,
+    )
+
+    private data class MultiWindowFineResult(
+        val offsetMs: Double,
+        val twoWindowAgreed: Boolean,
+        val rejectedByConflict: Boolean = false,
+    )
+
+    private fun refineMultiWindowAtFullRate(
         mainPcm: FloatArray,
         instPcm: FloatArray,
         sampleRateHz: Int,
         centerOffsetMs: Double,
-    ): Double? {
+        fineLowHz: Double,
+        fineHighHz: Double,
+    ): MultiWindowFineResult? {
         val centerLag = ((centerOffsetMs * sampleRateHz) / 1_000.0).roundToLong().toInt()
         val radius = ((FINE_SEARCH_RADIUS_MS * sampleRateHz) / 1_000L).toInt()
         val mainStart = max(0, -centerLag)
@@ -208,12 +352,156 @@ internal object GccPhatAligner {
         val overlap = minOf(mainPcm.size - mainStart, instPcm.size - instStart)
         if (overlap < sampleRateHz * 2) return null
 
-        // Use up to 16 s from the middle/loudest portion of the overlap for crisp < 0.25 ms locking.
-        val winLen = minOf(overlap - 2 * radius, sampleRateHz * 16)
+        val maxWinLen = overlap - 2 * radius
+        val winLen = minOf(maxWinLen, sampleRateHz * FINE_WINDOW_SECONDS)
         if (winLen < sampleRateHz) return null
-        val centerShift = max(0, (overlap - winLen) / 2)
-        val m0 = mainStart + centerShift
-        val iBase = instStart + centerShift
+
+        val windows = selectLoudestOverlappingWindows(
+            mainPcm = mainPcm,
+            instPcm = instPcm,
+            mainStart = mainStart,
+            instStart = instStart,
+            overlap = overlap,
+            winLen = winLen,
+            sampleRateHz = sampleRateHz,
+        )
+        if (windows.isEmpty()) return null
+
+        val primary = refineSingleWindow(
+            mainPcm = mainPcm,
+            instPcm = instPcm,
+            m0 = windows[0].first,
+            iBase = windows[0].second,
+            winLen = winLen,
+            radius = radius,
+            centerLag = centerLag,
+            sampleRateHz = sampleRateHz,
+            fineLowHz = fineLowHz,
+            fineHighHz = fineHighHz,
+        ) ?: return null
+
+        if (windows.size < 2) {
+            return MultiWindowFineResult(offsetMs = primary.offsetMs, twoWindowAgreed = false)
+        }
+
+        val secondary = refineSingleWindow(
+            mainPcm = mainPcm,
+            instPcm = instPcm,
+            m0 = windows[1].first,
+            iBase = windows[1].second,
+            winLen = winLen,
+            radius = radius,
+            centerLag = centerLag,
+            sampleRateHz = sampleRateHz,
+            fineLowHz = fineLowHz,
+            fineHighHz = fineHighHz,
+        ) ?: return MultiWindowFineResult(offsetMs = primary.offsetMs, twoWindowAgreed = false)
+
+        val deltaMs = abs(secondary.offsetMs - primary.offsetMs)
+        val samePolarity = secondary.polarity == primary.polarity
+        return when {
+            samePolarity && deltaMs <= FINE_TWO_WINDOW_AGREE_MS -> {
+                val w1 = primary.absCorr.coerceAtLeast(0.05)
+                val w2 = secondary.absCorr.coerceAtLeast(0.05)
+                val blended = (primary.offsetMs * w1 + secondary.offsetMs * w2) / (w1 + w2)
+                MultiWindowFineResult(offsetMs = blended, twoWindowAgreed = true)
+            }
+            primary.absCorr >= 0.65 && primary.sidelobeMargin >= 0.14 && secondary.absCorr < 0.45 ->
+                MultiWindowFineResult(offsetMs = primary.offsetMs, twoWindowAgreed = false)
+            secondary.absCorr >= 0.65 && secondary.sidelobeMargin >= 0.14 && primary.absCorr < 0.45 ->
+                MultiWindowFineResult(offsetMs = secondary.offsetMs, twoWindowAgreed = false)
+            else ->
+                MultiWindowFineResult(
+                    offsetMs = if (primary.absCorr >= secondary.absCorr) primary.offsetMs else secondary.offsetMs,
+                    twoWindowAgreed = false,
+                    rejectedByConflict = true,
+                )
+        }
+    }
+
+    /**
+     * Picks up to two well-separated loudest overlapping windows using 250 ms block energies
+     * so quiet intros/breakdowns or vocal-heavy middle sections do not dominate refinement.
+     */
+    private fun selectLoudestOverlappingWindows(
+        mainPcm: FloatArray,
+        instPcm: FloatArray,
+        mainStart: Int,
+        instStart: Int,
+        overlap: Int,
+        winLen: Int,
+        sampleRateHz: Int,
+    ): List<Pair<Int, Int>> {
+        val blockLen = (sampleRateHz / 4).coerceAtLeast(250) // 250 ms blocks
+        val numBlocks = overlap / blockLen
+        val winBlocks = (winLen / blockLen).coerceAtLeast(1)
+        if (numBlocks <= winBlocks) {
+            val shift = max(0, (overlap - winLen) / 2)
+            return listOf((mainStart + shift) to (instStart + shift))
+        }
+
+        val blockScore = DoubleArray(numBlocks)
+        for (b in 0 until numBlocks) {
+            val mBase = mainStart + b * blockLen
+            val iBase = instStart + b * blockLen
+            var mSq = 0.0
+            var iSq = 0.0
+            var k = 0
+            while (k < blockLen) {
+                val mv = mainPcm[mBase + k].toDouble()
+                val iv = instPcm[iBase + k].toDouble()
+                mSq += mv * mv
+                iSq += iv * iv
+                k += 2
+            }
+            blockScore[b] = sqrt(mSq * iSq)
+        }
+
+        val maxStartBlock = numBlocks - winBlocks
+        val winScores = DoubleArray(maxStartBlock + 1)
+        var sum = 0.0
+        for (b in 0 until winBlocks) sum += blockScore[b]
+        winScores[0] = sum
+        var bestIdx = 0
+        for (s in 1..maxStartBlock) {
+            sum += blockScore[s + winBlocks - 1] - blockScore[s - 1]
+            winScores[s] = sum
+            if (sum > winScores[bestIdx]) bestIdx = s
+        }
+
+        val results = ArrayList<Pair<Int, Int>>(2)
+        val firstOff = (bestIdx * blockLen).coerceAtMost(overlap - winLen)
+        results.add((mainStart + firstOff) to (instStart + firstOff))
+
+        val minSepBlocks = max(4, (winBlocks * 3) / 4)
+        var secondIdx = -1
+        var secondScore = -1.0
+        for (s in 0..maxStartBlock) {
+            if (abs(s - bestIdx) < minSepBlocks) continue
+            if (winScores[s] > secondScore) {
+                secondScore = winScores[s]
+                secondIdx = s
+            }
+        }
+        if (secondIdx >= 0 && secondScore > winScores[bestIdx] * 0.25) {
+            val secondOff = (secondIdx * blockLen).coerceAtMost(overlap - winLen)
+            results.add((mainStart + secondOff) to (instStart + secondOff))
+        }
+        return results
+    }
+
+    private fun refineSingleWindow(
+        mainPcm: FloatArray,
+        instPcm: FloatArray,
+        m0: Int,
+        iBase: Int,
+        winLen: Int,
+        radius: Int,
+        centerLag: Int,
+        sampleRateHz: Int,
+        fineLowHz: Double,
+        fineHighHz: Double,
+    ): FineWindowMatch? {
         val iSliceStart = (iBase - radius).coerceAtLeast(0)
         val iSliceEnd = (iBase + winLen + radius).coerceAtMost(instPcm.size)
         if (iSliceEnd - iSliceStart < winLen + 8) return null
@@ -221,70 +509,167 @@ internal object GccPhatAligner {
         val mainBand = AudioAutoAligner.zeroPhaseBandPass(
             mainPcm.copyOfRange(m0, m0 + winLen),
             sampleRateHz = sampleRateHz,
-            lowCutHz = FINE_BAND_LOW_HZ,
-            highCutHz = FINE_BAND_HIGH_HZ,
+            lowCutHz = fineLowHz,
+            highCutHz = fineHighHz,
         )
         val instBand = AudioAutoAligner.zeroPhaseBandPass(
             instPcm.copyOfRange(iSliceStart, iSliceEnd),
             sampleRateHz = sampleRateHz,
-            lowCutHz = FINE_BAND_LOW_HZ,
-            highCutHz = FINE_BAND_HIGH_HZ,
+            lowCutHz = fineLowHz,
+            highCutHz = fineHighHz,
         )
 
         val minShift = max(0, (centerLag - (iSliceStart - m0)) - radius)
         val maxShift = minOf(instBand.size - winLen, (centerLag - (iSliceStart - m0)) + radius)
         if (maxShift <= minShift) return null
 
-        var bestShift = minShift
-        var bestSigned = 0.0
-        var bestAbs = -1.0
-        val scores = DoubleArray(maxShift - minShift + 1)
-
-        // Compute mean/energy of main once
         var mainEn = 0.0
-        for (i in 0 until winLen) {
+        var i = 0
+        while (i < winLen) {
             val v = mainBand[i].toDouble()
             mainEn += v * v
+            i += 2
         }
         if (mainEn <= 1e-12) return null
 
-        for (s in minShift..maxShift) {
+        // Stride-2 coarse scan tracking positive and negative polarities separately.
+        val scanCount = ((maxShift - minShift) / 2) + 1
+        val scanShifts = IntArray(scanCount)
+        val scanCorrs = DoubleArray(scanCount)
+        var bestPosShift = minShift
+        var bestPosCorr = -1.0
+        var bestNegShift = minShift
+        var bestNegCorr = -1.0
+        var idxCount = 0
+
+        var s = minShift
+        while (s <= maxShift && idxCount < scanCount) {
             var num = 0.0
             var instEn = 0.0
-            for (i in 0 until winLen) {
-                val a = mainBand[i].toDouble()
-                val b = instBand[s + i].toDouble()
+            var k = 0
+            while (k < winLen) {
+                val a = mainBand[k].toDouble()
+                val b = instBand[s + k].toDouble()
+                num += a * b
+                instEn += b * b
+                k += 2
+            }
+            val denom = sqrt(mainEn * instEn)
+            val c = if (denom > 1e-12) num / denom else 0.0
+            scanShifts[idxCount] = s
+            scanCorrs[idxCount] = c
+            idxCount++
+            if (c > bestPosCorr) {
+                bestPosCorr = c
+                bestPosShift = s
+            }
+            if (-c > bestNegCorr) {
+                bestNegCorr = -c
+                bestNegShift = s
+            }
+            s += 2
+        }
+        if (idxCount == 0) return null
+
+        // Full stride-1 refinement around the winning peak (check negative peak too if close).
+        var fullMainEn = 0.0
+        for (k in 0 until winLen) {
+            val v = mainBand[k].toDouble()
+            fullMainEn += v * v
+        }
+        if (fullMainEn <= 1e-12) return null
+
+        val posPeak = refinePeakAtFullStride(mainBand, instBand, fullMainEn, minShift, maxShift, bestPosShift, 1)
+        val negPeak = if (bestNegCorr >= bestPosCorr - 0.12) {
+            refinePeakAtFullStride(mainBand, instBand, fullMainEn, minShift, maxShift, bestNegShift, -1)
+        } else {
+            null
+        }
+        val (bestAbs, refinedShift, polarity) = if (negPeak != null && negPeak.first > posPeak.first) {
+            negPeak
+        } else {
+            posPeak
+        }
+        if (bestAbs < FINE_MIN_ABS_CORR) return null
+
+        val exclSamples = max(12, (4L * sampleRateHz / 1_000L).toInt())
+        var secondBest = 0.0
+        for (idx in 0 until idxCount) {
+            if (abs(scanShifts[idx] - refinedShift) <= exclSamples) continue
+            val ac = abs(scanCorrs[idx])
+            if (ac > secondBest) secondBest = ac
+        }
+        val sidelobeMargin = (bestAbs - secondBest).coerceAtLeast(0.0)
+        val exactLagSamples = (iSliceStart - m0) + refinedShift
+        return FineWindowMatch(
+            offsetMs = (exactLagSamples * 1_000.0) / sampleRateHz.toDouble(),
+            absCorr = bestAbs,
+            polarity = polarity,
+            sidelobeMargin = sidelobeMargin,
+        )
+    }
+
+    private fun refinePeakAtFullStride(
+        mainBand: FloatArray,
+        instBand: FloatArray,
+        mainEn: Double,
+        minShift: Int,
+        maxShift: Int,
+        centerShift: Int,
+        polarity: Int,
+    ): Triple<Double, Double, Int> {
+        val winLen = mainBand.size
+        val lo = max(minShift, centerShift - 6)
+        val hi = minOf(maxShift, centerShift + 6)
+        val scores = DoubleArray(hi - lo + 1)
+        val sign = polarity.toDouble()
+        var bestIdx = 0
+        var bestSigned = -1.0
+
+        for (s in lo..hi) {
+            var num = 0.0
+            var instEn = 0.0
+            for (k in 0 until winLen) {
+                val a = mainBand[k].toDouble()
+                val b = instBand[s + k].toDouble()
                 num += a * b
                 instEn += b * b
             }
             val denom = sqrt(mainEn * instEn)
-            val c = if (denom > 1e-12) num / denom else 0.0
-            scores[s - minShift] = c
-            val ac = abs(c)
-            if (ac > bestAbs) {
-                bestAbs = ac
+            val c = if (denom > 1e-12) sign * (num / denom) else 0.0
+            val idx = s - lo
+            scores[idx] = c
+            if (c > bestSigned) {
                 bestSigned = c
-                bestShift = s
+                bestIdx = idx
             }
         }
 
-        if (bestAbs < 0.25) return null
-
-        val idx = bestShift - minShift
-        val sign = if (bestSigned >= 0.0) 1.0 else -1.0
-        var refinedShift = bestShift.toDouble()
-        if (idx > 0 && idx < scores.lastIndex) {
-            val y0 = sign * scores[idx - 1]
-            val y1 = sign * scores[idx]
-            val y2 = sign * scores[idx + 1]
+        var refinedShift = (lo + bestIdx).toDouble()
+        if (bestIdx > 0 && bestIdx < scores.lastIndex) {
+            val y0 = scores[bestIdx - 1]
+            val y1 = scores[bestIdx]
+            val y2 = scores[bestIdx + 1]
             val denom = y0 - 2.0 * y1 + y2
             if (abs(denom) > 1e-12) {
                 refinedShift += (0.5 * (y0 - y2) / denom).coerceIn(-0.5, 0.5)
             }
         }
+        return Triple(bestSigned.coerceAtLeast(0.0), refinedShift, polarity)
+    }
 
-        val exactLagSamples = (iSliceStart - m0) + refinedShift
-        return (exactLagSamples * 1_000.0) / sampleRateHz.toDouble()
+    private fun computeRms(pcm: FloatArray): Double {
+        if (pcm.isEmpty()) return 0.0
+        var sumSq = 0.0
+        var count = 0
+        var i = 0
+        while (i < pcm.size) {
+            val v = pcm[i].toDouble()
+            sumSq += v * v
+            count++
+            i += 4
+        }
+        return if (count == 0) 0.0 else sqrt(sumSq / count)
     }
 
     private fun decimateBoxcar(src: FloatArray, factor: Int): DoubleArray {
@@ -335,7 +720,6 @@ internal object GccPhatAligner {
      */
     private fun fft(re: DoubleArray, im: DoubleArray, inverse: Boolean) {
         val n = re.size
-        // Bit-reversal permutation
         var j = 0
         for (i in 1 until n) {
             var bit = n shr 1

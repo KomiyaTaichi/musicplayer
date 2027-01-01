@@ -674,6 +674,230 @@ class InstrumentalFeatureTest {
         assertTrue("Expected high confidence, got ${result.confidence}", result.confidence >= 0.65f)
     }
 
+    @Test
+    fun sideChannelCancelsHeavyCenterVocalsAndLocksExactly() {
+        val sr = AudioAutoAligner.WAVEFORM_SAMPLE_RATE_HZ
+        val durationSec = 26
+        val totalSamples = durationSec * sr
+        val rng = java.util.Random(7L)
+
+        // Stereo backing: slightly different L/R stereo guitar/synth/drums content
+        val leftBacking = buildMusicalBassWaveform(totalSamples, sr)
+        val rightBacking = FloatArray(totalSamples) { i ->
+            leftBacking[i] * 0.65f + (0.22 * kotlin.math.sin(2.0 * Math.PI * 310.0 * i / sr) *
+                kotlin.math.sin(2.0 * Math.PI * 0.9 * i / sr)).toFloat() +
+                (0.18 * (rng.nextDouble() * 2.0 - 1.0)).toFloat()
+        }
+        val instMid = FloatArray(totalSamples) { i -> (leftBacking[i] + rightBacking[i]) * 0.5f }
+        val instSide = FloatArray(totalSamples) { i -> (leftBacking[i] - rightBacking[i]) * 0.5f }
+
+        // Shift instrumental by +1,729 ms and phase-invert (-1x)
+        val instDelayMs = 1_729L
+        val shiftSamples = ((instDelayMs * sr) / 1_000L).toInt()
+        val instMidShifted = FloatArray(totalSamples)
+        val instSideShifted = FloatArray(totalSamples)
+        for (i in 0 until (totalSamples - shiftSamples)) {
+            instMidShifted[i + shiftSamples] = -instMid[i]
+            instSideShifted[i + shiftSamples] = -instSide[i]
+        }
+
+        // Main track: identical loud center-panned vocal (same on L & R -> HUGE in mid, ZERO in side!)
+        val mainMid = FloatArray(totalSamples) { i ->
+            val t = i.toDouble() / sr
+            val vocal = 1.6f * (0.65 * kotlin.math.sin(2.0 * Math.PI * 195.0 * t) +
+                0.55 * kotlin.math.sin(2.0 * Math.PI * 390.0 * t) +
+                0.35 * (rng.nextDouble() * 2.0 - 1.0)).toFloat()
+            instMid[i] + vocal
+        }
+        val mainSide = instSide.copyOf() // center vocal cancels completely in L - R!
+
+        val frameMs = 10
+        val mainRms = computeFrameRms(mainMid, sr, frameMs)
+        val instRms = computeFrameRms(instMidShifted, sr, frameMs)
+
+        val result = AudioAutoAligner.estimateOffsetMultiBand(
+            main = AudioAutoAligner.MultiBandTrackSignature(
+                fullRms = mainRms,
+                lowRms = mainRms,
+                highRms = mainRms,
+                frameMs = frameMs,
+                pcm4k = mainMid,
+                sidePcm4k = mainSide,
+                waveformSampleRateHz = sr,
+            ),
+            inst = AudioAutoAligner.MultiBandTrackSignature(
+                fullRms = instRms,
+                lowRms = instRms,
+                highRms = instRms,
+                frameMs = frameMs,
+                pcm4k = instMidShifted,
+                sidePcm4k = instSideShifted,
+                waveformSampleRateHz = sr,
+            ),
+            maxOffsetMs = 15_000L,
+        )
+        assertNotNull(result)
+        assertTrue("Expected waveform lock", result!!.refinedWithWaveform)
+        assertTrue("Expected side channel participation, got ${result.alignChannel}", result.alignChannel.contains("side"))
+        assertTrue(
+            "Expected ~$instDelayMs ms (±1 ms) via side vocal cancellation, got ${result.offsetMs} ms",
+            abs(result.offsetMs - instDelayMs) <= 1L,
+        )
+    }
+
+    @Test
+    fun multiWindowRefinementLocksEvenWithSilentMiddleBreakdown() {
+        val sr = AudioAutoAligner.WAVEFORM_SAMPLE_RATE_HZ
+        val durationSec = 48
+        val totalSamples = durationSec * sr
+        val rng = java.util.Random(19L)
+
+        // Build clean backing in outer sections [0..14 s] and [34..48 s], completely silent in middle [14..34 s].
+        val base = buildMusicalBassWaveform(totalSamples, sr)
+        for (i in 0 until totalSamples) {
+            if (i in (14 * sr) until (34 * sr)) {
+                base[i] = 0f
+            } else if (base[i] == 0f) {
+                base[i] = (0.04 * (rng.nextDouble() * 2.0 - 1.0)).toFloat()
+            }
+        }
+        // Populate active kick bursts in [35..46 s] too (buildMusicalBassWaveform stops at 20.2 s)
+        val lateBeats = listOf(35.1, 35.75, 36.4, 37.1, 37.85, 38.6, 39.25, 40.0, 40.7, 41.45, 42.2, 43.0, 43.8, 44.5)
+        for ((idx, tSec) in lateBeats.withIndex()) {
+            val start = (tSec * sr).toInt()
+            val len = (0.3 * sr).toInt()
+            val freq = 70.0 + (idx % 4) * 19.0
+            for (k in 0 until len) {
+                val p = start + k
+                if (p >= totalSamples) break
+                val t = k.toDouble() / sr
+                val env = kotlin.math.exp(-t * 10.0)
+                base[p] += (0.65 * env * kotlin.math.sin(2.0 * Math.PI * (freq + 80.0 * kotlin.math.exp(-t * 35.0)) * t)).toFloat()
+            }
+        }
+
+        val instDelayMs = 1_843L
+        val shiftSamples = ((instDelayMs * sr) / 1_000L).toInt()
+        val instPcm = FloatArray(totalSamples)
+        for (i in 0 until (totalSamples - shiftSamples)) {
+            instPcm[i + shiftSamples] = base[i]
+        }
+
+        val frameMs = 10
+        val mainRms = computeFrameRms(base, sr, frameMs)
+        val instRms = computeFrameRms(instPcm, sr, frameMs)
+
+        val result = AudioAutoAligner.estimateOffsetMultiBand(
+            main = AudioAutoAligner.MultiBandTrackSignature(
+                fullRms = mainRms,
+                lowRms = mainRms,
+                highRms = mainRms,
+                frameMs = frameMs,
+                pcm4k = base,
+                waveformSampleRateHz = sr,
+            ),
+            inst = AudioAutoAligner.MultiBandTrackSignature(
+                fullRms = instRms,
+                lowRms = instRms,
+                highRms = instRms,
+                frameMs = frameMs,
+                pcm4k = instPcm,
+                waveformSampleRateHz = sr,
+            ),
+            maxOffsetMs = 15_000L,
+        )
+        assertNotNull(result)
+        assertTrue("Expected waveform lock across outer windows", result!!.refinedWithWaveform)
+        assertTrue(
+            "Expected ~$instDelayMs ms (±1 ms), got ${result.offsetMs} ms",
+            abs(result.offsetMs - instDelayMs) <= 1L,
+        )
+    }
+
+    @Test
+    fun gaplessDelayParserParsesMp3LameItunSmpbElstAndOpusPreSkip() {
+        // 1. MP3 with ID3v2 prefix + MPEG1 Layer III stereo frame + Xing(flags=0x07) + LAME delay=1105, padding=768
+        val delay = 1105
+        val padding = 768
+        val mp3Bytes = ByteArray(256)
+        // ID3v2 header (size = 10 -> total 20 bytes)
+        "ID3".toByteArray().copyInto(mp3Bytes, 0)
+        mp3Bytes[3] = 3 // v2.3
+        mp3Bytes[9] = 10 // syncsafe size = 10
+        val frame = 20
+        // MPEG1 Layer III, 128 kbps (idx 9), 44.1 kHz (idx 0), stereo (mode 0)
+        mp3Bytes[frame] = 0xFF.toByte()
+        mp3Bytes[frame + 1] = 0xFB.toByte()
+        mp3Bytes[frame + 2] = 0x90.toByte()
+        mp3Bytes[frame + 3] = 0x00.toByte()
+        val xing = frame + 4 + 32
+        "Xing".toByteArray().copyInto(mp3Bytes, xing)
+        // flags = 0x07 (frames + bytes + TOC = 4 + 4 + 100 = 108 bytes)
+        mp3Bytes[xing + 7] = 0x07
+        val lame = xing + 8 + 108
+        "LAME3.100".toByteArray().copyInto(mp3Bytes, lame)
+        mp3Bytes[lame + 21] = (delay ushr 4).toByte()
+        mp3Bytes[lame + 22] = (((delay and 0x0F) shl 4) or (padding ushr 8)).toByte()
+        mp3Bytes[lame + 23] = (padding and 0xFF).toByte()
+
+        val mp3Info = com.example.playback.GaplessDelayParser.parseMp3LameDelay(mp3Bytes)
+        assertEquals(com.example.playback.GaplessDelayParser.Source.MP3_LAME, mp3Info.source)
+        assertEquals(1105, mp3Info.delaySamples)
+        assertEquals(44_100, mp3Info.delaySampleRateHz)
+        assertTrue(abs(mp3Info.delayMs(44_100) - (1105_000.0 / 44_100.0)) < 0.01)
+
+        // 2. M4A iTunSMPB hex string (2112 samples = 0x840)
+        assertEquals(
+            2112,
+            com.example.playback.GaplessDelayParser.parseItunSmpbString(
+                " 00000000 00000840 00000180 0000000000A1B2C3 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000",
+            ),
+        )
+
+        // 3. M4A moov with audio trak (hdlr=soun, mdhd timescale=48000, elst mediaTime=1024)
+        fun box(type: String, payload: ByteArray): ByteArray {
+            val out = ByteArray(8 + payload.size)
+            java.nio.ByteBuffer.wrap(out).order(java.nio.ByteOrder.BIG_ENDIAN).putInt(out.size)
+            type.toByteArray(Charsets.ISO_8859_1).copyInto(out, 4)
+            payload.copyInto(out, 8)
+            return out
+        }
+        val hdlrPayload = ByteArray(20).also { "soun".toByteArray().copyInto(it, 8) }
+        val mdhdPayload = ByteArray(24).also {
+            java.nio.ByteBuffer.wrap(it, 12, 4).order(java.nio.ByteOrder.BIG_ENDIAN).putInt(48_000)
+        }
+        val elstPayload = ByteArray(20).also {
+            val bb = java.nio.ByteBuffer.wrap(it).order(java.nio.ByteOrder.BIG_ENDIAN)
+            bb.putInt(0) // version + flags
+            bb.putInt(1) // entry count
+            bb.putInt(96_000) // segment duration
+            bb.putInt(1024) // mediaTime
+            bb.putInt(0x00010000) // mediaRate 1.0x
+        }
+        val mdia = box("mdia", box("hdlr", hdlrPayload) + box("mdhd", mdhdPayload))
+        val edts = box("edts", box("elst", elstPayload))
+        val moovPayload = box("trak", edts + mdia)
+        val elstInfo = com.example.playback.GaplessDelayParser.parseMp4MoovDelay(moovPayload)
+        assertEquals(com.example.playback.GaplessDelayParser.Source.MP4_ELST, elstInfo.source)
+        assertEquals(1024, elstInfo.delaySamples)
+        assertEquals(48_000, elstInfo.delaySampleRateHz)
+        assertTrue(abs(elstInfo.delayMs(48_000) - (1024_000.0 / 48_000.0)) < 0.01)
+
+        // 4. OGG OpusHead v1 with preSkip = 312 (0x0138 little-endian)
+        val oggBytes = ByteArray(64)
+        "OggS".toByteArray().copyInto(oggBytes, 0)
+        "OpusHead".toByteArray().copyInto(oggBytes, 28)
+        oggBytes[36] = 1 // version 1
+        oggBytes[37] = 2 // stereo
+        oggBytes[38] = 0x38.toByte() // 312 LE lo
+        oggBytes[39] = 0x01.toByte() // 312 LE hi
+        val opusInfo = com.example.playback.GaplessDelayParser.parseOpusPreSkip(oggBytes)
+        assertEquals(com.example.playback.GaplessDelayParser.Source.OPUS_PRESKIP, opusInfo.source)
+        assertEquals(312, opusInfo.delaySamples)
+        assertEquals(48_000, opusInfo.delaySampleRateHz)
+        assertTrue(abs(opusInfo.delayMs(48_000) - 6.5) < 0.01)
+    }
+
 
     private fun buildMusicalBassWaveform(totalSamples: Int, sr: Int): FloatArray {
         val out = FloatArray(totalSamples)
