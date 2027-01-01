@@ -469,6 +469,9 @@ class AudioPlaybackController(
             .setAlbumTitle(track.album)
             .setExtras(extras)
             .apply {
+                if (track.durationMs > 0L) {
+                    setDurationMs(track.durationMs)
+                }
                 if (!track.coverUri.isNullOrBlank()) {
                     setArtworkUri(Uri.parse(track.coverUri))
                 }
@@ -477,7 +480,7 @@ class AudioPlaybackController(
     }
 
     private fun metadataKey(track: TrackItem): String {
-        return "${track.id}|${track.title}|${track.artist}|${track.album}|${track.coverUri.orEmpty()}|${track.replayGainDb}|${track.replayGainPeak}|${track.preferredDecoder.orEmpty()}"
+        return "${track.id}|${track.title}|${track.artist}|${track.album}|${track.durationMs}|${track.coverUri.orEmpty()}|${track.replayGainDb}|${track.replayGainPeak}|${track.preferredDecoder.orEmpty()}"
     }
 
     companion object {

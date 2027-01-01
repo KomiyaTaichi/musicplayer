@@ -544,6 +544,7 @@ class YunmuMediaSessionService : MediaSessionService() {
                     .build()
                 val playerCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
                     .buildUpon()
+                    .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
                     .add(Player.COMMAND_SEEK_TO_PREVIOUS)
                     .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
                     .add(Player.COMMAND_SEEK_TO_NEXT)
@@ -739,10 +740,44 @@ class YunmuMediaSessionService : MediaSessionService() {
 
     private fun createSessionPlayer(exoPlayer: ExoPlayer): Player {
         return object : ForwardingPlayer(exoPlayer) {
+            private fun resolvedDurationMs(): Long {
+                val playerDur = super.getDuration()
+                if (playerDur > 0L && playerDur != C.TIME_UNSET) return playerDur
+                return currentMediaItem?.mediaMetadata?.durationMs?.takeIf { it > 0L } ?: playerDur
+            }
+
+            private fun canSeekCurrentItem(): Boolean {
+                if (mediaItemCount <= 0 || super.isCurrentMediaItemLive()) return false
+                if (super.isCurrentMediaItemSeekable()) return true
+                val dur = resolvedDurationMs()
+                if (dur <= 0L || dur == C.TIME_UNSET) return false
+                val scheme = currentMediaItem?.localConfiguration?.uri?.scheme?.lowercase()
+                return scheme == null || scheme == "file" || scheme == "content"
+            }
+
+            override fun getDuration(): Long = resolvedDurationMs()
+
+            override fun isCurrentMediaItemSeekable(): Boolean = canSeekCurrentItem()
+
+            override fun seekTo(positionMs: Long) {
+                val dur = resolvedDurationMs()
+                val clamped = if (dur > 0L && dur != C.TIME_UNSET) {
+                    positionMs.coerceIn(0L, dur)
+                } else {
+                    positionMs.coerceAtLeast(0L)
+                }
+                super.seekTo(clamped)
+            }
+
             override fun getAvailableCommands(): Player.Commands {
                 val base = super.getAvailableCommands()
                 return if (mediaItemCount > 0) {
                     base.buildUpon()
+                        .apply {
+                            if (canSeekCurrentItem()) {
+                                add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                            }
+                        }
                         .add(Player.COMMAND_SEEK_TO_PREVIOUS)
                         .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
                         .add(Player.COMMAND_SEEK_TO_NEXT)
@@ -755,6 +790,8 @@ class YunmuMediaSessionService : MediaSessionService() {
 
             override fun isCommandAvailable(command: Int): Boolean {
                 return when (command) {
+                    Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM ->
+                        canSeekCurrentItem() || super.isCommandAvailable(command)
                     Player.COMMAND_SEEK_TO_PREVIOUS,
                     Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
                     Player.COMMAND_SEEK_TO_NEXT,

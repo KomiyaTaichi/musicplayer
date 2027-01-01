@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -419,6 +420,7 @@ fun InstrumentalLinkDialog(
                             autoAlignMessage = autoAlignMessage,
                             autoAlignIsError = autoAlignIsError,
                             accentColor = accentColor,
+                            isLandscape = isLandscape,
                             onSetAuditionMode = onSetAuditionMode,
                             onAutoAlign = {
                                 val mainUri = track.audioUri ?: return@LinkedInstrumentalContent
@@ -579,6 +581,7 @@ private fun LinkedInstrumentalContent(
     autoAlignMessage: String?,
     autoAlignIsError: Boolean,
     accentColor: Color,
+    isLandscape: Boolean,
     onSetAuditionMode: (InstrumentalAuditionMode) -> Unit,
     onAutoAlign: () -> Unit,
     onSliderChange: (Long) -> Unit,
@@ -916,31 +919,63 @@ private fun LinkedInstrumentalContent(
                 .height(48.dp)
                 .testTag("inst_offset_slider"),
         )
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            listOf(-500L, -250L, -100L, -50L, -25L, -10L, -5L, -1L).forEach { delta ->
+        if (isLandscape) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(-500L, -250L, -100L, -50L, -25L, -10L, -5L, -1L).forEach { delta ->
+                    OffsetStepChip(
+                        label = "${delta}ms",
+                        onClick = { onStepOffset(delta) },
+                        testTag = "inst_step_${delta}",
+                    )
+                }
                 OffsetStepChip(
-                    label = "${delta}ms",
-                    onClick = { onStepOffset(delta) },
-                    testTag = "inst_step_${delta}",
+                    label = stringResource(R.string.inst_action_reset_zero),
+                    onClick = onResetOffset,
+                    highlighted = offsetMs == 0L,
+                    accentColor = accentColor,
+                    testTag = "inst_step_reset",
                 )
+                listOf(1L, 5L, 10L, 25L, 50L, 100L, 250L, 500L).forEach { delta ->
+                    OffsetStepChip(
+                        label = "+${delta}ms",
+                        onClick = { onStepOffset(delta) },
+                        testTag = "inst_step_+$delta",
+                    )
+                }
             }
-            OffsetStepChip(
-                label = stringResource(R.string.inst_action_reset_zero),
-                onClick = onResetOffset,
-                highlighted = offsetMs == 0L,
-                accentColor = accentColor,
-                testTag = "inst_step_reset",
-            )
-            listOf(1L, 5L, 10L, 25L, 50L, 100L, 250L, 500L).forEach { delta ->
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf(-100L, -50L, -10L).forEach { delta ->
+                    OffsetStepChip(
+                        label = "${delta}ms",
+                        onClick = { onStepOffset(delta) },
+                        testTag = "inst_step_${delta}",
+                    )
+                }
                 OffsetStepChip(
-                    label = "+${delta}ms",
-                    onClick = { onStepOffset(delta) },
-                    testTag = "inst_step_+$delta",
+                    label = stringResource(R.string.inst_action_reset_zero),
+                    onClick = onResetOffset,
+                    highlighted = offsetMs == 0L,
+                    accentColor = accentColor,
+                    testTag = "inst_step_reset",
                 )
+                listOf(10L, 50L, 100L).forEach { delta ->
+                    OffsetStepChip(
+                        label = "+${delta}ms",
+                        onClick = { onStepOffset(delta) },
+                        testTag = "inst_step_+$delta",
+                    )
+                }
             }
         }
     }
