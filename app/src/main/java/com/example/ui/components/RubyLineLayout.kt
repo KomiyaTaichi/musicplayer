@@ -1622,8 +1622,8 @@ private fun RubyAtom(
     val inactiveBaseColor = LyricStylePresets.resolveInactiveBaseTextColor(palette = palette, isDark = isDark)
     val staticInactiveColor = if (isPastLine) inactiveBaseColor.copy(alpha = 0.72f) else inactiveBaseColor
     val undimmedRuby = LyricStylePresets.resolveUnplayedRubyColor(isDark = isDark)
-    val staticInactiveRubyColor = if (isDark) {
-        if (isPastLine) inactiveBaseColor.copy(alpha = 0.45f) else inactiveBaseColor.copy(alpha = 0.48f)
+    val staticInactiveRubyColor = if (isDark && !isPastLine) {
+        inactiveBaseColor.copy(alpha = 0.48f)
     } else {
         staticInactiveColor
     }
