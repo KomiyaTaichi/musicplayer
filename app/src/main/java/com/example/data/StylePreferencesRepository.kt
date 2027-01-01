@@ -15,12 +15,15 @@ import com.example.model.AudioDecoderMode
 import com.example.model.AudioDeviceOffsetProfile
 import com.example.model.AudioDeviceOffsetRules
 import com.example.model.AudioOutputMode
+import com.example.model.GlobalFontConfig
+import com.example.model.GlobalFontMode
 import com.example.model.LibrarySortField
 import com.example.model.AlbumSortField
 import com.example.model.AlbumSortOption
 import com.example.model.ArtistSortField
 import com.example.model.ArtistSortOption
 import com.example.model.LibrarySortOption
+import com.example.ui.theme.ImportedFontInfo
 import com.example.model.LyricAlignment
 import com.example.model.LyricPresetId
 import com.example.model.LyricStyleConfig
@@ -111,6 +114,14 @@ class StylePreferencesRepository(private val context: Context) {
         val MONET_COLOR_SOURCE = stringPreferencesKey("monet_color_source")
         val SCREEN_ORIENTATION_MODE = stringPreferencesKey("screen_orientation_mode")
         val GLOBAL_DISPLAY_SCALE = floatPreferencesKey("global_display_scale")
+        val GLOBAL_FONT_MODE = stringPreferencesKey("global_font_mode")
+        val GLOBAL_FONT_WEIGHT = intPreferencesKey("global_font_weight")
+        val CUSTOM_FONT_NAME = stringPreferencesKey("custom_font_name")
+        val CUSTOM_FONT_PATH = stringPreferencesKey("custom_font_path")
+        val CUSTOM_FONT_IS_VF = booleanPreferencesKey("custom_font_is_vf")
+        val CUSTOM_FONT_WGHT_MIN = floatPreferencesKey("custom_font_wght_min")
+        val CUSTOM_FONT_WGHT_DEFAULT = floatPreferencesKey("custom_font_wght_default")
+        val CUSTOM_FONT_WGHT_MAX = floatPreferencesKey("custom_font_wght_max")
         val AUDIO_DECODER_MODE = stringPreferencesKey("audio_decoder_mode")
         val AUDIO_OUTPUT_MODE = stringPreferencesKey("audio_output_mode")
         val REPLAY_GAIN_ENABLED = booleanPreferencesKey("replay_gain_enabled")
@@ -556,6 +567,88 @@ class StylePreferencesRepository(private val context: Context) {
         context.styleDataStore.edit { prefs ->
             prefs[Keys.GLOBAL_DISPLAY_SCALE] = scale
                 .coerceIn(MIN_GLOBAL_DISPLAY_SCALE, MAX_GLOBAL_DISPLAY_SCALE)
+        }
+    }
+
+    val globalFontConfigFlow: Flow<GlobalFontConfig> = context.styleDataStore.data.map { prefs ->
+        val mode = runCatching {
+            GlobalFontMode.valueOf(prefs[Keys.GLOBAL_FONT_MODE] ?: GlobalFontMode.DEFAULT.name)
+        }.getOrDefault(GlobalFontMode.DEFAULT)
+        val rawPath = prefs[Keys.CUSTOM_FONT_PATH]
+        val hasPath = !rawPath.isNullOrBlank()
+        val effectiveMode = if (mode == GlobalFontMode.CUSTOM && !hasPath) {
+            GlobalFontMode.DEFAULT
+        } else {
+            mode
+        }
+        val minW = (prefs[Keys.CUSTOM_FONT_WGHT_MIN] ?: GlobalFontConfig.MIN_FONT_WEIGHT.toFloat())
+            .takeIf { it.isFinite() }
+            ?.coerceIn(GlobalFontConfig.MIN_FONT_WEIGHT.toFloat(), (GlobalFontConfig.MAX_FONT_WEIGHT - 1).toFloat())
+            ?: GlobalFontConfig.MIN_FONT_WEIGHT.toFloat()
+        val maxW = (prefs[Keys.CUSTOM_FONT_WGHT_MAX] ?: GlobalFontConfig.MAX_FONT_WEIGHT.toFloat())
+            .takeIf { it.isFinite() }
+            ?.coerceIn(minW + 1f, GlobalFontConfig.MAX_FONT_WEIGHT.toFloat())
+            ?: GlobalFontConfig.MAX_FONT_WEIGHT.toFloat()
+        val defW = (prefs[Keys.CUSTOM_FONT_WGHT_DEFAULT] ?: GlobalFontConfig.DEFAULT_FONT_WEIGHT.toFloat())
+            .takeIf { it.isFinite() }
+            ?.coerceIn(minW, maxW)
+            ?: GlobalFontConfig.DEFAULT_FONT_WEIGHT.toFloat()
+        val weight = (prefs[Keys.GLOBAL_FONT_WEIGHT] ?: GlobalFontConfig.DEFAULT_FONT_WEIGHT)
+            .coerceIn(GlobalFontConfig.MIN_FONT_WEIGHT, GlobalFontConfig.MAX_FONT_WEIGHT)
+        GlobalFontConfig(
+            mode = effectiveMode,
+            weight = weight,
+            customFontName = prefs[Keys.CUSTOM_FONT_NAME],
+            customFontPath = rawPath,
+            customFontIsVariable = prefs[Keys.CUSTOM_FONT_IS_VF] ?: false,
+            customFontWghtMin = minW,
+            customFontWghtDefault = defW,
+            customFontWghtMax = maxW,
+        )
+    }
+
+    suspend fun saveGlobalFontMode(mode: GlobalFontMode) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.GLOBAL_FONT_MODE] = mode.name
+        }
+    }
+
+    suspend fun saveGlobalFontWeight(weight: Int) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.GLOBAL_FONT_WEIGHT] = weight.coerceIn(
+                GlobalFontConfig.MIN_FONT_WEIGHT,
+                GlobalFontConfig.MAX_FONT_WEIGHT,
+            )
+        }
+    }
+
+    suspend fun saveCustomFont(info: ImportedFontInfo, initialWeight: Int) {
+        context.styleDataStore.edit { prefs ->
+            prefs[Keys.CUSTOM_FONT_NAME] = info.displayName
+            prefs[Keys.CUSTOM_FONT_PATH] = info.path
+            prefs[Keys.CUSTOM_FONT_IS_VF] = info.isVariable
+            prefs[Keys.CUSTOM_FONT_WGHT_MIN] = info.wghtAxis.min
+            prefs[Keys.CUSTOM_FONT_WGHT_DEFAULT] = info.wghtAxis.defaultValue
+            prefs[Keys.CUSTOM_FONT_WGHT_MAX] = info.wghtAxis.max
+            prefs[Keys.GLOBAL_FONT_MODE] = GlobalFontMode.CUSTOM.name
+            prefs[Keys.GLOBAL_FONT_WEIGHT] = initialWeight.coerceIn(
+                GlobalFontConfig.MIN_FONT_WEIGHT,
+                GlobalFontConfig.MAX_FONT_WEIGHT,
+            )
+        }
+    }
+
+    suspend fun clearCustomFont() {
+        context.styleDataStore.edit { prefs ->
+            prefs.remove(Keys.CUSTOM_FONT_NAME)
+            prefs.remove(Keys.CUSTOM_FONT_PATH)
+            prefs.remove(Keys.CUSTOM_FONT_IS_VF)
+            prefs.remove(Keys.CUSTOM_FONT_WGHT_MIN)
+            prefs.remove(Keys.CUSTOM_FONT_WGHT_DEFAULT)
+            prefs.remove(Keys.CUSTOM_FONT_WGHT_MAX)
+            if (prefs[Keys.GLOBAL_FONT_MODE] == GlobalFontMode.CUSTOM.name) {
+                prefs[Keys.GLOBAL_FONT_MODE] = GlobalFontMode.DEFAULT.name
+            }
         }
     }
 

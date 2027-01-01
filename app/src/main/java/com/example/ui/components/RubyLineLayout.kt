@@ -56,6 +56,7 @@ import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
 import com.example.model.LyricVisualStyle
 import com.example.model.RubyPosition
+import com.example.ui.theme.LocalAppFontFamily
 import com.example.ui.theme.LocalIsDarkTheme
 
 internal data class FloatTextUnit(
@@ -1329,10 +1330,12 @@ private fun BaseTextToken(
     shadow: Shadow?,
     modifier: Modifier = Modifier,
 ) {
+    val appFontFamily = LocalAppFontFamily.current
     val baseLineHeight = (baseFontSize.value * 1.20f).sp
     Text(
         text = text,
         style = TextStyle(
+            fontFamily = appFontFamily,
             color = color,
             fontSize = baseFontSize,
             lineHeight = baseLineHeight,
@@ -1361,6 +1364,7 @@ private fun RubyAnnotationText(
     fontWeight: FontWeight,
     shadow: Shadow?,
 ) {
+    val appFontFamily = LocalAppFontFamily.current
     val rubyLineHeight = (rubyFontSize.value * 1.42f).sp
     val cjkSafePlatformStyle = remember { PlatformTextStyle(includeFontPadding = true) }
     val unclippedLineHeightStyle = remember {
@@ -1373,6 +1377,7 @@ private fun RubyAnnotationText(
         Text(
             text = " ",
             style = TextStyle(
+                fontFamily = appFontFamily,
                 color = Color.Transparent,
                 fontSize = rubyFontSize,
                 lineHeight = rubyLineHeight,
@@ -1391,6 +1396,7 @@ private fun RubyAnnotationText(
     Text(
         text = text,
         style = TextStyle(
+            fontFamily = appFontFamily,
             color = color,
             fontSize = rubyFontSize,
             lineHeight = rubyLineHeight,

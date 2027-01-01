@@ -15,11 +15,14 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.example.model.GlobalFontConfig
 import com.example.model.MonetColorSource
 
 val LocalIsDarkTheme = compositionLocalOf { true }
 val LocalPureBlack = compositionLocalOf { false }
+val LocalAppFontFamily = compositionLocalOf<FontFamily?> { null }
 
 private val YunmuDarkColorScheme = darkColorScheme(
     primary = AuroraCyan,
@@ -288,6 +291,7 @@ fun YunmuTheme(
     coverColors: ExtractedCoverColors? = null,
     coverAccentFallback: Color? = null,
     coverSecondaryFallback: Color? = null,
+    fontConfig: GlobalFontConfig = GlobalFontConfig(),
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -323,13 +327,20 @@ fun YunmuTheme(
         }
         if (effectivePureBlack) applyPureBlackSurface(baseScheme) else baseScheme
     }
+    val resolvedFontFamily = remember(fontConfig) {
+        GlobalFontManager.buildFontFamily(fontConfig)
+    }
+    val resolvedTypography = remember(fontConfig, resolvedFontFamily) {
+        GlobalFontManager.buildAppTypography(fontConfig, resolvedFontFamily)
+    }
     CompositionLocalProvider(
         LocalIsDarkTheme provides darkTheme,
         LocalPureBlack provides effectivePureBlack,
+        LocalAppFontFamily provides resolvedFontFamily,
     ) {
         MaterialTheme(
             colorScheme = scheme,
-            typography = AppTypography,
+            typography = resolvedTypography,
             shapes = AppShapes,
             content = content,
         )

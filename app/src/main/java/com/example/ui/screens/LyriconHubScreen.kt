@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Language
@@ -47,6 +48,8 @@ import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -79,8 +82,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppLanguage
@@ -103,8 +108,11 @@ import com.example.model.AudioOutputCategory
 import com.example.model.AudioOutputDevice
 import com.example.model.AudioOutputMode
 import com.example.model.AudioOutputTelemetry
+import com.example.model.GlobalFontConfig
+import com.example.model.GlobalFontMode
 import com.example.ui.components.AudioDeviceOffsetCard
 import com.example.ui.components.AudioOutputModeCard
+import com.example.ui.theme.GlobalFontManager
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.MintEmerald
 import com.example.ui.theme.ObsidianSurface
@@ -135,6 +143,11 @@ fun LyriconHubScreen(
     isLandscape: Boolean = false,
     globalDisplayScale: Float = StylePreferencesRepository.DEFAULT_GLOBAL_DISPLAY_SCALE,
     onUpdateGlobalDisplayScale: (Float) -> Unit = {},
+    globalFontConfig: GlobalFontConfig = GlobalFontConfig(),
+    onSelectGlobalFontMode: (GlobalFontMode) -> Unit = {},
+    onUpdateGlobalFontWeight: (Int) -> Unit = {},
+    onImportCustomFont: () -> Unit = {},
+    onClearCustomFont: () -> Unit = {},
     appLanguage: AppLanguage = AppLanguage.SYSTEM,
     onSelectAppLanguage: (AppLanguage) -> Unit = {},
     audioDecoderMode: AudioDecoderMode = AudioDecoderMode.HARDWARE,
@@ -796,6 +809,18 @@ fun LyriconHubScreen(
                         }
                     }
                 }
+                HorizontalDivider(color = dividerColor)
+                GlobalFontSettingsSection(
+                    config = globalFontConfig,
+                    accent = accent,
+                    onSurface = onSurface,
+                    dividerColor = dividerColor,
+                    isDarkTheme = isDark,
+                    onSelectMode = onSelectGlobalFontMode,
+                    onUpdateWeight = onUpdateGlobalFontWeight,
+                    onImportCustomFont = onImportCustomFont,
+                    onClearCustomFont = onClearCustomFont,
+                )
                 HorizontalDivider(color = dividerColor)
                 Row(
                     modifier = Modifier.padding(top = 4.dp),
@@ -1540,5 +1565,288 @@ private fun InfoRow(label: String, value: String) {
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+private fun GlobalFontSettingsSection(
+    config: GlobalFontConfig,
+    accent: Color,
+    onSurface: Color,
+    dividerColor: Color,
+    isDarkTheme: Boolean,
+    onSelectMode: (GlobalFontMode) -> Unit,
+    onUpdateWeight: (Int) -> Unit,
+    onImportCustomFont: () -> Unit,
+    onClearCustomFont: () -> Unit,
+) {
+    val isCustomVf = config.mode == GlobalFontMode.CUSTOM &&
+        config.customFontIsVariable &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+    val minWeight = config.effectiveMinWeight
+    val maxWeight = config.effectiveMaxWeight
+    val defaultWeight = config.effectiveDefaultWeight
+    val committedWeight = config.clampedWeight
+
+    var draftWeight by remember(minWeight, maxWeight) {
+        mutableFloatStateOf(committedWeight.toFloat())
+    }
+    var isDraggingWeight by remember { mutableStateOf(false) }
+    LaunchedEffect(committedWeight, isDraggingWeight) {
+        if (!isDraggingWeight) {
+            draftWeight = committedWeight.toFloat()
+        }
+    }
+
+    val draftWeightInt = if (isCustomVf) {
+        draftWeight.roundToInt().coerceIn(minWeight, maxWeight)
+    } else {
+        ((draftWeight / 10f).roundToInt() * 10).coerceIn(minWeight, maxWeight)
+    }
+    val previewFamily = remember(config, draftWeightInt) {
+        GlobalFontManager.buildPreviewFontFamily(config, draftWeightInt)
+    }
+    val previewWeight = FontWeight(draftWeightInt.coerceIn(100, 900))
+
+    val fontModeOptions = listOf(
+        GlobalFontMode.DEFAULT to R.string.global_font_mode_default,
+        GlobalFontMode.SYSTEM_SANS to R.string.global_font_mode_sans,
+        GlobalFontMode.SYSTEM_SERIF to R.string.global_font_mode_serif,
+        GlobalFontMode.SYSTEM_MONOSPACE to R.string.global_font_mode_mono,
+        GlobalFontMode.CUSTOM to R.string.global_font_mode_custom,
+    )
+
+    Column(
+        modifier = Modifier.padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Rounded.TextFields, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+            Text(
+                text = stringResource(R.string.settings_global_font_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = onSurface,
+            )
+        }
+        Text(
+            text = stringResource(R.string.settings_global_font_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        fontModeOptions.forEach { (mode, labelRes) ->
+            val selected = config.mode == mode
+            val isCustomOption = mode == GlobalFontMode.CUSTOM
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable {
+                        if (isCustomOption && !config.hasCustomFont) {
+                            onImportCustomFont()
+                        } else {
+                            onSelectMode(mode)
+                        }
+                    }
+                    .padding(horizontal = 4.dp)
+                    .testTag("font_mode_option_${mode.name.lowercase()}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RadioButton(
+                    selected = selected,
+                    onClick = {
+                        if (isCustomOption && !config.hasCustomFont) {
+                            onImportCustomFont()
+                        } else {
+                            onSelectMode(mode)
+                        }
+                    },
+                )
+                Text(
+                    text = stringResource(labelRes),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                if (isCustomOption && config.hasCustomFont) {
+                    val badgeText = if (config.customFontIsVariable) {
+                        stringResource(
+                            R.string.settings_font_badge_vf,
+                            config.effectiveMinWeight,
+                            config.effectiveMaxWeight,
+                        )
+                    } else {
+                        stringResource(R.string.settings_font_badge_static)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(accent.copy(alpha = 0.16f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Custom font file info & actions
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (isDarkTheme) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.04f))
+                .border(1.dp, dividerColor, RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = config.customFontName?.takeIf { it.isNotBlank() }
+                    ?: stringResource(R.string.settings_font_not_selected),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (config.hasCustomFont) onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = onImportCustomFont,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_font_import_button"),
+                ) {
+                    Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(
+                        stringResource(
+                            if (config.hasCustomFont) R.string.settings_font_replace else R.string.settings_font_import
+                        )
+                    )
+                }
+                if (config.hasCustomFont) {
+                    TextButton(
+                        onClick = onClearCustomFont,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_font_clear_button"),
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.size(4.dp))
+                        Text(stringResource(R.string.settings_font_clear))
+                    }
+                }
+            }
+        }
+
+        // Font weight slider (supports continuous VF wght axis and UI weight offset)
+        Column(
+            modifier = Modifier.padding(top = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_font_weight_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = stringResource(R.string.settings_font_weight_value, draftWeightInt),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = accent,
+                )
+            }
+            Text(
+                text = stringResource(R.string.settings_font_weight_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Slider(
+                value = draftWeightInt.toFloat(),
+                onValueChange = { value ->
+                    isDraggingWeight = true
+                    draftWeight = value.coerceIn(minWeight.toFloat(), maxWeight.toFloat())
+                },
+                onValueChangeFinished = {
+                    val committed = if (isCustomVf) {
+                        draftWeight.roundToInt().coerceIn(minWeight, maxWeight)
+                    } else {
+                        ((draftWeight / 10f).roundToInt() * 10).coerceIn(minWeight, maxWeight)
+                    }
+                    isDraggingWeight = false
+                    onUpdateWeight(committed)
+                },
+                valueRange = minWeight.toFloat()..maxWeight.toFloat(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_font_weight_slider"),
+            )
+            Text(
+                text = stringResource(R.string.settings_font_weight_vf_only_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (committedWeight != defaultWeight || draftWeightInt != defaultWeight) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(
+                        onClick = {
+                            isDraggingWeight = false
+                            draftWeight = defaultWeight.toFloat()
+                            onUpdateWeight(defaultWeight)
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_font_weight_reset_button"),
+                    ) {
+                        Text(stringResource(R.string.settings_font_weight_reset, defaultWeight))
+                    }
+                }
+            }
+        }
+
+        // Live font & weight preview card
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (isDarkTheme) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.04f))
+                .border(1.dp, dividerColor, RoundedCornerShape(12.dp))
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stringResource(R.string.settings_font_preview_sample),
+                fontFamily = previewFamily,
+                fontWeight = previewWeight,
+                fontSize = 20.sp,
+                lineHeight = 28.sp,
+                color = onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("settings_font_preview_text"),
+            )
+        }
     }
 }

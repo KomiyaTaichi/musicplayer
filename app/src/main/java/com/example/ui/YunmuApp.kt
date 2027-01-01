@@ -148,6 +148,7 @@ fun YunmuApp(
     val monetColorSource by viewModel.monetColorSource.collectAsStateWithLifecycle()
     val screenOrientationMode by viewModel.screenOrientationMode.collectAsStateWithLifecycle()
     val globalDisplayScale by viewModel.globalDisplayScale.collectAsStateWithLifecycle()
+    val globalFontConfig by viewModel.globalFontConfig.collectAsStateWithLifecycle()
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val audioDecoderMode by viewModel.audioDecoderMode.collectAsStateWithLifecycle()
     val audioOutputMode by viewModel.audioOutputMode.collectAsStateWithLifecycle()
@@ -507,6 +508,14 @@ fun YunmuApp(
         }
     }
 
+    val fontPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importCustomFont(uri)
+        }
+    }
+
     val handleLongPressPlaybackSettings: () -> Unit = {
         val active = currentTrack
         if (active != null) {
@@ -536,6 +545,7 @@ fun YunmuApp(
         coverColors = coverColors,
         coverAccentFallback = coverAccentFallback,
         coverSecondaryFallback = coverSecondaryFallback,
+        fontConfig = globalFontConfig,
     ) {
         val useWallpaperMonet = monetColorEnabled &&
             monetColorSource == com.example.model.MonetColorSource.WALLPAPER &&
@@ -876,6 +886,23 @@ fun YunmuApp(
                                     isLandscape = isLandscapeViewport,
                                     globalDisplayScale = globalDisplayScale,
                                     onUpdateGlobalDisplayScale = viewModel::updateGlobalDisplayScale,
+                                    globalFontConfig = globalFontConfig,
+                                    onSelectGlobalFontMode = viewModel::updateGlobalFontMode,
+                                    onUpdateGlobalFontWeight = viewModel::updateGlobalFontWeight,
+                                    onImportCustomFont = {
+                                        fontPicker.launch(
+                                            arrayOf(
+                                                "font/ttf",
+                                                "font/otf",
+                                                "font/collection",
+                                                "application/x-font-ttf",
+                                                "application/x-font-opentype",
+                                                "application/octet-stream",
+                                                "*/*",
+                                            )
+                                        )
+                                    },
+                                    onClearCustomFont = viewModel::clearCustomFont,
                                     appLanguage = appLanguage,
                                     onSelectAppLanguage = { selected ->
                                         if (selected != appLanguage) {
@@ -1516,6 +1543,11 @@ private fun LyriconHubPreviewHost(
     isLandscape: Boolean,
     globalDisplayScale: Float,
     onUpdateGlobalDisplayScale: (Float) -> Unit,
+    globalFontConfig: com.example.model.GlobalFontConfig,
+    onSelectGlobalFontMode: (com.example.model.GlobalFontMode) -> Unit,
+    onUpdateGlobalFontWeight: (Int) -> Unit,
+    onImportCustomFont: () -> Unit,
+    onClearCustomFont: () -> Unit,
     appLanguage: com.example.data.AppLanguage,
     onSelectAppLanguage: (com.example.data.AppLanguage) -> Unit,
     audioDecoderMode: com.example.model.AudioDecoderMode,
@@ -1605,6 +1637,11 @@ private fun LyriconHubPreviewHost(
         isLandscape = isLandscape,
         globalDisplayScale = globalDisplayScale,
         onUpdateGlobalDisplayScale = onUpdateGlobalDisplayScale,
+        globalFontConfig = globalFontConfig,
+        onSelectGlobalFontMode = onSelectGlobalFontMode,
+        onUpdateGlobalFontWeight = onUpdateGlobalFontWeight,
+        onImportCustomFont = onImportCustomFont,
+        onClearCustomFont = onClearCustomFont,
         appLanguage = appLanguage,
         onSelectAppLanguage = onSelectAppLanguage,
         audioDecoderMode = audioDecoderMode,

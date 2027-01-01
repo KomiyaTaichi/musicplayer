@@ -46,6 +46,7 @@ import com.example.model.LyricLine
 import com.example.model.LyricThemePalette
 import com.example.model.LyricVisualStyle
 import com.example.model.RubyPosition
+import com.example.ui.theme.LocalAppFontFamily
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
@@ -1374,6 +1375,7 @@ fun MvUpcomingLinePreview(
             hasRuby: Boolean,
         ) {
             val showTokenRuby = showRuby && hasRuby
+            val appFontFamily = LocalAppFontFamily.current ?: FontFamily.Default
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = if (lineHasRuby) Arrangement.spacedBy(previewRubySpacing) else Arrangement.Top,
@@ -1383,7 +1385,7 @@ fun MvUpcomingLinePreview(
                     Text(
                         text = text,
                         style = TextStyle(
-                            fontFamily = FontFamily.Default,
+                            fontFamily = appFontFamily,
                             color = previewColor,
                             fontSize = baseFontSize,
                             lineHeight = previewBaseLineHeight,
@@ -1404,7 +1406,7 @@ fun MvUpcomingLinePreview(
                         Text(
                             text = rubyStr,
                             style = TextStyle(
-                                fontFamily = FontFamily.Default,
+                                fontFamily = appFontFamily,
                                 color = if (showTokenRuby) previewColor else Color.Transparent,
                                 fontSize = rubyFontSize,
                                 lineHeight = previewRubyLineHeight,
@@ -1857,11 +1859,12 @@ private fun MvRubyAtom(
 
     @Composable
     fun AtomColumn(isSungLayer: Boolean) {
+        val appFontFamily = LocalAppFontFamily.current ?: FontFamily.Default
         val layerBaseShadow = if (isSungLayer) effectiveSharedShadow else unplayedBaseShadow
         val layerRubyShadow = if (isSungLayer) rubyShadow else unplayedRubyShadow
         val baseStyle = if (isSungLayer && verticalEffectBrush != null) {
             TextStyle(
-                fontFamily = FontFamily.Default,
+                fontFamily = appFontFamily,
                 brush = verticalEffectBrush,
                 fontSize = baseFontSize,
                 lineHeight = baseLineHeight,
@@ -1873,7 +1876,7 @@ private fun MvRubyAtom(
             )
         } else {
             TextStyle(
-                fontFamily = FontFamily.Default,
+                fontFamily = appFontFamily,
                 color = if (isSungLayer) sungColor else unplayedInk,
                 fontSize = baseFontSize,
                 lineHeight = baseLineHeight,
@@ -1902,7 +1905,7 @@ private fun MvRubyAtom(
                     Text(
                         text = " ",
                         style = TextStyle(
-                            fontFamily = FontFamily.Default,
+                            fontFamily = appFontFamily,
                             color = Color.Transparent,
                             fontSize = rubyFontSize,
                             lineHeight = rubyLineHeight,
@@ -1918,7 +1921,7 @@ private fun MvRubyAtom(
                     Text(
                         text = safeRuby,
                         style = TextStyle(
-                            fontFamily = FontFamily.Default,
+                            fontFamily = appFontFamily,
                             color = if (isSungLayer) sungColor else unplayedInk,
                             fontSize = rubyFontSize,
                             lineHeight = rubyLineHeight,

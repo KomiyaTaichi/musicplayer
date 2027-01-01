@@ -108,6 +108,7 @@ import com.example.model.RubyPosition
 import com.example.model.TtmlDocument
 import com.example.model.shouldShowAgentLabelAt
 import com.example.ui.theme.CoverPaletteExtractor
+import com.example.ui.theme.LocalAppFontFamily
 import com.example.ui.theme.LocalIsDarkTheme
 import kotlin.math.PI
 import kotlin.math.abs
@@ -2399,6 +2400,7 @@ private fun KaraokeClassicLineBlock(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
+    val appFontFamily = LocalAppFontFamily.current ?: FontFamily.Default
     val textMeasurer = rememberTextMeasurer()
     val lineHasRuby = showRuby && line.segments.any { it.hasRuby }
     val renderSegments = remember(line.segments) { splitWhitespaceForWrap(line.segments) }
@@ -2434,6 +2436,7 @@ private fun KaraokeClassicLineBlock(
         availableWidthPx,
         overflowMode,
         density,
+        appFontFamily,
     ) {
         if (overflowMode != KaraokeOverflowMode.SHRINK || availableWidthPx <= 0f) {
             1.0f
@@ -2446,7 +2449,7 @@ private fun KaraokeClassicLineBlock(
                 trim = LineHeightStyle.Trim.None,
             )
             val fullRubyStyle = TextStyle(
-                fontFamily = FontFamily.Default,
+                fontFamily = appFontFamily,
                 fontSize = fullRubySp.sp,
                 lineHeight = (fullRubySp * 1.32f).sp,
                 fontWeight = rubyWeight,
@@ -2459,7 +2462,7 @@ private fun KaraokeClassicLineBlock(
 
             if (isLineTimedCentered && !lineHasRuby) {
                 val style = TextStyle(
-                    fontFamily = FontFamily.Default,
+                    fontFamily = appFontFamily,
                     fontSize = fullBaseSp.sp,
                     lineHeight = (fullBaseSp * 1.24f).sp,
                     fontWeight = baseWeight,
@@ -2475,7 +2478,7 @@ private fun KaraokeClassicLineBlock(
                 ).size.width.toFloat()
             } else {
                 val basePlainStyle = TextStyle(
-                    fontFamily = FontFamily.Default,
+                    fontFamily = appFontFamily,
                     fontSize = fullBaseSp.sp,
                     lineHeight = (fullBaseSp * 1.18f).sp,
                     fontWeight = baseWeight,
@@ -3285,6 +3288,7 @@ private fun KaraokeWordAtom(
     previewAlpha: Float,
 ) {
     val density = LocalDensity.current
+    val appFontFamily = LocalAppFontFamily.current ?: FontFamily.Default
     val safeRuby = ruby
     val hasVisibleRuby = showRubyText && !safeRuby.isNullOrBlank()
     val baseLineHeight = (baseFontSize.value * 1.18f).sp
@@ -3297,9 +3301,9 @@ private fun KaraokeWordAtom(
         )
     }
     val baseLetterSpacing = if (hasVisibleRuby) 0.sp else 0.2.sp
-    val baseStyle = remember(baseFontSize, baseLineHeight, baseWeight, baseLetterSpacing, platformStyle, lineHeightStyle) {
+    val baseStyle = remember(appFontFamily, baseFontSize, baseLineHeight, baseWeight, baseLetterSpacing, platformStyle, lineHeightStyle) {
         TextStyle(
-            fontFamily = FontFamily.Default,
+            fontFamily = appFontFamily,
             fontSize = baseFontSize,
             lineHeight = baseLineHeight,
             fontWeight = baseWeight,
@@ -3308,9 +3312,9 @@ private fun KaraokeWordAtom(
             lineHeightStyle = lineHeightStyle,
         )
     }
-    val rubyStyle = remember(rubyFontSize, rubyLineHeight, rubyWeight, platformStyle, lineHeightStyle) {
+    val rubyStyle = remember(appFontFamily, rubyFontSize, rubyLineHeight, rubyWeight, platformStyle, lineHeightStyle) {
         TextStyle(
-            fontFamily = FontFamily.Default,
+            fontFamily = appFontFamily,
             fontSize = rubyFontSize,
             lineHeight = rubyLineHeight,
             fontWeight = rubyWeight,
@@ -3540,9 +3544,10 @@ private fun KaraokeStrokedWipeText(
             cap = StrokeCap.Round,
         )
     }
-    val baseStyle = remember(fontSize, lineHeight, fontWeight, letterSpacing, platformStyle, lineHeightStyle) {
+    val appFontFamily = LocalAppFontFamily.current ?: FontFamily.Default
+    val baseStyle = remember(appFontFamily, fontSize, lineHeight, fontWeight, letterSpacing, platformStyle, lineHeightStyle) {
         TextStyle(
-            fontFamily = FontFamily.Default,
+            fontFamily = appFontFamily,
             fontSize = fontSize,
             lineHeight = lineHeight,
             fontWeight = fontWeight,
@@ -3699,12 +3704,13 @@ private fun KaraokeTranslationText(
             cap = StrokeCap.Round,
         )
     }
+    val appFontFamily = LocalAppFontFamily.current ?: FontFamily.Default
     Box(modifier = modifier) {
         if (hasBorder) {
             Text(
                 text = text,
                 style = TextStyle(
-                    fontFamily = FontFamily.Default,
+                    fontFamily = appFontFamily,
                     color = Color(0xFF0A0F1B).copy(alpha = 0.90f * alpha),
                     fontSize = fontSize,
                     lineHeight = (fontSize.value * 1.28f).sp,
@@ -3720,7 +3726,7 @@ private fun KaraokeTranslationText(
         Text(
             text = text,
             style = TextStyle(
-                fontFamily = FontFamily.Default,
+                fontFamily = appFontFamily,
                 color = Color(0xFFF3F6FF).copy(alpha = 0.96f * alpha),
                 fontSize = fontSize,
                 lineHeight = (fontSize.value * 1.28f).sp,

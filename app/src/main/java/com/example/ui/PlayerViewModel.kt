@@ -34,6 +34,8 @@ import com.example.model.AudioDecoderMode
 import com.example.model.AudioDeviceOffsetProfile
 import com.example.model.AudioDeviceOffsetRules
 import com.example.model.AudioOutputDevice
+import com.example.model.GlobalFontConfig
+import com.example.model.GlobalFontMode
 import com.example.model.LibraryCatalog
 import com.example.model.LibraryGroups
 import com.example.model.LibrarySortOption
@@ -54,8 +56,10 @@ import com.example.parser.SameFolderTtmlFinder
 import com.example.playback.AudioPlaybackController
 import com.example.playback.PlaybackQueueController
 import com.example.ui.theme.CoverPaletteExtractor
+import com.example.ui.theme.GlobalFontManager
 import com.example.util.TrackLiveSyncHelper
 import com.example.util.TrackSourceSignature
+import kotlin.math.roundToInt
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -214,6 +218,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
             initialValue = StylePreferencesRepository.DEFAULT_GLOBAL_DISPLAY_SCALE,
+        )
+
+    val globalFontConfig: StateFlow<GlobalFontConfig> =
+        styleRepository.globalFontConfigFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = GlobalFontConfig(),
         )
 
     private val _appLanguage = MutableStateFlow(
@@ -1407,6 +1418,67 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         )
         viewModelScope.launch {
             styleRepository.saveGlobalDisplayScale(clamped)
+        }
+    }
+
+    fun updateGlobalFontMode(mode: GlobalFontMode) {
+        if (mode == GlobalFontMode.CUSTOM && !globalFontConfig.value.hasCustomFont) return
+        viewModelScope.launch {
+            styleRepository.saveGlobalFontMode(mode)
+        }
+    }
+
+    fun updateGlobalFontWeight(weight: Int) {
+        val current = globalFontConfig.value
+        val clamped = weight.coerceIn(current.effectiveMinWeight, current.effectiveMaxWeight)
+        viewModelScope.launch {
+            styleRepository.saveGlobalFontWeight(clamped)
+        }
+    }
+
+    fun importCustomFont(uri: Uri) {
+        viewModelScope.launch {
+            val result = GlobalFontManager.importCustomFont(getApplication(), uri)
+            result.onSuccess { info ->
+                val initialWeight = if (info.isVariable) {
+                    info.wghtAxis.defaultValue.roundToInt().coerceIn(
+                        GlobalFontConfig.MIN_FONT_WEIGHT,
+                        GlobalFontConfig.MAX_FONT_WEIGHT,
+                    )
+                } else {
+                    GlobalFontConfig.DEFAULT_FONT_WEIGHT
+                }
+                styleRepository.saveCustomFont(info, initialWeight)
+                val msg = if (info.isVariable) {
+                    s(
+                        R.string.vm_font_import_success_vf,
+                        info.displayName,
+                        info.wghtAxis.min.roundToInt(),
+                        info.wghtAxis.max.roundToInt(),
+                    )
+                } else {
+                    s(R.string.vm_font_import_success, info.displayName)
+                }
+                _toastMessage.tryEmit(msg)
+            }.onFailure { error ->
+                _toastMessage.tryEmit(
+                    s(
+                        R.string.vm_font_import_failed,
+                        error.message ?: s(R.string.common_unknown_error),
+                    )
+                )
+            }
+        }
+    }
+
+    fun clearCustomFont() {
+        val oldPath = globalFontConfig.value.customFontPath
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                GlobalFontManager.deleteCustomFont(getApplication(), oldPath)
+            }
+            styleRepository.clearCustomFont()
+            _toastMessage.tryEmit(s(R.string.vm_font_cleared))
         }
     }
 
