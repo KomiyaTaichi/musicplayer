@@ -916,6 +916,7 @@ fun MvKineticLyricLine(
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
+                        fontFamily = LocalLyricFontFamily.current ?: FontFamily.Default,
                         color = transInk.copy(alpha = if (isFadingBetweenLines) 0.40f else 0.78f),
                         fontSize = transSp.sp,
                         lineHeight = (transSp * 1.35f).sp,
@@ -1204,6 +1205,7 @@ fun MvKineticLyricLine(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
+                        fontFamily = LocalLyricFontFamily.current ?: FontFamily.Default,
                         color = transInk.copy(alpha = bgTransAlpha),
                         fontSize = bgTransSp.sp,
                         lineHeight = (bgTransSp * 1.32f).sp,
@@ -1233,6 +1235,7 @@ fun MvKineticLyricLine(
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
+                        fontFamily = LocalLyricFontFamily.current ?: FontFamily.Default,
                         color = transInk.copy(alpha = if (isFadingBetweenLines) 0.40f else 0.78f),
                         fontSize = transSp.sp,
                         lineHeight = (transSp * 1.35f).sp,
@@ -1518,9 +1521,10 @@ fun MvUpcomingLinePreview(
                 Text(
                     text = translation,
                     textAlign = previewTextAlign,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
+                        fontFamily = LocalLyricFontFamily.current ?: FontFamily.Default,
                         color = inkBase.copy(alpha = (animatedAlpha * 0.72f).coerceIn(0f, 0.6f)),
                         fontSize = previewTransSp.sp,
                         lineHeight = (previewTransSp * 1.35f).sp,

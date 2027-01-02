@@ -3721,8 +3721,19 @@ private fun KaraokeTranslationText(
             cap = StrokeCap.Round,
         )
     }
+    val density = LocalDensity.current
+    val strokePadHDp = remember(strokeWidthPx, density.density) {
+        val extraPx = if (hasBorder) strokeWidthPx * 0.75f + 4f else 0f
+        with(density) { extraPx.toDp() }.coerceAtLeast(6.dp)
+    }
+    val strokePadVDp = remember(strokeWidthPx, density.density) {
+        val extraPx = if (hasBorder) strokeWidthPx * 0.65f + 2f else 0f
+        with(density) { extraPx.toDp() }.coerceAtLeast(3.dp)
+    }
     val appFontFamily = LocalLyricFontFamily.current ?: FontFamily.Default
-    Box(modifier = modifier) {
+    Box(
+        modifier = modifier.padding(horizontal = strokePadHDp, vertical = strokePadVDp),
+    ) {
         if (hasBorder) {
             Text(
                 text = text,
@@ -3736,7 +3747,7 @@ private fun KaraokeTranslationText(
                     platformStyle = platformStyle,
                 ),
                 textAlign = textAlign,
-                maxLines = 2,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -3751,7 +3762,7 @@ private fun KaraokeTranslationText(
                 platformStyle = platformStyle,
             ),
             textAlign = textAlign,
-            maxLines = 2,
+            maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
     }
