@@ -161,7 +161,6 @@ import com.example.model.TtmlDocument
 import com.example.model.applyArtistAlternatingAlignment
 import com.example.model.expandHarmonyLinesAsMain
 import com.example.model.isRapidCreditLine
-import com.example.model.shouldForceWordTimingForLine
 import com.example.model.shouldShowAgentLabelAt
 import com.example.parser.TtmlTimeParser
 import com.example.ui.components.AmbientAuraBackground
@@ -2768,7 +2767,7 @@ private fun MvLiveLyricStage(
                     harmonyRubySpacingDp = mvHarmonyRubySpacingDp,
                     horizontalAlignment = slotHorizontalAlignment,
                     availableHeightDp = slotAvailableHeightDp,
-                    forceWordTiming = shouldForceWordTimingForLine(slot.line, docHasWordTiming),
+                    forceWordTiming = docHasWordTiming,
                     useWidePortraitLayout = useWidePortraitLayout,
                     onContentHeightChanged = { heightPx ->
                         if (slot.isActive && slot.slotCount == 1 && heightPx > 0) {
@@ -3045,7 +3044,6 @@ private fun MvStageAnimatedLineSlot(
             availableHeightDp = availableHeightDp,
             forceWordTiming = forceWordTiming,
             useWidePortraitLayout = useWidePortraitLayout,
-            stageVisibility = visibility.value.coerceIn(0f, 1f),
             effectStyle = effectStyle,
             followCoverColor = followCoverColor,
         )

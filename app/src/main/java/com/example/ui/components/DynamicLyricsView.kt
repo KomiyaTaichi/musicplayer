@@ -80,7 +80,6 @@ import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
 import com.example.model.TtmlDocument
 import com.example.model.applyArtistAlternatingAlignment
-import com.example.model.shouldForceWordTimingForLine
 import com.example.model.shouldShowAgentLabelAt
 import com.example.ui.theme.JetBrainsMono
 import kotlin.math.abs
@@ -401,21 +400,17 @@ fun DynamicLyricsView(
             )
 
             val canBlur = effectiveConfig.blurInactiveLines && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            val blurRadius = if (canBlur) {
-                val targetBlurRadius = if (!isUserScrolling && !isActive && !isUpcomingReadyLine) {
-                    (distance.coerceAtMost(3) * 1.15f).dp
-                } else {
-                    0.dp
-                }
-                val animatedBlurRadius by animateDpAsState(
-                    targetValue = targetBlurRadius,
-                    animationSpec = blurAnimSpec,
-                    label = "line_blur",
-                )
-                if (isUserScrolling) 0.dp else animatedBlurRadius
+            val targetBlurRadius = if (canBlur && !isUserScrolling && !isActive && !isUpcomingReadyLine) {
+                (distance.coerceAtMost(3) * 1.15f).dp
             } else {
                 0.dp
             }
+            val animatedBlurRadius by animateDpAsState(
+                targetValue = targetBlurRadius,
+                animationSpec = blurAnimSpec,
+                label = "line_blur",
+            )
+            val blurRadius = if (canBlur && !isUserScrolling) animatedBlurRadius else 0.dp
 
             val targetTranslationY = if (isUpcomingReadyLine && !showGapCountdownHere) liftOffsetPx else 0f
             val lineTranslationY by animateFloatAsState(
@@ -491,7 +486,7 @@ fun DynamicLyricsView(
                             transformOrigin = TransformOrigin(pivotX, transformOriginY)
                         }
                         .then(
-                            if (blurRadius > 0.dp) {
+                            if (blurRadius >= 0.25.dp) {
                                 Modifier.blur(blurRadius, edgeTreatment = BlurredEdgeTreatment.Unbounded)
                             } else {
                                 Modifier
@@ -545,7 +540,7 @@ fun DynamicLyricsView(
                         styleConfig = effectiveConfig,
                         palette = palette,
                         forceArtistAlternating = lineForceArtistAlign,
-                        forceWordSweep = shouldForceWordTimingForLine(line, docHasWordTiming),
+                        forceWordSweep = docHasWordTiming,
                         maxLineHeightDp = compactMaxLineHeightDp,
                     )
                 }

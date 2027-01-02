@@ -59,7 +59,6 @@ import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
 import com.example.model.LyricVisualStyle
 import com.example.model.RubyPosition
-import com.example.model.isRapidCreditLine
 import com.example.ui.theme.LocalAppFontFamily
 import com.example.ui.theme.LocalIsDarkTheme
 
@@ -871,8 +870,7 @@ fun RubyLyricLineContent(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = columnAlign,
     ) {
-        val isCalmCredit = isRapidCreditLine(line)
-        val useWordSweep = !isCalmCredit && isActive && styleConfig.karaokeSweepEnabled && (line.hasWordTiming || forceWordSweep)
+        val useWordSweep = isActive && styleConfig.karaokeSweepEnabled && (line.hasWordTiming || forceWordSweep)
         SpacePreferredWrapLayout(
             horizontalAlignment = columnAlign,
             rowSpacing = 4.dp,
@@ -923,7 +921,6 @@ fun RubyLyricLineContent(
                             maxLiftPx = maxLiftPx,
                             palette = palette,
                             enhancedSweepContrast = styleConfig.enhancedSweepContrast,
-                            calmNeutralColor = isCalmCredit,
                         )
                     } else {
                         units.forEach { unit ->
@@ -962,7 +959,6 @@ fun RubyLyricLineContent(
                                     maxLiftPx = maxLiftPx,
                                     palette = palette,
                                     enhancedSweepContrast = styleConfig.enhancedSweepContrast,
-                                    calmNeutralColor = isCalmCredit,
                                 )
                             }
                         }
@@ -1226,7 +1222,6 @@ fun RubyLyricLineContent(
                                         unplayedWakeProgress = displayWakeProgress,
                                         sungColorMix = animatedBgSungMix,
                                         keepRubyWeightSteady = isActive || isPast,
-                                        calmNeutralColor = isCalmCredit,
                                     )
                                 } else {
                                     val bgUnits = remember(bgSeg.text) { splitIntoFloatUnits(bgSeg.text) }
@@ -1269,7 +1264,6 @@ fun RubyLyricLineContent(
                                                 unplayedWakeProgress = displayWakeProgress,
                                                 sungColorMix = animatedBgSungMix,
                                                 keepRubyWeightSteady = isActive || isPast,
-                                                calmNeutralColor = isCalmCredit,
                                             )
                                         }
                                     }
@@ -1457,6 +1451,25 @@ internal fun calculateHeldWordGlowBoost(
 }
 
 /**
+ * Smoothly fades a sweeping character's colored glow halo in over the opening 16% of progress
+ * so the shadow never snaps on at full opacity at `progress = 0.001f`.
+ */
+internal fun computeSweepGlowEnvelope(progress: Float): Float {
+    val t = (progress.coerceIn(0f, 1f) / 0.16f).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+/**
+ * Smooth bell envelope (0 at edges, 1 at midpoint) for the transient sweep-blur halo boost
+ * so sweep blur never hard-switches color or radius at `progress = 0` or `1`.
+ */
+internal fun computeSweepBlurEnvelope(progress: Float): Float {
+    val clamped = progress.coerceIn(0f, 1f)
+    if (clamped <= 0f || clamped >= 1f) return 0f
+    return kotlin.math.sin(clamped * Math.PI).toFloat().coerceIn(0f, 1f)
+}
+
+/**
  * Maps linear sweep progress (0..1) to strictly monotonic horizontal gradient stops (start, end)
  * so feather = 0 produces a razor-sharp edge and feather > 0 smoothly ramps across [featherPx].
  */
@@ -1599,7 +1612,6 @@ private fun RubyAtom(
     sungColorMix: Float = 1f,
     keepRubyWeightSteady: Boolean = false,
     allowHeldScale: Boolean = true,
-    calmNeutralColor: Boolean = false,
 ) {
     val density = LocalDensity.current
     val isDark = LocalIsDarkTheme.current
@@ -1625,11 +1637,7 @@ private fun RubyAtom(
     }
 
     val undimmedActiveText = LyricStylePresets.resolveUnplayedBaseTextColor(isDark = isDark)
-    val sweepAccent = when {
-        calmNeutralColor -> undimmedActiveText
-        enhancedSweepContrast -> palette.sweepAccentColor
-        else -> palette.activeStart
-    }
+    val sweepAccent = if (enhancedSweepContrast) palette.sweepAccentColor else palette.activeStart
     val inactiveBaseColor = LyricStylePresets.resolveInactiveBaseTextColor(palette = palette, isDark = isDark)
     val staticInactiveColor = if (isPastLine) inactiveBaseColor.copy(alpha = 0.72f) else inactiveBaseColor
     val undimmedRuby = LyricStylePresets.resolveUnplayedRubyColor(isDark = isDark)
@@ -1675,21 +1683,30 @@ private fun RubyAtom(
     } else {
         0f
     }
-    val baseShadow = if (!calmNeutralColor && isActiveLine && (clampedProgress > 0f || !karaokeSweep) && (effGlowBase > 0.2f || heldGlowBoost > 0f || hasSweepBlur)) {
+    val glowEntryEnv = if (karaokeSweep) computeSweepGlowEnvelope(clampedProgress) else 1f
+    val sweepBlurEnv = if (hasSweepBlur) computeSweepBlurEnvelope(clampedProgress) else 0f
+    val baseShadow = if (isActiveLine && (clampedProgress > 0f || !karaokeSweep) && (effGlowBase > 0.2f || heldGlowBoost > 0f || sweepBlurEnv > 0.02f)) {
         val effGlow = effGlowBase.coerceAtLeast(if (heldGlowBoost > 0f) 0.7f else 0f)
         val glowRadius = if (effGlowBase > 0.2f || heldGlowBoost > 0f) 16f * effGlow + 24f * heldGlowBoost else 0f
-        val sweepBlurRadius = if (hasSweepBlur) blurPx * 2.4f else 0f
+        val baseGlowAlpha = ((0.45f * effGlow + 0.42f * heldGlowBoost) * glowEntryEnv).coerceIn(0f, 0.98f)
+        val peakSweepBlurAlpha = (0.58f + 0.34f * (clampedBlurDp / LyricVisualStyle.MAX_SWEEP_BLUR_DP)).coerceIn(0f, 0.95f)
+        val sweepBlurRadius = blurPx * 2.4f * sweepBlurEnv
         val finalRadius = maxOf(glowRadius, sweepBlurRadius)
-        val finalColor = if (hasSweepBlur && sweepBlurRadius >= glowRadius) {
-            sweepAccent.copy(alpha = (0.58f + 0.34f * (clampedBlurDp / LyricVisualStyle.MAX_SWEEP_BLUR_DP)).coerceIn(0f, 0.95f))
-        } else {
-            palette.glowColor.copy(alpha = (0.45f * effGlow + 0.42f * heldGlowBoost).coerceIn(0f, 0.98f))
-        }
-        Shadow(
-            color = finalColor,
-            offset = Offset.Zero,
-            blurRadius = finalRadius,
+        val colorBlend = if (sweepBlurEnv > 0f && blurPx * 2.4f >= glowRadius) sweepBlurEnv else 0f
+        val finalColor = lerp(
+            palette.glowColor.copy(alpha = baseGlowAlpha),
+            sweepAccent.copy(alpha = peakSweepBlurAlpha * sweepBlurEnv),
+            colorBlend,
         )
+        if (finalRadius > 0.1f && finalColor.alpha > 0.005f) {
+            Shadow(
+                color = finalColor,
+                offset = Offset.Zero,
+                blurRadius = finalRadius,
+            )
+        } else {
+            null
+        }
     } else {
         null
     }
@@ -1703,20 +1720,27 @@ private fun RubyAtom(
         null
     }
     val effRubyGlow = effGlowBase
-    val rubyShadow = if (!calmNeutralColor && isActiveLine && (clampedProgress > 0f || !karaokeSweep) && (effRubyGlow > 0.25f || hasSweepBlur)) {
+    val rubyShadow = if (isActiveLine && (clampedProgress > 0f || !karaokeSweep) && (effRubyGlow > 0.25f || sweepBlurEnv > 0.02f)) {
         val glowRadius = if (effRubyGlow > 0.25f) 10f * effRubyGlow else 0f
-        val sweepBlurRadius = if (hasSweepBlur) blurPx * 1.6f else 0f
+        val baseRubyAlpha = (0.35f * effRubyGlow * glowEntryEnv).coerceIn(0f, 0.95f)
+        val peakSweepRubyAlpha = (0.50f + 0.35f * (clampedBlurDp / LyricVisualStyle.MAX_SWEEP_BLUR_DP)).coerceIn(0f, 0.92f)
+        val sweepBlurRadius = blurPx * 1.6f * sweepBlurEnv
         val finalRadius = maxOf(glowRadius, sweepBlurRadius)
-        val finalColor = if (hasSweepBlur && sweepBlurRadius >= glowRadius) {
-            sweepAccent.copy(alpha = (0.50f + 0.35f * (clampedBlurDp / LyricVisualStyle.MAX_SWEEP_BLUR_DP)).coerceIn(0f, 0.92f))
-        } else {
-            palette.glowColor.copy(alpha = (0.35f * effRubyGlow).coerceIn(0f, 0.95f))
-        }
-        Shadow(
-            color = finalColor,
-            offset = Offset.Zero,
-            blurRadius = finalRadius,
+        val colorBlend = if (sweepBlurEnv > 0f && blurPx * 1.6f >= glowRadius) sweepBlurEnv else 0f
+        val finalColor = lerp(
+            palette.glowColor.copy(alpha = baseRubyAlpha),
+            sweepAccent.copy(alpha = peakSweepRubyAlpha * sweepBlurEnv),
+            colorBlend,
         )
+        if (finalRadius > 0.1f && finalColor.alpha > 0.005f) {
+            Shadow(
+                color = finalColor,
+                offset = Offset.Zero,
+                blurRadius = finalRadius,
+            )
+        } else {
+            null
+        }
     } else {
         null
     }
@@ -1828,12 +1852,12 @@ private fun RubyAtom(
         }
     }
 
-    val shadowPadPx = maxOf(
-        baseShadow?.blurRadius ?: 0f,
-        rubyShadow?.blurRadius ?: 0f,
-        unsungBaseShadow?.blurRadius ?: 0f,
-        unsungRubyShadow?.blurRadius ?: 0f,
-    ) * 2.0f
+    val maxStableGlowRadius = maxOf(
+        if (effGlowBase > 0.2f) 16f * effGlowBase else 0f,
+        if (allowHeldScale && unitDurationMs >= 1000L) 16f * effGlowBase.coerceAtLeast(0.7f) + 24f else 0f,
+        if (clampedBlurDp > 0.05f) blurPx * 2.4f else 0f,
+    )
+    val shadowPadPx = maxStableGlowRadius * 2.0f
     val glyphSafePadPx = remember(density, rubyFontSize, baseFontSize) {
         with(density) {
             maxOf(rubyFontSize.value * 0.35f, baseFontSize.value * 0.16f, 6f).dp.toPx()
