@@ -59,6 +59,7 @@ import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
 import com.example.model.LyricVisualStyle
 import com.example.model.RubyPosition
+import com.example.model.isRapidCreditLine
 import com.example.ui.theme.LocalAppFontFamily
 import com.example.ui.theme.LocalIsDarkTheme
 
@@ -870,7 +871,8 @@ fun RubyLyricLineContent(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = columnAlign,
     ) {
-        val useWordSweep = isActive && styleConfig.karaokeSweepEnabled && (line.hasWordTiming || forceWordSweep)
+        val isCalmCredit = isRapidCreditLine(line)
+        val useWordSweep = !isCalmCredit && isActive && styleConfig.karaokeSweepEnabled && (line.hasWordTiming || forceWordSweep)
         SpacePreferredWrapLayout(
             horizontalAlignment = columnAlign,
             rowSpacing = 4.dp,
@@ -921,6 +923,7 @@ fun RubyLyricLineContent(
                             maxLiftPx = maxLiftPx,
                             palette = palette,
                             enhancedSweepContrast = styleConfig.enhancedSweepContrast,
+                            calmNeutralColor = isCalmCredit,
                         )
                     } else {
                         units.forEach { unit ->
@@ -959,6 +962,7 @@ fun RubyLyricLineContent(
                                     maxLiftPx = maxLiftPx,
                                     palette = palette,
                                     enhancedSweepContrast = styleConfig.enhancedSweepContrast,
+                                    calmNeutralColor = isCalmCredit,
                                 )
                             }
                         }
@@ -1222,6 +1226,7 @@ fun RubyLyricLineContent(
                                         unplayedWakeProgress = displayWakeProgress,
                                         sungColorMix = animatedBgSungMix,
                                         keepRubyWeightSteady = isActive || isPast,
+                                        calmNeutralColor = isCalmCredit,
                                     )
                                 } else {
                                     val bgUnits = remember(bgSeg.text) { splitIntoFloatUnits(bgSeg.text) }
@@ -1264,6 +1269,7 @@ fun RubyLyricLineContent(
                                                 unplayedWakeProgress = displayWakeProgress,
                                                 sungColorMix = animatedBgSungMix,
                                                 keepRubyWeightSteady = isActive || isPast,
+                                                calmNeutralColor = isCalmCredit,
                                             )
                                         }
                                     }
@@ -1593,6 +1599,7 @@ private fun RubyAtom(
     sungColorMix: Float = 1f,
     keepRubyWeightSteady: Boolean = false,
     allowHeldScale: Boolean = true,
+    calmNeutralColor: Boolean = false,
 ) {
     val density = LocalDensity.current
     val isDark = LocalIsDarkTheme.current
@@ -1617,8 +1624,12 @@ private fun RubyAtom(
         rawWordScale
     }
 
-    val sweepAccent = if (enhancedSweepContrast) palette.sweepAccentColor else palette.activeStart
     val undimmedActiveText = LyricStylePresets.resolveUnplayedBaseTextColor(isDark = isDark)
+    val sweepAccent = when {
+        calmNeutralColor -> undimmedActiveText
+        enhancedSweepContrast -> palette.sweepAccentColor
+        else -> palette.activeStart
+    }
     val inactiveBaseColor = LyricStylePresets.resolveInactiveBaseTextColor(palette = palette, isDark = isDark)
     val staticInactiveColor = if (isPastLine) inactiveBaseColor.copy(alpha = 0.72f) else inactiveBaseColor
     val undimmedRuby = LyricStylePresets.resolveUnplayedRubyColor(isDark = isDark)
@@ -1664,7 +1675,7 @@ private fun RubyAtom(
     } else {
         0f
     }
-    val baseShadow = if (isActiveLine && (clampedProgress > 0f || !karaokeSweep) && (effGlowBase > 0.2f || heldGlowBoost > 0f || hasSweepBlur)) {
+    val baseShadow = if (!calmNeutralColor && isActiveLine && (clampedProgress > 0f || !karaokeSweep) && (effGlowBase > 0.2f || heldGlowBoost > 0f || hasSweepBlur)) {
         val effGlow = effGlowBase.coerceAtLeast(if (heldGlowBoost > 0f) 0.7f else 0f)
         val glowRadius = if (effGlowBase > 0.2f || heldGlowBoost > 0f) 16f * effGlow + 24f * heldGlowBoost else 0f
         val sweepBlurRadius = if (hasSweepBlur) blurPx * 2.4f else 0f
@@ -1692,7 +1703,7 @@ private fun RubyAtom(
         null
     }
     val effRubyGlow = effGlowBase
-    val rubyShadow = if (isActiveLine && (clampedProgress > 0f || !karaokeSweep) && (effRubyGlow > 0.25f || hasSweepBlur)) {
+    val rubyShadow = if (!calmNeutralColor && isActiveLine && (clampedProgress > 0f || !karaokeSweep) && (effRubyGlow > 0.25f || hasSweepBlur)) {
         val glowRadius = if (effRubyGlow > 0.25f) 10f * effRubyGlow else 0f
         val sweepBlurRadius = if (hasSweepBlur) blurPx * 1.6f else 0f
         val finalRadius = maxOf(glowRadius, sweepBlurRadius)

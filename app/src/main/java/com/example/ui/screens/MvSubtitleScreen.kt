@@ -160,6 +160,8 @@ import com.example.model.TrackItem
 import com.example.model.TtmlDocument
 import com.example.model.applyArtistAlternatingAlignment
 import com.example.model.expandHarmonyLinesAsMain
+import com.example.model.isRapidCreditLine
+import com.example.model.shouldForceWordTimingForLine
 import com.example.model.shouldShowAgentLabelAt
 import com.example.parser.TtmlTimeParser
 import com.example.ui.components.AmbientAuraBackground
@@ -2416,6 +2418,7 @@ private fun MvLiveLyricStage(
     val activeLineKeys = remember(activeGap, displayLines) {
         if (activeGap != null) emptyList() else displayLines.map { "${it.index}_${it.startMs}" }
     }
+    val activeLineKeySet = remember(activeLineKeys) { activeLineKeys.toSet() }
     val stageSlots = remember(alignedDocument) { mutableStateMapOf<String, MvStageLineSlot>() }
 
     LaunchedEffect(activeGap, displayLines, isHoldingLastLine) {
@@ -2735,6 +2738,7 @@ private fun MvLiveLyricStage(
                 }
                 MvStageAnimatedLineSlot(
                     slot = slot,
+                    isCurrentlyActive = activeGap == null && slot.key in activeLineKeySet,
                     targetOffsetX = baseSlotCenterX,
                     targetOffsetY = baseSlotCenterY,
                     targetSlotScale = targetSlotScale,
@@ -2764,7 +2768,7 @@ private fun MvLiveLyricStage(
                     harmonyRubySpacingDp = mvHarmonyRubySpacingDp,
                     horizontalAlignment = slotHorizontalAlignment,
                     availableHeightDp = slotAvailableHeightDp,
-                    forceWordTiming = docHasWordTiming,
+                    forceWordTiming = shouldForceWordTimingForLine(slot.line, docHasWordTiming),
                     useWidePortraitLayout = useWidePortraitLayout,
                     onContentHeightChanged = { heightPx ->
                         if (slot.isActive && slot.slotCount == 1 && heightPx > 0) {
@@ -2897,6 +2901,7 @@ private fun computeSafeMvSlotScale(
 @Composable
 private fun MvStageAnimatedLineSlot(
     slot: MvStageLineSlot,
+    isCurrentlyActive: Boolean = slot.isActive,
     targetOffsetX: Float,
     targetOffsetY: Float = 0f,
     targetSlotScale: Float,
@@ -2931,13 +2936,15 @@ private fun MvStageAnimatedLineSlot(
     onContentHeightChanged: (Int) -> Unit = {},
     onExitFinished: (String) -> Unit,
 ) {
+    val isRapidCredit = isRapidCreditLine(slot.line)
+    val effectiveSlotActive = slot.isActive && isCurrentlyActive
     // Initialize position & scale directly at target so new duet lines float in at their own slot
     val offsetX = remember { Animatable(targetOffsetX) }
     val offsetY = remember { Animatable(targetOffsetY) }
     val slotScale = remember { Animatable(targetSlotScale) }
     val visibility = remember { Animatable(0f) }
-    val driftY = remember { Animatable(enterDriftPx) }
-    val depthScale = remember { Animatable(0.90f) }
+    val driftY = remember { Animatable(if (isRapidCredit) 0f else enterDriftPx) }
+    val depthScale = remember { Animatable(if (isRapidCredit) 1f else 0.90f) }
     val latestOnExitFinished by rememberUpdatedState(onExitFinished)
 
     LaunchedEffect(targetOffsetX) {
@@ -2955,16 +2962,26 @@ private fun MvStageAnimatedLineSlot(
             slotScale.animateTo(targetSlotScale, animationSpec = MvScaleSpring)
         }
     }
-    LaunchedEffect(slot.isActive) {
+    LaunchedEffect(slot.isActive, isRapidCredit) {
         if (slot.isActive) {
-            launch { visibility.animateTo(1f, tween(durationMillis = 440, easing = MvStageEase)) }
-            launch { driftY.animateTo(0f, tween(durationMillis = 540, easing = MvStageEase)) }
-            launch { depthScale.animateTo(1f, animationSpec = MvScaleSpring) }
+            if (isRapidCredit) {
+                launch { visibility.animateTo(1f, tween(durationMillis = 90, easing = LinearEasing)) }
+                launch { driftY.snapTo(0f) }
+                launch { depthScale.snapTo(1f) }
+            } else {
+                launch { visibility.animateTo(1f, tween(durationMillis = 440, easing = MvStageEase)) }
+                launch { driftY.animateTo(0f, tween(durationMillis = 540, easing = MvStageEase)) }
+                launch { depthScale.animateTo(1f, animationSpec = MvScaleSpring) }
+            }
         } else {
-            coroutineScope {
-                launch { visibility.animateTo(0f, tween(durationMillis = MV_LINE_EXIT_MS - 40, easing = MvExitEase)) }
-                launch { driftY.animateTo(-exitDriftPx, tween(durationMillis = MV_LINE_EXIT_MS, easing = MvExitEase)) }
-                launch { depthScale.animateTo(0.89f, tween(durationMillis = MV_LINE_EXIT_MS, easing = MvExitEase)) }
+            if (isRapidCredit) {
+                visibility.animateTo(0f, tween(durationMillis = 70, easing = LinearEasing))
+            } else {
+                coroutineScope {
+                    launch { visibility.animateTo(0f, tween(durationMillis = MV_LINE_EXIT_MS - 40, easing = MvExitEase)) }
+                    launch { driftY.animateTo(-exitDriftPx, tween(durationMillis = MV_LINE_EXIT_MS, easing = MvExitEase)) }
+                    launch { depthScale.animateTo(0.89f, tween(durationMillis = MV_LINE_EXIT_MS, easing = MvExitEase)) }
+                }
             }
             latestOnExitFinished(slot.key)
         }
@@ -3011,7 +3028,7 @@ private fun MvStageAnimatedLineSlot(
             palette = palette,
             fontWeight = fontWeight,
             isDarkTheme = isDarkTheme,
-            isFadingBetweenLines = slot.isHolding || !slot.isActive,
+            isFadingBetweenLines = slot.isHolding || !effectiveSlotActive,
             isSecondaryOverlap = slot.isSecondary,
             rubyPosition = rubyPosition,
             rubySpacingDp = rubySpacingDp,
@@ -3028,6 +3045,7 @@ private fun MvStageAnimatedLineSlot(
             availableHeightDp = availableHeightDp,
             forceWordTiming = forceWordTiming,
             useWidePortraitLayout = useWidePortraitLayout,
+            stageVisibility = visibility.value.coerceIn(0f, 1f),
             effectStyle = effectStyle,
             followCoverColor = followCoverColor,
         )

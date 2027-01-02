@@ -45,7 +45,9 @@ import com.example.R
 import com.example.model.LyricLine
 import com.example.model.LyricThemePalette
 import com.example.model.LyricVisualStyle
+import com.example.model.RAPID_LYRIC_LINE_MS
 import com.example.model.RubyPosition
+import com.example.model.isRapidCreditLine
 import com.example.ui.theme.LocalAppFontFamily
 import kotlin.math.PI
 import kotlin.math.cos
@@ -131,6 +133,24 @@ private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
 
 internal fun softenMvTint(color: Color, whiteMix: Float = 0.58f): Color {
     return lerp(color, Color(0xFFFDFDFF), whiteMix.coerceIn(0f, 1f))
+}
+
+/**
+ * Ramps chromatic bloom intensity down for ultra-short lyric units so brief syllables
+ * (or rapid transitions) do not strobe bright color for 1–2 frames.
+ */
+internal fun computeWordBloomDurationGain(unitDurationMs: Long): Float {
+    if (unitDurationMs <= 120L) return 0f
+    if (unitDurationMs >= 360L) return 1f
+    return smoothStep(120f, 360f, unitDurationMs.toFloat())
+}
+
+/**
+ * Ramps chromatic effect color smoothly in only once the line slot is visibly settled on stage,
+ * eliminating faint flashes of color while a line is fading in or out.
+ */
+internal fun computeStageTransitionColorGain(stageVisibility: Float): Float {
+    return smoothStep(0.35f, 0.92f, stageVisibility.coerceIn(0f, 1f))
 }
 
 private data class AtomMotion(
@@ -399,6 +419,7 @@ fun MvKineticLyricLine(
     availableHeightDp: Float? = null,
     forceWordTiming: Boolean = false,
     useWidePortraitLayout: Boolean = false,
+    stageVisibility: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -553,18 +574,19 @@ fun MvKineticLyricLine(
         Color.White.copy(alpha = 0.75f)
     }
 
-    val effectiveHasWordTiming = line.hasWordTiming || forceWordTiming
+    val isCalmLine = isRapidCreditLine(line) || (!line.hasWordTiming && line.durationMs < RAPID_LYRIC_LINE_MS)
+    val effectiveHasWordTiming = !isCalmLine && (line.hasWordTiming || forceWordTiming)
     val useWordTiming = effectiveHasWordTiming && !isFadingBetweenLines
     val lineProgress = remember(positionMs, line.startMs, line.endMs) {
         ((positionMs - line.startMs).toFloat() / line.durationMs.toFloat()).coerceIn(0f, 1f)
     }
 
-    val wholeLineReveal = if (!effectiveHasWordTiming && !isFadingBetweenLines) {
+    val wholeLineReveal = if (!effectiveHasWordTiming && !isFadingBetweenLines && !isCalmLine) {
         easeOutCubic((lineProgress / 0.24f).coerceIn(0f, 1f))
     } else {
         1f
     }
-    val wholeLineBreath = if (!effectiveHasWordTiming && !isFadingBetweenLines) {
+    val wholeLineBreath = if (!effectiveHasWordTiming && !isFadingBetweenLines && !isCalmLine) {
         sin(lineProgress * PI).toFloat().coerceIn(0f, 1f)
     } else {
         0f
@@ -574,8 +596,8 @@ fun MvKineticLyricLine(
     }
 
     // Distinct whole-line motion for LRC lyrics without word timing (strictly kept within horizontal headroom!)
-    val lineMotion = remember(effectStyle, wholeLineReveal, wholeLineBreath, lineProgress, maxRisePx, useWordTiming, isFadingBetweenLines) {
-        if (useWordTiming || isFadingBetweenLines) {
+    val lineMotion = remember(effectStyle, wholeLineReveal, wholeLineBreath, lineProgress, maxRisePx, useWordTiming, isFadingBetweenLines, isCalmLine) {
+        if (useWordTiming || isFadingBetweenLines || isCalmLine) {
             AtomMotion()
         } else {
             when (effectStyle) {
@@ -839,6 +861,8 @@ fun MvKineticLyricLine(
                             unitOrdinal = ord,
                             sweepBlurDp = sweepBlurDp,
                             sweepFeatherDp = sweepFeatherDp,
+                            stageVisibility = stageVisibility,
+                            calmNeutralColor = isCalmLine,
                         )
                     } else {
                         val units = remember(segment.text) { splitIntoFloatUnits(segment.text) }
@@ -894,6 +918,8 @@ fun MvKineticLyricLine(
                                     unitOrdinal = ord,
                                     sweepBlurDp = sweepBlurDp,
                                     sweepFeatherDp = sweepFeatherDp,
+                                    stageVisibility = stageVisibility,
+                                    calmNeutralColor = isCalmLine,
                                 )
                             }
                         }
@@ -1042,6 +1068,8 @@ fun MvKineticLyricLine(
                         unitOrdinal = 0,
                         sweepBlurDp = sweepBlurDp,
                         sweepFeatherDp = sweepFeatherDp,
+                        stageVisibility = stageVisibility,
+                        calmNeutralColor = isCalmLine,
                     )
                     line.backgroundSegments.forEach { bgSeg ->
                         val segProgress = if (bgUseWordTiming) {
@@ -1088,6 +1116,8 @@ fun MvKineticLyricLine(
                                 unitOrdinal = ord,
                                 sweepBlurDp = sweepBlurDp,
                                 sweepFeatherDp = sweepFeatherDp,
+                                stageVisibility = stageVisibility,
+                                calmNeutralColor = isCalmLine,
                             )
                         } else {
                             val bgUnits = remember(bgSeg.text) { splitIntoFloatUnits(bgSeg.text) }
@@ -1143,6 +1173,8 @@ fun MvKineticLyricLine(
                                         unitOrdinal = ord,
                                         sweepBlurDp = sweepBlurDp,
                                         sweepFeatherDp = sweepFeatherDp,
+                                        stageVisibility = stageVisibility,
+                                        calmNeutralColor = isCalmLine,
                                     )
                                 }
                             }
@@ -1178,6 +1210,8 @@ fun MvKineticLyricLine(
                         unitOrdinal = 0,
                         sweepBlurDp = sweepBlurDp,
                         sweepFeatherDp = sweepFeatherDp,
+                        stageVisibility = stageVisibility,
+                        calmNeutralColor = isCalmLine,
                     )
                 }
             }
@@ -1571,6 +1605,8 @@ private fun MvRubyAtom(
     unitOrdinal: Int,
     sweepBlurDp: Float = 0f,
     sweepFeatherDp: Float = 0f,
+    stageVisibility: Float = 1f,
+    calmNeutralColor: Boolean = false,
 ) {
     val density = LocalDensity.current
     val clampedProgress = progress.coerceIn(0f, 1f)
@@ -1599,15 +1635,24 @@ private fun MvRubyAtom(
     val isActive = useWordTiming && !isFadingOut && clampedProgress in 0.004f..0.996f
     val isSung = isFadingOut || !useWordTiming || clampedProgress >= 0.996f
 
-    val bloomEnergy = if (isActive) {
+    val transitionColorGain = if (calmNeutralColor) 0f else computeStageTransitionColorGain(stageVisibility)
+    val durationBloomGain = if (calmNeutralColor) {
+        0f
+    } else if (isActive) {
+        computeWordBloomDurationGain(unitDurationMs)
+    } else {
+        1f
+    }
+    val rawBloomEnergy = if (isActive) {
         sin(clampedProgress * PI).toFloat().coerceIn(0f, 1f).pow(0.72f)
     } else if (!useWordTiming && !isFadingOut) {
         wholeLineBreath * 0.78f
     } else {
         0f
     }
+    val bloomEnergy = rawBloomEnergy * durationBloomGain * transitionColorGain
 
-    val rawMotion = if (!useWordTiming || isFadingOut) {
+    val rawMotion = if (!useWordTiming || isFadingOut || calmNeutralColor) {
         AtomMotion()
     } else {
         computeAtomMotion(effectStyle, clampedProgress, unitDurationMs, maxRisePx, unitOrdinal)
@@ -1647,8 +1692,11 @@ private fun MvRubyAtom(
         else -> peakInk
     }
 
+    val tailSettle = smoothStep(0.84f, 1.0f, clampedProgress)
+    val activeColorMix = if (calmNeutralColor) 0f else (1f - tailSettle) * durationBloomGain * transitionColorGain
+
     // Effect-specific vertical gradient brushes preserved inside the unified horizontal wipe layer
-    val verticalEffectBrush: Brush? = if (isActive) {
+    val verticalEffectBrush: Brush? = if (isActive && activeColorMix > 0.05f) {
         when (effectStyle) {
             MvLyricEffectStyle.FLAME_RISE -> Brush.verticalGradient(
                 0f to secondaryTint,
@@ -1666,7 +1714,6 @@ private fun MvRubyAtom(
         null
     }
 
-    val tailSettle = smoothStep(0.84f, 1.0f, clampedProgress)
     val sungColor: Color = when {
         isActive -> {
             val rawTone = when (effectStyle) {
@@ -1687,7 +1734,7 @@ private fun MvRubyAtom(
                 MvLyricEffectStyle.HEARTBEAT_RHYTHM -> lerp(bloomTint, secondaryTint, bloomEnergy)
                 else -> lerp(settledInk, activeTint, bloomEnergy)
             }
-            lerp(rawTone, settledInk, tailSettle)
+            lerp(settledInk, rawTone, activeColorMix)
         }
         isSung && !useWordTiming && !isFadingOut -> lerp(settledInk, activeTint, bloomEnergy * 0.82f)
         else -> settledInk
@@ -1704,7 +1751,8 @@ private fun MvRubyAtom(
         blurRadius = 4f,
     )
 
-    val sharedShadow = if (!isFadingOut && (isActive || (!useWordTiming && bloomEnergy > 0.05f))) {
+    val useColoredShadow = !calmNeutralColor && !isFadingOut && bloomEnergy > 0.05f && (isActive || !useWordTiming)
+    val sharedShadow = if (useColoredShadow) {
         when (effectStyle) {
             MvLyricEffectStyle.KARAOKE_CLASSIC -> Shadow(
                 color = Color.Black.copy(alpha = 0.72f),
@@ -1818,7 +1866,7 @@ private fun MvRubyAtom(
         sharedShadow
     }
 
-    val rubyShadow = if (!isFadingOut && (isActive || (!useWordTiming && bloomEnergy > 0.05f))) {
+    val rubyShadow = if (useColoredShadow) {
         Shadow(
             color = effectiveSharedShadow.color.copy(alpha = (effectiveSharedShadow.color.alpha * 0.72f).coerceIn(0f, 0.78f)),
             offset = Offset(

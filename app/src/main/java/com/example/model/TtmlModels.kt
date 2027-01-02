@@ -774,6 +774,30 @@ fun applyArtistAlternatingAlignment(
 }
 
 /**
+ * Threshold below which single-span metadata/credit lines are considered rapid bursts
+ * and should render calmly without word-by-word kinetic sweeps or chromatic strobing.
+ */
+const val RAPID_LYRIC_LINE_MS: Long = 600L
+
+/**
+ * Returns true when [line] is a credit/metadata line shorter than [rapidThresholdMs].
+ */
+fun isRapidCreditLine(
+    line: LyricLine,
+    rapidThresholdMs: Long = RAPID_LYRIC_LINE_MS,
+): Boolean = line.isCredit && line.durationMs < rapidThresholdMs
+
+/**
+ * Returns true only when document-level word timing should be forced onto [line].
+ * Credit lines and ultra-short lines stay line-timed so rapid metadata bursts do not strobe.
+ */
+fun shouldForceWordTimingForLine(
+    line: LyricLine,
+    docHasWordTiming: Boolean,
+    rapidThresholdMs: Long = RAPID_LYRIC_LINE_MS,
+): Boolean = docHasWordTiming && !line.isCredit && line.durationMs >= rapidThresholdMs
+
+/**
  * Returns true only when [lines]`[index]` carries a non-blank [LyricLine.agentLabel] and it differs
  * from the immediately preceding line's vocalist label (first annotated line or after a vocalist switch).
  */

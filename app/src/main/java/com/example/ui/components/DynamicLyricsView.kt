@@ -80,6 +80,7 @@ import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
 import com.example.model.TtmlDocument
 import com.example.model.applyArtistAlternatingAlignment
+import com.example.model.shouldForceWordTimingForLine
 import com.example.model.shouldShowAgentLabelAt
 import com.example.ui.theme.JetBrainsMono
 import kotlin.math.abs
@@ -544,7 +545,7 @@ fun DynamicLyricsView(
                         styleConfig = effectiveConfig,
                         palette = palette,
                         forceArtistAlternating = lineForceArtistAlign,
-                        forceWordSweep = docHasWordTiming,
+                        forceWordSweep = shouldForceWordTimingForLine(line, docHasWordTiming),
                         maxLineHeightDp = compactMaxLineHeightDp,
                     )
                 }
