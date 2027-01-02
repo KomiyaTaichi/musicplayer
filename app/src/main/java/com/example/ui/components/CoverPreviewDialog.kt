@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Precision
 import coil.size.Size
@@ -143,8 +144,16 @@ fun CoverPreviewDialog(
                 val uri = originalCoverUri
                 if (!uri.isNullOrBlank()) {
                     val request = remember(context, uri) {
+                        val isLocalFile = uri.startsWith("file://", ignoreCase = true) || uri.startsWith("/")
                         ImageRequest.Builder(context)
                             .data(uri)
+                            .memoryCacheKey("$uri|s=orig_preview")
+                            .apply {
+                                if (isLocalFile) {
+                                    diskCachePolicy(CachePolicy.DISABLED)
+                                }
+                            }
+                            .allowRgb565(false)
                             .size(Size.ORIGINAL)
                             .precision(Precision.EXACT)
                             .crossfade(true)

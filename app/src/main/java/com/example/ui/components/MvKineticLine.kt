@@ -46,7 +46,7 @@ import com.example.model.LyricLine
 import com.example.model.LyricThemePalette
 import com.example.model.LyricVisualStyle
 import com.example.model.RubyPosition
-import com.example.ui.theme.LocalAppFontFamily
+import com.example.ui.theme.LocalLyricFontFamily
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
@@ -1375,7 +1375,7 @@ fun MvUpcomingLinePreview(
             hasRuby: Boolean,
         ) {
             val showTokenRuby = showRuby && hasRuby
-            val appFontFamily = LocalAppFontFamily.current ?: FontFamily.Default
+            val appFontFamily = LocalLyricFontFamily.current ?: FontFamily.Default
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = if (lineHasRuby) Arrangement.spacedBy(previewRubySpacing) else Arrangement.Top,
@@ -1862,7 +1862,7 @@ private fun MvRubyAtom(
 
     @Composable
     fun AtomColumn(isSungLayer: Boolean) {
-        val appFontFamily = LocalAppFontFamily.current ?: FontFamily.Default
+        val appFontFamily = LocalLyricFontFamily.current ?: FontFamily.Default
         val layerBaseShadow = if (isSungLayer) effectiveSharedShadow else unplayedBaseShadow
         val layerRubyShadow = if (isSungLayer) rubyShadow else unplayedRubyShadow
         val baseStyle = if (isSungLayer && verticalEffectBrush != null) {

@@ -18,11 +18,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.example.model.GlobalFontConfig
+import com.example.model.GlobalFontMode
 import com.example.model.MonetColorSource
 
 val LocalIsDarkTheme = compositionLocalOf { true }
 val LocalPureBlack = compositionLocalOf { false }
 val LocalAppFontFamily = compositionLocalOf<FontFamily?> { null }
+val LocalLyricFontFamily = compositionLocalOf<FontFamily?> { null }
 
 private val YunmuDarkColorScheme = darkColorScheme(
     primary = AuroraCyan,
@@ -330,6 +332,24 @@ fun YunmuTheme(
     val resolvedFontFamily = remember(fontConfig) {
         GlobalFontManager.buildFontFamily(fontConfig)
     }
+    val resolvedLyricFontFamily = remember(
+        fontConfig.mode,
+        fontConfig.customFontPath,
+        fontConfig.customFontIsVariable,
+        fontConfig.customFontWghtMin,
+        fontConfig.customFontWghtDefault,
+        fontConfig.customFontWghtMax,
+        resolvedFontFamily,
+    ) {
+        if (fontConfig.mode == GlobalFontMode.CUSTOM && fontConfig.customFontIsVariable) {
+            GlobalFontManager.buildFontFamily(
+                config = fontConfig,
+                overrideWeight = fontConfig.effectiveDefaultWeight,
+            )
+        } else {
+            resolvedFontFamily
+        }
+    }
     val resolvedTypography = remember(fontConfig, resolvedFontFamily) {
         GlobalFontManager.buildAppTypography(fontConfig, resolvedFontFamily)
     }
@@ -337,6 +357,7 @@ fun YunmuTheme(
         LocalIsDarkTheme provides darkTheme,
         LocalPureBlack provides effectivePureBlack,
         LocalAppFontFamily provides resolvedFontFamily,
+        LocalLyricFontFamily provides resolvedLyricFontFamily,
     ) {
         MaterialTheme(
             colorScheme = scheme,

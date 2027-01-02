@@ -59,7 +59,7 @@ import com.example.model.LyricStylePresets
 import com.example.model.LyricThemePalette
 import com.example.model.LyricVisualStyle
 import com.example.model.RubyPosition
-import com.example.ui.theme.LocalAppFontFamily
+import com.example.ui.theme.LocalLyricFontFamily
 import com.example.ui.theme.LocalIsDarkTheme
 
 internal data class FloatTextUnit(
@@ -991,6 +991,7 @@ fun RubyLyricLineContent(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = displayTranslation,
+                fontFamily = LocalLyricFontFamily.current,
                 textAlign = textAlign,
                 color = resolvedTransColor.copy(alpha = mainTransAlpha),
                 fontSize = mainTransSp.sp,
@@ -1278,6 +1279,7 @@ fun RubyLyricLineContent(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = displayBgTranslation,
+                            fontFamily = LocalLyricFontFamily.current,
                             textAlign = textAlign,
                             color = resolvedTransColor.copy(alpha = bgTransAlpha),
                             fontSize = bgTransSp.sp,
@@ -1349,6 +1351,7 @@ fun RubyLyricLineContent(
             } else {
                 Text(
                     text = line.romanization,
+                    fontFamily = LocalLyricFontFamily.current,
                     textAlign = textAlign,
                     color = palette.rubyColor.copy(alpha = if (isActive) 0.78f else 0.36f),
                     fontSize = romaFontSp,
@@ -1363,6 +1366,7 @@ fun RubyLyricLineContent(
             Spacer(modifier = Modifier.height(5.dp))
             Text(
                 text = displayTranslation,
+                fontFamily = LocalLyricFontFamily.current,
                 textAlign = textAlign,
                 color = resolvedTransColor.copy(alpha = mainTransAlpha),
                 fontSize = mainTransSp.sp,
@@ -1503,7 +1507,7 @@ private fun BaseTextToken(
     shadow: Shadow?,
     modifier: Modifier = Modifier,
 ) {
-    val appFontFamily = LocalAppFontFamily.current
+    val appFontFamily = LocalLyricFontFamily.current
     val baseLineHeight = (baseFontSize.value * 1.20f).sp
     Text(
         text = text,
@@ -1537,7 +1541,7 @@ private fun RubyAnnotationText(
     fontWeight: FontWeight,
     shadow: Shadow?,
 ) {
-    val appFontFamily = LocalAppFontFamily.current
+    val appFontFamily = LocalLyricFontFamily.current
     val rubyLineHeight = (rubyFontSize.value * 1.42f).sp
     val cjkSafePlatformStyle = remember { PlatformTextStyle(includeFontPadding = true) }
     val unclippedLineHeightStyle = remember {

@@ -2291,23 +2291,36 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val folders = authorizedFolderUris.value
                 if (folders.isNotEmpty()) {
                     didScanAny = true
-                    val folderSummary = executeFolderScan(folders, forceTtmlRescan = true)
+                    val folderSummary = executeFolderScan(
+                        folderUris = folders,
+                        forceTtmlRescan = true,
+                        runBfsFallback = false,
+                    )
                     allAddedIds.addAll(folderSummary.addedIds)
                     allRemovedIds.addAll(folderSummary.removedIds)
                     folderSummary.modifiedBeforeUpdate.forEach { modifiedBeforeById.putIfAbsent(it.beforeTrack.id, it) }
                 }
 
-                // 4. Prune manually imported single-file tracks whose underlying file was deleted
-                val singleFileCandidates = rawTracks.value.filter { track ->
-                    track.id !in allRemovedIds &&
-                        !TrackDeduplicator.isMediaStoreTrack(track) &&
-                        !FolderAudioScanner.belongsToAnyTreeUri(track.audioUri, folders)
+                // 4. Prune manually imported single-file tracks whose underlying file was deleted (parallelized)
+                val singleFileCandidates = withContext(Dispatchers.Default) {
+                    rawTracks.value.filter { track ->
+                        track.id !in allRemovedIds &&
+                            !TrackDeduplicator.isMediaStoreTrack(track) &&
+                            !FolderAudioScanner.belongsToAnyTreeUri(track.audioUri, folders)
+                    }
                 }
                 if (singleFileCandidates.isNotEmpty()) {
+                    val missingSemaphore = Semaphore(8)
                     val missingSingleIds = withContext(Dispatchers.IO) {
-                        singleFileCandidates
-                            .filter { MediaStoreAudioScanner.isAudioTrackFileMissing(app, it) }
-                            .map { it.id }
+                        coroutineScope {
+                            singleFileCandidates.map { track ->
+                                async {
+                                    missingSemaphore.withPermit {
+                                        if (MediaStoreAudioScanner.isAudioTrackFileMissing(app, track)) track.id else null
+                                    }
+                                }
+                            }.awaitAll().filterNotNull()
+                        }
                     }
                     if (missingSingleIds.isNotEmpty()) {
                         trackRepository.deleteTracks(missingSingleIds)
@@ -2316,35 +2329,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
 
-                // 5. Re-extract covers/metadata for modified, active, and same-album tracks (comparing actual bytes)
+                // 5. Clear transient verification state without wiping warm Coil / content-addressed orig_ caches
                 val reloadVersion = System.currentTimeMillis()
                 libraryCoverSweepJob?.cancel()
-                val checkedIds = refreshModifiedTracksCovers(
-                    app = app,
-                    modifiedBeforeById = modifiedBeforeById,
-                    excludedIds = allAddedIds + allRemovedIds,
-                    reloadVersion = reloadVersion,
-                )
+                val modifiedSnapshot = modifiedBeforeById.toMap()
+                val excludedSnapshot = (allAddedIds + allRemovedIds).toSet()
 
-                // 6. Clear cached original-resolution covers, Coil caches, and palette cache so UI reloads fresh artwork
-                withContext(Dispatchers.IO) {
-                    EmbeddedMediaMetadataExtractor.invalidateCoverCaches(app)
+                val incompleteTargets = withContext(Dispatchers.Default) {
+                    rawTracks.value.filter { needsFolderMetadataBackfill(it) }
                 }
-                CoverPaletteExtractor.clearCache()
-                _coverRefreshVersion.value += 1
-
-                currentTrack.value?.let { active ->
-                    playbackController.updateCurrentCover(active)
-                }
-
-                // 7. Sweep remaining library tracks in the background to bypass stale MediaStore albumart & old cached covers
-                launchBackgroundCoverSweep(
-                    app = app,
-                    alreadyCheckedIds = checkedIds + allAddedIds + allRemovedIds,
-                    reloadVersion = reloadVersion,
-                )
-
-                val incompleteTargets = rawTracks.value.filter { needsFolderMetadataBackfill(it) }
                 if (incompleteTargets.isNotEmpty()) {
                     backfillIncompleteFolderTracks(incompleteTargets, force = true)
                 }
@@ -2358,6 +2351,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         s(R.string.vm_library_reloaded, remainingCount)
                     }
                     _toastMessage.tryEmit(msg)
+                }
+
+                // 6. Run cover byte-verification (modified, active, album mates, then remaining tracks)
+                //    in the background so the refresh indicator finishes immediately.
+                libraryCoverSweepJob = viewModelScope.launch {
+                    val checkedIds = refreshModifiedTracksCovers(
+                        app = app,
+                        modifiedBeforeById = modifiedSnapshot,
+                        excludedIds = excludedSnapshot,
+                        reloadVersion = reloadVersion,
+                    )
+                    withContext(Dispatchers.IO) {
+                        EmbeddedMediaMetadataExtractor.invalidateCoverCaches(app, clearAllCaches = false)
+                    }
+                    launchBackgroundCoverSweep(
+                        app = app,
+                        alreadyCheckedIds = checkedIds + excludedSnapshot,
+                        reloadVersion = reloadVersion,
+                    )
                 }
             } finally {
                 _folderScanProgress.value = FolderScanProgress(isScanning = false)
@@ -2412,11 +2424,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
         }
-        // When explicitly refreshing, filter out stale MediaStore rows whose files were deleted via File Manager
+        // When explicitly refreshing, filter out stale MediaStore rows whose files were deleted via File Manager (parallelized)
         val liveScanned = if (verifyExistence && scanResult.querySucceeded && scanResult.tracks.isNotEmpty()) {
+            val existenceSemaphore = Semaphore(8)
             withContext(Dispatchers.IO) {
-                scanResult.tracks.filterNot { candidate ->
-                    MediaStoreAudioScanner.isAudioTrackFileMissing(app, candidate)
+                coroutineScope {
+                    scanResult.tracks.map { candidate ->
+                        async {
+                            existenceSemaphore.withPermit {
+                                if (MediaStoreAudioScanner.isAudioTrackFileMissing(app, candidate)) null else candidate
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
                 }
             }
         } else {
@@ -2605,7 +2624,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
-    private suspend fun executeFolderScan(folderUris: Set<String>, forceTtmlRescan: Boolean): ScanSummary {
+    private suspend fun executeFolderScan(
+        folderUris: Set<String>,
+        forceTtmlRescan: Boolean,
+        runBfsFallback: Boolean = true,
+    ): ScanSummary {
         val app = getApplication<Application>()
         var totalFound = 0
         var totalAdded = 0
@@ -2757,58 +2780,66 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             // Match sibling lyrics for already-imported tracks in O(1) using the folder index collected above,
-            // avoiding expensive per-track SAF BFS directory scans.
-            var matchedLyrics = 0
-            val alreadyIndexedExcludeIds = HashSet<String>(addedIds)
+            // avoiding expensive per-track SAF BFS directory scans and keeping XML/regex parsing off Main.
             val existingTracksSnapshot = rawTracks.value
-            for (track in existingTracksSnapshot) {
-                val trackUri = track.audioUri ?: continue
-                if (trackUri !in scannedAudioUris) continue
-                alreadyIndexedExcludeIds.add(track.id)
-                if (track.id in addedIds) continue
-                scannedEntryByUri[trackUri]?.let { entry ->
-                    val modChanged = entry.lastModifiedMs > 0L && track.modifiedAtMs > 0L &&
-                        kotlin.math.abs(entry.lastModifiedMs - track.modifiedAtMs) > 1_000L
-                    val sizeChanged = entry.sizeBytes > 0L && track.fileSizeBytes > 0L &&
-                        entry.sizeBytes != track.fileSizeBytes
-                    if (modChanged || sizeChanged) {
-                        modifiedBeforeUpdate.add(
-                            ModifiedTrackRef(
-                                beforeTrack = track,
-                                modifiedHintMs = entry.lastModifiedMs,
-                                sizeHintBytes = entry.sizeBytes,
+            val indexEval = withContext(Dispatchers.IO) {
+                val excludeIds = HashSet<String>(addedIds)
+                val modifiedRefs = mutableListOf<ModifiedTrackRef>()
+                val matchedUpdates = mutableListOf<Triple<TrackItem, String, com.example.model.TtmlDocument>>()
+                for (track in existingTracksSnapshot) {
+                    val trackUri = track.audioUri ?: continue
+                    if (trackUri !in scannedAudioUris) continue
+                    excludeIds.add(track.id)
+                    if (track.id in addedIds) continue
+                    scannedEntryByUri[trackUri]?.let { entry ->
+                        val modChanged = entry.lastModifiedMs > 0L && track.modifiedAtMs > 0L &&
+                            kotlin.math.abs(entry.lastModifiedMs - track.modifiedAtMs) > 1_000L
+                        val sizeChanged = entry.sizeBytes > 0L && track.fileSizeBytes > 0L &&
+                            entry.sizeBytes != track.fileSizeBytes
+                        if (modChanged || sizeChanged) {
+                            modifiedRefs.add(
+                                ModifiedTrackRef(
+                                    beforeTrack = track,
+                                    modifiedHintMs = entry.lastModifiedMs,
+                                    sizeHintBytes = entry.sizeBytes,
+                                )
                             )
-                        )
+                        }
                     }
+                    val hasEmbeddedTtml = LyricFormatParser.hasEmbeddedTtml(track.ttmlXml, track.lyricsSource)
+                    if (hasEmbeddedTtml) continue
+                    val hasCurrentTtml = LyricFormatParser.isTtmlContent(track.ttmlXml)
+                    if (!forceTtmlRescan && hasCurrentTtml) continue
+                    val lyricUri = scannedLyricByUri[trackUri] ?: continue
+                    val content = FolderAudioScanner.readLyricText(app, lyricUri) ?: continue
+                    if (content == track.ttmlXml) continue
+                    val parsed = LyricFormatParser.parse(content, track.durationMs)
+                    if (parsed !is TtmlParseResult.Success) continue
+                    matchedUpdates.add(Triple(track, content, parsed.document))
                 }
-                val hasEmbeddedTtml = LyricFormatParser.hasEmbeddedTtml(track.ttmlXml, track.lyricsSource)
-                if (hasEmbeddedTtml) continue
-                val hasCurrentTtml = LyricFormatParser.isTtmlContent(track.ttmlXml)
-                if (!forceTtmlRescan && hasCurrentTtml) continue
-                val lyricUri = scannedLyricByUri[trackUri] ?: continue
-                val content = withContext(Dispatchers.IO) {
-                    FolderAudioScanner.readLyricText(app, lyricUri)
-                } ?: continue
-                if (content == track.ttmlXml) continue
-                val parsed = LyricFormatParser.parse(content, track.durationMs)
-                if (parsed !is TtmlParseResult.Success) continue
+                Triple(excludeIds, modifiedRefs, matchedUpdates)
+            }
+            val alreadyIndexedExcludeIds = indexEval.first
+            modifiedBeforeUpdate.addAll(indexEval.second)
+            var matchedLyrics = 0
+            for ((track, content, document) in indexEval.third) {
                 trackRepository.updateTtml(track.id, content, TrackItem.LYRICS_SOURCE_EXTERNAL)
                 matchedLyrics++
                 if (currentTrack.value?.id == track.id) {
                     loadedTrackKey = "${track.id}|${content.hashCode()}"
-                    if (_currentDocument.value != parsed.document) {
-                        _currentDocument.value = parsed.document
+                    if (_currentDocument.value != document) {
+                        _currentDocument.value = document
                     }
                     lyriconBridge.syncSong(
                         track.copy(ttmlXml = content, lyricsSource = TrackItem.LYRICS_SOURCE_EXTERNAL),
-                        parsed.document,
+                        document,
                         styleConfig.value,
                     )
                 }
             }
 
             // Only fall back to BFS lookup for tracks not covered by the scanned folder index
-            if (forceTtmlRescan || existingTracksSnapshot.size <= 300) {
+            if (runBfsFallback && (forceTtmlRescan || existingTracksSnapshot.size <= 300)) {
                 matchedLyrics += scanTracksForSameFolderTtml(
                     uris = authorizedFolderUris.value + folderUris,
                     force = forceTtmlRescan,
@@ -2867,12 +2898,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             reloadVersion = reloadVersion,
         )
         withContext(Dispatchers.IO) {
-            EmbeddedMediaMetadataExtractor.invalidateCoverCaches(app)
-        }
-        CoverPaletteExtractor.clearCache()
-        _coverRefreshVersion.value += 1
-        currentTrack.value?.let { active ->
-            playbackController.updateCurrentCover(active)
+            EmbeddedMediaMetadataExtractor.invalidateCoverCaches(app, clearAllCaches = false)
         }
         launchBackgroundCoverSweep(
             app = app,

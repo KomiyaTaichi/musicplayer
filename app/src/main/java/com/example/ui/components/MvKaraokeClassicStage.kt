@@ -108,7 +108,7 @@ import com.example.model.RubyPosition
 import com.example.model.TtmlDocument
 import com.example.model.shouldShowAgentLabelAt
 import com.example.ui.theme.CoverPaletteExtractor
-import com.example.ui.theme.LocalAppFontFamily
+import com.example.ui.theme.LocalLyricFontFamily
 import com.example.ui.theme.LocalIsDarkTheme
 import kotlin.math.PI
 import kotlin.math.abs
@@ -1984,7 +1984,7 @@ private fun KaraokeIntroCard(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val appFontFamily = LocalAppFontFamily.current ?: FontFamily.Default
+    val appFontFamily = LocalLyricFontFamily.current ?: FontFamily.Default
     val scrollState = rememberScrollState()
 
     BoxWithConstraints(
@@ -2406,7 +2406,7 @@ private fun KaraokeClassicLineBlock(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val appFontFamily = LocalAppFontFamily.current ?: FontFamily.Default
+    val appFontFamily = LocalLyricFontFamily.current ?: FontFamily.Default
     val textMeasurer = rememberTextMeasurer()
     val lineHasRuby = showRuby && line.segments.any { it.hasRuby }
     val renderSegments = remember(line.segments) { splitWhitespaceForWrap(line.segments) }
@@ -2600,6 +2600,7 @@ private fun KaraokeClassicLineBlock(
             Text(
                 text = agentLabel,
                 style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = LocalLyricFontFamily.current ?: MaterialTheme.typography.labelSmall.fontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = (effectiveBaseSp * 0.30f).coerceIn(11f, 22f).sp,
                 ),
@@ -3304,7 +3305,7 @@ private fun KaraokeWordAtom(
     previewAlpha: Float,
 ) {
     val density = LocalDensity.current
-    val appFontFamily = LocalAppFontFamily.current ?: FontFamily.Default
+    val appFontFamily = LocalLyricFontFamily.current ?: FontFamily.Default
     val safeRuby = ruby
     val hasVisibleRuby = showRubyText && !safeRuby.isNullOrBlank()
     val baseLineHeight = (baseFontSize.value * 1.18f).sp
@@ -3560,7 +3561,7 @@ private fun KaraokeStrokedWipeText(
             cap = StrokeCap.Round,
         )
     }
-    val appFontFamily = LocalAppFontFamily.current ?: FontFamily.Default
+    val appFontFamily = LocalLyricFontFamily.current ?: FontFamily.Default
     val baseStyle = remember(appFontFamily, fontSize, lineHeight, fontWeight, letterSpacing, platformStyle, lineHeightStyle) {
         TextStyle(
             fontFamily = appFontFamily,
@@ -3720,7 +3721,7 @@ private fun KaraokeTranslationText(
             cap = StrokeCap.Round,
         )
     }
-    val appFontFamily = LocalAppFontFamily.current ?: FontFamily.Default
+    val appFontFamily = LocalLyricFontFamily.current ?: FontFamily.Default
     Box(modifier = modifier) {
         if (hasBorder) {
             Text(

@@ -291,18 +291,23 @@ object EmbeddedMediaMetadataExtractor {
             // Deduplicated by SHA-256 hash: 12 tracks sharing one album cover share ONE file.
             val targetFile = File(dir, "$dedupKey.$ext")
             if (!forceRefresh && targetFile.exists() && targetFile.length() == bytes.size.toLong() && hasValidImageHeader(targetFile)) {
-                val mtime = System.currentTimeMillis()
-                runCatching { targetFile.setLastModified(mtime) }
-                val uriStr = Uri.fromFile(targetFile).toString()
-                return "$uriStr?v=$mtime"
+                val now = System.currentTimeMillis()
+                if (now - targetFile.lastModified() > 60_000L) {
+                    runCatching { targetFile.setLastModified(now) }
+                }
+                return Uri.fromFile(targetFile).toString()
             }
 
             val savedUri = saveRawBytesToFile(context, dir, dedupKey, ext, bytes)
             if (savedUri != null) {
                 CoverCacheStorageManager.performLightweightHousekeeping(context)
-                val savedFile = File(dir, "$dedupKey.$ext")
-                val mtime = savedFile.lastModified().coerceAtLeast(System.currentTimeMillis())
-                return "$savedUri?v=$mtime"
+                return if (forceRefresh) {
+                    val savedFile = File(dir, "$dedupKey.$ext")
+                    val mtime = savedFile.lastModified().coerceAtLeast(System.currentTimeMillis())
+                    "$savedUri?v=$mtime"
+                } else {
+                    savedUri
+                }
             }
             return null
         }
@@ -426,25 +431,29 @@ object EmbeddedMediaMetadataExtractor {
     }
 
     /**
-     * Clears cached original-resolution cover files and Coil's image caches so a manual
-     * library reload always displays freshly updated artwork from disk or MediaStore.
+     * Clears transient cover verification state and leftover temporary files. When
+     * [clearAllCaches] is true, also deletes cached `orig_` cover files and clears Coil caches.
+     * Content-addressed `orig_<hash>` files stay valid across normal library refreshes because
+     * updated embedded art produces a different hash.
      */
     @OptIn(coil.annotation.ExperimentalCoilApi::class)
-    fun invalidateCoverCaches(context: Context) {
+    fun invalidateCoverCaches(context: Context, clearAllCaches: Boolean = true) {
         runCatching {
             verifiedFooterKeys.clear()
             for (dir in CoverCacheStorageManager.allKnownCoverDirs(context)) {
                 if (dir.isDirectory) {
                     dir.listFiles()?.forEach { file ->
-                        if (file.isFile && (file.name.startsWith("orig_") || file.name.startsWith("tmp_"))) {
+                        if (file.isFile && (file.name.startsWith("tmp_") || (clearAllCaches && file.name.startsWith("orig_")))) {
                             runCatching { file.delete() }
                         }
                     }
                 }
             }
-            val loader = Coil.imageLoader(context)
-            loader.memoryCache?.clear()
-            loader.diskCache?.clear()
+            if (clearAllCaches) {
+                val loader = Coil.imageLoader(context)
+                loader.memoryCache?.clear()
+                loader.diskCache?.clear()
+            }
         }
     }
 

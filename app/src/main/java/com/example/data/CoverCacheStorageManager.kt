@@ -522,6 +522,33 @@ object CoverCacheStorageManager {
         return false
     }
 
+    /**
+     * Returns true when [coverUri] already points to an extracted `orig_<hash>` cache entry.
+     */
+    internal fun isOriginalCoverUri(coverUri: String?): Boolean {
+        if (coverUri.isNullOrBlank()) return false
+        val base = coverUri.substringBefore('?')
+        val decoded = runCatching { Uri.decode(base) }.getOrNull() ?: base
+            .replace("%2F", "/", ignoreCase = true)
+            .replace("%3A", ":", ignoreCase = true)
+        val fileName = decoded.substringAfterLast('/').substringAfterLast(':').trim()
+        return fileName.startsWith("orig_", ignoreCase = true)
+    }
+
+    /**
+     * Returns true when full-resolution embedded artwork extraction should be attempted for
+     * [coverUri] (blank, MediaStore albumart thumbnail, or a managed compressed `cover_<hash>`
+     * cache file). User-imported custom cover URIs return false so they are never overridden.
+     */
+    fun shouldExtractOriginalCover(context: Context, coverUri: String?): Boolean {
+        val raw = coverUri?.trim()?.takeIf { it.isNotEmpty() } ?: return true
+        val base = raw.substringBefore('?')
+        if (base.startsWith("content://media/external/audio/albumart", ignoreCase = true)) {
+            return true
+        }
+        return isManagedCoverUri(context, base) && !isOriginalCoverUri(base)
+    }
+
     fun installCoilImageLoader(context: Context, forceReinstall: Boolean = false) {
         if (coilInstalled && !forceReinstall) return
         coilInstalled = true

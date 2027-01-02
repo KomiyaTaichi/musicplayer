@@ -274,7 +274,7 @@ object TrackActionHelper {
     suspend fun resolveOriginalCoverUri(context: Context, track: TrackItem): String? = withContext(Dispatchers.IO) {
         val raw = track.coverUri?.trim()?.takeIf { it.isNotEmpty() }
         if (!track.audioUri.isNullOrBlank() &&
-            (raw == null || raw.startsWith("content://media/external/audio/albumart"))
+            CoverCacheStorageManager.shouldExtractOriginalCover(context, raw)
         ) {
             val extracted = EmbeddedMediaMetadataExtractor.extractOriginalCover(
                 context = context,

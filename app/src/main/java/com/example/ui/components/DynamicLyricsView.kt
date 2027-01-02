@@ -511,7 +511,10 @@ fun DynamicLyricsView(
                         ) {
                             Text(
                                 text = line.songPart.orEmpty().uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = com.example.ui.theme.LocalLyricFontFamily.current ?: MaterialTheme.typography.labelSmall.fontFamily,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                                ),
                                 color = palette.activeStart,
                             )
                         }
@@ -521,7 +524,10 @@ fun DynamicLyricsView(
                     if (effectiveConfig.showAgentLabel && vocalistLabel != null && shouldShowAgentLabelAt(alignedLines, index)) {
                         Text(
                             text = vocalistLabel,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = com.example.ui.theme.LocalLyricFontFamily.current ?: MaterialTheme.typography.labelSmall.fontFamily,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                            ),
                             color = palette.activeStart.copy(alpha = if (isActive) 0.82f else 0.56f),
                             maxLines = 2,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,

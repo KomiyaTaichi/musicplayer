@@ -67,6 +67,7 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.example.R
+import com.example.data.CoverCacheStorageManager
 import com.example.model.TrackItem
 import com.example.parser.EmbeddedMediaMetadataExtractor
 import kotlinx.coroutines.Dispatchers
@@ -116,7 +117,7 @@ fun TrackCoverImage(
     LaunchedEffect(stableTrackKey, track.audioUri, track.modifiedAtMs, loadOriginal, refreshVersion) {
         if (loadOriginal &&
             !track.audioUri.isNullOrBlank() &&
-            track.coverUri?.startsWith("content://media/external/audio/albumart") == true
+            CoverCacheStorageManager.shouldExtractOriginalCover(context, track.coverUri)
         ) {
             val extracted = withContext(Dispatchers.IO) {
                 EmbeddedMediaMetadataExtractor.extractOriginalCover(
@@ -226,7 +227,7 @@ fun MvFullscreenCoverBackdrop(
     LaunchedEffect(stableTrackKey, track.audioUri, track.modifiedAtMs, loadOriginal, refreshVersion) {
         if (loadOriginal &&
             !track.audioUri.isNullOrBlank() &&
-            track.coverUri?.startsWith("content://media/external/audio/albumart") == true
+            CoverCacheStorageManager.shouldExtractOriginalCover(context, track.coverUri)
         ) {
             val extracted = withContext(Dispatchers.IO) {
                 EmbeddedMediaMetadataExtractor.extractOriginalCover(

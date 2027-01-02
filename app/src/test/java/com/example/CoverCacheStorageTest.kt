@@ -170,4 +170,34 @@ class CoverCacheStorageTest {
         assertFalse(CoverCacheStorageManager.shouldKeepCoverFileName("orig_track_12.png", activeFiles, activeHashes))
         assertFalse(CoverCacheStorageManager.shouldKeepCoverFileName("tmp_cover_aaa111.jpg", activeFiles, activeHashes))
     }
+
+    @Test
+    fun isOriginalCoverUri_detectsOrigCacheFilesOnly() {
+        assertTrue(
+            CoverCacheStorageManager.isOriginalCoverUri(
+                "file:///storage/emulated/0/Android/data/com.komiya.music/files/Pictures/cover_cache/orig_abcdef0123456789.png"
+            )
+        )
+        assertTrue(
+            CoverCacheStorageManager.isOriginalCoverUri(
+                "file:///storage/emulated/0/Android/data/com.komiya.music/files/Pictures/cover_cache/orig_abcdef0123456789.jpg?v=123"
+            )
+        )
+        assertTrue(
+            CoverCacheStorageManager.isOriginalCoverUri(
+                "content://com.android.externalstorage.documents/document/primary%3AFoxMusicPlayer_CoverCache%2Forig_abcdef0123456789.png"
+            )
+        )
+        assertFalse(
+            CoverCacheStorageManager.isOriginalCoverUri(
+                "file:///storage/emulated/0/Android/data/com.komiya.music/files/Pictures/cover_cache/cover_abcdef0123456789.jpg"
+            )
+        )
+        assertFalse(
+            CoverCacheStorageManager.isOriginalCoverUri(
+                "content://media/external/audio/albumart/42"
+            )
+        )
+        assertFalse(CoverCacheStorageManager.isOriginalCoverUri(null))
+    }
 }
